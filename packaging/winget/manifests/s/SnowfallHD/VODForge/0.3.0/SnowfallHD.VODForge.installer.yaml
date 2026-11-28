@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: SnowfallHD.VODForge
+PackageVersion: 0.3.0
+InstallerLocale: en-US
+MinimumOSVersion: 10.0.0.0
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /VODFORGEHANDOFF=1
+  SilentWithProgress: /SP- /SILENT /SUPPRESSMSGBOXES /NORESTART /VODFORGEHANDOFF=1
+UpgradeBehavior: install
+ReleaseDate: 2026-11-25
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/SnowfallHD/vodforge/releases/download/v0.3.0/VODForge-Windows-Setup-v0.3.0.exe
+  InstallerSha256: A461411102B4C87FA470F44B0AE1DD4B63D62D58AE1E562CF2E52F7D3B7CD9FA
+  ProductCode: '{2C217998-2315-41E3-99BA-3A0289331B54}_is1'
+ManifestType: installer
+ManifestVersion: 1.28.0

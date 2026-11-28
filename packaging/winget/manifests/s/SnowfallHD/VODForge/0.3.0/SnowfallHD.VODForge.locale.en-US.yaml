@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: SnowfallHD.VODForge
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: Kryden Ventures, LLC
+PublisherUrl: https://github.com/SnowfallHD
+PublisherSupportUrl: https://github.com/SnowfallHD/vodforge/issues
+PackageName: VODForge
+PackageUrl: https://getvodforge.com/
+License: MIT
+LicenseUrl: https://github.com/SnowfallHD/vodforge/blob/main/LICENSE
+ShortDescription: Free desktop app for downloading and converting YouTube videos and playlists, and managing the saved library.
+Description: VODForge is a free, MIT-licensed desktop app built on yt-dlp and FFmpeg. It downloads YouTube videos and playlists as video or audio files and lets you browse, search and play your saved media by playlist or channel. Downloading and managing files requires no account.
+Moniker: vodforge
+Tags:
+- converter
+- downloader
+- ffmpeg
+- media-library
+- video
+- yt-dlp
+ReleaseNotesUrl: https://github.com/SnowfallHD/vodforge/releases/tag/v0.3.0
+PrivacyUrl: https://getvodforge.com/privacy/
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

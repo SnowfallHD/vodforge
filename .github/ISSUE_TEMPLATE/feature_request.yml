@@ -1,0 +1,26 @@
+name: Suggest a feature
+description: Describe a task you want to accomplish with VODForge.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: This suggestion will be public. Use examples you can share.
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Tell us about a specific occasion when you needed this.
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: How do you do this today, and where do you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful result look like?
+    validations:
+      required: true

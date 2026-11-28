@@ -24,7 +24,7 @@ in a searchable Library with built-in playback.
 > are in [assets/readme/current-design/windows](assets/readme/current-design/windows).
 > [Screenshot provenance](assets/readme/current-design/manifest.json) · [Press assets](https://getvodforge.com/press/)
 
-[Install](#install-a-packaged-release) · [Using VODForge](#using-vodforge) ·
+[Install](#install-a-packaged-release) · [Using VODForge](#using-vodforge) · [Contribute](CONTRIBUTING.md) ·
 [Privacy](#privacy-and-usage-analytics) · [Welcome & feedback](docs/welcome-feedback-reviews.md) · [Development](#development) ·
 [Architecture](docs/architecture.md) · [Fine-tuning](fine-tuning/README.md)
 
@@ -476,12 +476,7 @@ before producing a release.
 
 ## Contributing
 
-Bug reports and focused pull requests are welcome. Include the trigger, expected
-and observed behavior, platform, and reproducible evidence. Run the relevant tests
-and required harness classes, plus lint/type checks, and state any unavailable
-native or packaged tier in the PR. The [UI catalog](docs/ui-components.md) and
-[architecture](docs/architecture.md) are shared contributor requirements for humans
-and AI agents. Never attach cookie files or diagnostics containing private URLs.
+[Report a bug, suggest a feature, or find a first contribution](CONTRIBUTING.md). For private help, open **Settings → Support** in the app.
 
 ## License
 
