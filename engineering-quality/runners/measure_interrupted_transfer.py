@@ -8,11 +8,12 @@ import subprocess
 import time
 from pathlib import Path
 
-from quality_harness.pipeline import _diagnostic_timing
 from release_journey import FixtureHTTPServer, Journey, wait_for
 
 
 def run(app: Path, output: Path, fixture: Path) -> dict:
+    from quality_harness.pipeline import _diagnostic_timing
+
     if output.exists():
         raise ValueError("Use a new output directory for each measurement.")
     output.mkdir(parents=True)
