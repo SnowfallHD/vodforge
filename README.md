@@ -15,14 +15,25 @@ Turn YouTube videos and playlists into organized **MP4 video**, **MP3 audio**, o
 **Original audio**. Choose your quality, follow clear progress, and keep everything
 in a searchable Library with built-in playback.
 
+![A video link is saved as an MP4 in Forge, appears in Library, and plays in Watch.](assets/readme/forge-library-watch.gif)
+
+**Which export preset should I use?** In one measured CPU export, a six-second
+static chart took **58 KB** with Everyday and **1.82 MB** with CTV. Everyday
+compresses a still scene efficiently. CTV maintains the bitrate a delivery
+specification may require. Motion and grain produce different results.
+[See the preset measurements](fine-tuning/results/2026-09-10-nvenc-report.md#original-four-scenes).
+
+<details>
+<summary>See VODForge 0.3.0 on macOS and Windows</summary>
+
 ![VODForge Watch on macOS with a fictional nature library](assets/readme/current-design/mac/watch.jpg)
 
 ![VODForge Watch on Windows with a fictional nature library](assets/readme/current-design/windows/watch.jpg)
 
-> Screenshots of VODForge 0.3.0 on macOS and Windows with a fictional nature
-> library; no personal media appears in them. Windows versions of every screen
-> are in [assets/readme/current-design/windows](assets/readme/current-design/windows).
-> [Screenshot provenance](assets/readme/current-design/manifest.json) · [Press assets](https://getvodforge.com/press/)
+The 19-second demo follows one real export in VODForge 0.3.0. The demo and screenshots use fictional media. Browse the [Windows screenshots](assets/readme/current-design/windows),
+[screenshot provenance](assets/readme/current-design/manifest.json) and [press assets](https://getvodforge.com/press/).
+
+</details>
 
 [Install](#install-a-packaged-release) · [Using VODForge](#using-vodforge) · [Contribute](CONTRIBUTING.md) ·
 [Privacy](#privacy-and-usage-analytics) · [Welcome & feedback](docs/welcome-feedback-reviews.md) · [Development](#development) ·
@@ -44,7 +55,10 @@ separates native implementations while keeping one shared product UI and behavio
 ### Forge: save and follow every run
 
 Paste a video URL or load a list, choose **MP4**, **MP3**, or **Original audio**, and
-choose where to save it. **Options** holds output modes, quality ceilings and access
+choose where to save it. The development version adds **Choose videos** for
+YouTube playlists. It shows titles and durations. Check the entries you want and select **Download selected** or **Queue
+selected**. The run remembers those videos and their original playlist positions.
+**Options** holds output modes, quality ceilings and access
 settings. Custom reveals its controls directly below the choice. Use **Create video**
 to turn local audio and a still image into an MP4.
 
