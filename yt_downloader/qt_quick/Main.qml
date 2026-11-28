@@ -450,6 +450,11 @@ Window {
             if (window.mediaPlayer) mediaPlayer.setPosition(position * 1000)
         }
     }
+    PlaylistPicker {
+        id: playlistPicker
+        sourceLink: urlInput.text
+        outputFormat: window.outputFormat
+    }
     EditorialPopup {
         id: editorialPopup
         parent: window.contentItem
@@ -2002,6 +2007,14 @@ Window {
                     Layout.preferredHeight: 44
                     onActivated: bridge.batchLoaded ? bridge.clearBatchList() : urlListDialog.open()
                 }
+                StoneButton {
+                    id: choosePlaylistButton
+                    objectName: "forgeChoosePlaylist"
+                    label: "Choose videos"
+                    visible: !!bridge && !bridge.batchLoaded && !bridge.composerResume && bridge.canChoosePlaylist(urlInput.text)
+                    Layout.preferredHeight: 44
+                    onActivated: if (bridge.openPlaylistChoices(urlInput.text)) playlistPicker.open()
+                }
                 RowLayout {
                     id: forgeComposerAuxRow
                     spacing: 6
@@ -2023,7 +2036,7 @@ Window {
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Text { text: "Have local audio?"; visible: window.width >= 880; color: theme.muted; font.pixelSize: 15 }
+                Text { text: "Have local audio?"; visible: window.width >= 880 && !choosePlaylistButton.visible; color: theme.muted; font.pixelSize: 15 }
                 StoneButton {
                     objectName: "forgeCreateVideoButton"
                     label: "Create video"

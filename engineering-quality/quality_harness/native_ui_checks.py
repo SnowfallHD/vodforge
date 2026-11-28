@@ -33,6 +33,7 @@ QT_COMPONENT_TESTS = [
     "tests/test_qt_windows_frame_resize.py",
     "tests/test_qt_artwork_image.py",
     "tests/test_qt_metadata_preview.py",
+    "tests/test_qt_playlist_picker.py",
     "tests/test_qt_previews.py",
     "tests/test_qt_interaction_invariants.py",
     "tests/test_qt_terminal_item_events.py",

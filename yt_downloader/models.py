@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .failure_diagnostics import FailureDiagnostic
+from .playlist_selection import PlaylistSelection
 
 AUDIO_SAMPLE_RATE = "48000"
 AUDIO_CHANNELS = "2"
@@ -192,6 +193,7 @@ class DownloadJob:
     item_terminal_emitted: bool = False
     # An early failed playlist child can only be retried at its verified item URL.
     exact_item_retry: bool = False
+    playlist_selection: PlaylistSelection | None = None
     failure_diagnostic: FailureDiagnostic | None = None
     # Ephemeral observations follow the existing serialized worker, never own files.
     telemetry_operation_id: str | None = None

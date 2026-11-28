@@ -29,6 +29,7 @@ from .models import (
     Mp3ExportSettings,
     OutputType,
 )
+from .playlist_selection import PlaylistSelection
 from .private_files import write_private_bytes
 from .process_lifecycle import (
     ProcessOwnershipError,
@@ -218,6 +219,11 @@ def serialize_download_job(job: DownloadJob) -> dict[str, Any]:
     return {
         "url": safe_url or "",
         "urls": safe_urls,
+        **(
+            {"playlist_selection": asdict(job.playlist_selection)}
+            if job.playlist_selection
+            else {}
+        ),
         "retry_source_state": retry_source_state(job.url),
         "retry_source_states": [
             retry_source_state(value) for value in (job.urls or [job.url])
@@ -348,6 +354,11 @@ def deserialize_download_job(
                     else None
                 ),
             ),
+            playlist_selection=PlaylistSelection.from_record(
+                payload["playlist_selection"], str(payload.get("url") or "")
+            )
+            if "playlist_selection" in payload
+            else None,
             single_video_only=_required_bool(payload, "single_video_only"),
             use_nvenc=_required_bool(payload, "use_nvenc"),
             embed_thumbnail=_required_bool(payload, "embed_thumbnail"),
@@ -385,6 +396,13 @@ def deserialize_download_job(
         job.completed_batch_items
     ) is not int or not 0 <= job.completed_batch_items <= len(job.urls):
         raise RunStateError("The batch checkpoint is outside the saved URL list.")
+    if job.playlist_selection is not None and (
+        job.single_video_only
+        or job.batch_mode
+        or job.exact_item_retry
+        or job.urls != [job.url]
+    ):
+        raise RunStateError("The selected playlist has ambiguous sources.")
     if not job.run_id:
         raise RunStateError("The interrupted run record has no run identity.")
     return job

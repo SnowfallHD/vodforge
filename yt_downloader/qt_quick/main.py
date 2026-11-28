@@ -86,7 +86,11 @@ from yt_downloader.cloud_funnel import (
     record_cloud_click,
     record_cloud_seen,
 )
-from yt_downloader.cookie_inputs import available_cookie_browsers, browser_cookie_value
+from yt_downloader.cookie_inputs import (
+    available_cookie_browsers,
+    browser_cookie_value,
+    cookie_inputs_for_source,
+)
 from yt_downloader.download_error_presentation import download_error_message
 from yt_downloader.download_service import (
     DIAGNOSTICS_LOG_PATH,
@@ -210,6 +214,7 @@ from yt_downloader.playback_backend import PlaybackSnapshot, PlaybackStatus
 from yt_downloader.playback_progress import PlaybackProgressOwner
 from yt_downloader.playback_progress_binding import PlaybackProgressBinding
 from yt_downloader.player_related import player_related_plan
+from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
 from yt_downloader.product_telemetry import BoundProductOperation, product_output_kind
 from yt_downloader.product_theme import (
     CUSTOM_THEME_NAME,
@@ -239,7 +244,7 @@ from yt_downloader.qt_quick.mac_windowing import (
     integrate_qt_main_window,
     watch_presentation_retirement,
 )
-from yt_downloader.qt_quick.metadata_preview import QtMetadataPreview
+from yt_downloader.qt_quick.metadata_preview import QtMetadataPreview, QtPlaylistPicker
 from yt_downloader.qt_quick.presentation import QtPresentationProbe
 from yt_downloader.qt_quick.previews import QtPreviewSession
 from yt_downloader.qt_quick.relink import QtRelinkSession
@@ -492,6 +497,7 @@ class Bridge(QObject):
     activityChanged = Signal()
     runDeckChanged = Signal()
     forgePreviewChanged = Signal()
+    playlistChoicesChanged = Signal()
     exportModeChanged = Signal()
     outputFormatChanged = Signal()
     qualityChanged = Signal()
@@ -661,9 +667,13 @@ class Bridge(QObject):
         self._annotations.load()
         self._runtime.annotation_snapshot = lambda: self._annotations.snapshot
         self._library_projection = LibraryProjectionOwner()
-        self._metadata = QtMetadataPreview(
-            getattr(self._runtime, "provider_network", ProviderNetworkCoordinator())
+        provider = (
+            getattr(self._runtime, "provider_network", None)
+            or ProviderNetworkCoordinator()
         )
+        self._metadata = QtMetadataPreview(provider)
+        self._playlist_picker = QtPlaylistPicker(provider)
+        self.cookieAccessChanged.connect(self.dismissPlaylistChoices)
         self._metadata.product_telemetry = self._analytics.telemetry
         self._metadata_preview_record: dict[str, Any] = {}
         self._metadata_preview_info: dict[str, Any] | None = None
@@ -4551,6 +4561,7 @@ class Bridge(QObject):
                 job.mp3_settings,
                 urls=[previous_source],
                 batch_mode=False,
+                playlist_selection=job.playlist_selection,
                 cookie_source=access,
                 translated_subtitle_language=job.translated_subtitle_language,
                 cookie_file=job.cookie_file,
@@ -6337,6 +6348,8 @@ class Bridge(QObject):
     def sourceInputChanged(self, value: str) -> None:
         """A reviewed recovery draft expires as soon as its source is edited."""
         candidate = value.strip()
+        if self._playlist_picker.source and self._playlist_picker.source != candidate:
+            self.dismissPlaylistChoices()
         paused = next(
             (
                 job
@@ -7546,6 +7559,7 @@ class Bridge(QObject):
                     mp3,
                     urls=[url],
                     batch_mode=False,
+                    playlist_selection=job.playlist_selection if job else None,
                     cookie_source=self._cookie_source,
                     cookie_file=self._cookie_file,
                     cookie_browser=self._cookie_browser,
@@ -7641,6 +7655,8 @@ class Bridge(QObject):
             self._check_batch_list_file()
         if self._closed:
             return
+        if self._playlist_picker.poll():
+            self.playlistChoicesChanged.emit()
         repaired = self._sidecar_work.poll()
         if repaired is not None:
             target = self._sidecar_target
@@ -8282,6 +8298,7 @@ class Bridge(QObject):
         self._playback_frame_generation = -1
         self._playback_frame_url = ""
         self._previews.close()
+        self._playlist_picker.close()
         self._metadata.close()
         if self._import_pending:
             operation(
@@ -8440,8 +8457,65 @@ class Bridge(QObject):
         finally:
             self._preview_download_info = None
 
+    @Slot(str, result=bool)
+    def canChoosePlaylist(self, source: str) -> bool:
+        return bool(picker_playlist_id(source))
+
+    @Property(_QVARIANT_MAP, notify=playlistChoicesChanged)
+    def playlistChoices(self) -> dict[str, Any]:
+        picker = self._playlist_picker
+        return {
+            "source": picker.source,
+            "title": picker.title,
+            "rows": picker.rows,
+            "message": picker.message,
+        }
+
+    @Slot(str, result=bool)
+    def openPlaylistChoices(self, source: str) -> bool:
+        if self.batchLoaded or self.composerResume or self._closed:
+            return False
+        try:
+            cookies = cookie_inputs_for_source(
+                self._cookie_source, self._cookie_file, self._cookie_browser
+            )
+            self._playlist_picker.begin(
+                source, cookies, DownloadWorkerCore._find_deno()
+            )
+        except (ValueError, OSError, RuntimeError) as exc:
+            self._set_status(str(exc))
+            return False
+        self.playlistChoicesChanged.emit()
+        return True
+
+    @Slot()
+    def dismissPlaylistChoices(self) -> None:
+        if self._playlist_picker.source:
+            self._playlist_picker.reset()
+            self.playlistChoicesChanged.emit()
+
+    @Slot(str, str, _QVARIANT_LIST, result=bool)
+    def submitPlaylistChoices(
+        self, source: str, output_format: str, positions: list[Any]
+    ) -> bool:
+        try:
+            selection = self._playlist_picker.selection(source, positions)
+        except ValueError as exc:
+            self._set_status(str(exc))
+            return False
+        return self._submit(source, output_format, playlist_selection=selection)
+
     @Slot(str, str, result=bool)
     def submit(self, value: str, output_format: str) -> bool:
+        return self._submit(value, output_format)
+
+    def _submit(
+        self,
+        value: str,
+        output_format: str,
+        *,
+        playlist_selection: PlaylistSelection | None = None,
+    ) -> bool:
         if not self._check_batch_list_file():
             return False
         if self.composerResume:
@@ -8502,7 +8576,11 @@ class Bridge(QObject):
             ):
                 preview = self._metadata_preview_info
             subject = None
-            if preview is not None and is_metadata_preview(preview):
+            if (
+                playlist_selection is None
+                and preview is not None
+                and is_metadata_preview(preview)
+            ):
                 job = self._runtime.prepare_job(*job_arguments, **job_options)
                 subject = self._library_projection.preview_subject(preview)
                 if subject is None:
@@ -8519,7 +8597,15 @@ class Bridge(QObject):
                 job.batch_list_path = self._batch_path
                 self._runtime.start_job(job)
             else:
-                job = self._runtime.start(*job_arguments, **job_options)
+                if playlist_selection is not None:
+                    job = self._runtime.prepare_job(
+                        *job_arguments,
+                        **job_options,
+                        playlist_selection=playlist_selection,
+                    )
+                    self._runtime.start_job(job)
+                else:
+                    job = self._runtime.start(*job_arguments, **job_options)
             self._batch_snapshot_admitted = bool(self._batch_urls)
             if subject is not None:
                 self._library_projection.consume_preview_subject(subject)

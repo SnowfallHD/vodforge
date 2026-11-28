@@ -108,6 +108,7 @@ minimum_macos="$("$python_bin" -c 'import os,sys; from scripts.build_macos_fulls
     --ignore=tests/test_qt_windows_frame_resize.py \
     --ignore=tests/test_qt_artwork_image.py \
     --ignore=tests/test_qt_metadata_preview.py \
+    --ignore=tests/test_qt_playlist_picker.py \
     --ignore=tests/test_qt_preview_refusal.py \
     --ignore=tests/test_qt_startup_update_check.py \
     --ignore=tests/test_qt_update_offer.py \
@@ -232,6 +233,7 @@ minimum_macos="$("$python_bin" -c 'import os,sys; from scripts.build_macos_fulls
     tests/test_qt_windows_frame_resize.py \
     tests/test_qt_artwork_image.py \
     tests/test_qt_metadata_preview.py \
+    tests/test_qt_playlist_picker.py \
     tests/test_qt_preview_refusal.py \
     tests/test_qt_startup_update_check.py \
     tests/test_qt_update_offer.py \

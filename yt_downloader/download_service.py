@@ -116,6 +116,7 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
+from .playlist_selection import MAX_PICKER_ITEMS, picker_playlist_id
 from .private_files import open_private_text_file, replace_file, write_private_bytes
 from .process_lifecycle import ACTIVE_CHILD_PROCESS_REGISTRY
 from .product_telemetry import (
@@ -996,6 +997,7 @@ def fetch_metadata_preview(
     logger: Any,
     coordinator: ProviderNetworkCoordinator,
     should_abort: Callable[[], bool],
+    flat_playlist: bool = False,
 ) -> dict[str, Any] | None:
     """Fetch one metadata-only preview through the shared provider gate.
 
@@ -1009,11 +1011,13 @@ def fetch_metadata_preview(
         "quiet": True,
         "skip_download": True,
         "noplaylist": ignore_playlists,
-        "extract_flat": False,
+        "extract_flat": "in_playlist" if flat_playlist else False,
         "logger": logger,
         "socket_timeout": 15,
     }
     apply_ytdlp_network_retry_policy(opts, source_analysis=True)
+    if flat_playlist:
+        opts["playlistend"] = MAX_PICKER_ITEMS + 1
     use_cookies, cookie_file, cookie_browser = cookie_inputs
     apply_ytdlp_cookie_options(
         opts,
@@ -1049,7 +1053,7 @@ def fetch_metadata_preview(
         return None
     if not isinstance(info, dict):
         raise TypeError("Metadata preview returned no usable item.")
-    return mark_metadata_output_type(info, output_type)
+    return info if flat_playlist else mark_metadata_output_type(info, output_type)
 
 
 def _float_or_none(value: Any) -> float | None:
@@ -1779,6 +1783,8 @@ def apply_playlist_context(
     playlist_info: dict[str, Any],
     source_url: str,
     index: int,
+    *,
+    selected: bool = False,
 ) -> dict[str, Any]:
     """Attach only playlist identity proven by extraction or the source URL.
 
@@ -1788,6 +1794,16 @@ def apply_playlist_context(
     authority and intentionally remains under ``videos - no playlist``.
     """
     result = dict(info)
+    if selected:
+        # These are the positions the user saw, even if the provider reorders later.
+        if result.get("id") != entry.get("id"):
+            raise ValueError(
+                "The provider returned a different video from the one you selected."
+            )
+        result["playlist_id"] = playlist_info["playlist_id"]
+        result["playlist_title"] = playlist_info["playlist_title"]
+        result["playlist_index"] = entry["playlist_index"]
+        return result
     extracted_playlist = playlist_info.get("entries") is not None
     playlist_title = playlist_info.get("playlist_title")
     playlist_id = playlist_info.get("playlist_id")
@@ -4469,6 +4485,45 @@ def _verified_youtube_playlist_item_id(entry: dict[str, Any]) -> str:
     return video_id if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) else ""
 
 
+def playlist_choice_rows(info: dict[str, Any], url: str) -> list[dict[str, Any]]:
+    entries = info.get("entries")
+    playlist_id = picker_playlist_id(url)
+    if (
+        not playlist_id
+        or info.get("id") != playlist_id
+        or not isinstance(entries, list)
+    ):
+        raise ValueError("The provider did not return the requested playlist.")
+    if len(entries) > MAX_PICKER_ITEMS:
+        raise ValueError(
+            f"This playlist exceeds the picker limit of {MAX_PICKER_ITEMS:,} entries."
+        )
+    rows: list[dict[str, Any]] = []
+    for position, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict) or not (
+            video_id := _verified_youtube_playlist_item_id(entry)
+        ):
+            continue
+        index = entry.get("playlist_index") or position
+        if (
+            type(index) is not int
+            or index < 1
+            or (rows and index <= rows[-1]["position"])
+        ):
+            raise ValueError("The provider returned conflicting playlist positions.")
+        rows.append(
+            {
+                "position": index,
+                "id": video_id,
+                "title": str(entry.get("title") or video_id)[:500],
+                "duration": _float_or_none(entry.get("duration")) or 0,
+            }
+        )
+    if not rows:
+        raise ValueError("This playlist has no identifiable videos to choose.")
+    return rows
+
+
 def _early_playlist_item_failure_context(
     job: DownloadJob, item: _DownloadItemContext
 ) -> tuple[dict[str, Any], str]:
@@ -5850,6 +5905,7 @@ class DownloadWorkerCore:
             terminal_message=message,
             item_terminal_emitted=True,
             exact_item_retry=exact_item_retry,
+            playlist_selection=None,
         )
         terminal_info = annotate_job_metadata(terminal_job, terminal_info)
         terminal_job.preview_info = terminal_info
@@ -5938,6 +5994,30 @@ class DownloadWorkerCore:
         blocking_step_cancelled: Callable[[], bool],
     ) -> _ExpandedDownloadSource:
         """Resolve one submitted source into ordered item inputs and playlist identity."""
+        if job.playlist_selection is not None:
+            control_check()
+            picked = job.playlist_selection
+            if (
+                picker_playlist_id(job.url) != picked.playlist_id
+                or job.batch_mode
+                or job.single_video_only
+            ):
+                raise ValueError("The saved selection belongs to a different playlist.")
+            return _ExpandedDownloadSource(
+                playlist_info={
+                    "playlist_id": picked.playlist_id,
+                    "playlist_title": picked.title,
+                },
+                entries=[
+                    {
+                        "id": video_id,
+                        "ie_key": "Youtube",
+                        "webpage_url": f"https://www.youtube.com/watch?v={video_id}",
+                        "playlist_index": position,
+                    }
+                    for position, video_id in picked.items
+                ],
+            )
         saved = job.preview_info or {}
         if (
             (job.recovery_reason == "missing_media" or job.exact_item_retry)
@@ -6133,6 +6213,7 @@ class DownloadWorkerCore:
                 playlist_info,
                 job.url,
                 item.index,
+                selected=job.playlist_selection is not None,
             ),
             job.output_type,
         )
@@ -6303,6 +6384,7 @@ class DownloadWorkerCore:
                 playlist_info,
                 job.url,
                 item.index,
+                selected=job.playlist_selection is not None,
             ),
             job.output_type,
         )
