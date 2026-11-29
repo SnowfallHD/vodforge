@@ -47,6 +47,13 @@ their date; some name modules that have since been removed.
 
 ## Resumed transfers and removing queued retries — 2026-11-29
 
+A missing segment could produce a successful MP4 or MP3 export. The MP4
+retained the advertised duration even when decoded audio and video were
+missing. The HLS test fixture had required complete downloads independently
+of the application's settings. It now uses the production transfer policy.
+HLS and DASH regressions cover a missing middle or final segment and compare
+the recovered bytes when a temporary outage clears.
+
 A one-byte range probe can return HTTP 200 with only one byte of a segment.
 The native HLS reader accepted those bytes as the whole segment. It also sent
 an immediate full request after an access refusal, rate limit or service error.

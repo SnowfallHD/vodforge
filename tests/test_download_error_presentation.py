@@ -3,6 +3,26 @@ import pytest
 from yt_downloader.download_error_presentation import download_error_message
 
 
+def test_exhausted_server_error_preserves_the_cause_and_retry_guidance():
+    from urllib.error import HTTPError
+
+    from yt_dlp.utils import DownloadError
+
+    from yt_downloader.download_error_presentation import technical_download_error
+    from yt_downloader.failure_diagnostics import capture_failure
+
+    status = HTTPError(
+        "https://example.invalid/media", 500, "Internal Server Error", {}, None
+    )
+    assert capture_failure(status, inspect_text=False).reason == "network"
+    wrapped = DownloadError(
+        "HTTP Error 500: Internal Server Error. Giving up after 15 retries"
+    )
+    assert "wait and try later" in download_error_message(wrapped)
+    details = technical_download_error(wrapped)
+    assert "HTTP Error 500" in details and "Failure category: network" in details
+
+
 @pytest.mark.parametrize(
     "raw",
     [

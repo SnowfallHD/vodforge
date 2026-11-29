@@ -11,10 +11,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from yt_dlp import YoutubeDL
+from yt_dlp.downloader.dash import DashSegmentsFD
 from yt_dlp.downloader.hls import HlsFD
+from yt_dlp.utils import DownloadError
 
 from tests.test_recovery_isolation import interrupted
-from yt_downloader.download_service import run_tracked_ytdlp_operation
+from yt_downloader.download_service import (
+    apply_ytdlp_network_retry_policy,
+    run_tracked_ytdlp_operation,
+)
 from yt_downloader.safe_output import (
     cleanup_private_staging_directory,
     create_private_staging_directory,
@@ -33,6 +38,7 @@ def origin():
         "bytes": Counter(),
         "ranges": [],
         "requests": [],
+        "failures_left": Counter(),
         "range_status": 206,
         "ignore_range": False,
         "denied": False,
@@ -57,6 +63,10 @@ def origin():
             full = data = state["segments"][i]
             ranged = self.headers.get("Range") == "bytes=0-0"
             state["requests"].append((i, ranged))
+            if state["failures_left"][i] > 0:
+                state["failures_left"][i] -= 1
+                self.send_error(503)
+                return
             if ranged:
                 state["ranges"].append(i)
             if state["denied"]:
@@ -98,20 +108,42 @@ def origin():
         t.join()
 
 
-def transfer(stage, url, resume, *, pause=False, request_headers=None, parallel=1):
+def transfer(
+    stage,
+    url,
+    resume,
+    *,
+    pause=False,
+    request_headers=None,
+    parallel=1,
+    protocol="m3u8_native",
+    retry_limit=0,
+):
     class Pause(Exception):
         pass
 
-    p = {
-        "quiet": True,
-        "noprogress": True,
-        "concurrent_fragment_downloads": parallel,
-        "retries": 0,
-        "fragment_retries": 0,
-        "skip_unavailable_fragments": False,
+    p = apply_ytdlp_network_retry_policy(
+        {"quiet": True, "noprogress": True, "concurrent_fragment_downloads": parallel},
+        source_analysis=False,
+    )
+    p.update(
+        retries=retry_limit, fragment_retries=retry_limit, retry_sleep_functions={}
+    )
+    info = {
+        "id": "clip",
+        "url": url,
+        "protocol": protocol,
+        "ext": "ts",
+        "http_headers": request_headers or {},
     }
+    downloader = HlsFD
+    if protocol == "http_dash_segments":
+        downloader = DashSegmentsFD
+        info["fragments"] = [
+            {"url": f"{url.rsplit('/', 1)[0]}/{i}.ts"} for i in range(len(_SEGMENTS))
+        ]
     with YoutubeDL(p) as ydl:
-        dl = HlsFD(ydl, p)
+        dl = downloader(ydl, p)
 
         def observe(progress):
             # The next fragment is being read; two prior fragments are flushed.
@@ -119,21 +151,31 @@ def transfer(stage, url, resume, *, pause=False, request_headers=None, parallel=
                 raise Pause
 
         dl.add_progress_hook(observe)
-        step = lambda: dl.real_download(
-            str(stage / "clip.ts"),
-            {
-                "id": "clip",
-                "url": url,
-                "protocol": "m3u8_native",
-                "ext": "ts",
-                "http_headers": request_headers or {},
-            },
-        )
+        step = lambda: dl.real_download(str(stage / "clip.ts"), info)
         if pause:
             with pytest.raises(Pause):
                 run_tracked_ytdlp_operation(step, fragment_resume=resume)
         else:
             assert run_tracked_ytdlp_operation(step, fragment_resume=resume)
+
+
+@pytest.mark.parametrize("protocol", ["m3u8_native", "http_dash_segments"])
+@pytest.mark.parametrize("segment,failures", [(1, 2), (2, 2), (1, 1)])
+def test_segment_outage_cannot_publish_incomplete_media(
+    tmp_path, origin, protocol, segment, failures
+):
+    url, state = origin
+    state["failures_left"][segment] = failures
+    stage = create_private_staging_directory(tmp_path)
+    media = stage / "clip.ts"
+    if failures == 1:
+        transfer(stage, url, None, protocol=protocol, retry_limit=1)
+        assert media.read_bytes() == b"".join(_SEGMENTS)
+    else:
+        with pytest.raises(DownloadError):
+            transfer(stage, url, None, protocol=protocol, retry_limit=1)
+        assert not media.exists()
+    assert state["requests"].count((segment, False)) == 2
 
 
 @pytest.mark.parametrize(
@@ -211,8 +253,6 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
     second = create_private_staging_directory(tmp_path)
     resume = FragmentResume(second, "private-next-key", ((first, "private-first-key"),))
     if state["denied"] or condition in {"rate_limited", "temporarily_unavailable"}:
-        from yt_dlp.utils import DownloadError
-
         with pytest.raises(DownloadError):
             transfer(second, url, resume)
         assert not (second / "clip.ts").exists() and resume.reused_bytes == 0

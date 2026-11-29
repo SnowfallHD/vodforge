@@ -844,6 +844,8 @@ def apply_ytdlp_network_retry_policy(
         {
             "retries": DOWNLOAD_HTTP_RETRIES,
             "fragment_retries": DOWNLOAD_FRAGMENT_RETRIES,
+            # A skipped segment can leave a playable file with the full advertised duration.
+            "skip_unavailable_fragments": False,
             "extractor_retries": DOWNLOAD_EXTRACTOR_RETRIES,
             "retry_sleep_functions": {
                 "http": ytdlp_retry_sleep_seconds,
