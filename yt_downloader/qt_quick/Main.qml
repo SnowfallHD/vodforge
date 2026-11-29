@@ -505,8 +505,12 @@ Window {
         interval: 700
         running: true
         repeat: true
-        onTriggered: bridge.checkEditorial(window.active && !window.editingText &&
-            !window.closePending && window.menuNavigationAllowed && !window.Overlay.overlay.visible)
+        onTriggered: {
+            const ready = window.active && !window.closePending && window.menuNavigationAllowed &&
+                          !window.Overlay.overlay.visible
+            bridge.checkEditorial(ready && !window.editingText,
+                                  ready && urlInput.activeFocus && urlInput.text.length === 0)
+        }
     }
     AnchoredPopup {
         id: helpMenu
@@ -698,6 +702,7 @@ Window {
         objectName: "failureReportPopup"
         property string failedTitle: ""
         modal: false
+        focus: !urlInput.activeFocus
         surfaceOpacity: 1
         x: Math.max(0, window.width - width - 16)
         y: Math.max(0, window.height - height - 16)

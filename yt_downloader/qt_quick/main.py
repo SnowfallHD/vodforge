@@ -5533,9 +5533,15 @@ class Bridge(QObject):
         return True
 
     @Slot(bool)
-    def checkEditorial(self, ui_ready: bool) -> None:
+    @Slot(bool, bool)
+    def checkEditorial(
+        self, ui_ready: bool, empty_composer_ready: bool = False
+    ) -> None:
+        report = (
+            self._pending_failure_report if not self._failure_report_offered else None
+        )
         if (
-            not ui_ready
+            not (ui_ready or (empty_composer_ready and report is not None))
             or not self._analytics.settled
             or self._editorial_kind
             or self._social_invitation_open
@@ -5548,13 +5554,10 @@ class Bridge(QObject):
         ):
             self._social_idle_since = time.monotonic()
             return
-        if (
-            self._pending_failure_report is not None
-            and not self._failure_report_offered
-        ):
+        if report is not None:
             if not self.isPointerPressed() and not self.localRunning:
                 self._failure_report_offered = True
-                self.failureReportRequested.emit(self._pending_failure_report[1].title)
+                self.failureReportRequested.emit(report[1].title)
             return
         try:
             if self._engagement.welcome_pending:

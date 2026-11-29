@@ -6269,6 +6269,15 @@ def test_failed_download_offers_explicit_support_once(
         assert job.failure_diagnostic.format_list_state == "empty"
         assert job.support_video_id == "PrV8QwT9uNe"
         popup = window.findChild(QObject, "failureReportPopup")
+        if choice == "neither":
+            # Forge clears a submitted link while the composer can retain keyboard focus.
+            source_input = window.findChild(QObject, "forgeUrlInput")
+            source_input.forceActiveFocus()
+            source_input.setProperty("text", "an unfinished draft")
+            QTest.qWait(800)
+            assert not popup.property("visible")
+            bridge.sourceAccepted.emit()
+            assert source_input.hasActiveFocus() and source_input.property("text") == ""
         bridge.checkEditorial(False)
         assert not popup.property("visible") and not sent
         # Wait for the application's own idle timer, rather than invoking its offer.
@@ -6277,6 +6286,8 @@ def test_failed_download_offers_explicit_support_once(
             QTest.qWait(20)
         assert popup.property("visible") and not popup.property("modal") and not sent
         assert popup.property("failedTitle") == "Garden walk"
+        if choice == "neither":
+            assert source_input.hasActiveFocus()
         # Another terminal can arrive while the person is reading this invitation.
         finish("OtH3rId8Qw4", "error", "Different failure")
         if choice == "dismiss":
