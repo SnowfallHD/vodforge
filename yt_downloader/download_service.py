@@ -147,6 +147,12 @@ from .telemetry_features import (
     job_intent_dimensions,
 )
 from .thumbnail_network import ThumbnailUrlPolicy, download_bounded_url_bytes
+from .transfer_parallel import (
+    FRAGMENT_WORKERS,
+    bind_fragment_control,
+    bind_youtube_ranges,
+    public_recording,
+)
 from .transfer_refresh import (
     SplitTransferRefresh,
     TransferRefreshError,
@@ -3210,7 +3216,13 @@ def run_tracked_ytdlp_operation(
                     fragment_files.callback(close_fragment_destination, context)
                     result = original_prepare(downloader, context)
                     if fragment_resume is not None:
-                        fragment_resume.attach(downloader, context)
+                        fragment_resume.attach(downloader, context, fragment_files)
+                    if (
+                        control_check is not None
+                        and downloader.params.get("concurrent_fragment_downloads", 1)
+                        > 1
+                    ):
+                        bind_fragment_control(downloader, control_check)
                     return result
 
                 fragment_class._prepare_frag_download = prepare_fragment
@@ -3343,7 +3355,15 @@ def _download_preflight_result_step(
     fragment_resume: FragmentResume | None = None,
 ) -> tuple[Any, tuple[Any, ...]]:
     """Download one analyzed item using only its bound iteration inputs."""
-    with ytdlp_module.YoutubeDL(ydl_options) as ydl:
+    if not public_recording(preflight_info):
+        ydl_options = {**ydl_options, "concurrent_fragment_downloads": 1}
+    with ytdlp_module.YoutubeDL(ydl_options) as ydl, ExitStack() as lifetime:
+        if (
+            ydl_options.get("concurrent_fragment_downloads", 1) > 1
+            and preflight_info.get("extractor_key") == "Youtube"
+            and (ydl_options.get("paths") or {}).get("home")
+        ):
+            bind_youtube_ranges(ydl, lifetime, control_check)
         downloaded_info = process_download_from_preflight(
             ydl,
             preflight_info,
@@ -7508,7 +7528,7 @@ class DownloadWorkerCore:
             "logger": QueueLogger(self.events, warnings=job.extractor_warnings),
             "embed_infojson": False,
             "postprocessor_args": postprocessor_args,
-            "concurrent_fragment_downloads": 1,
+            "concurrent_fragment_downloads": 1 if job.use_cookies else FRAGMENT_WORKERS,
             "ignore_no_formats_error": True,
         }
         if job.output_type == OutputType.ORIGINAL:

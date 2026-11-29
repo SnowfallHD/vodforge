@@ -6075,6 +6075,13 @@ def test_ytdlp_format_probes_use_the_per_run_staging_directory(
         format_selector="251" if output_type == OutputType.MP3 else "137+251",
     )
 
+    assert opts["concurrent_fragment_downloads"] == 4
+    assert (
+        app._build_ydl_options(replace(job, use_cookies=True), staging_dir)[
+            "concurrent_fragment_downloads"
+        ]
+        == 1
+    )
     assert opts["paths"] == {"home": str(staging_dir), "temp": str(staging_dir)}
     assert Path(opts["paths"]["temp"]).is_absolute()
     ytdlp_module = load_yt_dlp()

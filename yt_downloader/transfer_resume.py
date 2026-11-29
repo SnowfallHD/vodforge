@@ -7,6 +7,8 @@ import hmac
 import io
 import os
 import re
+import threading
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -88,8 +90,8 @@ class FragmentResume:
         self.stage = stage
         self._token = token
         self.saved: dict[str, tuple[Path, str, int, int, str]] = {}
-        self.recorded = False
-        self.partial_leaf: str | None = None
+        self._partial_leaves: set[str] = set()
+        self._lock = threading.Lock()
         self.reused_bytes = 0
         remaining = _MAX_INDEX
         for parent, old_token in reversed(predecessors):
@@ -120,14 +122,19 @@ class FragmentResume:
             except _STORAGE_ERRORS:
                 continue
 
+    @property
+    def recorded(self) -> bool:
+        return bool(self._partial_leaves)
+
     def has_partial(self) -> bool:
-        if not self.recorded or self.partial_leaf is None:
-            return False
-        try:
-            with open_staging_file(self.stage, self.partial_leaf) as handle:
-                return os.fstat(handle.fileno()).st_size > 0
-        except _STORAGE_ERRORS:
-            return False
+        for leaf in self._partial_leaves:
+            try:
+                with open_staging_file(self.stage, leaf) as handle:
+                    if os.fstat(handle.fileno()).st_size > 0:
+                        return True
+            except _STORAGE_ERRORS:
+                continue
+        return False
 
     def _local_segment(self, key: str, leaf: str) -> tuple[str, bytes] | None:
         record = self.saved.get(key)
@@ -146,7 +153,7 @@ class FragmentResume:
             return tag, data
         return None
 
-    def _record(self, key, validator, offset: int, raw: bytes) -> None:
+    def _record(self, leaf, key, validator, offset: int, raw: bytes) -> None:
         tag, size = validator
         if len(raw) != size:
             return
@@ -158,7 +165,7 @@ class FragmentResume:
                     handle.write(row)
                 else:
                     return
-            self.recorded = True
+            self._partial_leaves.add(leaf)
         except _STORAGE_ERRORS:
             pass  # A full disk or unavailable index never prevents a fresh transfer.
 
@@ -184,7 +191,8 @@ class FragmentResume:
                         == (tag, len(data))
                         and response.read(1) == data[:1]
                     ):
-                        self.reused_bytes += len(data) - 1
+                        with self._lock:
+                            self.reused_bytes += len(data) - 1
                         return Response(
                             io.BytesIO(data),
                             request.url,
@@ -202,21 +210,16 @@ class FragmentResume:
         response = network(request)
         return response, _validator(response, request.url)
 
-    def attach(self, downloader, context) -> None:
+    def attach(self, downloader, context, lifetime: ExitStack) -> None:
         """Bind only the pinned native HLS reader and its current HTTP fragment."""
         from yt_dlp.downloader.hls import HlsFD
         from yt_dlp.networking import Request
 
-        if (
-            not isinstance(downloader, HlsFD)
-            or context.get("live")
-            or downloader.params.get("concurrent_fragment_downloads", 1) != 1
-        ):
+        if not isinstance(downloader, HlsFD) or context.get("live"):
             return
         partial = Path(context["tmpfilename"])
         if partial.parent != self.stage or partial.suffix != ".part":
             return
-        self.partial_leaf = partial.name
         ydl = downloader.ydl
         private_headers = {"range", "authorization", "cookie", "proxy-authorization"}
         if private_headers.intersection(
@@ -225,10 +228,19 @@ class FragmentResume:
             return
         fetch_fragment = downloader._download_fragment
         read_fragment = downloader._read_fragment
-        receipt = None
+        receipts = {}
+        current = threading.local()
+        network = ydl.urlopen
+
+        # Every worker uses the same YoutubeDL session. Install its dispatcher
+        # once; only the worker fetching this exact public segment can reuse it.
+        def dispatch(request):
+            return getattr(current, "open_segment", network)(request)
+
+        lifetime.callback(setattr, ydl, "urlopen", network)
+        ydl.urlopen = dispatch
 
         def download(ctx, url, *args, **kwargs):
-            nonlocal receipt
             receipt = None
             parts = urlsplit(url)
             if parts.username is not None or not (
@@ -240,7 +252,6 @@ class FragmentResume:
             ):
                 return fetch_fragment(ctx, url, *args, **kwargs)
             key = _resource_key(partial.name, url)
-            network = ydl.urlopen
 
             def open_segment(request):
                 nonlocal receipt
@@ -269,18 +280,26 @@ class FragmentResume:
                     receipt = key, validator
                 return response
 
-            ydl.urlopen = open_segment
+            current.open_segment = open_segment
             try:
-                return fetch_fragment(ctx, url, *args, **kwargs)
+                ok = fetch_fragment(ctx, url, *args, **kwargs)
+                if ok and receipt is not None:
+                    with self._lock:
+                        receipts[ctx["fragment_filename_sanitized"]] = receipt
+                return ok
             finally:
-                ydl.urlopen = network
+                del current.open_segment
 
         def read(ctx):
             raw = read_fragment(ctx)
+            # yt-dlp consumes fragment files in playlist order even when they
+            # finish out of order. Only this consumer knows the output offset.
+            with self._lock:
+                receipt = receipts.pop(ctx.get("fragment_filename_sanitized"), None)
             if receipt is not None and raw:
                 # Before yt-dlp decrypts, packs or appends it. On a later attempt
                 # the bytes at this offset must match the original wire digest.
-                self._record(*receipt, ctx["dest_stream"].tell(), raw)
+                self._record(partial.name, *receipt, ctx["dest_stream"].tell(), raw)
             return raw
 
         downloader._download_fragment = download

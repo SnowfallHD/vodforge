@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+import time
 from collections import Counter
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +45,7 @@ def origin():
         "denied": False,
         "query": "private-query",
     }
+    second_served = threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -52,14 +54,18 @@ def origin():
         def do_GET(self):
             if self.path == "/list.m3u8":
                 lines = ["#EXTM3U", "#EXT-X-TARGETDURATION:1"]
-                for i in range(3):
+                for i in range(len(state["segments"])):
                     lines.extend(["#EXTINF:1,", f"{i}.ts?signature={state['query']}"])
                 data = ("\n".join([*lines, "#EXT-X-ENDLIST"]) + "\n").encode()
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(data)
                 return
-            i = int(self.path[1])
+            i = int(self.path[1:].split(".", 1)[0])
+            if cancel := state.get("cancel_on_media"):
+                cancel.set()
+            if i == 0 and state.get("reverse_first_pair"):
+                state["overlap"] = second_served.wait(3)
             full = data = state["segments"][i]
             ranged = self.headers.get("Range") == "bytes=0-0"
             state["requests"].append((i, ranged))
@@ -94,6 +100,8 @@ def origin():
             self.end_headers()
             self.wfile.write(data)
             state["bytes"][i] += len(data)
+            if i == 1:
+                second_served.set()
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     t = threading.Thread(
@@ -118,6 +126,7 @@ def transfer(
     parallel=1,
     protocol="m3u8_native",
     retry_limit=0,
+    control_check=None,
 ):
     class Pause(Exception):
         pass
@@ -156,24 +165,29 @@ def transfer(
             with pytest.raises(Pause):
                 run_tracked_ytdlp_operation(step, fragment_resume=resume)
         else:
-            assert run_tracked_ytdlp_operation(step, fragment_resume=resume)
+            assert run_tracked_ytdlp_operation(
+                step, fragment_resume=resume, control_check=control_check
+            )
 
 
 @pytest.mark.parametrize("protocol", ["m3u8_native", "http_dash_segments"])
+@pytest.mark.parametrize("parallel", [1, 4])
 @pytest.mark.parametrize("segment,failures", [(1, 2), (2, 2), (1, 1)])
 def test_segment_outage_cannot_publish_incomplete_media(
-    tmp_path, origin, protocol, segment, failures
+    tmp_path, origin, protocol, segment, failures, parallel
 ):
     url, state = origin
     state["failures_left"][segment] = failures
     stage = create_private_staging_directory(tmp_path)
     media = stage / "clip.ts"
     if failures == 1:
-        transfer(stage, url, None, protocol=protocol, retry_limit=1)
+        transfer(stage, url, None, protocol=protocol, retry_limit=1, parallel=parallel)
         assert media.read_bytes() == b"".join(_SEGMENTS)
     else:
         with pytest.raises(DownloadError):
-            transfer(stage, url, None, protocol=protocol, retry_limit=1)
+            transfer(
+                stage, url, None, protocol=protocol, retry_limit=1, parallel=parallel
+            )
         assert not media.exists()
     assert state["requests"].count((segment, False)) == 2
 
@@ -294,12 +308,15 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
         {"Set-Cookie": "session=private"},
     ],
 )
-def test_unqualified_responses_create_no_resume_record(tmp_path, origin, headers):
+@pytest.mark.parametrize("parallel", [1, 4])
+def test_unqualified_responses_create_no_resume_record(
+    tmp_path, origin, headers, parallel
+):
     url, state = origin
     state["headers"] = headers
     stage = create_private_staging_directory(tmp_path)
     resume = FragmentResume(stage, "private-key", ())
-    transfer(stage, url, resume)
+    transfer(stage, url, resume, parallel=parallel)
     assert not resume.recorded and not (stage / ".vf-hls-v1").exists()
     assert (stage / "clip.ts").read_bytes() == b"".join(_SEGMENTS)
 
@@ -341,13 +358,94 @@ def test_live_child_preserves_protected_state_even_after_close(tmp_path):
     assert store.fragment_resume_ownership(successor, new)[1] == () and stage.exists()
 
 
-def test_parallel_native_hls_does_not_record_out_of_order_offsets(tmp_path, origin):
-    url, _ = origin
+def test_out_of_order_fetches_resume_only_the_committed_prefix(
+    tmp_path, origin, monkeypatch
+):
+    url, state = origin
+    state["reverse_first_pair"] = True
     stage = create_private_staging_directory(tmp_path)
     resume = FragmentResume(stage, "private-key", ())
-    transfer(stage, url, resume, parallel=4)
-    assert (stage / "clip.ts").read_bytes() == b"".join(_SEGMENTS)
-    assert not resume.has_partial() and not (stage / ".vf-hls-v1").exists()
+    append = HlsFD._append_fragment
+
+    class Interrupted(Exception):
+        pass
+
+    def stop_after_two(reader, ctx, content):
+        append(reader, ctx, content)
+        if ctx["dest_stream"].tell() == sum(map(len, _SEGMENTS[:2])):
+            raise Interrupted
+
+    with monkeypatch.context() as patch:
+        patch.setattr(HlsFD, "_append_fragment", stop_after_two)
+        with pytest.raises(Interrupted):
+            transfer(stage, url, resume, parallel=4)
+    assert state["overlap"] and (stage / _PART).read_bytes() == b"".join(_SEGMENTS[:2])
+    assert resume.has_partial()
+    state["bytes"].clear()
+    successor = create_private_staging_directory(tmp_path)
+    fresh = FragmentResume(successor, "next-key", ((stage, "private-key"),))
+    transfer(successor, url, fresh, parallel=4)
+    assert (successor / "clip.ts").read_bytes() == b"".join(_SEGMENTS)
+    assert state["bytes"] == {0: 1, 1: 1, 2: len(_SEGMENTS[2])}
+    assert fresh.reused_bytes == sum(map(len, _SEGMENTS[:2])) - 2
+
+
+def test_cancel_stops_queued_hls_requests_before_they_reach_the_origin(
+    tmp_path, origin
+):
+    url, state = origin
+    cancelled = state["cancel_on_media"] = threading.Event()
+    state["segments"] *= 8
+
+    class Cancelled(Exception):
+        pass
+
+    def check():
+        if cancelled.is_set():
+            raise Cancelled
+
+    stage = create_private_staging_directory(tmp_path)
+    with pytest.raises(Cancelled):
+        transfer(stage, url, None, parallel=4, control_check=check)
+    assert 1 <= len(state["requests"]) <= 4
+    assert not (stage / "clip.ts").exists()
+
+
+def test_rate_limit_serializes_subsequent_fragment_fetches():
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from yt_dlp.networking import Response
+    from yt_dlp.networking.exceptions import HTTPError
+
+    from yt_downloader.transfer_parallel import bind_fragment_control
+
+    lock = threading.Lock()
+    active = peak = 0
+
+    def fetch(index):
+        nonlocal active, peak
+        if index == 0:
+            raise HTTPError(
+                Response(BytesIO(), "https://example.org/0", {}, status=429)
+            )
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.015)
+        with lock:
+            active -= 1
+        return index
+
+    dl = SimpleNamespace(_download_fragment=fetch)
+    bind_fragment_control(dl, lambda: None)
+    with pytest.raises(HTTPError) as limited:
+        dl._download_fragment(0)
+    limited.value.close()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert list(pool.map(dl._download_fragment, range(1, 9))) == list(range(1, 9))
+    assert peak == 1
 
 
 def test_replaced_staging_directory_cannot_supply_or_receive_receipts(tmp_path):
