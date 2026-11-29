@@ -14,11 +14,14 @@ from yt_downloader.download_service import (
     fetch_metadata_preview,
     format_ytdlp_user_error,
     iter_video_infos,
+    playlist_choice_rows,
     single_video_url_requires_video_id_error,
 )
 from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
+from yt_downloader.history import sanitize_durable_text
 from yt_downloader.library_diagnostics import begin_library_action
 from yt_downloader.models import CookieSource, OutputType
+from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
 
 # The link in the box can't be previewed (empty, incomplete, or a playlist link
 # while playlists are ignored). The user is told why; this is not a fault.
@@ -151,3 +154,104 @@ class QtMetadataPreview:
             self._observation.emit("cancelled", "confirmation")
             self._observation = None
         self._work.close()
+
+
+class QtPlaylistPicker:
+    """Read a flat listing on demand. Only a confirmed subset becomes a job."""
+
+    def __init__(self, coordinator: ProviderNetworkCoordinator) -> None:
+        self.coordinator = coordinator
+        self.work: ArchiveWorkOwner | None = None
+        self.source = ""
+        self.title = ""
+        self.rows: list[dict[str, Any]] = []
+        self.message = ""
+
+    def reset(self) -> None:
+        if self.work is not None:
+            self.work.cancel()
+        self.source = self.title = self.message = ""
+        self.rows = []
+
+    def begin(
+        self, url: str, cookies: tuple[bool, Path | None, str | None], deno: str | None
+    ) -> None:
+        playlist_id = picker_playlist_id(url)
+        if not playlist_id:
+            raise ValueError("Paste a YouTube playlist link first.")
+        if self.work is None:
+            self.work = ArchiveWorkOwner()
+        self.reset()
+        canonical = f"https://www.youtube.com/playlist?list={playlist_id}"
+
+        def fetch(cancelled: Any) -> dict[str, Any]:
+            try:
+                info = (
+                    fetch_metadata_preview(
+                        canonical,
+                        OutputType.MP4,
+                        ignore_playlists=False,
+                        cookie_inputs=cookies,
+                        ffmpeg=None,
+                        deno=deno,
+                        logger=QueueLogger(None),
+                        coordinator=self.coordinator,
+                        should_abort=cancelled.is_set,
+                        flat_playlist=True,
+                    )
+                    or {}
+                )
+                rows = playlist_choice_rows(info, canonical)
+                return {
+                    "rows": rows,
+                    "title": sanitize_durable_text(info.get("title") or playlist_id)[
+                        :500
+                    ],
+                }
+            except (ValueError, RuntimeError, OSError) as exc:
+                return {"error": format_ytdlp_user_error(exc)}
+
+        if self.work.submit("playlist_choices", fetch) is None:
+            raise ValueError("The previous lookup is finishing. Try again in a moment.")
+        self.source = url.strip()
+        self.message = "Reading playlist…"
+
+    def poll(self) -> bool:
+        result = self.work.poll() if self.work is not None else None
+        if result is None:
+            return False
+        value = result.value if isinstance(result.value, dict) else {}
+        self.rows = value.get("rows", [])
+        self.title = value.get("title", "")
+        self.message = (
+            ""
+            if self.rows
+            else value.get("error")
+            or "Could not read the playlist. Check access and try again."
+        )
+        return True
+
+    def selection(self, source: str, positions: list[Any]) -> PlaylistSelection:
+        if (
+            not self.source
+            or self.source != source.strip()
+            or not positions
+            or any(type(i) is not int for i in positions)
+        ):
+            raise ValueError("Choose videos from the current playlist.")
+        wanted = set(positions)
+        items = [(r["position"], r["id"]) for r in self.rows if r["position"] in wanted]
+        if len(items) != len(positions):
+            raise ValueError("The playlist selection changed. Choose the videos again.")
+        return PlaylistSelection.from_record(
+            {
+                "playlist_id": picker_playlist_id(source),
+                "title": self.title,
+                "items": items,
+            },
+            source,
+        )
+
+    def close(self) -> None:
+        if self.work is not None:
+            self.work.close()

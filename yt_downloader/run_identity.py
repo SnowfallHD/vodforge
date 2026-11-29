@@ -133,6 +133,12 @@ def matching_attempt(
             candidate
             for candidate in candidates
             if job_attempt_signature(candidate) == signature
+            and (
+                candidate.playlist_selection.items
+                if candidate.playlist_selection
+                else None
+            )
+            == (job.playlist_selection.items if job.playlist_selection else None)
         ),
         None,
     )

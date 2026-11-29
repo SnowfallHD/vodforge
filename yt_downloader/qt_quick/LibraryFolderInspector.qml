@@ -14,6 +14,7 @@ Column {
     onRecoveryActionsChanged: {
         if (retrySettingsToggle.selectionKey !== (recoveryActions.selectionKey || "")) {
             retrySettingsToggle.expanded = false
+            if (issueSubtitleMenu.visible) issueSubtitleMenu.close()
             retrySettingsToggle.selectionKey = recoveryActions.selectionKey || ""
         }
     }
@@ -427,6 +428,33 @@ Column {
                     {label: "Original audio", value: "Original audio"}
                 ]
                 onChosen: value => inspector.appBridge.setIssueRetrySetting("output_type", value)
+            }
+
+            StoneButton {
+                id: retrySubtitleButton
+                objectName: "libraryIssueSubtitleButton"
+                visible: inspector.issueSettings.output_type === "MP4"
+                width: parent.width; height: 39
+                label: "Translated subtitles: " + issueSubtitleMenu.selectedLabel
+                onActivated: issueSubtitleMenu.toggleFrom(this)
+            }
+            SubtitleLanguageMenu {
+                id: issueSubtitleMenu
+                objectName: "libraryIssueSubtitleMenu"
+                parent: Overlay.overlay
+                anchorItem: retrySubtitleButton
+                choices: inspector.appBridge.subtitleLanguageChoices
+                selectedCode: inspector.issueSettings.translated_subtitle_language || ""
+                choicePrefix: "libraryIssueSubtitleChoice_"
+                onChosen: function(code) { inspector.appBridge.setIssueRetrySetting("translated_subtitle_language", code) }
+            }
+            Text {
+                visible: retrySubtitleButton.visible
+                width: parent.width
+                text: "MP4s also include available original-language captions."
+                color: theme.muted
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
             Text { text: "Output mode"; visible: !inspector.item.missing || inspector.item.canRedownload; color: theme.muted; font.pixelSize: 12; font.bold: true }
             InlineSelector {

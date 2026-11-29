@@ -45,6 +45,7 @@ ColumnLayout {
             Text {
                 objectName: "activityLineCaption"
                 text: modelData.replace(/^\[(info|download|debug|success|warning|error)\]\s*/i, "")
+                textFormat: Text.PlainText
                 color: error ? theme.danger : warning ? theme.warning : theme.muted
                 font.pixelSize: 14
                 font.family: activity.technical ? monoFontFamily : buttonFontFamily

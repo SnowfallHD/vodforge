@@ -1,0 +1,456 @@
+"""An explicit playlist selection survives admission, cold recovery and provider reorder."""
+
+import json
+import time
+from dataclasses import replace
+from queue import Queue
+from threading import Event
+
+import pytest
+from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtTest import QTest
+
+from tests.test_qt_scene_port import polish_scene, qt_app, visual_item
+from tests.test_run_identity import make_job
+from yt_downloader import download_service as service
+from yt_downloader.playlist_selection import PlaylistSelection
+from yt_downloader.qt_quick import main as qt_main
+from yt_downloader.qt_quick import metadata_preview
+from yt_downloader.run_identity import matching_attempt
+from yt_downloader.run_state import (
+    RunStateError,
+    deserialize_download_job,
+    serialize_download_job,
+)
+
+URL = "https://www.youtube.com/playlist?list=PLfixture"
+# Stable YouTube item ids are eleven characters.
+IDS = ("firstvid001", "othervid002", "lastvid0003")
+
+
+def entry(idx):
+    return {
+        "id": IDS[idx],
+        "url": IDS[idx],
+        "ie_key": "Youtube",
+        "title": f"Field recording {idx + 1}",
+        "duration": 60 + idx,
+    }
+
+
+def test_only_checked_rows_reach_worker_after_reorder_and_restart(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    (tmp_path / "Downloads").mkdir()
+    app = qt_app()
+    calls = []
+
+    def fetch(url, _kind, **kwargs):
+        calls.append(url)
+        assert kwargs["flat_playlist"] and not kwargs["ignore_playlists"]
+        return {
+            "id": "PLfixture",
+            "title": "Field recordings",
+            "entries": [entry(i) for i in range(3)],
+        }
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    bridge = qt_main.Bridge(None)
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    window.resize(1120, 780)
+    window.show()
+    QTest.qWait(100)
+    recorded = []
+
+    def admit(job):
+        recorded.append(job)
+        return job
+
+    monkeypatch.setattr(bridge._runtime, "start_job", admit)
+    try:
+        window.findChild(QObject, "forgeUrlInput").setProperty("text", URL)
+        app.processEvents()
+        button = window.findChild(QObject, "forgeChoosePlaylist")
+        assert button.property("visible")
+        button.activated.emit()
+        picker = window.findChild(QObject, "playlistPicker")
+        assert picker.property("visible")
+        for _ in range(100):
+            bridge._pump()
+            app.processEvents()
+            if bridge.playlistChoices["rows"]:
+                break
+            time.sleep(0.01)
+        assert [r["position"] for r in bridge.playlistChoices["rows"]] == [1, 2, 3]
+        assert not bridge.submitPlaylistChoices(URL, "MP4", [])
+        assert not bridge.submitPlaylistChoices(URL, "MP4", [1, 4])
+        assert not bridge.submitPlaylistChoices(URL, "MP4", [1, 1])
+        assert not bridge.submitPlaylistChoices("https://example.org", "MP4", [1])
+        QTest.qWait(200)
+        polish_scene(window.contentItem())
+        root = window.contentItem()
+        rows = [visual_item(root, f"playlistChoice{pos}") for pos in (1, 2, 3)]
+        assert all(row is not None and row.isVisible() for row in rows)
+
+        def click(item):
+            point = item.mapToItem(root, QPointF(item.width() / 2, item.height() / 2))
+            QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+            app.processEvents()
+
+        for row in (rows[0], rows[1], rows[2], rows[1]):
+            click(row)
+        assert [row.property("checked") for row in rows] == [True, False, True]
+        click(window.findChild(QObject, "submitPlaylistChoices"))
+        app.processEvents()
+        [job] = recorded
+        restored = deserialize_download_job(
+            json.loads(json.dumps(serialize_download_job(job)))
+        )
+        assert restored.playlist_selection.items == ((1, IDS[0]), (3, IDS[2]))
+        assert matching_attempt(restored, [job]) is job
+        assert matching_attempt(replace(job, playlist_selection=None), [job]) is None
+        other = replace(
+            job,
+            playlist_selection=replace(job.playlist_selection, items=((2, IDS[1]),)),
+        )
+        assert matching_attempt(other, [job]) is None
+
+        # After a reorder the worker must never ask the playlist for these positions again.
+        def reject_refetch(*args, **kwargs):
+            raise AssertionError("refetched playlist")
+
+        monkeypatch.setattr(service, "_extract_playlist_source_step", reject_refetch)
+        worker = service.DownloadWorkerCore()
+        worker.events = Queue()
+        monkeypatch.setattr(service, "write_diagnostic", lambda *_a: None)
+        result = worker._expand_download_source(
+            restored,
+            None,
+            service.ProviderNetworkCoordinator(),
+            control_check=lambda: None,
+            blocking_step_cancelled=lambda: False,
+        )
+        assert [(e["id"], e["playlist_index"]) for e in result.entries] == [
+            (IDS[0], 1),
+            (IDS[2], 3),
+        ]
+        assert result.playlist_info["playlist_title"] == "Field recordings"
+        assert calls == [URL]
+        assert not bridge._runtime.history
+    finally:
+        bridge.close()
+        window.close()
+        engine.deleteLater()
+        app.processEvents()
+
+
+def test_late_provider_result_cannot_submit_after_source_change(monkeypatch):
+    entered, release = Event(), Event()
+
+    def fetch(*args, **kw):
+        entered.set()
+        release.wait(2)
+        return {"id": "PLfixture", "entries": [entry(0)]}
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    picker = metadata_preview.QtPlaylistPicker(service.ProviderNetworkCoordinator())
+    try:
+        picker.begin(URL, (False, None, None), None)
+        assert entered.wait(1)
+        picker.reset()
+        release.set()
+        with pytest.raises(ValueError):
+            picker.selection(URL, [1])
+        assert not picker.poll()
+    finally:
+        release.set()
+        picker.close()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"playlist_id": "PLother"},
+        {"items": []},
+        {"items": [[1, "invalid"]]},
+        {"items": [[2, IDS[0]], [1, IDS[1]]]},
+        {"items": [[True, IDS[0]]]},
+    ],
+)
+def test_damaged_saved_selection_stops_without_expanding_to_whole_playlist(
+    tmp_path, change
+):
+    base = replace(make_job(tmp_path), url=URL, urls=[URL], single_video_only=False)
+    payload = serialize_download_job(base)
+    assert deserialize_download_job(payload).playlist_selection is None
+    payload["playlist_selection"] = {
+        "playlist_id": "PLfixture",
+        "title": "Field recordings",
+        "items": [[1, IDS[0]]],
+        **change,
+    }
+    with pytest.raises(RunStateError):
+        deserialize_download_job(payload)
+
+
+def test_picker_requires_matching_playlist_and_verified_item_ids():
+    result = service.playlist_choice_rows(
+        {
+            "id": "PLfixture",
+            "entries": [
+                dict(entry(0), url="https://example.com/other"),
+                entry(1),
+                dict(entry(2), playlist_index=7),
+            ],
+        },
+        URL,
+    )
+    assert [(r["id"], r["position"], r["duration"]) for r in result] == [
+        (IDS[1], 2, 61),
+        (IDS[2], 7, 62),
+    ]
+    with pytest.raises(ValueError):
+        service.playlist_choice_rows({"id": "PLother", "entries": [entry(0)]}, URL)
+    with pytest.raises(ValueError):
+        PlaylistSelection.from_record(
+            {"playlist_id": "PLfixture", "title": "", "items": [[1, IDS[0]]]},
+            "https://example.com/?list=PLfixture",
+        )
+
+
+def test_selected_items_transfer_decode_and_reopen_in_the_library(
+    tmp_path, monkeypatch
+):
+    """Only the provider's watch-page metadata is simulated; file transfer and export are real."""
+    import shutil
+    import subprocess
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from yt_downloader.qt_quick.runtime import DownloadRuntime
+
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("Requires the FFmpeg and ffprobe executables")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    monkeypatch.setattr(service, "write_diagnostic", lambda *_a: None)
+    samples = tmp_path / "sources"
+    samples.mkdir()
+    output = tmp_path / "exports"
+    output.mkdir()
+    for index in (0, 2):
+        subprocess.run(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={440 + index * 100}:duration={1 + index}",
+                "-c:a",
+                "aac",
+                str(samples / f"{IDS[index]}.m4a"),
+            ],
+            check=True,
+            timeout=20,
+        )
+    requests = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            super().do_GET()
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), partial(Handler, directory=str(samples))
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    analyzed = []
+
+    def analyze(_ydl, _opts, _cookies, source, _label, **_kwargs):
+        video_id = service.youtube_url_video_id(source)
+        assert video_id in {IDS[0], IDS[2]}
+        analyzed.append(video_id)
+        fmt = {
+            "format_id": "140",
+            "ext": "m4a",
+            "acodec": "mp4a.40.2",
+            "vcodec": "none",
+            "abr": 128,
+            "url": f"http://127.0.0.1:{server.server_port}/{video_id}.m4a",
+        }
+        return {
+            "id": video_id,
+            "title": video_id,
+            "extractor": "youtube",
+            "extractor_key": "Youtube",
+            "webpage_url": source,
+            "formats": [fmt],
+            "duration": 1 + IDS.index(video_id),
+            "playlist_id": "changed-list",
+            "playlist_index": 99,
+            "playlist_title": "Changed title",
+        }, ()
+
+    monkeypatch.setattr(service, "_analyze_source_formats_step", analyze)
+    selection = PlaylistSelection(
+        "PLfixture", "Field recordings", ((1, IDS[0]), (3, IDS[2]))
+    )
+    runtime = DownloadRuntime()
+    try:
+        runtime.start(URL, output, "MP3", "Everyday", playlist_selection=selection)
+        runtime.worker.join(40)
+        assert not runtime.worker.is_alive()
+        events = runtime.poll()
+        assert any(k == "done" for k, _ in events), [
+            p for k, p in events if k in {"error", "partial"}
+        ]
+    finally:
+        runtime.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(2)
+    assert analyzed == [IDS[0], IDS[2]]
+    assert requests == [f"/{IDS[0]}.m4a", f"/{IDS[2]}.m4a"]
+    reopened = DownloadRuntime()
+    try:
+        rows = sorted(reopened.history, key=lambda row: row["playlist_index"])
+        assert [(r["id"], r["playlist_index"], r["playlist_title"]) for r in rows] == [
+            (IDS[0], 1, "Field recordings"),
+            (IDS[2], 3, "Field recordings"),
+        ]
+        files = sorted(output.rglob("*.mp3"))
+        assert len(files) == 2
+        durations = []
+        for path in files:
+            probe = subprocess.check_output(
+                [
+                    ffprobe,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "default=nw=1:nk=1",
+                    str(path),
+                ],
+                text=True,
+                timeout=10,
+            )
+            durations.append(round(float(probe)))
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-xerror",
+                    "-i",
+                    str(path),
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                check=True,
+                timeout=10,
+            )
+        assert sorted(durations) == [1, 3]
+
+        from yt_downloader.history import RETRY_JOB_METADATA_KEY, history_output_path
+        from yt_downloader.library_media_recovery import LibraryMediaRecoveryOwner
+
+        assert all("playlist_selection" not in r[RETRY_JOB_METADATA_KEY] for r in rows)
+        target = history_output_path(rows[1])
+        assert target in files
+        target.unlink()
+        plan = LibraryMediaRecoveryOwner(
+            artifact_directory=service.video_output_dir
+        ).plan(rows[1])
+        assert plan.can_redownload
+        assert plan.job.single_video_only and plan.job.playlist_selection is None
+        assert service.youtube_url_video_id(plan.job.url) == IDS[2]
+    finally:
+        reopened.close()
+
+
+def test_provider_returning_another_id_cannot_assign_it_to_a_selected_slot():
+    with pytest.raises(ValueError, match="different video"):
+        service.apply_playlist_context(
+            {"id": IDS[1]},
+            {"id": IDS[0], "playlist_index": 1},
+            {"playlist_id": "PLfixture", "playlist_title": "Field recordings"},
+            URL,
+            1,
+            selected=True,
+        )
+
+
+@pytest.mark.parametrize("status", ["Failed", "Paused"])
+def test_queued_retry_keeps_exact_selection_after_cold_start(
+    tmp_path, monkeypatch, status
+):
+    from yt_downloader.qt_quick.runtime import DownloadRuntime
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    selection = PlaylistSelection(
+        "PLfixture", "Field recordings", ((1, IDS[0]), (3, IDS[2]))
+    )
+    old = DownloadRuntime()
+    original = old.prepare_job(
+        f"https://music.youtube.com/watch?v={IDS[2]}&list=PLfixture&si=private-share",
+        tmp_path,
+        "MP4",
+        "Everyday",
+        playlist_selection=selection,
+    )
+    assert original.url == URL and original.urls == [URL]
+    old.recovery.terminal_attempt(original, status, "Interrupted")
+    old.close()
+    runtime = DownloadRuntime()
+    try:
+        active = replace(
+            make_job(tmp_path),
+            url="https://example.org/other",
+            urls=["https://example.org/other"],
+            run_id="other",
+        )
+        runtime.recovery.begin(active, [])
+        runtime.active_job = active
+        # Even if a saved run's last preview described an individual item, retry the selection.
+        [saved] = runtime.recovered
+        saved.preview_info = {
+            "id": IDS[2],
+            "webpage_url": f"https://www.youtube.com/watch?v={IDS[2]}",
+        }
+        assert runtime.terminal_retry_source(saved.run_id) == (status, URL)
+        retry = runtime.retry_terminal(
+            saved.run_id,
+            current_job=replace(
+                original, single_video_only=True, playlist_selection=None
+            ),
+        )
+        assert retry.playlist_selection == selection and not retry.single_video_only
+        [queued] = runtime.recovery.store.load_queued_jobs()
+        assert queued.playlist_selection == selection
+        assert queued.urls == [URL]
+    finally:
+        runtime.close()

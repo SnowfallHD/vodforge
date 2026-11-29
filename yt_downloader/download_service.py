@@ -116,6 +116,7 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
+from .playlist_selection import MAX_PICKER_ITEMS, picker_playlist_id
 from .private_files import open_private_text_file, replace_file, write_private_bytes
 from .process_lifecycle import ACTIVE_CHILD_PROCESS_REGISTRY
 from .product_telemetry import (
@@ -146,11 +147,18 @@ from .telemetry_features import (
     job_intent_dimensions,
 )
 from .thumbnail_network import ThumbnailUrlPolicy, download_bounded_url_bytes
+from .transfer_parallel import (
+    FRAGMENT_WORKERS,
+    bind_fragment_control,
+    bind_youtube_ranges,
+    public_recording,
+)
 from .transfer_refresh import (
     SplitTransferRefresh,
     TransferRefreshError,
     TransferRestartRefresh,
 )
+from .transfer_resume import FragmentResume
 from .updates import (
     update_ssl_context,
 )
@@ -842,6 +850,8 @@ def apply_ytdlp_network_retry_policy(
         {
             "retries": DOWNLOAD_HTTP_RETRIES,
             "fragment_retries": DOWNLOAD_FRAGMENT_RETRIES,
+            # A skipped segment can leave a playable file with the full advertised duration.
+            "skip_unavailable_fragments": False,
             "extractor_retries": DOWNLOAD_EXTRACTOR_RETRIES,
             "retry_sleep_functions": {
                 "http": ytdlp_retry_sleep_seconds,
@@ -996,6 +1006,7 @@ def fetch_metadata_preview(
     logger: Any,
     coordinator: ProviderNetworkCoordinator,
     should_abort: Callable[[], bool],
+    flat_playlist: bool = False,
 ) -> dict[str, Any] | None:
     """Fetch one metadata-only preview through the shared provider gate.
 
@@ -1009,11 +1020,13 @@ def fetch_metadata_preview(
         "quiet": True,
         "skip_download": True,
         "noplaylist": ignore_playlists,
-        "extract_flat": False,
+        "extract_flat": "in_playlist" if flat_playlist else False,
         "logger": logger,
         "socket_timeout": 15,
     }
     apply_ytdlp_network_retry_policy(opts, source_analysis=True)
+    if flat_playlist:
+        opts["playlistend"] = MAX_PICKER_ITEMS + 1
     use_cookies, cookie_file, cookie_browser = cookie_inputs
     apply_ytdlp_cookie_options(
         opts,
@@ -1049,7 +1062,7 @@ def fetch_metadata_preview(
         return None
     if not isinstance(info, dict):
         raise TypeError("Metadata preview returned no usable item.")
-    return mark_metadata_output_type(info, output_type)
+    return info if flat_playlist else mark_metadata_output_type(info, output_type)
 
 
 def _float_or_none(value: Any) -> float | None:
@@ -1779,6 +1792,8 @@ def apply_playlist_context(
     playlist_info: dict[str, Any],
     source_url: str,
     index: int,
+    *,
+    selected: bool = False,
 ) -> dict[str, Any]:
     """Attach only playlist identity proven by extraction or the source URL.
 
@@ -1788,6 +1803,16 @@ def apply_playlist_context(
     authority and intentionally remains under ``videos - no playlist``.
     """
     result = dict(info)
+    if selected:
+        # These are the positions the user saw, even if the provider reorders later.
+        if result.get("id") != entry.get("id"):
+            raise ValueError(
+                "The provider returned a different video from the one you selected."
+            )
+        result["playlist_id"] = playlist_info["playlist_id"]
+        result["playlist_title"] = playlist_info["playlist_title"]
+        result["playlist_index"] = entry["playlist_index"]
+        return result
     extracted_playlist = playlist_info.get("entries") is not None
     playlist_title = playlist_info.get("playlist_title")
     playlist_id = playlist_info.get("playlist_id")
@@ -2387,6 +2412,7 @@ def process_download_from_preflight(
     *,
     session_cookies: tuple[Any, ...] = (),
     control_check: Any | None = None,
+    fragment_resume: FragmentResume | None = None,
 ) -> Any:
     """Download a freshly extracted result without asking the provider to extract it again."""
     seed_ytdlp_session_cookies(ydl, session_cookies)
@@ -2402,6 +2428,7 @@ def process_download_from_preflight(
     return run_tracked_ytdlp_operation(
         lambda: ydl.process_ie_result(reusable, download=True),
         control_check=control_check,
+        fragment_resume=fragment_resume,
     )
 
 
@@ -3150,7 +3177,10 @@ def tracked_ytdlp_popen_class(
 
 
 def run_tracked_ytdlp_operation(
-    step: Callable[[], Any], *, control_check: Any | None = None
+    step: Callable[[], Any],
+    *,
+    control_check: Any | None = None,
+    fragment_resume: FragmentResume | None = None,
 ) -> Any:
     """Own child processes and fragment files for one serialized yt-dlp operation."""
     with _YTDLP_SUBPROCESS_TRACKING_LOCK:
@@ -3184,7 +3214,16 @@ def run_tracked_ytdlp_operation(
                     # operation unwinds, before Windows staging cleanup runs.
                     # Register first so a partially failed preparation is covered.
                     fragment_files.callback(close_fragment_destination, context)
-                    return original_prepare(downloader, context)
+                    result = original_prepare(downloader, context)
+                    if fragment_resume is not None:
+                        fragment_resume.attach(downloader, context, fragment_files)
+                    if (
+                        control_check is not None
+                        and downloader.params.get("concurrent_fragment_downloads", 1)
+                        > 1
+                    ):
+                        bind_fragment_control(downloader, control_check)
+                    return result
 
                 fragment_class._prepare_frag_download = prepare_fragment
                 if control_check is not None:
@@ -3313,14 +3352,24 @@ def _download_preflight_result_step(
     session_cookies: tuple[Any, ...],
     *,
     control_check: Callable[[], None],
+    fragment_resume: FragmentResume | None = None,
 ) -> tuple[Any, tuple[Any, ...]]:
     """Download one analyzed item using only its bound iteration inputs."""
-    with ytdlp_module.YoutubeDL(ydl_options) as ydl:
+    if not public_recording(preflight_info):
+        ydl_options = {**ydl_options, "concurrent_fragment_downloads": 1}
+    with ytdlp_module.YoutubeDL(ydl_options) as ydl, ExitStack() as lifetime:
+        if (
+            ydl_options.get("concurrent_fragment_downloads", 1) > 1
+            and preflight_info.get("extractor_key") == "Youtube"
+            and (ydl_options.get("paths") or {}).get("home")
+        ):
+            bind_youtube_ranges(ydl, lifetime, control_check)
         downloaded_info = process_download_from_preflight(
             ydl,
             preflight_info,
             session_cookies=session_cookies,
             control_check=control_check,
+            fragment_resume=fragment_resume if not session_cookies else None,
         )
         return downloaded_info, snapshot_ytdlp_session_cookies(ydl)
 
@@ -3336,8 +3385,14 @@ def _download_with_audio_url_refresh(
     control_check: Callable[[], None],
     emit_log: Callable[[str], None],
     restart: TransferRestartRefresh | None = None,
+    fragment_resume: FragmentResume | None = None,
     prepare_refreshed: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[Any, tuple[Any, ...]]:
+    transfer = (
+        partial(_download_preflight_result_step, fragment_resume=fragment_resume)
+        if fragment_resume is not None
+        else _download_preflight_result_step
+    )
     transfer_options = dict(options)
     if guard is not None:
         transfer_options["progress_hooks"] = [
@@ -3345,7 +3400,7 @@ def _download_with_audio_url_refresh(
             *(options.get("progress_hooks") or []),
         ]
     try:
-        return _download_preflight_result_step(
+        return transfer(
             ytdlp_module,
             transfer_options,
             info,
@@ -3372,7 +3427,7 @@ def _download_with_audio_url_refresh(
             transfer_options["format"] = restart.selector
             emit_log("Fresh link received; retrying the transfer once.")
             try:
-                return _download_preflight_result_step(
+                return transfer(
                     ytdlp_module,
                     transfer_options,
                     fresh,
@@ -3397,7 +3452,7 @@ def _download_with_audio_url_refresh(
             "Fresh audio URL available for the same selected formats; resuming the staged transfer once without redownloading completed video."
         )
         try:
-            return _download_preflight_result_step(
+            return transfer(
                 ytdlp_module,
                 transfer_options,
                 fresh,
@@ -4239,6 +4294,7 @@ class _DownloadedStagingItem:
     metadata: dict[str, Any]
     session_cookies: tuple[Any, ...]
     ffmpeg: str
+    caption_ffprobe: str | None = None
 
 
 @dataclass(frozen=True)
@@ -4467,6 +4523,45 @@ def _verified_youtube_playlist_item_id(entry: dict[str, Any]) -> str:
     if reported_id and reported_id != video_id:
         return ""
     return video_id if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) else ""
+
+
+def playlist_choice_rows(info: dict[str, Any], url: str) -> list[dict[str, Any]]:
+    entries = info.get("entries")
+    playlist_id = picker_playlist_id(url)
+    if (
+        not playlist_id
+        or info.get("id") != playlist_id
+        or not isinstance(entries, list)
+    ):
+        raise ValueError("The provider did not return the requested playlist.")
+    if len(entries) > MAX_PICKER_ITEMS:
+        raise ValueError(
+            f"This playlist exceeds the picker limit of {MAX_PICKER_ITEMS:,} entries."
+        )
+    rows: list[dict[str, Any]] = []
+    for position, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict) or not (
+            video_id := _verified_youtube_playlist_item_id(entry)
+        ):
+            continue
+        index = entry.get("playlist_index") or position
+        if (
+            type(index) is not int
+            or index < 1
+            or (rows and index <= rows[-1]["position"])
+        ):
+            raise ValueError("The provider returned conflicting playlist positions.")
+        rows.append(
+            {
+                "position": index,
+                "id": video_id,
+                "title": str(entry.get("title") or video_id)[:500],
+                "duration": _float_or_none(entry.get("duration")) or 0,
+            }
+        )
+    if not rows:
+        raise ValueError("This playlist has no identifiable videos to choose.")
+    return rows
 
 
 def _early_playlist_item_failure_context(
@@ -5005,6 +5100,9 @@ class DownloadWorkerCore:
     cancel_requested: bool
     download_history: list[dict[str, Any]]
     run_recovery: RunRecoveryOwner
+    _fragment_resume: FragmentResume | None = None
+    paused_fragment_stage: Path | None = None
+    pausing_for_shutdown = False
     product_telemetry: Any
     _active_progress_context: tuple[int, int, float, float] | None
     video_output_dirs_by_id: dict[str, Path]
@@ -5850,6 +5948,7 @@ class DownloadWorkerCore:
             terminal_message=message,
             item_terminal_emitted=True,
             exact_item_retry=exact_item_retry,
+            playlist_selection=None,
         )
         terminal_info = annotate_job_metadata(terminal_job, terminal_info)
         terminal_job.preview_info = terminal_info
@@ -5938,6 +6037,30 @@ class DownloadWorkerCore:
         blocking_step_cancelled: Callable[[], bool],
     ) -> _ExpandedDownloadSource:
         """Resolve one submitted source into ordered item inputs and playlist identity."""
+        if job.playlist_selection is not None:
+            control_check()
+            picked = job.playlist_selection
+            if (
+                picker_playlist_id(job.url) != picked.playlist_id
+                or job.batch_mode
+                or job.single_video_only
+            ):
+                raise ValueError("The saved selection belongs to a different playlist.")
+            return _ExpandedDownloadSource(
+                playlist_info={
+                    "playlist_id": picked.playlist_id,
+                    "playlist_title": picked.title,
+                },
+                entries=[
+                    {
+                        "id": video_id,
+                        "ie_key": "Youtube",
+                        "webpage_url": f"https://www.youtube.com/watch?v={video_id}",
+                        "playlist_index": position,
+                    }
+                    for position, video_id in picked.items
+                ],
+            )
         saved = job.preview_info or {}
         if (
             (job.recovery_reason == "missing_media" or job.exact_item_retry)
@@ -6133,6 +6256,7 @@ class DownloadWorkerCore:
                 playlist_info,
                 job.url,
                 item.index,
+                selected=job.playlist_selection is not None,
             ),
             job.output_type,
         )
@@ -6202,6 +6326,11 @@ class DownloadWorkerCore:
                     job,
                     f"{item.label}: original-language captions unavailable or language unverified; no translated track selected.",
                 )
+        caption_ffprobe = None
+        if "subtitleslangs" in options:
+            caption_ffprobe = self._find_ffprobe() or _ffprobe_for_ffmpeg(ffmpeg)
+            if not caption_ffprobe:
+                raise RuntimeError("FFprobe is required to verify downloaded captions.")
         options["noplaylist"] = True
         # Preflight already loaded the selected cookie source. Reuse its
         # in-memory session jar instead of reopening a browser profile or file.
@@ -6271,6 +6400,17 @@ class DownloadWorkerCore:
                 label=f"{item.label} transfer metadata refresh",
             )
 
+        owner = self.__dict__.get("run_recovery")
+        if (
+            isinstance(owner, RunRecoveryOwner)
+            and not job.use_cookies
+            and not transfer_info.get("is_live")
+            and not analyzed_item.session_cookies
+        ):
+            ownership = owner.store.fragment_resume_ownership(job, staging_dir)
+            if ownership is not None:
+                self._fragment_resume = FragmentResume(staging_dir, *ownership)
+
         download_step = partial(
             _download_with_audio_url_refresh,
             ytdlp_module,
@@ -6279,12 +6419,18 @@ class DownloadWorkerCore:
             tuple(analyzed_item.session_cookies),
             guard,
             refresh=refresh_transfer_metadata,
+            fragment_resume=self._fragment_resume,
             control_check=control_check,
             emit_log=partial(self._emit_job_log, job),
             restart=restart,
             prepare_refreshed=prepare_refreshed,
         )
         info, session_cookies = provider_network.run_primary(download_step)
+        if self._fragment_resume is not None and self._fragment_resume.reused_bytes:
+            self._emit_job_log(
+                job,
+                f"{item.label}: reused {self._fragment_resume.reused_bytes:,} verified download bytes.",
+            )
         write_diagnostic(
             f"{item.label} download and yt-dlp post-processing "
             f"elapsed_seconds={time.monotonic() - download_started:.3f}"
@@ -6303,6 +6449,7 @@ class DownloadWorkerCore:
                 playlist_info,
                 job.url,
                 item.index,
+                selected=job.playlist_selection is not None,
             ),
             job.output_type,
         )
@@ -6320,6 +6467,7 @@ class DownloadWorkerCore:
             metadata=info,
             session_cookies=session_cookies,
             ffmpeg=ffmpeg,
+            caption_ffprobe=caption_ffprobe,
         )
 
     def _prepare_staged_download_item(
@@ -6352,7 +6500,7 @@ class DownloadWorkerCore:
             )
 
         if downloaded_item.metadata.get("vodforge_original_caption_expected"):
-            ffprobe = _ffprobe_for_ffmpeg(downloaded_item.ffmpeg)
+            ffprobe = downloaded_item.caption_ffprobe
             if not ffprobe:
                 raise RuntimeError("FFprobe is required to verify downloaded captions.")
             for _staged_info, staged_video in staged_media:
@@ -6586,6 +6734,7 @@ class DownloadWorkerCore:
         validated_media_pending_commit = False
         preserve_completed_media = False
         try:
+            self._fragment_resume = None
             staging_dir = create_staging_dir(job.output_dir)
             recovery_owner = self.__dict__.get("run_recovery")
             if recovery_owner is not None:
@@ -6735,7 +6884,17 @@ class DownloadWorkerCore:
         finally:
             self._active_progress_context = None
             try:
-                if staging_dir is not None and not preserve_completed_media:
+                resume = self.__dict__.get("_fragment_resume")
+                if (
+                    staging_dir is not None
+                    and failure is not None
+                    and self.__dict__.get("pausing_for_shutdown")
+                    and resume is not None
+                    and resume.stage == staging_dir
+                    and resume.has_partial()
+                ):
+                    self.paused_fragment_stage = staging_dir
+                elif staging_dir is not None and not preserve_completed_media:
                     try:
                         cleanup_private_staging_directory(staging_dir)
                     except OSError:
@@ -7130,6 +7289,9 @@ class DownloadWorkerCore:
         write_diagnostic(f"download worker error: {type(error).__name__}: {error}")
         if re_raise:
             raise _DownloadItemExecutionError(error, result) from error
+        self.events.put(
+            ("job_technical", {"job": job, "line": technical_download_error(error)})
+        )
         self.events.put(("error", user_error))
         return result.outcome
 
@@ -7366,7 +7528,7 @@ class DownloadWorkerCore:
             "logger": QueueLogger(self.events, warnings=job.extractor_warnings),
             "embed_infojson": False,
             "postprocessor_args": postprocessor_args,
-            "concurrent_fragment_downloads": 1,
+            "concurrent_fragment_downloads": 1 if job.use_cookies else FRAGMENT_WORKERS,
             "ignore_no_formats_error": True,
         }
         if job.output_type == OutputType.ORIGINAL:

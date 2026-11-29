@@ -450,6 +450,11 @@ Window {
             if (window.mediaPlayer) mediaPlayer.setPosition(position * 1000)
         }
     }
+    PlaylistPicker {
+        id: playlistPicker
+        sourceLink: urlInput.text
+        outputFormat: window.outputFormat
+    }
     EditorialPopup {
         id: editorialPopup
         parent: window.contentItem
@@ -2002,6 +2007,14 @@ Window {
                     Layout.preferredHeight: 44
                     onActivated: bridge.batchLoaded ? bridge.clearBatchList() : urlListDialog.open()
                 }
+                StoneButton {
+                    id: choosePlaylistButton
+                    objectName: "forgeChoosePlaylist"
+                    label: "Choose videos"
+                    visible: !!bridge && !bridge.batchLoaded && !bridge.composerResume && bridge.canChoosePlaylist(urlInput.text)
+                    Layout.preferredHeight: 44
+                    onActivated: if (bridge.openPlaylistChoices(urlInput.text)) playlistPicker.open()
+                }
                 RowLayout {
                     id: forgeComposerAuxRow
                     spacing: 6
@@ -2023,7 +2036,7 @@ Window {
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Text { text: "Have local audio?"; visible: window.width >= 880; color: theme.muted; font.pixelSize: 15 }
+                Text { text: "Have local audio?"; visible: window.width >= 880 && !choosePlaylistButton.visible; color: theme.muted; font.pixelSize: 15 }
                 StoneButton {
                     objectName: "forgeCreateVideoButton"
                     label: "Create video"
@@ -4660,36 +4673,17 @@ Window {
             }
         }
     }
-    AnchoredPopup {
+    SubtitleLanguageMenu {
         id: translatedSubtitleMenu
         objectName: "translatedSubtitleMenu"
         parent: window.contentItem
         scrollViewport: optionsMenu.visible
             ? (optionsMenu.sideBySideExtras ? composerExtrasScroll : composerOptionsScroll)
             : settingsBody
-        width: fieldWidth(270); height: Math.min(320, window.height - 48, rowsHeight(bridge.subtitleLanguageChoices.length))
-        ScrollView {
-            anchors.fill: parent
-            clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            Column {
-                width: parent.width
-                spacing: menuMetrics.gap
-                Repeater {
-                    model: bridge.subtitleLanguageChoices
-                    StoneButton {
-                        required property var modelData
-                        objectName: "translatedSubtitleChoice_" + modelData.code
-                        width: parent.width; height: menuMetrics.row
-                        size: "compact"
-                        label: modelData.label
-                        selected: bridge.translatedSubtitleLanguage === modelData.code
-                        onActivated: { bridge.setTranslatedSubtitleLanguage(modelData.code); translatedSubtitleMenu.close() }
-                    }
-                }
-            }
-        }
+        choices: bridge.subtitleLanguageChoices
+        selectedCode: bridge.translatedSubtitleLanguage
+        choicePrefix: "translatedSubtitleChoice_"
+        onChosen: function(code) { bridge.setTranslatedSubtitleLanguage(code) }
     }
 
 }

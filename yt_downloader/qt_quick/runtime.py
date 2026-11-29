@@ -54,6 +54,7 @@ from yt_downloader.models import (
     Mp3ExportSettings,
     OutputType,
 )
+from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
 from yt_downloader.product_telemetry import product_output_kind
 from yt_downloader.run_identity import matching_attempt
 from yt_downloader.run_state import (
@@ -315,6 +316,7 @@ class DownloadRuntime:
         urls: list[str] | None = None,
         batch_mode: bool = False,
         batch_list_path: str = "",
+        playlist_selection: PlaylistSelection | None = None,
         cookie_source: CookieSource = CookieSource.PUBLIC,
         cookie_file: Path | None = None,
         cookie_browser: str | None = None,
@@ -342,6 +344,7 @@ class DownloadRuntime:
             urls=urls,
             batch_mode=batch_mode,
             batch_list_path=batch_list_path,
+            playlist_selection=playlist_selection,
             cookie_source=cookie_source,
             cookie_file=cookie_file,
             cookie_browser=cookie_browser,
@@ -399,6 +402,7 @@ class DownloadRuntime:
         urls: list[str] | None = None,
         batch_mode: bool = False,
         batch_list_path: str = "",
+        playlist_selection: PlaylistSelection | None = None,
         cookie_source: CookieSource = CookieSource.PUBLIC,
         cookie_file: Path | None = None,
         cookie_browser: str | None = None,
@@ -411,11 +415,22 @@ class DownloadRuntime:
         selected_urls = [item.strip() for item in (urls or [url]) if item.strip()]
         if not selected_urls:
             raise ValueError("Enter a complete video URL or load a URL list.")
+        if playlist_selection is not None:
+            if (
+                batch_mode
+                or selected_urls != [url.strip()]
+                or picker_playlist_id(url) != playlist_selection.playlist_id
+            ):
+                raise ValueError("The playlist changed. Choose the videos again.")
+            # A watch or Music share link selected a playlist, and can contain private
+            # sharing parameters. Keep its public playlist identity in the durable run.
+            url = f"https://www.youtube.com/playlist?list={playlist_selection.playlist_id}"
+            selected_urls = [url]
         for item in selected_urls:
             parsed = urlparse(item)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 raise ValueError("Every URL must be a complete video URL.")
-            if preferences.single_video_only:
+            if preferences.single_video_only and playlist_selection is None:
                 source_error = single_video_url_requires_video_id_error(item)
                 if source_error:
                     raise ValueError(source_error)
@@ -455,7 +470,9 @@ class DownloadRuntime:
             mp3_settings=mp3_settings or Mp3ExportSettings()
             if selected_type == OutputType.MP3
             else Mp3ExportSettings(),
-            single_video_only=preferences.single_video_only,
+            single_video_only=preferences.single_video_only
+            and playlist_selection is None,
+            playlist_selection=playlist_selection,
             batch_mode=batch_mode,
             batch_list_path=batch_list_path,
             use_cookies=use_cookies,
@@ -504,7 +521,7 @@ class DownloadRuntime:
         preview = previous.preview_info or {}
         url = (
             previous.url
-            if previous.exact_item_retry
+            if previous.exact_item_retry or previous.playlist_selection
             else retry_url_for_item(preview, previous.url)
         )
         parsed = urlparse(url)
@@ -588,10 +605,15 @@ class DownloadRuntime:
             url=url,
             urls=list(previous.urls) if status in {"Paused", "Partial"} else [url],
             single_video_only=(
-                previous.exact_item_retry or settings_job.single_video_only
+                previous.exact_item_retry
+                or (
+                    settings_job.single_video_only
+                    and previous.playlist_selection is None
+                )
             ),
             batch_mode=False if previous.exact_item_retry else settings_job.batch_mode,
             exact_item_retry=previous.exact_item_retry,
+            playlist_selection=previous.playlist_selection,
             completed_batch_items=previous.completed_batch_items
             if status == "Paused"
             else 0,
@@ -815,11 +837,17 @@ class DownloadRuntime:
         if len(matches) != 1:
             return False
         remaining = [job for job in self.queued if job.run_id != run_id]
-        self.recovery.queue_changed(remaining)
-        self.recovery.store.release_superseded()
+        parked = self.recovery.queue_changed(remaining)
         self.queued = remaining
         self._observe_run("run_dequeued", matches[0])
-        self._activity_upsert(matches[0], "Removed", "Removed from the queue")
+        saved = None
+        if parked:
+            self.recovered = self.recovery.store.load_terminal_jobs()
+            saved = next((job for job in self.recovered if job.run_id == run_id), None)
+        if saved:
+            self._activity_upsert(saved, "Paused", saved.terminal_message)
+        else:
+            self._activity_upsert(matches[0], "Removed", "Removed from the queue")
         return True
 
     def poll(self) -> list[tuple[str, Any]]:
@@ -958,7 +986,7 @@ class DownloadRuntime:
             elif kind == "item_terminal":
                 if not self._record_item_terminal(payload):
                     continue
-            elif kind == "job_log" and isinstance(payload, dict):
+            elif kind in {"job_log", "job_technical"} and isinstance(payload, dict):
                 job = payload.get("job")
                 active = self.active_job
                 if (
@@ -968,7 +996,9 @@ class DownloadRuntime:
                 ):
                     line = str(payload.get("line") or "").rstrip()
                     active.activity_lines.append(line)
-                    result.append(("log", line))
+                    result.append(
+                        ("run_technical" if kind == "job_technical" else "log", line)
+                    )
                 continue
             elif kind in {"done", "partial", "stopped", "error"}:
                 if self._history_error and kind in {"done", "partial"}:
@@ -1043,7 +1073,10 @@ class DownloadRuntime:
                 canonical if canonical in annotations else job.annotation_source_owner
             )
         record_info["vodforge_run_activity"] = sanitize_run_activity(job.activity_lines)
-        record_info[RETRY_JOB_METADATA_KEY] = serialize_download_job(job)
+        # A Library row recovers one file. The run journal alone owns a whole selection.
+        record_info[RETRY_JOB_METADATA_KEY] = serialize_download_job(
+            replace(job, playlist_selection=None) if job.playlist_selection else job
+        )
         from yt_downloader.output_config_snapshot import (
             OUTPUT_CONFIG_DISPLAY_KEY,
             output_config_display,
@@ -1109,7 +1142,18 @@ class DownloadRuntime:
         )
         self._activity_upsert(job, status, message)
         if status in {"Failed", "Stopped", "Paused", "Partial"}:
-            self.recovery.terminal(status, message, activity_lines=job.activity_lines)
+            paused_stage = getattr(self._worker_app, "paused_fragment_stage", None)
+            if status == "Paused" and paused_stage is not None:
+                self.recovery.terminal(
+                    status,
+                    message,
+                    activity_lines=job.activity_lines,
+                    paused_stage=paused_stage,
+                )
+            else:
+                self.recovery.terminal(
+                    status, message, activity_lines=job.activity_lines
+                )
             self.recovered = self.recovery.store.load_terminal_jobs()
         if status not in {"Failed", "Stopped", "Paused", "Partial"}:
             self.recovery.finished(job.run_id, application_closing=self._closing)
@@ -1128,6 +1172,8 @@ class DownloadRuntime:
     def begin_shutdown(self) -> None:
         """Retire admission before asynchronously stopping the active worker."""
         self._closing = True
+        if self._worker_app is not None:
+            self._worker_app.pausing_for_shutdown = True
         if self.recovery_job is not None:
             self.cancel_recovery(self.recovery_job.run_id)
         self.cancel()

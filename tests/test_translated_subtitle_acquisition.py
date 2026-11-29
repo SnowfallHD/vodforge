@@ -331,7 +331,12 @@ def test_runasimi_code_and_rate_limit_guidance_preserve_explicit_choice():
         )
     )
     assert "subtitles" in message and "No output was committed" in message
-    assert "Off in Options" in message and "Wait before retrying" in message
+    assert "Change settings" in message and "translated subtitles Off" in message
+    assert "Wait before retrying" in message
+    unavailable = download_error_message(
+        "Selected translated subtitles are unavailable"
+    )
+    assert "Change settings" in unavailable and "Off for this run" in unavailable
 
 
 @pytest.mark.parametrize("target", [None, "ru", "en", "qu"])

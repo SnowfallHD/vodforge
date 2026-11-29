@@ -3,6 +3,26 @@ import pytest
 from yt_downloader.download_error_presentation import download_error_message
 
 
+def test_exhausted_server_error_preserves_the_cause_and_retry_guidance():
+    from urllib.error import HTTPError
+
+    from yt_dlp.utils import DownloadError
+
+    from yt_downloader.download_error_presentation import technical_download_error
+    from yt_downloader.failure_diagnostics import capture_failure
+
+    status = HTTPError(
+        "https://example.invalid/media", 500, "Internal Server Error", {}, None
+    )
+    assert capture_failure(status, inspect_text=False).reason == "network"
+    wrapped = DownloadError(
+        "HTTP Error 500: Internal Server Error. Giving up after 15 retries"
+    )
+    assert "wait and try later" in download_error_message(wrapped)
+    details = technical_download_error(wrapped)
+    assert "HTTP Error 500" in details and "Failure category: network" in details
+
+
 @pytest.mark.parametrize(
     "raw",
     [
@@ -100,7 +120,12 @@ def test_technical_cause_is_bounded_and_redacts_sensitive_lines():
             "same settings",
         ),
         ("unrecognized problem", "unknown", "Check Library"),
-        ("ffprobe is required", "dependency_missing", "reinstall VODForge"),
+        ("ffprobe is required", "dependency_missing", "FFprobe is unavailable"),
+        (
+            "FFmpeg is required to create the MP4 output",
+            "dependency_missing",
+            "FFmpeg is unavailable",
+        ),
         ("unsupported codec", "unsupported_format", "Choose another format"),
         ("invalid url", "invalid_input", "Check the source"),
         ("output conflict", "output_conflict", "Choose another output folder"),

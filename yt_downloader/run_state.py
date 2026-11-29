@@ -29,6 +29,7 @@ from .models import (
     Mp3ExportSettings,
     OutputType,
 )
+from .playlist_selection import PlaylistSelection
 from .private_files import write_private_bytes
 from .process_lifecycle import (
     ProcessOwnershipError,
@@ -218,6 +219,11 @@ def serialize_download_job(job: DownloadJob) -> dict[str, Any]:
     return {
         "url": safe_url or "",
         "urls": safe_urls,
+        **(
+            {"playlist_selection": asdict(job.playlist_selection)}
+            if job.playlist_selection
+            else {}
+        ),
         "retry_source_state": retry_source_state(job.url),
         "retry_source_states": [
             retry_source_state(value) for value in (job.urls or [job.url])
@@ -348,6 +354,11 @@ def deserialize_download_job(
                     else None
                 ),
             ),
+            playlist_selection=PlaylistSelection.from_record(
+                payload["playlist_selection"], str(payload.get("url") or "")
+            )
+            if "playlist_selection" in payload
+            else None,
             single_video_only=_required_bool(payload, "single_video_only"),
             use_nvenc=_required_bool(payload, "use_nvenc"),
             embed_thumbnail=_required_bool(payload, "embed_thumbnail"),
@@ -385,6 +396,13 @@ def deserialize_download_job(
         job.completed_batch_items
     ) is not int or not 0 <= job.completed_batch_items <= len(job.urls):
         raise RunStateError("The batch checkpoint is outside the saved URL list.")
+    if job.playlist_selection is not None and (
+        job.single_video_only
+        or job.batch_mode
+        or job.exact_item_retry
+        or job.urls != [job.url]
+    ):
+        raise RunStateError("The selected playlist has ambiguous sources.")
     if not job.run_id:
         raise RunStateError("The interrupted run record has no run identity.")
     return job
@@ -399,7 +417,9 @@ def _terminal_activity(activity_lines: list[str] | None, message: str) -> list[s
         if line.startswith(("Failure category:", "Failure details:"))
     ]
     evidence = terminal_activity_evidence(lines)
-    return sanitize_run_activity(evidence + details[-1:] + [message])
+    if details:
+        evidence.append(details[-1].removesuffix("\nNext step: " + message))
+    return sanitize_run_activity(evidence + [message])
 
 
 def _serialize_executable_job(job: DownloadJob) -> dict[str, Any]:
@@ -597,6 +617,7 @@ class ActiveRunStore:
                         "ownership": {
                             "owner_pid": payload.get("owner_pid"),
                             "owner_birth": payload.get("owner_birth"),
+                            "execution_token": payload.get("execution_token"),
                             "children": payload.get("children", []),
                             "staging_dirs": paths,
                         },
@@ -782,8 +803,8 @@ class ActiveRunStore:
         *,
         superseded_run_id: str | None = None,
         successor_run_id: str | None = None,
-    ) -> None:
-        """Durably replace the ordered queue without disturbing active ownership."""
+    ) -> bool:
+        """Replace the queue and report whether a removed retry returned to Paused."""
 
         with self._lock:
             payload = self._read_unlocked()
@@ -792,6 +813,26 @@ class ActiveRunStore:
                 failures = self._supersede(
                     failures, superseded_run_id, successor_run_id
                 )
+            queued_ids = {job.run_id for job in jobs}
+            parked = False
+            for previous in self._queued_records(payload):
+                run_id = previous["run_id"]
+                if (
+                    run_id in queued_ids
+                    or self._removal_resources(failures, run_id)[0] == "none"
+                ):
+                    continue
+                # Starting a queued job uses begin(). Here it was only unscheduled.
+                # Keep its existing settings and partial-file lineage in the same write.
+                message = "Removed from the queue. Resume to continue the unfinished download."
+                failures.append(
+                    {
+                        "job": previous,
+                        "terminal_status": "Paused",
+                        "terminal_message": message,
+                    }
+                )
+                parked = True
             if payload is None:
                 payload = {
                     "schema_version": RUN_STATE_SCHEMA_VERSION,
@@ -808,8 +849,9 @@ class ActiveRunStore:
                 payload.pop("recovered_failures", None)
             if not jobs and payload.get("state") == "idle" and not failures:
                 self._unlink_unlocked()
-                return
+                return False
             self._write_unlocked(payload)
+            return parked
 
     def load_queued_jobs(
         self, *, retire_missing_sources: bool = False
@@ -914,7 +956,9 @@ class ActiveRunStore:
             if not successor or successor in live:
                 kept.append(record)
                 continue
-            if not self._cleanup_held_staging(record):
+            if not self._settled_ownership(record) or not self._cleanup_held_staging(
+                record
+            ):
                 kept.append(record)
                 continue
             changed = True
@@ -941,45 +985,88 @@ class ActiveRunStore:
         return True
 
     @staticmethod
-    def _settled_partial(record: Mapping[str, Any]) -> bool:
-        """A paused attempt whose recovery finished and whose processes are gone."""
+    def _settled_ownership(record: Mapping[str, Any]) -> bool:
+        """Whether recovery has finished and the recorded processes are gone."""
         ownership = record.get("ownership") or {}
         return bool(
             record.get("recovery_state") == "ready"
             and not record.get("recovery_inflight")
-            and not record.get("superseded_by")
             and not ownership.get("children")
         )
 
-    def removal_state(self, run_id: str) -> str:
-        """What removing this run's record would involve.
-
-        "none": nothing is held for it; removing touches no files.
-        "partial": a settled paused attempt; removing deletes its kept partial files.
-        "protected": recovery has not settled (pending, failed, cancelled, or a
-        process may still own it), so the record cannot be removed yet.
-        """
+    def fragment_resume_ownership(
+        self, job: DownloadJob, stage: Path
+    ) -> tuple[str, tuple[tuple[Path, str], ...]] | None:
+        """Authenticate receipts with the private journal's existing execution token."""
         with self._lock:
-            held = [
-                record
-                for record in self._failure_records(self._read_unlocked())
-                if record["job"].get("run_id") == run_id and record.get("ownership")
-            ]
-        if not held:
-            return "none"
-        if len(held) != 1 or not self._settled_partial(held[0]):
-            return "protected"
-        return "partial" if held[0]["ownership"].get("staging_dirs") else "none"
+            payload = self._read_unlocked()
+            root = job.output_dir.resolve() / ".vfstage"
+            if (
+                not payload
+                or payload.get("state") != "active"
+                or payload["job"].get("run_id") != job.run_id
+                or str(stage) not in payload.get("staging_dirs", [])
+                or stage.parent != root
+                or not isinstance(token := payload.get("execution_token"), str)
+                or not token
+            ):
+                return None
+            predecessors: list[tuple[Path, str]] = []
+            for row in self._failure_records(payload) if job.retry_of_run_id else ():
+                owned = row.get("ownership") or {}
+                old_token = owned.get("execution_token")
+                if (
+                    row.get("superseded_by") == job.run_id
+                    and row.get("terminal_status") == "Paused"
+                    and row.get("recovery_state") == "ready"
+                    and not row.get("recovery_inflight")
+                    and not owned.get("children")
+                    and row["job"].get("output_dir") == payload["job"].get("output_dir")
+                    and isinstance(old_token, str)
+                    and old_token
+                ):
+                    predecessors.extend(
+                        (Path(v), old_token)
+                        for v in owned.get("staging_dirs", [])
+                        if Path(v).parent == root
+                    )
+            return token, tuple(predecessors)
+
+    @classmethod
+    def _removal_resources(
+        cls, records: list[dict[str, Any]], run_id: str
+    ) -> tuple[str, list[dict[str, Any]]]:
+        held = [
+            record
+            for record in records
+            if record.get("ownership")
+            and (
+                record["job"].get("run_id") == run_id
+                or record.get("superseded_by") == run_id
+            )
+        ]
+        if any(
+            not cls._settled_ownership(record)
+            or record.get("superseded_by") not in (None, run_id)
+            for record in held
+        ):
+            return "protected", held
+        return (
+            "partial"
+            if any(r["ownership"].get("staging_dirs") for r in held)
+            else "none"
+        ), held
+
+    def removal_state(self, run_id: str) -> str:
+        """Account for every held file that removing this run would release."""
+        with self._lock:
+            return self._removal_resources(
+                self._failure_records(self._read_unlocked()), run_id
+            )[0]
 
     def holds_settled_partial(self, run_id: str) -> bool:
         """Whether removing this paused run also deletes its kept partial files."""
-        return any(
-            record["job"].get("run_id") == run_id
-            and record.get("ownership")
-            and record["ownership"].get("staging_dirs")
-            and self._settled_partial(record)
-            for record in self._failure_records(self.load())
-        )
+        return self.removal_state(run_id) == "partial"
 
     def release_superseded(self) -> bool:
         with self._lock:
@@ -1185,6 +1272,7 @@ class ActiveRunStore:
         *,
         activity_lines: list[str] | None = None,
         children_settled: bool = False,
+        paused_stage: Path | None = None,
     ) -> DownloadJob:
         if status not in PERSISTED_TERMINAL_STATUSES:
             raise RunStateError(f"Unsupported durable terminal status: {status}")
@@ -1212,7 +1300,15 @@ class ActiveRunStore:
             ownership = self._remaining_ownership(
                 {**payload, "children": []} if children_settled else payload
             )
-            if ownership is not None:
+            if (
+                status == "Paused"
+                and paused_stage is not None
+                and ownership is not None
+                and not ownership["children"]
+                and ownership["staging_dirs"] == [str(paused_stage)]
+            ):
+                terminal.update(ownership=ownership, recovery_state="ready")
+            elif ownership is not None:
                 terminal.update(
                     ownership=ownership,
                     recovery_state="failed",
@@ -1247,6 +1343,7 @@ class ActiveRunStore:
             return None
         return {
             "owner_pid": payload.get("owner_pid"),
+            "execution_token": payload.get("execution_token"),
             "owner_birth": payload.get("owner_birth"),
             "children": children,
             "staging_dirs": paths,
@@ -1369,19 +1466,6 @@ class ActiveRunStore:
                 for record in existing_queue
                 if str(record.get("run_id") or "") != run_id
             ]
-            held = [
-                r
-                for r in existing_failures
-                if r["job"].get("run_id") == run_id and r.get("ownership")
-            ]
-            # Dismissing a card must not discard protected resources. A settled
-            # paused attempt only holds its own partial files, which go with it.
-            if held and not (
-                len(held) == 1
-                and self._settled_partial(held[0])
-                and self._cleanup_held_staging(held[0])
-            ):
-                return False
             if terminal_only and (
                 active_matches
                 or len(queued) != len(existing_queue)
@@ -1394,6 +1478,20 @@ class ActiveRunStore:
                 and len(queued) == len(existing_queue)
             ):
                 return False
+            # Explicit removal includes inherited files. Normal worker completion
+            # leaves predecessors for release_superseded after the run ends.
+            resources = (
+                existing_failures
+                if terminal_only
+                else [r for r in existing_failures if r["job"].get("run_id") == run_id]
+            )
+            state, held = self._removal_resources(resources, run_id)
+            if state == "protected" or not all(
+                self._cleanup_held_staging(r) for r in held
+            ):
+                return False
+            if terminal_only:
+                failures = [r for r in failures if r.get("superseded_by") != run_id]
             if not active_matches:
                 if payload.get("state") == "active":
                     payload["recovered_failures"] = failures
@@ -1848,13 +1946,13 @@ class RunRecoveryOwner:
         *,
         superseded_run_id: str | None = None,
         successor_run_id: str | None = None,
-    ) -> None:
+    ) -> bool:
         if not self._available:
             raise RunStateError(
                 "The durable run queue is unavailable because recovery failed safely."
             )
         try:
-            self.store.replace_queue(
+            return self.store.replace_queue(
                 jobs,
                 superseded_run_id=superseded_run_id,
                 successor_run_id=successor_run_id,
@@ -1917,9 +2015,16 @@ class RunRecoveryOwner:
         self.store.mark_failed(message)
 
     def terminal(
-        self, status: str, message: str, *, activity_lines: list[str] | None = None
+        self,
+        status: str,
+        message: str,
+        *,
+        activity_lines: list[str] | None = None,
+        paused_stage: Path | None = None,
     ) -> None:
-        self.store.mark_terminal(status, message, activity_lines=activity_lines)
+        self.store.mark_terminal(
+            status, message, activity_lines=activity_lines, paused_stage=paused_stage
+        )
 
     def terminal_attempt(self, job: DownloadJob, status: str, message: str) -> None:
         self.store.record_terminal_attempt(job, status, message)

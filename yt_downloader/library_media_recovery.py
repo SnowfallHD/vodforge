@@ -307,6 +307,7 @@ class LibraryMediaRecoveryOwner:
             saved_job,
             url=source_url,
             urls=[source_url],
+            playlist_selection=None,
             single_video_only=True,
             batch_mode=False,
             export_mode=export_mode,

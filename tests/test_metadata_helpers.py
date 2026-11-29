@@ -4818,7 +4818,10 @@ def test_single_worker_missing_ytdlp_emits_exactly_one_terminal(
     ]
     assert len(terminals) == 1
     assert terminals[0][0] == "error"
-    assert "Technical details" in str(terminals[0][1])
+    assert "download engine (yt-dlp)" in str(terminals[0][1])
+    details = [row["line"] for kind, row in app.events.queue if kind == "job_technical"]
+    assert len(details) == 1
+    assert "injected missing runtime" in details[0]
 
 
 @pytest.mark.parametrize(
@@ -6072,6 +6075,13 @@ def test_ytdlp_format_probes_use_the_per_run_staging_directory(
         format_selector="251" if output_type == OutputType.MP3 else "137+251",
     )
 
+    assert opts["concurrent_fragment_downloads"] == 4
+    assert (
+        app._build_ydl_options(replace(job, use_cookies=True), staging_dir)[
+            "concurrent_fragment_downloads"
+        ]
+        == 1
+    )
     assert opts["paths"] == {"home": str(staging_dir), "temp": str(staging_dir)}
     assert Path(opts["paths"]["temp"]).is_absolute()
     ytdlp_module = load_yt_dlp()

@@ -118,3 +118,56 @@ def test_runtime_admission_preserves_explicit_language(profile, monkeypatch):
         assert audio.translated_subtitle_language is None
     finally:
         runtime.close()
+
+
+def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_choices(
+    profile,
+):
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtTest import QTest
+
+    from tests.test_qt_scene_port import visual_item
+    from tests.test_run_identity import make_job
+
+    bridge = Bridge(None)
+    job = make_job(profile)
+    job.translated_subtitle_language = "qu"
+    job.preview_info = {"title": "Failed video"}
+    bridge._runtime.recovery.terminal_attempt(job, "Failed", "Subtitle HTTP 429")
+    bridge._runtime.recovered = bridge._runtime.recovery.store.load_terminal_jobs()
+    bridge._runtime._make_worker = lambda admitted: setattr(
+        bridge._runtime, "active_job", admitted
+    )
+    engine = create_engine(bridge)
+    window = engine.rootObjects()[0]
+    bridge._window = window
+    try:
+        assert bridge.translatedSubtitleLanguage == ""
+        assert bridge.openRunRetrySettings(job.run_id)
+        QTest.qWait(100)
+        button = window.findChild(QObject, "libraryIssueSubtitleButton")
+        assert (
+            button.isVisible()
+            and button.property("label") == "Translated subtitles: Quechua (qu)"
+        )
+        button.activated.emit()
+        QTest.qWait(100)
+        menu = window.findChild(QObject, "libraryIssueSubtitleMenu")
+        assert menu.property("visible")
+        off = visual_item(menu.property("contentItem"), "libraryIssueSubtitleChoice_")
+        assert off is not None
+        off.activated.emit()
+        _APP.processEvents()
+        assert button.property("label") == "Translated subtitles: Off"
+        assert bridge.downloadSelectedIssue()
+        assert bridge._runtime.active_job.translated_subtitle_language is None
+        assert (
+            bridge._runtime.recovery.store.load()["job"]["translated_subtitle_language"]
+            is None
+        )
+        assert bridge.translatedSubtitleLanguage == ""
+    finally:
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        bridge.close()

@@ -18,6 +18,7 @@ CheckBox {
     contentItem: Text {
         id: caption
         leftPadding: control.indicator.width + control.spacing
+        textFormat: Text.PlainText
         text: control.text
         color: control.enabled ? theme.text : theme.muted
         font.family: buttonFontFamily

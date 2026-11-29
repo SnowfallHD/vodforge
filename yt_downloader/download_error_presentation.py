@@ -20,7 +20,7 @@ FAILURE_GUIDANCE = {
     "transcoding": "Media conversion failed. Check Technical details, then retry once. If it repeats, use Support → Send feedback and include diagnostics.",
     "validation": "The output failed validation. Retry once with the same settings. If it repeats, use Support → Send feedback and include diagnostics. Technical details identifies the failed check.",
     "unknown": "The download could not finish. Check Library for a saved output before retrying. If it repeats, use Support → Send feedback and include diagnostics. See Technical details for the recorded cause.",
-    "dependency_missing": "A required download component is unavailable. Update or reinstall VODForge, then retry. See Technical details for the missing component.",
+    "dependency_missing": "A required download component is unavailable. Check for updates in Settings. If the component is still missing, reinstall VODForge and retry.",
     "unsupported_format": "The requested format or quality is unavailable. Choose another format or a lower quality setting, then retry.",
     "invalid_input": "The input could not be used. Check the source link or selected input file, correct it, then try again.",
     "output_conflict": "The output location conflicts with an existing file or an unsafe path. Choose another output folder and retry; keep existing files until you have checked them.",
@@ -227,17 +227,25 @@ def download_error_message(error: object) -> str:
     text = str(error)[:16384].lower()
     diagnostic = capture_failure(error) if isinstance(error, BaseException) else None
     reason = diagnostic.reason if diagnostic is not None else classify_failure(text)
+    if reason == "dependency_missing":
+        if "ffprobe is required" in text:
+            purpose = "downloaded captions" if "captions" in text else "media files"
+            return f"FFprobe is unavailable. VODForge needs it to verify {purpose}. Check for updates in Settings, then retry."
+        if "ffmpeg is required" in text:
+            return "FFmpeg is unavailable. VODForge needs it to create the output file. Check for updates in Settings, then retry."
+        if "yt-dlp import failed" in text:
+            return "VODForge could not load its download engine (yt-dlp). Check for updates in Settings, then retry."
     if "subtitles" in text and reason == "rate_limited":
         return (
             "The site rate-limited the selected subtitles. No output was committed. "
-            "Wait before retrying, or turn translated subtitles Off in Options "
-            "if you want the video without that translation."
+            "Wait before retrying. If this run requested a translation, choose Change settings "
+            "and turn translated subtitles Off to retry with original captions only."
         )
     if "selected translated subtitles are unavailable" in text:
         return (
             "The selected translation is unavailable or its source language could not "
-            "be verified. No output was committed. Choose another language or turn "
-            "translated subtitles Off in Options."
+            "be verified. No output was committed. Choose Change settings to select "
+            "another language or turn translated subtitles Off for this run."
         )
     # Machine evidence takes priority over ambiguous provider wording.
     if "could not reset the batch failure report" in text and reason != "disk_full":

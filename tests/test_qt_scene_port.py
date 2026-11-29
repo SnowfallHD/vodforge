@@ -7772,6 +7772,67 @@ def test_run_with_saved_files_waits_for_downloads_and_says_why(tmp_path, monkeyp
         bridge.close()
 
 
+@pytest.mark.parametrize("action", ["dequeue", "remove_failed_retry"])
+def test_removing_a_retry_accounts_for_its_inherited_partial(
+    tmp_path, monkeypatch, action
+):
+    from dataclasses import replace
+
+    from yt_downloader.safe_output import create_private_staging_directory
+
+    bridge, job = _removal_bridge(tmp_path, monkeypatch, "Paused")
+    runtime = bridge._runtime
+    store = runtime.recovery.store
+    assert store.clear(job.run_id, terminal_only=True)
+    store.begin(job)
+    stage = create_private_staging_directory(job.output_dir)
+    partial = stage / "video.ts.part"
+    partial.write_bytes(b"part of the first attempt")
+    store.add_staging_dir(job.run_id, stage)
+    store.mark_terminal("Paused", "Closed during download", paused_stage=stage)
+    runtime.recovered = store.load_terminal_jobs()
+    unrelated = replace(
+        make_job(tmp_path),
+        url="https://example.org/other",
+        urls=["https://example.org/other"],
+    )
+    try:
+        if action == "dequeue":
+            runtime.recovery.begin(unrelated, [])
+            runtime.active_job = unrelated
+            assert bridge.retryTerminal(job.run_id)
+            [retry] = runtime.queued
+            assert bridge.removeQueued(retry.run_id)
+            assert partial.read_bytes() == b"part of the first attempt"
+            assert not store.load_queued_jobs() and runtime.active_job is unrelated
+            [saved] = store.load_terminal_jobs()
+            assert (saved.run_id, saved.terminal_status) == (retry.run_id, "Paused")
+            assert [j.run_id for j in runtime.recovered] == [saved.run_id]
+            assert runtime.activity[0]["status"] == "Paused"
+            assert store.clear(unrelated.run_id)
+            runtime.active_job = None
+        else:
+            retry = replace(job, run_id="failed-retry", retry_of_run_id=job.run_id)
+            store.begin(retry, superseded_run_id=job.run_id)
+            store.mark_terminal("Failed", "Unavailable during preparation")
+            runtime.recovered = store.load_terminal_jobs()
+
+        runtime.active_job = unrelated
+        assert not bridge.requestRunRemoval(retry.run_id)
+        runtime.active_job = None
+        assert bridge.requestRunRemoval(retry.run_id)
+        assert "unfinished download" in bridge.fileActionSummary
+        bridge.cancelRunRemovalReview()
+        assert partial.read_bytes() == b"part of the first attempt"
+        assert bridge.requestRunRemoval(retry.run_id)
+        assert bridge.confirmFileAction()
+        assert not stage.exists() and not store.load_terminal_jobs()
+        assert "unfinished download was deleted" in bridge.fileActionStatus
+    finally:
+        runtime.active_job = None
+        bridge.close()
+
+
 @pytest.mark.parametrize("state", ["failed", "cancelled", "pending"])
 def test_remove_is_not_offered_while_recovery_protects_unfinished_files(
     tmp_path, monkeypatch, state
