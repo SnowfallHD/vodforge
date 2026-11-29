@@ -1088,6 +1088,13 @@ class Bridge(QObject):
                 "This run saved the files below. Removing it moves them to the "
                 f"{trash_name()} first, then removes the run. " + message
             )
+            if (
+                self._runtime.recovery.store.removal_state(
+                    self._remove_run_request[0].run_id
+                )
+                == "partial"
+            ):
+                message += " Its unfinished download is also deleted."
         return message
 
     @Property(str, constant=True)
@@ -7306,7 +7313,11 @@ class Bridge(QObject):
             self.operationFeedback.emit("The queued run could not be removed safely.")
             return False
         if removed:
-            self.operationFeedback.emit("Queued run removed.")
+            self.operationFeedback.emit(
+                "Removed from the queue. Your unfinished download is paused."
+                if self._issue_job(run_id) is not None
+                else "Queued run removed."
+            )
             self._emit_activity()
             self.historyChanged.emit()
         return removed
@@ -7452,8 +7463,7 @@ class Bridge(QObject):
             self._files.phase = "preview"
             self._files.status = (
                 f"Remove “{title}” from VODForge? Its unfinished download, kept so "
-                "it could resume, is deleted. Nothing else in "
-                f"{job.output_dir} changes."
+                "it could resume, is deleted."
                 if self._runtime.recovery.store.removal_state(run_id) == "partial"
                 else f"Remove “{title}” from VODForge? It didn't save any files, "
                 "so nothing on your computer changes."
@@ -7488,7 +7498,9 @@ class Bridge(QObject):
         except RunStateError:
             removed = False
         self._files.status = (
-            f"Run removed. Its files are in the {trash_name()}."
+            f"Run removed. Its files are in the {trash_name()}. Its unfinished download was deleted."
+            if removed and owners and partial
+            else f"Run removed. Its files are in the {trash_name()}."
             if removed and owners
             else "Run removed. Its unfinished download was deleted."
             if removed and partial
@@ -7497,6 +7509,8 @@ class Bridge(QObject):
             else f"The files are in the {trash_name()}, but the run couldn't be "
             "removed. Choose Remove again."
             if owners
+            else "The unfinished download could not be fully removed. The run was kept."
+            if partial
             else "The run couldn't be removed. Choose Remove again."
         )
         self.historyChanged.emit()

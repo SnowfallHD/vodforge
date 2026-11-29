@@ -77,6 +77,11 @@ def test_a_retried_successor_carries_the_lineage_forward(tmp_path):
 
 
 def test_queued_retry_links_the_lineage_the_same_way(tmp_path):
+    from yt_downloader.safe_output import (
+        cleanup_private_staging_directory,
+        create_private_staging_directory,
+    )
+
     store, job, stage = settled(tmp_path)
     successor = replace(job, run_id="queued-successor", terminal_status=None)
     store.replace_queue(
@@ -84,9 +89,56 @@ def test_queued_retry_links_the_lineage_the_same_way(tmp_path):
     )
     assert all(j.run_id != job.run_id for j in store.load_terminal_jobs())
     assert not store.release_superseded()  # still queued
-    store.replace_queue([])  # the queued retry was removed
+    assert store.replace_queue(
+        []
+    )  # Unscheduling keeps the progress available after restart.
+    store = ActiveRunStore(store.path)
+    assert not store.release_superseded()
+    [paused] = store.load_terminal_jobs()
+    assert (paused.run_id, paused.terminal_status) == (successor.run_id, "Paused")
+    next_job = replace(
+        paused, run_id="next", terminal_status=None, retry_of_run_id=paused.run_id
+    )
+    store.begin(next_job, superseded_run_id=paused.run_id)
+    current = create_private_staging_directory(job.output_dir)
+    store.add_staging_dir(next_job.run_id, current)
+    ownership = store.fragment_resume_ownership(next_job, current)
+    assert ownership is not None
+    [(prior, old_token)] = ownership[1]
+    assert (
+        old_token
+        and prior == stage
+        and (prior / "video.part").read_bytes() == b"private partial"
+    )
+    cleanup_private_staging_directory(current)
+    assert store.clear(next_job.run_id)
     assert store.release_superseded()
     assert not stage.exists()
+
+
+def test_remove_keeps_the_run_when_an_inherited_stage_cannot_be_cleaned(
+    tmp_path, monkeypatch
+):
+    store, job, first = settled(tmp_path)
+    retry = resume(store, job)
+    second = first.with_name("second")
+    second.mkdir()
+    store.add_staging_dir(retry.run_id, second)
+    store.mark_terminal("Paused", "Interrupted again", paused_stage=second)
+    assert store.removal_state(retry.run_id) == "partial"
+    cleanup = store._cleanup_held_staging
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            store,
+            "_cleanup_held_staging",
+            lambda r: (
+                False if str(second) in r["ownership"]["staging_dirs"] else cleanup(r)
+            ),
+        )
+        assert not store.clear(retry.run_id, terminal_only=True)
+    assert second.is_dir() and store.load_terminal_jobs()[0].run_id == retry.run_id
+    assert store.clear(retry.run_id, terminal_only=True)
+    assert not first.exists() and not second.exists() and not store.path.exists()
 
 
 def test_startup_releases_files_when_the_successor_finished_during_quit(tmp_path):

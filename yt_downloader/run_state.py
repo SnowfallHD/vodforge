@@ -803,8 +803,8 @@ class ActiveRunStore:
         *,
         superseded_run_id: str | None = None,
         successor_run_id: str | None = None,
-    ) -> None:
-        """Durably replace the ordered queue without disturbing active ownership."""
+    ) -> bool:
+        """Replace the queue and report whether a removed retry returned to Paused."""
 
         with self._lock:
             payload = self._read_unlocked()
@@ -813,6 +813,26 @@ class ActiveRunStore:
                 failures = self._supersede(
                     failures, superseded_run_id, successor_run_id
                 )
+            queued_ids = {job.run_id for job in jobs}
+            parked = False
+            for previous in self._queued_records(payload):
+                run_id = previous["run_id"]
+                if (
+                    run_id in queued_ids
+                    or self._removal_resources(failures, run_id)[0] == "none"
+                ):
+                    continue
+                # Starting a queued job uses begin(). Here it was only unscheduled.
+                # Keep its existing settings and partial-file lineage in the same write.
+                message = "Removed from the queue. Resume to continue the unfinished download."
+                failures.append(
+                    {
+                        "job": previous,
+                        "terminal_status": "Paused",
+                        "terminal_message": message,
+                    }
+                )
+                parked = True
             if payload is None:
                 payload = {
                     "schema_version": RUN_STATE_SCHEMA_VERSION,
@@ -829,8 +849,9 @@ class ActiveRunStore:
                 payload.pop("recovered_failures", None)
             if not jobs and payload.get("state") == "idle" and not failures:
                 self._unlink_unlocked()
-                return
+                return False
             self._write_unlocked(payload)
+            return parked
 
     def load_queued_jobs(
         self, *, retire_missing_sources: bool = False
@@ -935,7 +956,9 @@ class ActiveRunStore:
             if not successor or successor in live:
                 kept.append(record)
                 continue
-            if not self._cleanup_held_staging(record):
+            if not self._settled_ownership(record) or not self._cleanup_held_staging(
+                record
+            ):
                 kept.append(record)
                 continue
             changed = True
@@ -962,13 +985,12 @@ class ActiveRunStore:
         return True
 
     @staticmethod
-    def _settled_partial(record: Mapping[str, Any]) -> bool:
-        """A paused attempt whose recovery finished and whose processes are gone."""
+    def _settled_ownership(record: Mapping[str, Any]) -> bool:
+        """Whether recovery has finished and the recorded processes are gone."""
         ownership = record.get("ownership") or {}
         return bool(
             record.get("recovery_state") == "ready"
             and not record.get("recovery_inflight")
-            and not record.get("superseded_by")
             and not ownership.get("children")
         )
 
@@ -1010,35 +1032,41 @@ class ActiveRunStore:
                     )
             return token, tuple(predecessors)
 
-    def removal_state(self, run_id: str) -> str:
-        """What removing this run's record would involve.
+    @classmethod
+    def _removal_resources(
+        cls, records: list[dict[str, Any]], run_id: str
+    ) -> tuple[str, list[dict[str, Any]]]:
+        held = [
+            record
+            for record in records
+            if record.get("ownership")
+            and (
+                record["job"].get("run_id") == run_id
+                or record.get("superseded_by") == run_id
+            )
+        ]
+        if any(
+            not cls._settled_ownership(record)
+            or record.get("superseded_by") not in (None, run_id)
+            for record in held
+        ):
+            return "protected", held
+        return (
+            "partial"
+            if any(r["ownership"].get("staging_dirs") for r in held)
+            else "none"
+        ), held
 
-        "none": nothing is held for it; removing touches no files.
-        "partial": a settled paused attempt; removing deletes its kept partial files.
-        "protected": recovery has not settled (pending, failed, cancelled, or a
-        process may still own it), so the record cannot be removed yet.
-        """
+    def removal_state(self, run_id: str) -> str:
+        """Account for every held file that removing this run would release."""
         with self._lock:
-            held = [
-                record
-                for record in self._failure_records(self._read_unlocked())
-                if record["job"].get("run_id") == run_id and record.get("ownership")
-            ]
-        if not held:
-            return "none"
-        if len(held) != 1 or not self._settled_partial(held[0]):
-            return "protected"
-        return "partial" if held[0]["ownership"].get("staging_dirs") else "none"
+            return self._removal_resources(
+                self._failure_records(self._read_unlocked()), run_id
+            )[0]
 
     def holds_settled_partial(self, run_id: str) -> bool:
         """Whether removing this paused run also deletes its kept partial files."""
-        return any(
-            record["job"].get("run_id") == run_id
-            and record.get("ownership")
-            and record["ownership"].get("staging_dirs")
-            and self._settled_partial(record)
-            for record in self._failure_records(self.load())
-        )
+        return self.removal_state(run_id) == "partial"
 
     def release_superseded(self) -> bool:
         with self._lock:
@@ -1438,19 +1466,6 @@ class ActiveRunStore:
                 for record in existing_queue
                 if str(record.get("run_id") or "") != run_id
             ]
-            held = [
-                r
-                for r in existing_failures
-                if r["job"].get("run_id") == run_id and r.get("ownership")
-            ]
-            # Dismissing a card must not discard protected resources. A settled
-            # paused attempt only holds its own partial files, which go with it.
-            if held and not (
-                len(held) == 1
-                and self._settled_partial(held[0])
-                and self._cleanup_held_staging(held[0])
-            ):
-                return False
             if terminal_only and (
                 active_matches
                 or len(queued) != len(existing_queue)
@@ -1463,6 +1478,20 @@ class ActiveRunStore:
                 and len(queued) == len(existing_queue)
             ):
                 return False
+            # Explicit removal includes inherited files. Normal worker completion
+            # leaves predecessors for release_superseded after the run ends.
+            resources = (
+                existing_failures
+                if terminal_only
+                else [r for r in existing_failures if r["job"].get("run_id") == run_id]
+            )
+            state, held = self._removal_resources(resources, run_id)
+            if state == "protected" or not all(
+                self._cleanup_held_staging(r) for r in held
+            ):
+                return False
+            if terminal_only:
+                failures = [r for r in failures if r.get("superseded_by") != run_id]
             if not active_matches:
                 if payload.get("state") == "active":
                     payload["recovered_failures"] = failures
@@ -1917,13 +1946,13 @@ class RunRecoveryOwner:
         *,
         superseded_run_id: str | None = None,
         successor_run_id: str | None = None,
-    ) -> None:
+    ) -> bool:
         if not self._available:
             raise RunStateError(
                 "The durable run queue is unavailable because recovery failed safely."
             )
         try:
-            self.store.replace_queue(
+            return self.store.replace_queue(
                 jobs,
                 superseded_run_id=superseded_run_id,
                 successor_run_id=successor_run_id,

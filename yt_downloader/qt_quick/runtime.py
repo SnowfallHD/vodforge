@@ -837,11 +837,17 @@ class DownloadRuntime:
         if len(matches) != 1:
             return False
         remaining = [job for job in self.queued if job.run_id != run_id]
-        self.recovery.queue_changed(remaining)
-        self.recovery.store.release_superseded()
+        parked = self.recovery.queue_changed(remaining)
         self.queued = remaining
         self._observe_run("run_dequeued", matches[0])
-        self._activity_upsert(matches[0], "Removed", "Removed from the queue")
+        saved = None
+        if parked:
+            self.recovered = self.recovery.store.load_terminal_jobs()
+            saved = next((job for job in self.recovered if job.run_id == run_id), None)
+        if saved:
+            self._activity_upsert(saved, "Paused", saved.terminal_message)
+        else:
+            self._activity_upsert(matches[0], "Removed", "Removed from the queue")
         return True
 
     def poll(self) -> list[tuple[str, Any]]:

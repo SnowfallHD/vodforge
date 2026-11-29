@@ -164,7 +164,7 @@ class FragmentResume:
 
     def _open_segment(self, network, request, key: str, leaf: str):
         from yt_dlp.networking import Response
-        from yt_dlp.networking.exceptions import RequestError
+        from yt_dlp.networking.exceptions import HTTPError
 
         saved = self._local_segment(key, leaf)
         if saved is not None:
@@ -173,9 +173,11 @@ class FragmentResume:
             probe.headers["Range"] = "bytes=0-0"
             try:
                 response = network(probe)
-                if response.status == 200:
-                    # An origin that ignores Range has already sent the normal response.
-                    return response, _validator(response, request.url)
+                if response.status == 200 and (
+                    validator := _validator(response, request.url)
+                ) == (tag, len(data)):
+                    # Range was ignored and the entire known representation is present.
+                    return response, validator
                 with response:
                     if (
                         _validator(response, request.url, first_byte=True)
@@ -191,9 +193,12 @@ class FragmentResume:
                                 "Content-Type": response.headers["Content-Type"],
                             },
                         ), (tag, len(data))
-            except RequestError as exc:
-                if getattr(exc, "response", None) is not None:
-                    exc.response.close()
+            except HTTPError as exc:
+                # Only an unsupported range warrants a normal GET. Leave refusals,
+                # throttling and transient errors to the downloader's retry policy.
+                if exc.status not in {400, 405, 416, 501}:
+                    raise
+                exc.response.close()
         response = network(request)
         return response, _validator(response, request.url)
 

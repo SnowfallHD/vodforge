@@ -45,6 +45,24 @@ Each entry below records a defect class that was found, why the existing checks
 missed it, and what now covers it, newest first. Entries describe the code at
 their date; some name modules that have since been removed.
 
+## Resumed transfers and removing queued retries — 2026-11-29
+
+A one-byte range probe can return HTTP 200 with only one byte of a segment.
+The native HLS reader accepted those bytes as the whole segment. It also sent
+an immediate full request after an access refusal, rate limit or service error.
+The transfer tests previously counted delivered bytes on successful requests.
+They now compare the complete media and count every request, including refusals.
+They cover a server that ignores ranges and sends the full representation, a
+server that rejects ranges, and a partial reply with or without Content-Range.
+
+Removing a queued retry used to delete the partial files from its previous
+attempt. If the retry failed during preparation, the removal dialog described
+it as an empty record. The queue tests had checked cleanup on removal and the
+dialog tests had checked files held directly by the selected attempt. The
+regressions now exercise both commands through the Qt bridge, reopen the
+journal, check that the next resume can read its predecessor, and verify what
+actually happens to the files on cancellation, confirmation and cleanup failure.
+
 ## FAST runs before a release is built — 2026-11-25
 
 - Found: the signed 0.3.0 candidate passed CI, every update test and every

@@ -32,6 +32,8 @@ def origin():
         "headers": {},
         "bytes": Counter(),
         "ranges": [],
+        "requests": [],
+        "range_status": 206,
         "ignore_range": False,
         "denied": False,
         "query": "private-query",
@@ -54,15 +56,20 @@ def origin():
             i = int(self.path[1])
             full = data = state["segments"][i]
             ranged = self.headers.get("Range") == "bytes=0-0"
+            state["requests"].append((i, ranged))
             if ranged:
                 state["ranges"].append(i)
             if state["denied"]:
                 self.send_error(403)
                 return
             if ranged and not state["ignore_range"]:
+                if state["range_status"] >= 400:
+                    self.send_error(state["range_status"])
+                    return
                 data = data[:1]
-                self.send_response(206)
-                self.send_header("Content-Range", f"bytes 0-0/{len(full)}")
+                self.send_response(state["range_status"])
+                if "Content-Range" not in state["headers"]:
+                    self.send_header("Content-Range", f"bytes 0-0/{len(full)}")
             else:
                 self.send_response(200)
             headers = {
@@ -141,6 +148,11 @@ def transfer(stage, url, resume, *, pause=False, request_headers=None, parallel=
         "shared_partial",
         "forged_range",
         "ignored_range",
+        "partial_200",
+        "short_200",
+        "range_unsupported",
+        "rate_limited",
+        "temporarily_unavailable",
         "revoked",
         "weak_now",
         "signed_in",
@@ -182,17 +194,29 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
             handle.write(b"incomplete")
     if condition == "weak_now":
         state["headers"]["ETag"] = 'W/"old"'
+    if condition in {"partial_200", "short_200"}:
+        state["range_status"] = 200
+        if condition == "short_200":
+            state["headers"]["Content-Range"] = None
+    if condition == "range_unsupported":
+        state["range_status"] = 416
+    if condition == "rate_limited":
+        state["range_status"] = 429
+    if condition == "temporarily_unavailable":
+        state["range_status"] = 503
     state["ignore_range"] = condition == "ignored_range"
     state["denied"] = condition == "revoked"
     state["bytes"].clear()
+    state["requests"].clear()
     second = create_private_staging_directory(tmp_path)
     resume = FragmentResume(second, "private-next-key", ((first, "private-first-key"),))
-    if state["denied"]:
+    if state["denied"] or condition in {"rate_limited", "temporarily_unavailable"}:
         from yt_dlp.utils import DownloadError
 
         with pytest.raises(DownloadError):
             transfer(second, url, resume)
         assert not (second / "clip.ts").exists() and resume.reused_bytes == 0
+        assert state["requests"] == [(0, True)]
         return
     transfer(
         second,
@@ -212,6 +236,8 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
         "edited_index_and_media": 1,
     }.get(condition, 0)
     assert resume.reused_bytes == expected * (len(_SEGMENTS[0]) - 1)
+    if condition == "ignored_range":
+        assert state["requests"] == [(0, True), (1, True), (2, False)]
     if expected == 2:
         assert state["bytes"][0] == state["bytes"][1] == 1
     if condition in {"signed_in", "new_query", "shared_partial"}:
