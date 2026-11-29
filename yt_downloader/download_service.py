@@ -5020,9 +5020,7 @@ def _build_download_item_plan(
             use_nvenc=job.use_nvenc,
         )
     except SourceSelectionError as exc:
-        # Why a source can have no usable formats: live/upcoming or restricted.
-        exc.live_status = preflight_info.get("live_status")
-        exc.availability = preflight_info.get("availability")
+        exc.observe_extractor_info(preflight_info)
         if job.output_type not in (OutputType.ORIGINAL, OutputType.MP3):
             job.selection_dimensions = selection_observation(
                 exc.selection_dimensions, scope="item"
@@ -5247,6 +5245,8 @@ class DownloadWorkerCore:
 
     def _download_worker(self, job: DownloadJob) -> None:
         self._failure_report_incomplete = False
+        job.support_video_id = ""
+        job.terminal_failed_items = 0
         urls = [url.strip() for url in (job.urls or [job.url]) if url.strip()]
         if len(urls) <= 1:
             single_url = urls[0] if urls else job.url
@@ -5266,7 +5266,9 @@ class DownloadWorkerCore:
             if job.completed_batch_items == 0:
                 reset_batch_failure_report()
             batch_result = self._coordinate_download_batch(job, urls)
-            if batch_result.control_kind is not None:
+            if batch_result.control_kind is None:
+                job.terminal_failed_items = batch_result.outcome.failure_count
+            else:
                 self._active_progress_context = None
                 write_diagnostic(
                     "batch download worker control request: "
@@ -5964,6 +5966,7 @@ class DownloadWorkerCore:
         emit_done: bool,
         access_stopped_after: int | None = None,
     ) -> DownloadOutcome:
+        job.terminal_failed_items = outcome.failure_count
         access_message = (
             youtube_access_message(
                 cookies_on=job.use_cookies, stopped_after=access_stopped_after
@@ -6249,6 +6252,15 @@ class DownloadWorkerCore:
             job.url
         ):
             raise ValueError("YouTube did not return the requested playlist item.")
+        if item.total == 1 and not job.batch_mode and preflight_info.get("id"):
+            # The extractor identified the one video analysed, even if planning fails.
+            job.support_video_id = _verified_youtube_playlist_item_id(
+                {
+                    "id": preflight_info["id"],
+                    "extractor_key": preflight_info.get("extractor_key"),
+                    "webpage_url": preflight_info.get("webpage_url") or item.video_url,
+                }
+            )
         preflight_info = mark_metadata_output_type(
             apply_playlist_context(
                 preflight_info,

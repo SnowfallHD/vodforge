@@ -43,8 +43,11 @@ def receipt(root, invalid=None):
     )
 
 
-def test_typed_no_video_refusal_qualifies(tmp_path):
-    result = interaction_coverage(receipt(tmp_path))
+@pytest.mark.parametrize(
+    "facts", [None, {"format_list_state": "populated", "raw_format_count": 2}]
+)
+def test_typed_no_video_refusal_qualifies(tmp_path, facts):
+    result = interaction_coverage(receipt(tmp_path, facts))
     assert result["status"] == "passed", result
     assert result["usability_review"]["status"] == "not_applicable"
 
@@ -61,6 +64,10 @@ def test_typed_no_video_refusal_qualifies(tmp_path):
         {"source_line": 0},
         {"format_count": True},
         {"format_count": 0},
+        {"format_list_state": "missing"},
+        {"format_list_state": "empty", "raw_format_count": 0},
+        {"format_list_state": "populated", "raw_format_count": 0},
+        {"format_list_state": "populated", "raw_format_count": True},
         {"video_format_count": 1},
         {"video_format_count": False},
         {"audio_format_count": 1},

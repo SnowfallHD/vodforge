@@ -1226,6 +1226,13 @@ by a user, telemetry, support, development, or a release run. Do this as part of
 same fix, before describing that work as complete. A specific regression test and
 a harness improvement serve different purposes; one is not a substitute for the other.
 
+The public-source download check accepts a typed no-video refusal only when
+the retained rows and the extractor's reported list agree. Older receipts can
+omit the input-list facts. The desktop failure tests send controlled extractor
+responses through the ordinary worker and both analytics settings. The Qt tests
+exercise report, dismissal and attachment choices against a local receiver,
+including a second failure arriving while the first invitation is open.
+
 September 30 popup/scroll/presentation follow-up: retirement must release the
 underlying owner, not merely remove its visible content. The installed preview
 still contained the older hover-based popup dismissal; all three existing actual

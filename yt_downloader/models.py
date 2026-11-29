@@ -195,6 +195,9 @@ class DownloadJob:
     exact_item_retry: bool = False
     playlist_selection: PlaylistSelection | None = None
     failure_diagnostic: FailureDiagnostic | None = None
+    # Attempt-local support context. Neither field belongs in analytics or a journal.
+    support_video_id: str = field(default="", repr=False)
+    terminal_failed_items: int = 0
     # Ephemeral observations follow the existing serialized worker, never own files.
     telemetry_operation_id: str | None = None
     failure_stage: str = "preparation"

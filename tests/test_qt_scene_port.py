@@ -6151,6 +6151,260 @@ def test_qt_unified_consent_has_no_provider_control_and_fits(
         bridge.close()
 
 
+@pytest.mark.usefixtures("production_telemetry_contract")
+@pytest.mark.parametrize(
+    "choice,consent",
+    [
+        ("dismiss", True),
+        ("dismiss", False),
+        ("neither", True),
+        ("diagnostics", False),
+        ("url", True),
+        ("both", False),
+    ],
+)
+def test_failed_download_offers_explicit_support_once(
+    tmp_path, monkeypatch, choice, consent
+):
+    from functools import partial
+
+    from yt_downloader import download_service as download
+    from yt_downloader.failure_diagnostics import FailureDiagnostic
+    from yt_downloader.qt_quick import analytics
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    analytics_events = []
+    monkeypatch.setattr(analytics, "telemetry_collection_allowed", lambda: True)
+    monkeypatch.setattr(
+        analytics,
+        "ProductTelemetryOwner",
+        partial(
+            analytics.ProductTelemetryOwner,
+            d1_recorder=lambda event: (
+                analytics_events.append(event.public_payload()) is None
+            ),
+            posthog_recorder=lambda event: True,
+            baseline_recorder=lambda counts: True,
+        ),
+    )
+    monkeypatch.setattr(analytics.QtAnalyticsSession, "start", lambda self: None)
+    monkeypatch.setattr(
+        analytics.QtAnalyticsSession, "start_first_launch_delivery", lambda self: None
+    )
+    app = qt_app()
+    bridge = qt_main.Bridge(None)
+    assert bridge.chooseAnalytics(consent)
+    bridge._analytics._presented = True
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    sent = []
+
+    def deliver(kind, data, request_id):
+        sent.append(data)
+        return "local-test-receipt"
+
+    monkeypatch.setattr(bridge._support.transport, "submit", deliver)
+
+    def finish(source, kind, message):
+        job = make_job(tmp_path)
+        job.url = "https://youtu.be/" + source + "?si=PRIVATE"
+        job.urls = [job.url]
+        job.preview_info = {"title": "Second download"}
+        job.single_video_only = True
+        job.failure_diagnostic = FailureDiagnostic(
+            reason="unsupported_format", stage="analysis"
+        )
+        job.activity_lines = [f"ERROR: [youtube] {source}: no formats for {job.url}"]
+        bridge._runtime.recovery.begin(job, [])
+        bridge._runtime.active_job = job
+        bridge._runtime.events.put(
+            ("worker_event", {"job": job, "event": (kind, message)})
+        )
+        bridge._pump()
+
+    def click(name):
+        control = window.findChild(QObject, name)
+        position = control.mapToScene(
+            QPointF(control.width() / 2, control.height() / 2)
+        )
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
+        app.processEvents()
+
+    try:
+        window.show()
+        window.requestActivate()
+        app.processEvents()
+        # Use the regular worker, logger, run journal and Qt event pump. The
+        # provider is local so the test never makes a request for this source.
+        monkeypatch.setattr(download, "load_yt_dlp", lambda: object())
+        monkeypatch.setattr(download, "write_diagnostic", lambda *_: None)
+
+        def extract(_module, options, _cookies, url, _label, **kwargs):
+            options["logger"].warning(
+                "[youtube] PrV8QwT9uNe: Only images are available " + url
+            )
+            return {"formats": [], "id": "PrV8QwT9uNe", "title": "Garden walk"}, ()
+
+        monkeypatch.setattr(download, "_analyze_source_formats_step", extract)
+        job = make_job(tmp_path)
+        job.url = "https://youtu.be/PrV8QwT9uNe?si=PRIVATE"
+        job.urls = [job.url]
+        job.preview_info = {"title": "Garden walk"}
+        job.single_video_only = False
+        monkeypatch.setattr(
+            download,
+            "_extract_playlist_source_step",
+            lambda *a, **kw: (
+                {"id": "PrV8QwT9uNe", "webpage_url": job.url, "title": "Garden walk"},
+                (),
+            ),
+        )
+        bridge._runtime.recovery.begin(job, [])
+        bridge._runtime._make_worker(job)
+        bridge._runtime.worker.join(5)
+        assert not bridge._runtime.worker.is_alive()
+        bridge._pump()
+        assert job.failure_diagnostic.format_list_state == "empty"
+        assert job.support_video_id == "PrV8QwT9uNe"
+        popup = window.findChild(QObject, "failureReportPopup")
+        bridge.checkEditorial(False)
+        assert not popup.property("visible") and not sent
+        # Wait for the application's own idle timer, rather than invoking its offer.
+        deadline = time.monotonic() + 4
+        while not popup.property("visible") and time.monotonic() < deadline:
+            QTest.qWait(20)
+        assert popup.property("visible") and not popup.property("modal") and not sent
+        assert popup.property("failedTitle") == "Garden walk"
+        # Another terminal can arrive while the person is reading this invitation.
+        finish("OtH3rId8Qw4", "error", "Different failure")
+        if choice == "dismiss":
+            click("failureReportDismiss")
+            assert not bridge.supportKind and not sent
+        else:
+            click("failureReportOpen")
+            form = window.findChild(QObject, "supportPopup")
+            assert (
+                form.property("visible")
+                and form.property("reason") == "Download problem"
+            )
+            assert not form.property("includeDiagnostics") and not form.property(
+                "includeVideoUrl"
+            )
+            reviewed = bridge.supportAttachmentPreview(True, True, False)
+            assert "PrV8QwT9uNe" in reviewed and "OtH3rId8Qw4" not in reviewed
+            if choice in {"diagnostics", "both"}:
+                click("supportDiagnosticsConsent")
+            if choice in {"url", "both"}:
+                click("supportVideoUrlConsent")
+            assert not sent
+            click("supportSubmit")
+            deadline = time.monotonic() + 2
+            while not bridge.supportSent and time.monotonic() < deadline:
+                bridge._pump()
+                QTest.qWait(10)
+            assert bridge.supportSent
+            [report] = sent
+            assert report["reason"] == "Download problem" and report["message"]
+            assert "Garden walk" not in report["message"]
+            assert report["video_url"] == (
+                "https://www.youtube.com/watch?v=PrV8QwT9uNe"
+                if choice in {"url", "both"}
+                else ""
+            )
+            assert bool(report["diagnostics"]) == (choice in {"diagnostics", "both"})
+            assert "PrV8QwT9uNe" not in report[
+                "diagnostics"
+            ] and "PRIVATE" not in json.dumps(report)
+            form.close()
+        finish("PrV8QwT9uNe", "error", "Failed again")
+        bridge.checkEditorial(True)
+        assert not popup.property("visible")
+        assert bridge._analytics.telemetry.shutdown(5)
+        assert bridge.analyticsAllowed is consent
+        if consent:
+            assert any(
+                e.get("failure_detail", {}).get("extractor_warning") == "images_only"
+                for e in analytics_events
+            )
+            assert "PrV8QwT9uNe" not in json.dumps(analytics_events)
+        else:
+            assert not analytics_events
+    finally:
+        bridge.close()
+        engine.deleteLater()
+        app.processEvents()
+
+
+def test_failure_invitation_requires_a_terminal_media_failure(tmp_path, monkeypatch):
+    from yt_downloader.download_error_presentation import youtube_access_message
+    from yt_downloader.download_service import DownloadWorkerCore
+    from yt_downloader.models import DownloadOutcome
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    qt_app()
+    bridge = qt_main.Bridge(None)
+    runtime = bridge._runtime
+    offers = QSignalSpy(bridge.failureReportRequested)
+
+    def begin():
+        job = make_job(tmp_path)
+        runtime.recovery.begin(job, [])
+        runtime.active_job = job
+        return job
+
+    def finish(event):
+        runtime.events.put(event)
+        bridge._pump()
+
+    try:
+        for outcome in (
+            DownloadOutcome(success_count=1),
+            DownloadOutcome(skipped_count=1),
+            DownloadOutcome(success_count=1, skipped_count=1),
+            DownloadOutcome(success_count=1, sidecar_failure_count=1),
+        ):
+            worker = DownloadWorkerCore()
+            worker.events = runtime.events
+            job = begin()
+            worker._finish_download_run_outcome(job, outcome, emit_done=True)
+            bridge._pump()
+            assert bridge._pending_failure_report is None
+        begin()
+        finish(("log", "WARNING: retrying a temporary failure"))
+        assert bridge._pending_failure_report is None
+        finish(("stopped", "Stopped by user"))
+        assert bridge._pending_failure_report is None
+        begin()
+        finish(("error", youtube_access_message()))
+        assert bridge._pending_failure_report is None
+        begin()
+        finish(("error", "Failed to export"))
+        failed_id = bridge._pending_failure_report[0]
+        retry = begin()
+        retry.retry_of_run_id = failed_id
+        finish(("done", "Completed on retry"))
+        assert bridge._pending_failure_report is None
+        # A partial with an actual failed media item is reportable once the queue is idle.
+        job = begin()
+        worker._finish_download_run_outcome(
+            job, DownloadOutcome(success_count=1, failure_count=1), emit_done=True
+        )
+        bridge._pump()
+        assert bridge._pending_failure_report[0] == job.run_id
+        runtime.queued = [make_job(tmp_path)]
+        bridge.checkEditorial(True)
+        assert offers.count() == 0
+        runtime.queued.clear()
+        bridge.checkEditorial(True)
+        assert offers.count() == 1
+    finally:
+        bridge.close()
+
+
 def test_qt_support_review_matches_selected_attachments_and_protects_footer(
     tmp_path, monkeypatch
 ):

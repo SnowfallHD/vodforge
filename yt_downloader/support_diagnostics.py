@@ -52,9 +52,16 @@ def public_video_url(value: str) -> str | None:
             "m.youtube.com",
             "music.youtube.com",
         }:
-            video = parse_qs(url.query).get("v", [""])[0]
-            if url.path.startswith(("/shorts/", "/live/")):
-                video = url.path.split("/")[2]
+            if url.path.rstrip("/") == "/watch":
+                ids = parse_qs(url.query).get("v", [])
+                video = ids[0] if len(ids) == 1 else ""
+            else:
+                route = url.path.strip("/").split("/")
+                video = (
+                    route[1]
+                    if len(route) == 2 and route[0] in {"shorts", "live", "embed"}
+                    else ""
+                )
         elif url.hostname == "youtu.be":
             video = url.path.strip("/")
         else:
@@ -73,6 +80,8 @@ class FailureContext:
     diagnostics: str
     video_url: str | None = None
     output_folder: str | None = None
+    # Display only in the local invitation. The submission has no title field.
+    title: str = ""
 
 
 def diagnostics_attachment(
@@ -154,10 +163,23 @@ def failure_context(job: Any, message: str) -> FailureContext:
     lines.extend(recent[-18:])
     # A playlist's initiating URL is not proof of which child failed. Do not
     # mislabel its first video as the reproducible failing source.
-    source = (
-        public_video_url(job.url)
-        if job.single_video_only and not getattr(job, "batch_mode", False)
-        else None
+    source = None
+    if not getattr(job, "batch_mode", False):
+        verified = getattr(job, "support_video_id", "")
+        if verified:
+            source = public_video_url(f"https://www.youtube.com/watch?v={verified}")
+        elif job.single_video_only and getattr(job, "playlist_selection", None) is None:
+            source = public_video_url(job.url)
+    diagnostics = "\n".join(lines)
+    # yt-dlp can also print a bare video ID, including on a line without a URL.
+    for link in (source, public_video_url(job.url)):
+        if link:
+            diagnostics = diagnostics.replace(link.rsplit("=", 1)[1], "[video ID]")
+    diagnostics = re.sub(
+        r"(\[youtube\]\s+)[\w-]{11}(?=:)",
+        r"\1[video ID]",
+        diagnostics,
+        flags=re.IGNORECASE,
     )
     output_folder = getattr(job, "output_dir", None)
     try:
@@ -170,4 +192,10 @@ def failure_context(job: Any, message: str) -> FailureContext:
         len(output_folder) > 1024 or any(ord(c) < 32 for c in output_folder)
     ):
         output_folder = None
-    return FailureContext("\n".join(lines)[:MAX_DIAGNOSTICS], source, output_folder)
+    title = (getattr(job, "preview_info", None) or {}).get("title")
+    return FailureContext(
+        diagnostics[:MAX_DIAGNOSTICS],
+        source,
+        output_folder,
+        title[:200] if isinstance(title, str) else "",
+    )

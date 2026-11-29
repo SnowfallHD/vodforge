@@ -8,6 +8,7 @@ import pytest
 from tests.test_metadata_helpers import _worker_test_app, _worker_test_job
 from tests.test_product_telemetry import _permitted_installation
 from yt_downloader import download_service as download
+from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.export_planning import build_mp3_export_plan
 from yt_downloader.failure_diagnostics import (
     DownloadArtifactError,
@@ -15,7 +16,89 @@ from yt_downloader.failure_diagnostics import (
     validate_failure_detail,
 )
 from yt_downloader.models import OutputType
+from yt_downloader.posthog_analytics import PosthogConfig, PosthogEventSink
 from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
+
+
+@pytest.mark.usefixtures("production_telemetry_contract")
+@pytest.mark.parametrize("consent", [True, False])
+@pytest.mark.parametrize(
+    "warning,category",
+    [
+        ("Only images are available for download", "images_only"),
+        ("Requested format is not available", "requested_format_unavailable"),
+        ("A previously unseen warning", "unrecognized"),
+        ("", "none"),
+    ],
+)
+def test_failed_preflight_delivery_respects_the_analytics_switch(
+    tmp_path, monkeypatch, consent, warning, category
+):
+    AnalyticsConsentOwner(tmp_path).choose_data_sharing(consent)
+    delivered = []
+    mirror = []
+    posthog = PosthogEventSink(
+        PosthogConfig(True, "phc_FakeLocalOnly1234", "https://us.i.posthog.com")
+    )
+    monkeypatch.setattr(
+        posthog, "_send", lambda payload: mirror.append(payload) is None
+    )
+    outbox = tmp_path / "outbox.json"
+    app = _worker_test_app()
+    app.product_telemetry = ProductTelemetryOwner(
+        state_path=outbox,
+        installation_state_path=tmp_path / "installation.json",
+        app_version="0.3.0",
+        platform_name="win32",
+        d1_recorder=lambda event: delivered.append(event.public_payload()) is None,
+        posthog_recorder=posthog,
+    )
+    job = _worker_test_job(
+        tmp_path, url="https://www.youtube.com/watch?v=PrV8QwT9uNe&si=PRIVATE"
+    )
+    job.single_video_only = True
+    monkeypatch.setattr(download, "load_yt_dlp", lambda: object())
+    monkeypatch.setattr(download, "write_diagnostic", lambda *_: None)
+    monkeypatch.setattr(
+        download, "BATCH_FAILURE_REPORT_PATH", tmp_path / "failures.txt"
+    )
+    app._find_ffmpeg = lambda: "ffmpeg"
+    app._find_deno = lambda: None
+
+    def extract(_module, options, _cookies, url, _label, **kwargs):
+        if warning:
+            options["logger"].warning(f"[youtube] PrV8QwT9uNe: {warning} {url}")
+        return {
+            "title": "PRIVATE title",
+            "formats": [None, {"format_id": "PRIVATE"}],
+        }, ()
+
+    monkeypatch.setattr(download, "_analyze_source_formats_step", extract)
+    app._download_worker(job)
+    assert any(kind == "error" for kind, _ in app.events.queue)
+    assert job.failure_diagnostic.extractor_warning == category
+    app.product_telemetry.flush_async()
+    assert app.product_telemetry.shutdown(5)
+    assert not _load_outbox(outbox)
+    if not consent:
+        assert delivered == mirror == []
+        return
+    [failure] = [
+        e
+        for e in delivered
+        if e.get("feature") == "download_operation" and e.get("action") == "failed"
+    ]
+    facts = failure["failure_detail"]
+    assert (
+        facts["format_list_state"],
+        facts["raw_format_count"],
+        facts["format_count"],
+    ) == ("populated", 2, 1)
+    assert facts["extractor_warning"] == category
+    assert mirror
+    encoded = json.dumps([delivered, mirror])
+    for private in ("PRIVATE", "PrV8QwT9uNe", "https://", str(tmp_path)):
+        assert private not in encoded
 
 
 @pytest.mark.usefixtures("production_telemetry_contract")

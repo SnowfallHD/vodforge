@@ -66,6 +66,11 @@ def test_source_url_is_explicit_public_video_only():
     )
     assert public_video_url("https://cdn.invalid/watch?v=8mv2Gonsdog") is None
     assert public_video_url("https://user:pass@youtube.com/watch?v=8mv2Gonsdog") is None
+    assert (
+        public_video_url("https://youtube.com/watch?v=8mv2Gonsdog&v=PrV8QwT9uNe")
+        is None
+    )
+    assert public_video_url("https://youtube.com/playlist?v=8mv2Gonsdog") is None
 
 
 def test_diagnostics_only_take_relevant_bounded_job_lines():
@@ -86,3 +91,16 @@ def test_diagnostics_only_take_relevant_bounded_job_lines():
     assert len(context.diagnostics) <= 6000
     job.single_video_only = False
     assert failure_context(job, "Playlist partially failed").video_url is None
+    job.support_video_id = "PrV8QwT9uNe"
+    job.activity_lines = [
+        "ERROR: [youtube] PrV8QwT9uNe: analysis failed",
+        "WARNING: 8mv2Gonsdog and PrV8QwT9uNe",
+    ]
+    context = failure_context(job, "Failed")
+    assert context.video_url == "https://www.youtube.com/watch?v=PrV8QwT9uNe"
+    assert (
+        "PrV8QwT9uNe" not in context.diagnostics
+        and "8mv2Gonsdog" not in context.diagnostics
+    )
+    job.batch_mode = True
+    assert failure_context(job, "Batch failed").video_url is None

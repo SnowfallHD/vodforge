@@ -41,6 +41,13 @@ def _bounded_failure_cause(diagnostic):
         and diagnostic["source_line"] > 0
         and type(diagnostic.get("format_count")) is int
         and diagnostic["format_count"] > 0
+        and (
+            diagnostic.get("format_list_state") is None
+            and diagnostic.get("raw_format_count") is None
+            or diagnostic.get("format_list_state") == "populated"
+            and type(diagnostic.get("raw_format_count")) is int
+            and diagnostic["format_count"] <= diagnostic["raw_format_count"] <= 10000
+        )
         and all(
             type(diagnostic.get(key)) is int and diagnostic[key] == 0
             for key in ("video_format_count", "audio_format_count")

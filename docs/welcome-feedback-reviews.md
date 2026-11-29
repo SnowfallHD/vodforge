@@ -48,6 +48,12 @@ queued, and nothing is playing.
 
 ## Support (feedback)
 
+- After a download fails, VODForge offers **Report…** and **Dismiss** once per
+  session when the app is idle. A partial playlist or batch qualifies when at
+  least one video failed. Skips, cancellations, optional sidecar failures and
+  errors with their own recovery prompt do not trigger this invitation.
+  **Report…** opens an editable download-problem message for that run.
+  Support remains available from Help with either analytics setting.
 - A reason (Download problem, Playback problem, Interface problem, Suggestion,
   Other), a message of up to 2,000 characters, and an optional reply email. It
   does not enable analytics.

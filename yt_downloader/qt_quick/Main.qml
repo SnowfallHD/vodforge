@@ -9,7 +9,7 @@ Window {
     RunStatusTone { id: runStatusTone }
     readonly property bool menuNavigationAllowed: !analyticsPopup.visible && !editorialPopup.visible &&
             !socialInvitationPopup.visible && !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
-            !supportDiagnostics.visible && !libraryItemPopup.visible &&
+            !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
             !fileActionPopup.visible && !libraryRemovalPopup.visible &&
             !collectionPopup.visible && !collectionTargetPopup.visible &&
             !annotationPopup.visible && !settingsPopup.visible &&
@@ -169,7 +169,7 @@ Window {
     }
     // Another dialog keeps the screen until it closes; the update waits for it.
     readonly property var updateOfferBlockers: [editorialPopup, outputDetailsPopup,
-        socialInvitationPopup, noticePopup, supportPopup, supportDiagnostics, analyticsPopup,
+        socialInvitationPopup, noticePopup, supportPopup, supportDiagnostics, failureReportPopup, analyticsPopup,
         outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
         libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup,
         settingsPopup, accessPopup, localConversionPopup]
@@ -389,6 +389,10 @@ Window {
             youtubeAccessRecoveryPopup.open()
         }
         function onAnalyticsPromptRequested() { analyticsPopup.open() }
+        function onFailureReportRequested(title) {
+            failureReportPopup.failedTitle = title
+            failureReportPopup.open()
+        }
         function onUpdateOfferRequested() { window.offerUpdate() }
         function onSupportRequested() {
             supportPopup.reason = "Select one…"
@@ -501,17 +505,8 @@ Window {
         interval: 700
         running: true
         repeat: true
-        onTriggered: bridge.checkEditorial(
-            window.active && !window.editingText && !analyticsPopup.visible && !editorialPopup.visible &&
-            !socialInvitationPopup.visible && !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
-            !supportDiagnostics.visible && !libraryItemPopup.visible &&
-            !fileActionPopup.visible && !libraryRemovalPopup.visible &&
-            !collectionPopup.visible && !collectionTargetPopup.visible &&
-            !annotationPopup.visible && !settingsPopup.visible &&
-            !updatePopup.visible && !accessPopup.visible &&
-            !localConversionPopup.visible && !localProfilePopup.visible &&
-            !formatMenu.visible && !optionsMenu.visible &&
-            !settingsQualityMenu.visible && !settingsOutputModeMenu.visible && !translatedSubtitleMenu.visible)
+        onTriggered: bridge.checkEditorial(window.active && !window.editingText &&
+            !window.closePending && window.menuNavigationAllowed && !window.Overlay.overlay.visible)
     }
     AnchoredPopup {
         id: helpMenu
@@ -699,8 +694,60 @@ Window {
         }
     }
     StonePopup {
+        id: failureReportPopup
+        objectName: "failureReportPopup"
+        property string failedTitle: ""
+        modal: false
+        surfaceOpacity: 1
+        x: Math.max(0, window.width - width - 16)
+        y: Math.max(0, window.height - height - 16)
+        width: Math.min(370, window.width - 24)
+        padding: 16
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: bridge.dismissFailureReport()
+        contentItem: ColumnLayout {
+            spacing: 8
+            Text {
+                text: "Report a failed download?"
+                color: theme.text; font.pixelSize: 18; font.bold: true
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+            }
+            Text {
+                visible: failureReportPopup.failedTitle.length > 0
+                text: failureReportPopup.failedTitle; textFormat: Text.PlainText
+                color: theme.text; font.pixelSize: 14
+                Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+            }
+            Text {
+                text: "You can send feedback and choose what to include."
+                color: theme.muted; font.pixelSize: 14
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                StoneButton {
+                    objectName: "failureReportDismiss"; label: "Dismiss"
+                    Layout.preferredWidth: 88; Layout.preferredHeight: 36
+                    onActivated: failureReportPopup.close()
+                }
+                StoneButton {
+                    objectName: "failureReportOpen"; label: "Report…"; emphasized: true
+                    Layout.preferredWidth: 98; Layout.preferredHeight: 36
+                    onActivated: {
+                        if (!bridge.openFailureReport()) return
+                        supportPopup.reason = "Download problem"
+                        supportMessage.text = "One or more videos in my download failed to export."
+                        failureReportPopup.close()
+                    }
+                }
+            }
+        }
+    }
+    StonePopup {
         id: supportPopup
         objectName: "supportPopup"
+        surfaceOpacity: 1
         property string reason: "Select one…"
         property int stars: 0
         property bool reply: false
@@ -847,6 +894,7 @@ Window {
                         onActivated: supportDiagnostics.toggleFrom(this)
                     }
                     StoneCheckBox {
+                        objectName: "supportVideoUrlConsent"
                         visible: bridge.supportKind === "feedback" && !!bridge.supportContext.videoUrl
                         text: "Include YouTube source link"
                         checked: supportPopup.includeVideoUrl
@@ -887,6 +935,7 @@ Window {
                 Item { Layout.fillWidth: true }
                 StoneButton {
                     visible: !bridge.supportSent
+                    objectName: "supportSubmit"
                     label: bridge.supportKind === "feedback" ? "Send feedback" : "Submit public review"
                     emphasized: true
                     Layout.preferredWidth: bridge.supportKind === "feedback" ? 150 : 195

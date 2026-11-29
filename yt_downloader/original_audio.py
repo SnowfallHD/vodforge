@@ -3,7 +3,7 @@
 from dataclasses import replace
 from typing import Any
 
-from .export_planning import build_mp3_export_plan
+from .export_planning import build_mp3_export_plan, source_format_rows
 from .models import AudioExportPlan, Mp3ExportSettings, OutputType
 
 
@@ -18,9 +18,8 @@ def original_audio_extension(codec: str) -> str:
 def build_original_audio_plan(info: dict[str, Any]) -> AudioExportPlan:
     formats = [
         fmt
-        for fmt in info.get("formats") or []
-        if isinstance(fmt, dict)
-        and str(fmt.get("acodec", "")).lower().startswith(("opus", "mp4a", "aac"))
+        for fmt in source_format_rows(info)
+        if str(fmt.get("acodec", "")).lower().startswith(("opus", "mp4a", "aac"))
         and fmt.get("vcodec") == "none"
     ]
     plan = build_mp3_export_plan(

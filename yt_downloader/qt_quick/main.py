@@ -205,6 +205,7 @@ from yt_downloader.local_video_labels import (
 from yt_downloader.media_player import resolve_library_media_path
 from yt_downloader.models import (
     CookieSource,
+    DownloadJob,
     ExportMode,
     ManualExportSettings,
     Mp3ExportSettings,
@@ -543,6 +544,7 @@ class Bridge(QObject):
     fileActionRequested = Signal()
     supportChanged = Signal()
     supportRequested = Signal()
+    failureReportRequested = Signal(str)
     editorialChanged = Signal()
     editorialRequested = Signal()
     socialInvitationRequested = Signal()
@@ -585,6 +587,8 @@ class Bridge(QObject):
         self._support = QtSupportSession(self._runtime.history_path.parent)
         self._help_observations = QtHelpObservations()
         self._latest_failure: FailureContext | None = None
+        self._pending_failure_report: tuple[str, FailureContext] | None = None
+        self._failure_report_offered = False
         self._engagement = EngagementState(
             installation_state_path(data_dir=self._runtime.history_path.parent)
         )
@@ -5401,13 +5405,48 @@ class Bridge(QObject):
 
     @Slot(str, result=bool)
     def openSupport(self, kind: str) -> bool:
+        return self._open_support(
+            kind, self._latest_failure if kind == "feedback" else None
+        )
+
+    @Slot(result=bool)
+    def openFailureReport(self) -> bool:
+        if not self._failure_report_offered or self._pending_failure_report is None:
+            return False
+        return self._open_support("feedback", self._pending_failure_report[1])
+
+    @Slot()
+    def dismissFailureReport(self) -> None:
+        self._pending_failure_report = None
+
+    def _observe_download_report(
+        self, job: DownloadJob, kind: str, message: Any
+    ) -> None:
+        # A completed retry can retire a queued invitation before it is shown.
+        if (
+            kind == "done"
+            and self._pending_failure_report
+            and not self._failure_report_offered
+            and job.retry_of_run_id == self._pending_failure_report[0]
+        ):
+            self._pending_failure_report = None
+        if kind != "error" and not (kind == "partial" and job.terminal_failed_items):
+            return
+        try:
+            context = failure_context(job, str(message))
+        except (OSError, ValueError):
+            self._latest_failure = None
+            return
+        self._latest_failure = context
+        if not self._failure_report_offered and not getattr(message, "action", None):
+            self._pending_failure_report = (job.run_id, context)
+
+    def _open_support(self, kind: str, context: FailureContext | None) -> bool:
         if kind not in {"feedback", "review"}:
             return False
         bound = self._help_observations.begin(self._analytics.telemetry, kind)
         try:
-            accepted = self._support.open(
-                kind, self._latest_failure if kind == "feedback" else None
-            )
+            accepted = self._support.open(kind, context)
         except Exception as error:
             self._help_observations.failed(bound, kind, error)
             raise
@@ -5415,6 +5454,8 @@ class Bridge(QObject):
             self._help_observations.blocked(bound, kind)
             return False
         self._help_observations.ready(bound, kind)
+        if kind == "feedback":
+            self._pending_failure_report = None
         self.supportChanged.emit()
         self.supportRequested.emit()
         return True
@@ -5506,6 +5547,14 @@ class Bridge(QObject):
             or self._playback_binding is not None
         ):
             self._social_idle_since = time.monotonic()
+            return
+        if (
+            self._pending_failure_report is not None
+            and not self._failure_report_offered
+        ):
+            if not self.isPointerPressed() and not self.localRunning:
+                self._failure_report_offered = True
+                self.failureReportRequested.emit(self._pending_failure_report[1].title)
             return
         try:
             if self._engagement.welcome_pending:
@@ -7206,6 +7255,8 @@ class Bridge(QObject):
 
     @Slot()
     def beginShutdown(self) -> None:
+        self._pending_failure_report = None
+        self._failure_report_offered = True
         self._runtime.begin_shutdown()
         if self.running:
             self._status = "Pausing downloads…"
@@ -8233,13 +8284,8 @@ class Bridge(QObject):
                             self._issue_run_id = ""
                             self._issue_settings = {}
                             self._folder_inspector_key = ""
-                if kind in {"partial", "error"} and active_job_before is not None:
-                    try:
-                        self._latest_failure = failure_context(
-                            active_job_before, str(payload)
-                        )
-                    except (OSError, ValueError):
-                        self._latest_failure = None
+                if active_job_before is not None:
+                    self._observe_download_report(active_job_before, kind, payload)
                 if kind in {"stopped", "error"} and active_job_before is not None:
                     self._recent_interrupted_run_id = active_job_before.run_id
                 if kind == "done" and active_job_before is not None:

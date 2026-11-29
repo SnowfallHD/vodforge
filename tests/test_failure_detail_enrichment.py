@@ -66,7 +66,7 @@ def test_logger_records_warning_codes_and_failure_reports_the_most_telling():
     logger.warning("[youtube] abc: Some formats may be missing")
     logger.warning("[youtube] abc: Signature solving failed: n challenge")
     logger.warning("[youtube] abc: some unrelated note")
-    assert seen == {"formats_missing", "challenge_solving_failed"}
+    assert seen == {"formats_missing", "challenge_solving_failed", "unrecognized"}
     payload = fd.capture_failure(
         RuntimeError("no formats"), stage="analysis", extractor_warnings=seen
     ).payload()
@@ -104,12 +104,75 @@ def test_zero_formats_report_live_status_and_availability(tmp_path, output_type)
     fd.validate_failure_detail(payload)
 
 
-def test_unknown_live_status_is_dropped():
+@pytest.mark.parametrize("unknown", ["something new", {"provider": "private"}])
+def test_unknown_live_status_is_dropped(unknown):
     error = fd.SourceSelectionError("no formats", [])
-    error.live_status = "something new"
+    error.live_status = unknown
     error.availability = "private"
     payload = fd.capture_failure(error, stage="analysis").payload()
     assert "live_status" not in payload and payload["availability"] == "private"
+
+
+@pytest.mark.parametrize(
+    "output", [OutputType.MP4, OutputType.MP3, OutputType.ORIGINAL]
+)
+@pytest.mark.parametrize(
+    "info,state,before,after",
+    [
+        ({}, "missing", None, 0),
+        ({"formats": None}, "invalid", None, 0),
+        ({"formats": 42}, "invalid", None, 0),
+        ({"formats": {"url": "PRIVATE"}}, "invalid", None, 0),
+        ({"formats": []}, "empty", 0, 0),
+        ({"formats": ["PRIVATE", None]}, "populated", 2, 0),
+        (
+            {"formats": ["PRIVATE", {"vcodec": "none", "acodec": "none"}]},
+            "populated",
+            2,
+            1,
+        ),
+    ],
+)
+def test_failed_selection_measures_input_and_selector_rows(
+    tmp_path, output, info, state, before, after
+):
+    from tests.test_metadata_helpers import _worker_test_job
+
+    job = _worker_test_job(tmp_path)
+    job.output_type = output
+    with pytest.raises(fd.SourceSelectionError) as raised:
+        _build_download_item_plan(job, info, max_height=1080)
+    detail = fd.capture_failure(
+        raised.value, extractor_warnings=job.extractor_warnings
+    ).payload()
+    assert detail["format_list_state"] == state
+    assert detail.get("raw_format_count") == before
+    assert detail["format_count"] == (0 if output == OutputType.ORIGINAL else after)
+    assert detail["extractor_warning"] == "none"
+    assert "PRIVATE" not in json.dumps(detail)
+    fd.validate_failure_detail(detail)
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        ("Only images are available for download", "images_only"),
+        ("Requested format is not available", "requested_format_unavailable"),
+        ("No video formats found!", "formats_missing"),
+        ("A new provider message", "unrecognized"),
+    ],
+)
+def test_warning_reports_only_the_specific_category(message, expected):
+    warnings = set()
+    logger = QueueLogger(None, warnings=warnings)
+    logger.warning(f"[youtube] https://example.invalid/PRIVATE {message}")
+    detail = fd.capture_failure(
+        fd.SourceSelectionError("no usable video source", []),
+        extractor_warnings=warnings,
+    ).payload()
+    assert detail["extractor_warning"] == expected
+    assert "PRIVATE" not in json.dumps(detail)
+    fd.validate_failure_detail(detail)
 
 
 def test_network_leaf_cause_is_named_instead_of_other():
@@ -156,6 +219,7 @@ def test_every_value_the_app_can_send_is_accepted_by_the_website():
         "reason": fd.FAILURE_REASONS,
         "cookie_failure": fd.COOKIE_FAILURES,
         "extractor_warning": fd.EXTRACTOR_WARNING_CODES,
+        "format_list_state": fd.FORMAT_LIST_STATES,
         "live_status": fd.LIVE_STATUSES,
         "availability": fd.AVAILABILITIES,
     }.items():

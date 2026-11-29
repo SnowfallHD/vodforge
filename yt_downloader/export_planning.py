@@ -527,12 +527,19 @@ def choose_audio_bitrate_kbps(effective_audio_kbps: float) -> int:
     return 320
 
 
+def source_format_rows(info: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = info.get("formats")
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [row for row in raw if isinstance(row, dict)]
+
+
 def build_mp3_export_plan(
     info: dict[str, Any], settings: Mp3ExportSettings | None = None
 ) -> AudioExportPlan:
     """Select the best audio source and describe a deliberate MP3 encode."""
     settings = settings or Mp3ExportSettings()
-    formats = [fmt for fmt in info.get("formats") or [] if isinstance(fmt, dict)]
+    formats = source_format_rows(info)
     audio = choose_best_audio_format(formats, prefer_quality=True)
     if audio is None:
         candidates = _preferred_audio_language(
@@ -951,7 +958,7 @@ def build_auto_export_plan(
     use_nvenc: bool = False,
 ) -> ExportPlan:
     mode = export_mode_from_display_name(mode)
-    formats = [fmt for fmt in info.get("formats") or [] if isinstance(fmt, dict)]
+    formats = source_format_rows(info)
     selection = _select_auto_sources(formats, max_height)
     video = selection.video
     audio = selection.audio

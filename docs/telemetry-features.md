@@ -112,6 +112,15 @@ cannot satisfy the packaged release gate.
 
 ## Diagnostic richness
 
+When export planning fails, `format_list_state` describes the extractor's
+format list as missing, invalid, empty, or populated. A list supplies a bounded
+`raw_format_count` before filtering. The existing `format_count` counts
+the rows that reached the selector for the chosen output mode. Warning categories
+distinguish images-only and requested-format-unavailable responses. A selection
+failure with an observed logger can report `none` or `unrecognized`.
+Earlier reports can omit these facts. Only first-party failure telemetry
+receives this detail, under the existing usage analytics setting.
+
 Existing failure_detail now carries closed failure_code values, bounded format/video/audio counts and TLS verification codes. No raw exception messages, URL, media identifiers, cookie/profile identity or commands are uploaded. The source-selection exception owns format counts; the diagnostic owner traverses wrapped causes. Existing attempt events include cookie access, provider category and encoder preference/architecture.
 
 The closed `failure_code` values, as defined in `yt_downloader/failure_diagnostics.py`:

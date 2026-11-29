@@ -308,17 +308,15 @@ EXTRACTOR_WARNINGS = (
         "rate_limited",
         ("http error 429", "too many requests", "rate-limit", "rate limit"),
     ),
-    (
-        "formats_missing",
-        (
-            "some formats may be missing",
-            "only images are available",
-            "no video formats",
-            "requested format is not available",
-        ),
-    ),
+    ("images_only", ("only images are available",)),
+    ("requested_format_unavailable", ("requested format is not available",)),
+    ("formats_missing", ("some formats may be missing", "no video formats")),
 )
-EXTRACTOR_WARNING_CODES = frozenset(code for code, _ in EXTRACTOR_WARNINGS)
+EXTRACTOR_WARNING_CODES = frozenset(code for code, _ in EXTRACTOR_WARNINGS) | {
+    "unrecognized",
+    "none",
+}
+FORMAT_LIST_STATES = frozenset({"missing", "invalid", "empty", "populated"})
 LIVE_STATUSES = frozenset(
     {"is_live", "is_upcoming", "was_live", "not_live", "post_live"}
 )
@@ -332,7 +330,7 @@ def extractor_warning_code(message: str) -> str | None:
     for code, needles in EXTRACTOR_WARNINGS:
         if any(needle in text for needle in needles):
             return code
-    return None
+    return "unrecognized" if text.strip() else None
 
 
 def most_telling_warning(codes) -> str | None:
@@ -340,7 +338,7 @@ def most_telling_warning(codes) -> str | None:
     for code, _ in EXTRACTOR_WARNINGS:
         if code in codes:
             return code
-    return None
+    return "unrecognized" if "unrecognized" in codes else None
 
 
 def _typed_extractor_tls_code(error: BaseException) -> str | None:
@@ -478,7 +476,7 @@ def failure_code(error: BaseException) -> str | None:
 
 
 class SourceSelectionError(RuntimeError):
-    """Local error text plus strictly numeric format-selection evidence."""
+    """Local error text plus bounded format-selection evidence."""
 
     def __init__(
         self,
@@ -492,6 +490,8 @@ class SourceSelectionError(RuntimeError):
         # Set by the caller from the extractor's info (closed values only).
         self.live_status: str | None = None
         self.availability: str | None = None
+        self.format_list_state: str | None = None
+        self.raw_format_count: int | None = None
         self.format_count = min(len(formats), 10000)
         self.video_format_count = min(
             sum(f.get("vcodec") not in (None, "none", "") for f in formats), 10000
@@ -500,11 +500,24 @@ class SourceSelectionError(RuntimeError):
             sum(f.get("acodec") not in (None, "none", "") for f in formats), 10000
         )
 
+    def observe_extractor_info(self, info: dict) -> None:
+        self.live_status = info.get("live_status")
+        self.availability = info.get("availability")
+        raw = info.get("formats")
+        if isinstance(raw, (list, tuple)):
+            self.format_list_state = "populated" if raw else "empty"
+            self.raw_format_count = min(len(raw), 10000)
+        else:
+            self.format_list_state = "invalid" if "formats" in info else "missing"
+            self.raw_format_count = None
+
 
 @dataclass(frozen=True)
 class FailureDiagnostic:
     failure_code: str | None = None
     format_count: int | None = None
+    format_list_state: str | None = None
+    raw_format_count: int | None = None
     video_format_count: int | None = None
     audio_format_count: int | None = None
     tls_verify_code: int | None = None
@@ -538,6 +551,8 @@ def validate_failure_detail(value: dict) -> FailureDiagnostic:
     if set(value) - {
         "failure_code",
         "format_count",
+        "format_list_state",
+        "raw_format_count",
         "video_format_count",
         "audio_format_count",
         "tls_verify_code",
@@ -566,10 +581,13 @@ def validate_failure_detail(value: dict) -> FailureDiagnostic:
         raise ValueError("unsupported failure detail")
     for key, allowed in (
         ("extractor_warning", EXTRACTOR_WARNING_CODES),
+        ("format_list_state", FORMAT_LIST_STATES),
         ("live_status", LIVE_STATUSES),
         ("availability", AVAILABILITIES),
     ):
-        if value.get(key) is not None and value[key] not in allowed:
+        if value.get(key) is not None and (
+            not isinstance(value[key], str) or value[key] not in allowed
+        ):
             raise ValueError("unsupported failure detail")
     if (
         value.get("reason", "unknown") not in FAILURE_REASONS
@@ -640,6 +658,7 @@ def validate_failure_detail(value: dict) -> FailureDiagnostic:
         ("path_component_count", 0, 10000),
         ("path_longest_component_bytes", 0, 100000),
         ("format_count", 0, 10000),
+        ("raw_format_count", 0, 10000),
         ("video_format_count", 0, 10000),
         ("audio_format_count", 0, 10000),
         ("tls_verify_code", 0, 65535),
@@ -662,14 +681,14 @@ def capture_failure(
     stage: str = "unknown",
     inspect_text: bool = True,
     context: Literal["media", "updater"] = "media",
-    extractor_warnings=(),
+    extractor_warnings=None,
 ) -> FailureDiagnostic:
     """Extract scalar machine facts; never serialize args, commands or messages."""
     facts: dict = {
         "reason": "unknown",
         "stage": stage if stage in FAILURE_STAGES else "unknown",
     }
-    warning = most_telling_warning(extractor_warnings)
+    warning = most_telling_warning(extractor_warnings or ())
     if warning is not None:
         facts["extractor_warning"] = warning
     pending = [error]
@@ -699,11 +718,25 @@ def capture_failure(
                 if observed_cookie_failure != "unknown":
                     facts["failure_code"] = "cookies_unavailable"
         if isinstance(current, SourceSelectionError):
-            for key in ("format_count", "video_format_count", "audio_format_count"):
+            for key in (
+                "format_count",
+                "video_format_count",
+                "audio_format_count",
+                "format_list_state",
+                "raw_format_count",
+            ):
                 facts[key] = getattr(current, key)
-            if getattr(current, "live_status", None) in LIVE_STATUSES:
+            if warning is None and extractor_warnings is not None:
+                facts["extractor_warning"] = "none"
+            if (
+                isinstance(current.live_status, str)
+                and current.live_status in LIVE_STATUSES
+            ):
                 facts["live_status"] = current.live_status
-            if getattr(current, "availability", None) in AVAILABILITIES:
+            if (
+                isinstance(current.availability, str)
+                and current.availability in AVAILABILITIES
+            ):
                 facts["availability"] = current.availability
         if isinstance(current, ssl.SSLCertVerificationError):
             value = getattr(current, "verify_code", None)
