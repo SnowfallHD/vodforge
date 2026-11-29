@@ -89,3 +89,54 @@ def test_player_stage_and_recommendations_grow_with_viewport(tmp_path, monkeypat
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         bridge.close()
+
+
+def test_wrapped_title_and_creator_fit_above_video_and_related_column(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    app = qt_app()
+    bridge = qt_main.Bridge(None)
+    medium = saved(tmp_path, "movie", "MP4", category="Festival collection")
+    medium["title"] = (
+        "A/B test — Δοκιμή_日本語_emoji-🚀_quotes-'double'_colon:_question?_asterisk*_|pipe|_"
+        "a deliberately long title that pressures path budgets without being meaningless (1)"
+    )
+    bridge._runtime.history = [medium]
+    (tmp_path / "movie.mp4").write_bytes(b"layout fixture")
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    bridge._window = window
+    try:
+        assert bridge.openLibraryItem(0)
+        title = window.findChild(QObject, "playerTitleText")
+        creator = next(
+            c
+            for c in title.parentItem().childItems()
+            if c is not title and c.property("text")
+        )
+        stage = window.findChild(QObject, "playerMediaStage")
+        side = window.findChild(QObject, "playerRelatedSide")
+        for width in (1100, 820, 1440, 1100):
+            window.resize(width, 740)
+            for _ in range(12):
+                app.processEvents()
+            assert title.property("text") == medium["title"]
+            assert creator.property("text").startswith("One channel")
+            header_top = title.parentItem().parentItem().mapToScene(QPointF()).y()
+            title_top = title.mapToScene(QPointF()).y()
+            creator_top = creator.mapToScene(QPointF()).y()
+            assert title_top >= header_top - 1
+            assert title_top + title.property("contentHeight") <= creator_top
+            assert title.property("contentWidth") <= title.width() + 1
+            next_row = stage.mapToScene(QPointF()).y()
+            assert next_row == pytest.approx(side.mapToScene(QPointF()).y(), abs=1)
+            assert creator_top + creator.property("contentHeight") + 12 <= next_row
+    finally:
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        bridge.close()

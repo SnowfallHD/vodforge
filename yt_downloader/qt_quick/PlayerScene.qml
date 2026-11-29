@@ -391,7 +391,7 @@ Item {
 
             RowLayout {
                 width: parent.width
-                height: 65
+                height: Math.max(65, implicitHeight)
                 spacing: 16
                 StoneButton {
                     label: "← Back"
@@ -409,7 +409,7 @@ Item {
                         color: theme.text
                         font.pixelSize: 25
                         font.bold: true
-                        wrapMode: Text.WordWrap
+                        wrapMode: TextEdit.Wrap
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                     }
@@ -417,7 +417,7 @@ Item {
                         text: (scene.projection.creator || "") + (scene.projection.category ? " · " + scene.projection.category : "")
                         color: theme.muted
                         font.pixelSize: 14
-                        wrapMode: Text.WordWrap
+                        wrapMode: TextEdit.Wrap
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                     }
@@ -438,6 +438,7 @@ Item {
                 Column {
                     id: stageColumn
                     objectName: "playerStageColumn"
+                    Layout.alignment: Qt.AlignTop
                     Layout.fillWidth: true
                     Layout.preferredWidth: Math.max(1, parent.width - scene.relatedSideWidth - parent.spacing)
                     Layout.minimumWidth: 0
