@@ -120,6 +120,7 @@ def test_only_checked_rows_reach_worker_after_reorder_and_restart(
             playlist_selection=replace(job.playlist_selection, items=((2, IDS[1]),)),
         )
         assert matching_attempt(other, [job]) is None
+
         # After a reorder the worker must never ask the playlist for these positions again.
         def reject_refetch(*args, **kwargs):
             raise AssertionError("refetched playlist")
