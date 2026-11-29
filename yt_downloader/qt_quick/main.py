@@ -41,6 +41,7 @@ from PySide6.QtGui import (
     QDesktopServices,
     QFont,
     QGuiApplication,
+    QIcon,
     QImage,
     QWindow,
 )
@@ -8749,6 +8750,13 @@ def _argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _configure_application(application: QGuiApplication) -> None:
+    application.setApplicationName("VODForge Qt Quick")
+    if sys.platform == "win32":
+        application.setWindowIcon(QIcon(str(SOURCE / "assets" / "VODForge.ico")))
+    application.setFont(QFont(FONT_UI_FAMILY))
+
+
 def main() -> int:
     args = _argument_parser().parse_args()
 
@@ -8789,8 +8797,7 @@ def main() -> int:
     application = QGuiApplication(sys.argv[:1])
     # Keep the lease until process teardown, including every early-return path.
     application._update_lease = update_lease  # type: ignore[attr-defined]
-    application.setApplicationName("VODForge Qt Quick")
-    application.setFont(QFont(FONT_UI_FAMILY))
+    _configure_application(application)
     smoke_phase("application_returned")
     smoke_phase("bridge_begin")
     bridge = Bridge(args.event_log)

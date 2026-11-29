@@ -28,6 +28,29 @@ from yt_downloader.product_theme import THEME
 from yt_downloader.qt_quick import main as qt_main
 
 
+def test_windows_window_inherits_the_packaged_vodforge_icon(monkeypatch):
+    from PySide6.QtGui import QIcon
+
+    app = qt_app()
+    previous = (app.windowIcon(), app.applicationName(), app.font())
+    try:
+        app.setWindowIcon(QIcon())
+        monkeypatch.setattr(qt_main.sys, "platform", "win32")
+        qt_main._configure_application(app)
+        window = QQuickWindow()
+        icon = window.icon()
+        reference = QIcon(str(qt_main.SOURCE / "assets" / "VODForge.ico"))
+        assert not icon.isNull()
+        assert {16, 32, 48, 256} <= {size.width() for size in icon.availableSizes()}
+        for size in (16, 32):
+            assert icon.pixmap(size).toImage() == reference.pixmap(size).toImage()
+        window.close()
+    finally:
+        app.setWindowIcon(previous[0])
+        app.setApplicationName(previous[1])
+        app.setFont(previous[2])
+
+
 class Owner(QObject):
     changed = Signal()
 
