@@ -485,4 +485,4 @@ and AI agents. Never attach cookie files or diagnostics containing private URLs.
 
 ## License
 
-VODForge source is MIT licensed — see [LICENSE](LICENSE). Bundled runtimes have their own licenses and distribution notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+VODForge source is MIT licensed; see [LICENSE](LICENSE). For use of the VODForge name and branding, see the [trademark policy](TRADEMARKS.md). Bundled runtimes have their own licenses and distribution notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
