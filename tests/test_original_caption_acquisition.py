@@ -51,6 +51,88 @@ def test_original_audio_metadata_allows_uploaded_original():
     assert original_caption_selection(info) == ("ru", "manual")
 
 
+@pytest.mark.parametrize("probe_available", [False, True])
+def test_caption_probe_is_resolved_before_transfer_and_used_for_validation(
+    tmp_path, monkeypatch, probe_available
+):
+    from unittest.mock import Mock
+
+    from tests.worker_fixtures import (
+        _worker_test_app,
+        _worker_test_export_plan,
+        _worker_test_job,
+    )
+    from yt_downloader import download_service as service
+    from yt_downloader.download_error_presentation import (
+        download_error_message,
+        technical_download_error,
+    )
+
+    worker = _worker_test_app()
+    job = _worker_test_job(tmp_path)
+    item = service._DownloadItemContext({}, 1, 1, job.url, "Video 1 of 1")
+    info = {"id": "fixture", "automatic_captions": {"en-orig": [{"ext": "vtt"}]}}
+    analyzed = service._AnalyzedDownloadItem(
+        info, {}, _worker_test_export_plan(), (), False
+    )
+    configured_probe = str(tmp_path / "tools" / "ffprobe")
+    monkeypatch.setattr(worker, "_find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(
+        worker, "_find_ffprobe", lambda: configured_probe if probe_available else None
+    )
+    monkeypatch.setattr(service, "_ffprobe_for_ffmpeg", lambda _: None)
+    provider = Mock()
+    provider.run_primary.return_value = (info, ())
+
+    def transfer():
+        return worker._download_item_to_staging(
+            job,
+            None,
+            provider,
+            item,
+            {},
+            analyzed,
+            tmp_path,
+            control_check=lambda: None,
+            progress_callback=lambda _: None,
+        )
+
+    if not probe_available:
+        with pytest.raises(RuntimeError, match="FFprobe is required") as exc:
+            transfer()
+        provider.run_primary.assert_not_called()
+        for message in (
+            download_error_message(exc.value),
+            technical_download_error(exc.value),
+        ):
+            assert "FFprobe" in message and "downloaded captions" in message
+            assert "updates in Settings" in message
+            assert "See Technical details" not in message
+        return
+
+    staged = transfer()
+    provider.run_primary.assert_called_once()
+    media = tmp_path / "fixture.mp4"
+    media.write_bytes(b"staged media")
+    probe = Mock(
+        return_value={
+            "streams": [
+                {
+                    "codec_type": "subtitle",
+                    "codec_name": "mov_text",
+                    "tags": {"language": "eng"},
+                }
+            ]
+        }
+    )
+    monkeypatch.setattr(service, "run_ffprobe_json", probe)
+    control = Mock()
+    worker._prepare_staged_download_item(
+        job, item, staged, tmp_path, control_check=control
+    )
+    probe.assert_called_once_with(configured_probe, media, control_check=control)
+
+
 @pytest.mark.parametrize("nvenc", [True, False])
 def test_optional_subtitles_survive_mp4_command(nvenc):
     cmd = build_vod_ffmpeg_command(

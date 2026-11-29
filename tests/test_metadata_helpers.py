@@ -4818,7 +4818,10 @@ def test_single_worker_missing_ytdlp_emits_exactly_one_terminal(
     ]
     assert len(terminals) == 1
     assert terminals[0][0] == "error"
-    assert "Technical details" in str(terminals[0][1])
+    assert "download engine (yt-dlp)" in str(terminals[0][1])
+    details = [row["line"] for kind, row in app.events.queue if kind == "job_technical"]
+    assert len(details) == 1
+    assert "injected missing runtime" in details[0]
 
 
 @pytest.mark.parametrize(

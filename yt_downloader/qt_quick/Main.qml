@@ -4673,36 +4673,17 @@ Window {
             }
         }
     }
-    AnchoredPopup {
+    SubtitleLanguageMenu {
         id: translatedSubtitleMenu
         objectName: "translatedSubtitleMenu"
         parent: window.contentItem
         scrollViewport: optionsMenu.visible
             ? (optionsMenu.sideBySideExtras ? composerExtrasScroll : composerOptionsScroll)
             : settingsBody
-        width: fieldWidth(270); height: Math.min(320, window.height - 48, rowsHeight(bridge.subtitleLanguageChoices.length))
-        ScrollView {
-            anchors.fill: parent
-            clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            Column {
-                width: parent.width
-                spacing: menuMetrics.gap
-                Repeater {
-                    model: bridge.subtitleLanguageChoices
-                    StoneButton {
-                        required property var modelData
-                        objectName: "translatedSubtitleChoice_" + modelData.code
-                        width: parent.width; height: menuMetrics.row
-                        size: "compact"
-                        label: modelData.label
-                        selected: bridge.translatedSubtitleLanguage === modelData.code
-                        onActivated: { bridge.setTranslatedSubtitleLanguage(modelData.code); translatedSubtitleMenu.close() }
-                    }
-                }
-            }
-        }
+        choices: bridge.subtitleLanguageChoices
+        selectedCode: bridge.translatedSubtitleLanguage
+        choicePrefix: "translatedSubtitleChoice_"
+        onChosen: function(code) { bridge.setTranslatedSubtitleLanguage(code) }
     }
 
 }

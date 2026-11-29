@@ -980,7 +980,7 @@ class DownloadRuntime:
             elif kind == "item_terminal":
                 if not self._record_item_terminal(payload):
                     continue
-            elif kind == "job_log" and isinstance(payload, dict):
+            elif kind in {"job_log", "job_technical"} and isinstance(payload, dict):
                 job = payload.get("job")
                 active = self.active_job
                 if (
@@ -990,7 +990,9 @@ class DownloadRuntime:
                 ):
                     line = str(payload.get("line") or "").rstrip()
                     active.activity_lines.append(line)
-                    result.append(("log", line))
+                    result.append(
+                        ("run_technical" if kind == "job_technical" else "log", line)
+                    )
                 continue
             elif kind in {"done", "partial", "stopped", "error"}:
                 if self._history_error and kind in {"done", "partial"}:

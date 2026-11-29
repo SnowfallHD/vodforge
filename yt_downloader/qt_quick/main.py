@@ -3415,7 +3415,9 @@ class Bridge(QObject):
                 else str(selection.get("status") or "")
             )
             return {
-                "friendly": friendly_saved_activity(status, lines),
+                "friendly": friendly_saved_activity(
+                    status, lines, job.terminal_message if job is not None else ""
+                ),
                 "technical": technical or "No technical activity for this run yet.",
             }
         return {
@@ -4323,6 +4325,7 @@ class Bridge(QObject):
             "output_dir": output_dir,
             "output_url": QUrl.fromLocalFile(output_dir).toString(),
             "output_type": job.output_type.value,
+            "translated_subtitle_language": job.translated_subtitle_language or "",
             "export_mode": job.export_mode.value,
             "quality": job.quality_label
             if job.quality_label in QUALITY_OPTIONS
@@ -4361,7 +4364,14 @@ class Bridge(QObject):
             "export_mode": {item.value for item in ExportMode},
             "quality": set(QUALITY_OPTIONS),
         }
-        if value not in options.get(key, set()):
+        if key == "translated_subtitle_language":
+            if self._issue_settings.get("output_type") != OutputType.MP4.value:
+                return
+            try:
+                translated_subtitle_language(value)
+            except ValueError:
+                return
+        elif value not in options.get(key, set()):
             return
         self._issue_settings[key] = value
         self.libraryViewChanged.emit()
@@ -4564,7 +4574,11 @@ class Bridge(QObject):
                 batch_mode=False,
                 playlist_selection=job.playlist_selection,
                 cookie_source=access,
-                translated_subtitle_language=job.translated_subtitle_language,
+                translated_subtitle_language=(
+                    config.get("translated_subtitle_language") or None
+                )
+                if selected_type == OutputType.MP4
+                else None,
                 cookie_file=job.cookie_file,
                 cookie_browser=job.cookie_browser,
                 tags=job.tags,
@@ -4656,6 +4670,11 @@ class Bridge(QObject):
                     write_thumbnail=flags["write_thumbnail"],
                     embed_metadata=flags["embed_metadata"],
                     write_info_json=flags["write_info_json"],
+                    translated_subtitle_language=(
+                        config.get("translated_subtitle_language") or None
+                    )
+                    if selected_type == OutputType.MP4
+                    else None,
                     nvenc_applicable=self.nvencAvailable,
                 )
             else:
@@ -4667,6 +4686,11 @@ class Bridge(QObject):
                     str(config["quality"]),
                     DownloadPreferences(**flags),
                     manual,
+                    translated_subtitle_language=(
+                        config.get("translated_subtitle_language") or None
+                    )
+                    if selected_type == OutputType.MP4
+                    else None,
                     urls=[str(config["source"])],
                     batch_mode=False,
                     nvenc_applicable=self.nvencAvailable,
@@ -8151,8 +8175,9 @@ class Bridge(QObject):
                     )
                 ):
                     self.historyChanged.emit()
-            elif kind == "log":
-                self._append_activity_line(str(payload))
+            elif kind in {"log", "run_technical"}:
+                if kind == "log":
+                    self._append_activity_line(str(payload))
                 self._forge_technical = (
                     self._forge_technical
                     + ("\n" if self._forge_technical else "")

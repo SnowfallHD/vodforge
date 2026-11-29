@@ -417,7 +417,9 @@ def _terminal_activity(activity_lines: list[str] | None, message: str) -> list[s
         if line.startswith(("Failure category:", "Failure details:"))
     ]
     evidence = terminal_activity_evidence(lines)
-    return sanitize_run_activity(evidence + details[-1:] + [message])
+    if details:
+        evidence.append(details[-1].removesuffix("\nNext step: " + message))
+    return sanitize_run_activity(evidence + [message])
 
 
 def _serialize_executable_job(job: DownloadJob) -> dict[str, Any]:

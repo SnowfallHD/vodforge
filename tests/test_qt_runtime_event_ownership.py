@@ -38,6 +38,36 @@ def launch(runtime, job):
     return runtime._worker_app.events
 
 
+def test_single_run_retains_redacted_failure_in_technical_view_after_restart(
+    runtime, tmp_path, monkeypatch
+):
+    from yt_downloader import download_service as service
+    from yt_downloader.run_state import ActiveRunStore
+
+    job = make_job(tmp_path)
+    launch(runtime, job)
+    monkeypatch.setattr(service, "load_yt_dlp", lambda: object())
+
+    def fail(*args, **kwargs):
+        raise RuntimeError(
+            "FFprobe is required to verify downloaded captions.\n"
+            "Authorization: Bearer private-test-value"
+        )
+
+    monkeypatch.setattr(runtime._worker_app, "_expand_download_source", fail)
+    runtime._worker_app._download_worker_single(job)
+    events = runtime.poll()
+    current = [text for kind, text in events if kind == "run_technical"]
+    saved = ActiveRunStore(runtime.recovery.store.path).load_terminal_jobs()[0]
+    assert len(current) == 1
+    assert "Failure details: RuntimeError: FFprobe is required" in current[0]
+    saved_text = "\n".join(saved.activity_lines)
+    assert "Failure details: RuntimeError: FFprobe is required" in saved_text
+    assert saved_text.count("FFprobe is unavailable") == 1
+    assert "private-test-value" not in str(events) + str(saved.activity_lines)
+    assert "FFprobe is unavailable" in saved.terminal_message
+
+
 @pytest.mark.parametrize("terminal", ["done", "partial", "stopped", "error"])
 def test_late_worker_callbacks_cannot_mutate_successor_with_same_run_id(
     runtime, tmp_path, terminal

@@ -8,8 +8,10 @@ from collections.abc import Sequence
 from .library_state import library_phase_from_status
 
 
-def friendly_phase(status: str) -> str | None:
+def friendly_phase(status: str, message: str = "") -> str | None:
     """Use worker status, never arbitrary technical log prose, for phase labels."""
+    if message and status in {"Failed", "Partial"}:
+        return ("ERROR: " if status == "Failed" else "WARNING: ") + message
     terminal = {
         "Completed": "[success] Download complete",
         "Failed": "ERROR: Download failed. Open Technical details for the cause.",
@@ -67,7 +69,9 @@ def terminal_activity_evidence(lines: Sequence[str]) -> list[str]:
     return evidence
 
 
-def friendly_saved_activity(status: str, lines: Sequence[str]) -> str:
+def friendly_saved_activity(
+    status: str, lines: Sequence[str], message: str = ""
+) -> str:
     """Reconstruct the steps evidenced by a saved run's bounded activity log."""
     stages: set[str] = set()
     warning = False
@@ -92,7 +96,7 @@ def friendly_saved_activity(status: str, lines: Sequence[str]) -> str:
         )
         if phase in stages
     ]
-    terminal = friendly_phase(status)
+    terminal = friendly_phase(status, message)
     if terminal:
         rows.append(terminal)
     if warning:
@@ -109,11 +113,9 @@ class ForgeActivityProjection:
         self._runs: dict[str, list[str]] = {}
 
     def observe(self, run_id: str, status: str, message: str = "") -> bool:
-        label = friendly_phase(status)
+        label = friendly_phase(status, message)
         if not run_id or label is None:
             return False
-        if status in {"Failed", "Partial"} and message:
-            label = ("ERROR: " if status == "Failed" else "WARNING: ") + message
         rows = self._runs.setdefault(run_id, [])
         if label in rows or (rows and rows[-1].endswith(" · " + label)):
             return False

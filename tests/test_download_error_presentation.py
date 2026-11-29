@@ -100,7 +100,12 @@ def test_technical_cause_is_bounded_and_redacts_sensitive_lines():
             "same settings",
         ),
         ("unrecognized problem", "unknown", "Check Library"),
-        ("ffprobe is required", "dependency_missing", "reinstall VODForge"),
+        ("ffprobe is required", "dependency_missing", "FFprobe is unavailable"),
+        (
+            "FFmpeg is required to create the MP4 output",
+            "dependency_missing",
+            "FFmpeg is unavailable",
+        ),
         ("unsupported codec", "unsupported_format", "Choose another format"),
         ("invalid url", "invalid_input", "Check the source"),
         ("output conflict", "output_conflict", "Choose another output folder"),

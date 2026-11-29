@@ -4272,6 +4272,7 @@ class _DownloadedStagingItem:
     metadata: dict[str, Any]
     session_cookies: tuple[Any, ...]
     ffmpeg: str
+    caption_ffprobe: str | None = None
 
 
 @dataclass(frozen=True)
@@ -6303,6 +6304,11 @@ class DownloadWorkerCore:
                     job,
                     f"{item.label}: original-language captions unavailable or language unverified; no translated track selected.",
                 )
+        caption_ffprobe = None
+        if "subtitleslangs" in options:
+            caption_ffprobe = self._find_ffprobe() or _ffprobe_for_ffmpeg(ffmpeg)
+            if not caption_ffprobe:
+                raise RuntimeError("FFprobe is required to verify downloaded captions.")
         options["noplaylist"] = True
         # Preflight already loaded the selected cookie source. Reuse its
         # in-memory session jar instead of reopening a browser profile or file.
@@ -6439,6 +6445,7 @@ class DownloadWorkerCore:
             metadata=info,
             session_cookies=session_cookies,
             ffmpeg=ffmpeg,
+            caption_ffprobe=caption_ffprobe,
         )
 
     def _prepare_staged_download_item(
@@ -6471,7 +6478,7 @@ class DownloadWorkerCore:
             )
 
         if downloaded_item.metadata.get("vodforge_original_caption_expected"):
-            ffprobe = _ffprobe_for_ffmpeg(downloaded_item.ffmpeg)
+            ffprobe = downloaded_item.caption_ffprobe
             if not ffprobe:
                 raise RuntimeError("FFprobe is required to verify downloaded captions.")
             for _staged_info, staged_video in staged_media:
@@ -7260,6 +7267,9 @@ class DownloadWorkerCore:
         write_diagnostic(f"download worker error: {type(error).__name__}: {error}")
         if re_raise:
             raise _DownloadItemExecutionError(error, result) from error
+        self.events.put(
+            ("job_technical", {"job": job, "line": technical_download_error(error)})
+        )
         self.events.put(("error", user_error))
         return result.outcome
 
