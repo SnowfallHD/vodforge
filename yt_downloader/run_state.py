@@ -615,6 +615,7 @@ class ActiveRunStore:
                         "ownership": {
                             "owner_pid": payload.get("owner_pid"),
                             "owner_birth": payload.get("owner_birth"),
+                            "execution_token": payload.get("execution_token"),
                             "children": payload.get("children", []),
                             "staging_dirs": paths,
                         },
@@ -969,6 +970,44 @@ class ActiveRunStore:
             and not ownership.get("children")
         )
 
+    def fragment_resume_ownership(
+        self, job: DownloadJob, stage: Path
+    ) -> tuple[str, tuple[tuple[Path, str], ...]] | None:
+        """Authenticate receipts with the private journal's existing execution token."""
+        with self._lock:
+            payload = self._read_unlocked()
+            root = job.output_dir.resolve() / ".vfstage"
+            if (
+                not payload
+                or payload.get("state") != "active"
+                or payload["job"].get("run_id") != job.run_id
+                or str(stage) not in payload.get("staging_dirs", [])
+                or stage.parent != root
+                or not isinstance(token := payload.get("execution_token"), str)
+                or not token
+            ):
+                return None
+            predecessors: list[tuple[Path, str]] = []
+            for row in self._failure_records(payload) if job.retry_of_run_id else ():
+                owned = row.get("ownership") or {}
+                old_token = owned.get("execution_token")
+                if (
+                    row.get("superseded_by") == job.run_id
+                    and row.get("terminal_status") == "Paused"
+                    and row.get("recovery_state") == "ready"
+                    and not row.get("recovery_inflight")
+                    and not owned.get("children")
+                    and row["job"].get("output_dir") == payload["job"].get("output_dir")
+                    and isinstance(old_token, str)
+                    and old_token
+                ):
+                    predecessors.extend(
+                        (Path(v), old_token)
+                        for v in owned.get("staging_dirs", [])
+                        if Path(v).parent == root
+                    )
+            return token, tuple(predecessors)
+
     def removal_state(self, run_id: str) -> str:
         """What removing this run's record would involve.
 
@@ -1203,6 +1242,7 @@ class ActiveRunStore:
         *,
         activity_lines: list[str] | None = None,
         children_settled: bool = False,
+        paused_stage: Path | None = None,
     ) -> DownloadJob:
         if status not in PERSISTED_TERMINAL_STATUSES:
             raise RunStateError(f"Unsupported durable terminal status: {status}")
@@ -1230,7 +1270,15 @@ class ActiveRunStore:
             ownership = self._remaining_ownership(
                 {**payload, "children": []} if children_settled else payload
             )
-            if ownership is not None:
+            if (
+                status == "Paused"
+                and paused_stage is not None
+                and ownership is not None
+                and not ownership["children"]
+                and ownership["staging_dirs"] == [str(paused_stage)]
+            ):
+                terminal.update(ownership=ownership, recovery_state="ready")
+            elif ownership is not None:
                 terminal.update(
                     ownership=ownership,
                     recovery_state="failed",
@@ -1265,6 +1313,7 @@ class ActiveRunStore:
             return None
         return {
             "owner_pid": payload.get("owner_pid"),
+            "execution_token": payload.get("execution_token"),
             "owner_birth": payload.get("owner_birth"),
             "children": children,
             "staging_dirs": paths,
@@ -1935,9 +1984,16 @@ class RunRecoveryOwner:
         self.store.mark_failed(message)
 
     def terminal(
-        self, status: str, message: str, *, activity_lines: list[str] | None = None
+        self,
+        status: str,
+        message: str,
+        *,
+        activity_lines: list[str] | None = None,
+        paused_stage: Path | None = None,
     ) -> None:
-        self.store.mark_terminal(status, message, activity_lines=activity_lines)
+        self.store.mark_terminal(
+            status, message, activity_lines=activity_lines, paused_stage=paused_stage
+        )
 
     def terminal_attempt(self, job: DownloadJob, status: str, message: str) -> None:
         self.store.record_terminal_attempt(job, status, message)

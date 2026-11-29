@@ -1134,7 +1134,18 @@ class DownloadRuntime:
         )
         self._activity_upsert(job, status, message)
         if status in {"Failed", "Stopped", "Paused", "Partial"}:
-            self.recovery.terminal(status, message, activity_lines=job.activity_lines)
+            paused_stage = getattr(self._worker_app, "paused_fragment_stage", None)
+            if status == "Paused" and paused_stage is not None:
+                self.recovery.terminal(
+                    status,
+                    message,
+                    activity_lines=job.activity_lines,
+                    paused_stage=paused_stage,
+                )
+            else:
+                self.recovery.terminal(
+                    status, message, activity_lines=job.activity_lines
+                )
             self.recovered = self.recovery.store.load_terminal_jobs()
         if status not in {"Failed", "Stopped", "Paused", "Partial"}:
             self.recovery.finished(job.run_id, application_closing=self._closing)
@@ -1153,6 +1164,8 @@ class DownloadRuntime:
     def begin_shutdown(self) -> None:
         """Retire admission before asynchronously stopping the active worker."""
         self._closing = True
+        if self._worker_app is not None:
+            self._worker_app.pausing_for_shutdown = True
         if self.recovery_job is not None:
             self.cancel_recovery(self.recovery_job.run_id)
         self.cancel()

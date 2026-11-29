@@ -5,13 +5,21 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
-from release_journey import FixtureHTTPServer, Journey, wait_for
+from release_journey import FixtureHTTPServer, Journey, MacDriver, wait_for
 
 
-def run(app: Path, output: Path, fixture: Path) -> dict:
+def run(
+    app: Path,
+    output: Path,
+    fixture: Path,
+    *,
+    strong_validators: bool = False,
+    abrupt: bool = False,
+) -> dict:
     from quality_harness.pipeline import _diagnostic_timing
 
     if output.exists():
@@ -46,7 +54,9 @@ def run(app: Path, output: Path, fixture: Path) -> dict:
         journey.wait_ready()
         journey.dismiss_first_run()
 
-    with FixtureHTTPServer(fixture, slow_chunk_delay=0.005) as server:
+    with FixtureHTTPServer(
+        fixture, slow_chunk_delay=0.005, strong_hls_etags=strong_validators
+    ) as server:
         try:
             launch()
             # A first-run welcome may appear shortly after the main window.
@@ -62,13 +72,20 @@ def run(app: Path, output: Path, fixture: Path) -> dict:
                 "80% of the file in staging",
                 interval=0.04,
             )
-            driver.close()
-            driver.press(
-                journey.control("AXButton", ("Close anyway",), 10, "close and pause")
-            )
+            if abrupt:
+                driver.kill()
+            else:
+                driver.close()
+                driver.press(
+                    journey.control(
+                        "AXButton", ("Close anyway",), 10, "close and pause"
+                    )
+                )
             first_exit = driver.process.wait(timeout=60)
-            if first_exit:
-                raise RuntimeError(f"First launch exited with {first_exit}")
+            if bool(first_exit) != abrupt:
+                raise RuntimeError(
+                    f"Unexpected first exit {first_exit} for abrupt={abrupt}"
+                )
             before = wire_bytes(server)
             (diagnostics,) = journey.home.rglob("latest.log")
             prior_log = diagnostics.read_bytes()
@@ -147,7 +164,21 @@ def run(app: Path, output: Path, fixture: Path) -> dict:
                     "recovered_failures"
                 ):
                     raise RuntimeError("The resumed export left an unresolved issue.")
+            if strong_validators and total - before > 0.35 * size:
+                raise RuntimeError(
+                    f"Resume redownloaded {total - before} of {size} validated source bytes."
+                )
+            if not strong_validators and total - before != size:
+                raise RuntimeError("The unvalidated source was not fetched in full.")
+            if list(journey.downloads.rglob("*.part")) or list(
+                journey.downloads.rglob(".vf-hls-v1")
+            ):
+                raise RuntimeError(
+                    "A completed resume left partial media or fragment receipts."
+                )
             return {
+                "strong_validators": strong_validators,
+                "abrupt": abrupt,
                 "recovered_issues_after_resume": 0,
                 "source_bytes": size,
                 "staged_at_close_request": staged,
@@ -171,7 +202,15 @@ def run(app: Path, output: Path, fixture: Path) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", type=Path, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--app", type=Path)
+    target.add_argument("--source", type=Path, help="Run a macOS source checkout")
+    parser.add_argument("--strong-validators", action="store_true")
+    parser.add_argument(
+        "--abrupt",
+        action="store_true",
+        help="Terminate the isolated transfer process at 80 percent",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--fixture",
@@ -180,7 +219,17 @@ if __name__ == "__main__":
         help="Fixture root with hls-long/master.m3u8 and its media segments",
     )
     opts = parser.parse_args()
-    report = run(opts.app, opts.output, opts.fixture)
+    if opts.source:
+        if sys.platform != "darwin":
+            parser.error("--source requires macOS")
+        MacDriver.source = opts.source.resolve()
+    report = run(
+        opts.app or opts.source,
+        opts.output,
+        opts.fixture,
+        strong_validators=opts.strong_validators,
+        abrupt=opts.abrupt,
+    )
     (opts.output / "result.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8"
     )

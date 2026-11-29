@@ -7,6 +7,7 @@ import stat
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 
@@ -297,6 +298,65 @@ def _remove_idle_staging_root(staging_root: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+@contextmanager
+def open_staging_file(stage: Path, leaf: str, *, append: bool = False):
+    """Open a private transaction leaf, refusing redirects and shared inodes."""
+    if (
+        stage.parent.name != ".vfstage"
+        or stage.name in {"", ".", ".."}
+        or Path(leaf).name != leaf
+        or leaf in {"", ".", ".."}
+    ):
+        raise UnsafeOutputPathError("Invalid staging file.")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND if append else os.O_RDONLY
+    flags |= (
+        getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    root = stage.parent.parent
+    with ExitStack() as stack:
+        directory_fd = None
+        name = os.fspath(stage / leaf)
+        if os.name == "nt":
+            _verify_windows_directory_chain(
+                root, root, (".vfstage", stage.name), create=False
+            )
+            try:
+                existing = (stage / leaf).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                if is_symlink_or_reparse(existing) or not stat.S_ISREG(
+                    existing.st_mode
+                ):
+                    raise UnsafeOutputPathError("Unsafe staging file.")
+        else:
+            root_fd = os.open(root, _directory_open_flags())
+            stack.callback(os.close, root_fd)
+            directory_fd = _walk_directory_fds(
+                root_fd, (".vfstage", stage.name), create=False
+            )
+            stack.callback(os.close, directory_fd)
+            name = leaf
+        fd = os.open(name, flags, 0o600, dir_fd=directory_fd)
+        handle = stack.enter_context(os.fdopen(fd, "ab" if append else "rb"))
+        actual = os.fstat(fd)
+        entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(actual.st_mode)
+            or actual.st_nlink != 1
+            or is_symlink_or_reparse(entry)
+            or not _same_file(actual, entry)
+        ):
+            raise UnsafeOutputPathError("Unsafe staging file.")
+        if os.name == "nt":
+            _verify_windows_directory_chain(
+                root, root, (".vfstage", stage.name), create=False
+            )
+        yield handle
 
 
 def cleanup_private_staging_directory(staging_dir: Path) -> bool:

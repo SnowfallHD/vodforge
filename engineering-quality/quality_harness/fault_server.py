@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import html
 import socket
 import sys
@@ -98,7 +99,12 @@ class FaultState:
 
 class FixtureHTTPServer:
     def __init__(
-        self, fixture_dir: Path, *, slow_chunk_delay: float = 0.02, listen_port: int = 0
+        self,
+        fixture_dir: Path,
+        *,
+        slow_chunk_delay: float = 0.02,
+        listen_port: int = 0,
+        strong_hls_etags: bool = False,
     ) -> None:
         if type(listen_port) is not int or not 0 <= listen_port <= 65535:
             raise ValueError("listen_port must be an integer between 0 and 65535")
@@ -106,6 +112,7 @@ class FixtureHTTPServer:
         if not 0 <= slow_chunk_delay <= 1:
             raise ValueError("slow_chunk_delay must be between 0 and 1 second")
         self.fixture_dir = fixture_dir
+        self.strong_hls_etags = strong_hls_etags
         self.slow_chunk_delay = slow_chunk_delay
         self.state = FaultState()
         self._server: ThreadingHTTPServer | None = None
@@ -125,6 +132,7 @@ class FixtureHTTPServer:
         fixture_dir = self.fixture_dir
         state = self.state
         slow_chunk_delay = self.slow_chunk_delay
+        strong_hls_etags = self.strong_hls_etags
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "VODForgeQualityOrigin/1.0"
@@ -460,6 +468,10 @@ class FixtureHTTPServer:
                             state.interruptions_remaining -= 1
                             state.interruptions_injected += 1
                 self.send_response(status)
+                if strong_hls_etags and path.suffix == ".ts":
+                    with path.open("rb") as source:
+                        digest = hashlib.file_digest(source, "sha256").hexdigest()
+                    self.send_header("ETag", f'"{digest}"')
                 self.send_header("Content-Type", content_type)
                 self.send_header("Accept-Ranges", "bytes")
                 self.send_header("Content-Length", str(length))

@@ -152,6 +152,7 @@ from .transfer_refresh import (
     TransferRefreshError,
     TransferRestartRefresh,
 )
+from .transfer_resume import FragmentResume
 from .updates import (
     update_ssl_context,
 )
@@ -2403,6 +2404,7 @@ def process_download_from_preflight(
     *,
     session_cookies: tuple[Any, ...] = (),
     control_check: Any | None = None,
+    fragment_resume: FragmentResume | None = None,
 ) -> Any:
     """Download a freshly extracted result without asking the provider to extract it again."""
     seed_ytdlp_session_cookies(ydl, session_cookies)
@@ -2418,6 +2420,7 @@ def process_download_from_preflight(
     return run_tracked_ytdlp_operation(
         lambda: ydl.process_ie_result(reusable, download=True),
         control_check=control_check,
+        fragment_resume=fragment_resume,
     )
 
 
@@ -3166,7 +3169,10 @@ def tracked_ytdlp_popen_class(
 
 
 def run_tracked_ytdlp_operation(
-    step: Callable[[], Any], *, control_check: Any | None = None
+    step: Callable[[], Any],
+    *,
+    control_check: Any | None = None,
+    fragment_resume: FragmentResume | None = None,
 ) -> Any:
     """Own child processes and fragment files for one serialized yt-dlp operation."""
     with _YTDLP_SUBPROCESS_TRACKING_LOCK:
@@ -3200,7 +3206,10 @@ def run_tracked_ytdlp_operation(
                     # operation unwinds, before Windows staging cleanup runs.
                     # Register first so a partially failed preparation is covered.
                     fragment_files.callback(close_fragment_destination, context)
-                    return original_prepare(downloader, context)
+                    result = original_prepare(downloader, context)
+                    if fragment_resume is not None:
+                        fragment_resume.attach(downloader, context)
+                    return result
 
                 fragment_class._prepare_frag_download = prepare_fragment
                 if control_check is not None:
@@ -3329,6 +3338,7 @@ def _download_preflight_result_step(
     session_cookies: tuple[Any, ...],
     *,
     control_check: Callable[[], None],
+    fragment_resume: FragmentResume | None = None,
 ) -> tuple[Any, tuple[Any, ...]]:
     """Download one analyzed item using only its bound iteration inputs."""
     with ytdlp_module.YoutubeDL(ydl_options) as ydl:
@@ -3337,6 +3347,7 @@ def _download_preflight_result_step(
             preflight_info,
             session_cookies=session_cookies,
             control_check=control_check,
+            fragment_resume=fragment_resume if not session_cookies else None,
         )
         return downloaded_info, snapshot_ytdlp_session_cookies(ydl)
 
@@ -3352,8 +3363,14 @@ def _download_with_audio_url_refresh(
     control_check: Callable[[], None],
     emit_log: Callable[[str], None],
     restart: TransferRestartRefresh | None = None,
+    fragment_resume: FragmentResume | None = None,
     prepare_refreshed: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[Any, tuple[Any, ...]]:
+    transfer = (
+        partial(_download_preflight_result_step, fragment_resume=fragment_resume)
+        if fragment_resume is not None
+        else _download_preflight_result_step
+    )
     transfer_options = dict(options)
     if guard is not None:
         transfer_options["progress_hooks"] = [
@@ -3361,7 +3378,7 @@ def _download_with_audio_url_refresh(
             *(options.get("progress_hooks") or []),
         ]
     try:
-        return _download_preflight_result_step(
+        return transfer(
             ytdlp_module,
             transfer_options,
             info,
@@ -3388,7 +3405,7 @@ def _download_with_audio_url_refresh(
             transfer_options["format"] = restart.selector
             emit_log("Fresh link received; retrying the transfer once.")
             try:
-                return _download_preflight_result_step(
+                return transfer(
                     ytdlp_module,
                     transfer_options,
                     fresh,
@@ -3413,7 +3430,7 @@ def _download_with_audio_url_refresh(
             "Fresh audio URL available for the same selected formats; resuming the staged transfer once without redownloading completed video."
         )
         try:
-            return _download_preflight_result_step(
+            return transfer(
                 ytdlp_module,
                 transfer_options,
                 fresh,
@@ -5060,6 +5077,9 @@ class DownloadWorkerCore:
     cancel_requested: bool
     download_history: list[dict[str, Any]]
     run_recovery: RunRecoveryOwner
+    _fragment_resume: FragmentResume | None = None
+    paused_fragment_stage: Path | None = None
+    pausing_for_shutdown = False
     product_telemetry: Any
     _active_progress_context: tuple[int, int, float, float] | None
     video_output_dirs_by_id: dict[str, Path]
@@ -6352,6 +6372,17 @@ class DownloadWorkerCore:
                 label=f"{item.label} transfer metadata refresh",
             )
 
+        owner = self.__dict__.get("run_recovery")
+        if (
+            isinstance(owner, RunRecoveryOwner)
+            and not job.use_cookies
+            and not transfer_info.get("is_live")
+            and not analyzed_item.session_cookies
+        ):
+            ownership = owner.store.fragment_resume_ownership(job, staging_dir)
+            if ownership is not None:
+                self._fragment_resume = FragmentResume(staging_dir, *ownership)
+
         download_step = partial(
             _download_with_audio_url_refresh,
             ytdlp_module,
@@ -6360,12 +6391,18 @@ class DownloadWorkerCore:
             tuple(analyzed_item.session_cookies),
             guard,
             refresh=refresh_transfer_metadata,
+            fragment_resume=self._fragment_resume,
             control_check=control_check,
             emit_log=partial(self._emit_job_log, job),
             restart=restart,
             prepare_refreshed=prepare_refreshed,
         )
         info, session_cookies = provider_network.run_primary(download_step)
+        if self._fragment_resume is not None and self._fragment_resume.reused_bytes:
+            self._emit_job_log(
+                job,
+                f"{item.label}: reused {self._fragment_resume.reused_bytes:,} verified download bytes.",
+            )
         write_diagnostic(
             f"{item.label} download and yt-dlp post-processing "
             f"elapsed_seconds={time.monotonic() - download_started:.3f}"
@@ -6668,6 +6705,7 @@ class DownloadWorkerCore:
         validated_media_pending_commit = False
         preserve_completed_media = False
         try:
+            self._fragment_resume = None
             staging_dir = create_staging_dir(job.output_dir)
             recovery_owner = self.__dict__.get("run_recovery")
             if recovery_owner is not None:
@@ -6817,7 +6855,17 @@ class DownloadWorkerCore:
         finally:
             self._active_progress_context = None
             try:
-                if staging_dir is not None and not preserve_completed_media:
+                resume = self.__dict__.get("_fragment_resume")
+                if (
+                    staging_dir is not None
+                    and failure is not None
+                    and self.__dict__.get("pausing_for_shutdown")
+                    and resume is not None
+                    and resume.stage == staging_dir
+                    and resume.has_partial()
+                ):
+                    self.paused_fragment_stage = staging_dir
+                elif staging_dir is not None and not preserve_completed_media:
                     try:
                         cleanup_private_staging_directory(staging_dir)
                     except OSError:
