@@ -93,7 +93,9 @@ def job_output_settings(job: DownloadJob) -> dict[str, Any]:
         "embed_metadata": job.embed_metadata,
         "write_info_json": job.write_info_json,
     }
-    if job.translated_subtitle_language:
+    if not job.include_captions:
+        common["mp4"]["include_captions"] = False
+    elif job.translated_subtitle_language:
         common["mp4"]["translated_subtitle_language"] = job.translated_subtitle_language
     if job.export_mode is ExportMode.MANUAL_OVERRIDE:
         common["mp4"]["manual"] = {
@@ -254,7 +256,9 @@ def job_output_profile_details(job: DownloadJob) -> str:
                 f"Embedded thumbnail: {'Yes' if mp4['embed_thumbnail'] else 'No'}",
                 f"Separate thumbnail: {'Yes' if mp4['write_thumbnail'] else 'No'}",
                 f"Metadata file: {'Yes' if mp4['write_info_json'] else 'No'}",
-                f"Translated subtitles: {mp4.get('translated_subtitle_language') or 'Off'}",
+                f"Translated subtitles: {mp4.get('translated_subtitle_language') or 'Off'}"
+                if job.include_captions
+                else "Captions: Off for this run",
             )
         )
     if job.tags:

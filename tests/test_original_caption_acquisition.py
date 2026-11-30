@@ -143,7 +143,8 @@ def test_optional_subtitles_survive_mp4_command(nvenc):
     assert cmd[cmd.index("-c:v") + 1] == ("h264_nvenc" if nvenc else "libx264")
 
 
-def test_real_mp4_caption_transcode_roundtrip(tmp_path):
+@pytest.mark.parametrize("include_captions", [True, False])
+def test_real_mp4_caption_transcode_roundtrip(tmp_path, include_captions):
     import json
     import shutil
     import subprocess
@@ -189,7 +190,8 @@ def test_real_mp4_caption_transcode_roundtrip(tmp_path):
         output,
         x264_preset="ultrafast",
         preserve_metadata=False,
-        preserve_caption_metadata=True,
+        preserve_caption_metadata=include_captions,
+        include_captions=include_captions,
     )
     subprocess.run(command, check=True, capture_output=True)
     probe = subprocess.run(
@@ -201,6 +203,9 @@ def test_real_mp4_caption_transcode_roundtrip(tmp_path):
     tracks = [
         s for s in json.loads(probe.stdout)["streams"] if s["codec_type"] == "subtitle"
     ]
+    if not include_captions:
+        assert tracks == []
+        return
     assert len(tracks) == 1
     assert tracks[0]["codec_name"] == "mov_text"
     assert tracks[0]["tags"]["language"] == "rus"

@@ -208,6 +208,7 @@ class DownloadJob:
     # Display provenance only; never selects an encoder or restores authentication.
     nvenc_applicable: bool | None = None
     translated_subtitle_language: str | None = None
+    include_captions: bool = True
 
 
 @dataclass(frozen=True)

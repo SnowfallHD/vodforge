@@ -2153,6 +2153,7 @@ class ExistingOutputRequirements:
     """The export contract an existing provider-scoped artifact must satisfy."""
 
     output_type: OutputType
+    include_captions: bool = True
     plan: ExportPlan | AudioExportPlan | None = None
     embed_metadata: bool | None = None
     embed_cover_art: bool | None = None
@@ -2219,6 +2220,12 @@ def _validate_existing_output_candidate(
         )
         return None
 
+    if not requirements.include_captions and any(
+        stream.get("codec_type") == "subtitle"
+        for stream in probe_data.get("streams", [])
+    ):
+        _report_reuse_rejection(on_rejection, "plan_mismatch")
+        return None
     if requirements.plan is not None and not output_artifact_matches_plan(
         probe_data,
         requirements.plan,
@@ -2247,6 +2254,7 @@ def find_valid_existing_output(
     output_type: OutputType,
     ffprobe: str,
     *,
+    include_captions: bool = True,
     plan: ExportPlan | AudioExportPlan | None = None,
     embed_metadata: bool | None = None,
     embed_cover_art: bool | None = None,
@@ -2261,6 +2269,7 @@ def find_valid_existing_output(
     requirements = ExistingOutputRequirements(
         output_type=output_type,
         plan=plan,
+        include_captions=include_captions,
         embed_metadata=embed_metadata,
         embed_cover_art=embed_cover_art,
         custom_cover_art=custom_cover_art,
@@ -2739,6 +2748,7 @@ def build_vod_ffmpeg_command(
     fps: float | None = None,
     constant_frame_rate: bool = False,
     video_maxrate_kbps: int | None = None,
+    include_captions: bool = True,
 ) -> list[str]:
     """Encode the selected quality or constrained-CBR contract."""
     if video_crf is not None and not 1 <= video_crf <= 51:
@@ -2901,7 +2911,9 @@ def build_vod_ffmpeg_command(
         if fps and math.isfinite(fps) and fps > 0:
             video_args.extend(["-r:v:0", f"{fps:.8f}"])
     primary_video_map = "0:V:0" if preserve_attached_picture else "0:v:0"
-    map_args = ["-map", primary_video_map, "-map", "0:a:0?", "-map", "0:s?"]
+    map_args = ["-map", primary_video_map, "-map", "0:a:0?"]
+    if include_captions:
+        map_args.extend(["-map", "0:s?"])
     artwork_args: list[str] = []
     if preserve_attached_picture:
         map_args.extend(("-map", "0:v:disp:attached_pic:0?"))
@@ -3667,6 +3679,7 @@ def transcode_to_vod_streaming_settings(
     preserve_attached_picture: bool = False,
     preserve_metadata: bool | None = None,
     preserve_caption_metadata: int = 0,
+    include_captions: bool = True,
     control_check: Any | None = None,
 ) -> Path:
     """Re-encode an MP4 to the selected VODForge delivery plan."""
@@ -3704,6 +3717,7 @@ def transcode_to_vod_streaming_settings(
             preserve_attached_picture=preserve_attached_picture,
             preserve_metadata=preserve_metadata,
             preserve_caption_metadata=preserve_caption_metadata,
+            include_captions=include_captions,
             video_crf=plan.video_crf if plan else None,
             nvenc_cq=plan.nvenc_cq if plan else None,
             keyframe_seconds=plan.keyframe_seconds if plan else None,
@@ -4835,6 +4849,19 @@ def original_caption_selection(info: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
+def without_caption_metadata(info: dict[str, Any]) -> dict[str, Any]:
+    """Retire prior provider selections and caption claims for a caption-free retry."""
+    omitted = {
+        "requested_subtitles",
+        "subtitles",
+        "automatic_captions",
+        "vodforge_original_caption_expected",
+        "vodforge_caption_summary",
+        "vodforge_subtitle_tracks",
+    }
+    return {key: value for key, value in info.items() if key not in omitted}
+
+
 def apply_original_caption_options(
     options: dict[str, Any],
     info: dict[str, Any],
@@ -4984,7 +5011,11 @@ def _build_item_preflight_options(
         "socket_timeout": 30,
         "ignore_no_formats_error": True,
     }
-    if job.output_type == OutputType.MP4 and job.translated_subtitle_language:
+    if (
+        job.output_type == OutputType.MP4
+        and job.include_captions
+        and job.translated_subtitle_language
+    ):
         # Discover provider translation metadata, not all-language downloads.
         options["writeautomaticsub"] = True
     apply_ytdlp_network_retry_policy(options, source_analysis=True)
@@ -5340,6 +5371,7 @@ class DownloadWorkerCore:
             job.output_type,
             ffprobe,
             plan=plan,
+            include_captions=job.include_captions,
             embed_metadata=(
                 job.mp3_settings.embed_metadata
                 if job.output_type == OutputType.MP3
@@ -5549,7 +5581,7 @@ class DownloadWorkerCore:
                 )
                 write_diagnostic(
                     f"{label} ffmpeg command: "
-                    f"{build_vod_ffmpeg_command(ffmpeg, staged_mp4, transcode_temp_paths(staged_mp4)[0], video_bitrate_kbps=plan.video_bitrate_kbps, audio_bitrate_kbps=plan.audio_bitrate_kbps, audio_sample_rate=plan.audio_sample_rate, audio_channels=plan.audio_channels, audio_codec=plan.output_audio_codec, x264_preset=plan.x264_preset, use_nvenc=job.use_nvenc, preserve_attached_picture=job.embed_thumbnail, preserve_metadata=job.embed_metadata, video_crf=plan.video_crf, nvenc_cq=plan.nvenc_cq, keyframe_seconds=plan.keyframe_seconds, fps=plan.fps, constant_frame_rate=plan.constant_frame_rate, video_maxrate_kbps=plan.video_maxrate_kbps)}"
+                    f"{build_vod_ffmpeg_command(ffmpeg, staged_mp4, transcode_temp_paths(staged_mp4)[0], video_bitrate_kbps=plan.video_bitrate_kbps, audio_bitrate_kbps=plan.audio_bitrate_kbps, audio_sample_rate=plan.audio_sample_rate, audio_channels=plan.audio_channels, audio_codec=plan.output_audio_codec, x264_preset=plan.x264_preset, use_nvenc=job.use_nvenc, preserve_attached_picture=job.embed_thumbnail, preserve_metadata=job.embed_metadata, include_captions=job.include_captions, video_crf=plan.video_crf, nvenc_cq=plan.nvenc_cq, keyframe_seconds=plan.keyframe_seconds, fps=plan.fps, constant_frame_rate=plan.constant_frame_rate, video_maxrate_kbps=plan.video_maxrate_kbps)}"
                 )
                 progress_callback((encode_index - 1) / total_mp4)
                 transcode_started = time.monotonic()
@@ -5566,6 +5598,7 @@ class DownloadWorkerCore:
                     use_nvenc=job.use_nvenc,
                     preserve_attached_picture=job.embed_thumbnail,
                     preserve_metadata=job.embed_metadata,
+                    include_captions=job.include_captions,
                     preserve_caption_metadata=len(
                         sanitized_subtitle_tracks(info.get("vodforge_subtitle_tracks"))
                     ),
@@ -5612,6 +5645,13 @@ class DownloadWorkerCore:
                 expected_tags=job.tags if embed_metadata else None,
                 control_check=control_check,
             )
+            if not job.include_captions and any(
+                stream.get("codec_type") == "subtitle"
+                for stream in probe_data.get("streams", [])
+            ):
+                raise RuntimeError(
+                    "The output contains subtitles after captions were disabled for this run."
+                )
             if info.get("vodforge_original_caption_expected"):
                 require_selected_subtitle_streams(
                     probe_data, info.get("vodforge_subtitle_tracks")
@@ -6331,7 +6371,7 @@ class DownloadWorkerCore:
             format_selector=plan.format_selector,
         )
         transfer_info = analyzed_item.preflight_info
-        if job.output_type == OutputType.MP4:
+        if job.output_type == OutputType.MP4 and job.include_captions:
             transfer_info = apply_original_caption_options(
                 options, transfer_info, job.translated_subtitle_language
             )
@@ -6340,6 +6380,8 @@ class DownloadWorkerCore:
                     job,
                     f"{item.label}: original-language captions unavailable or language unverified; no translated track selected.",
                 )
+        elif job.output_type == OutputType.MP4:
+            transfer_info = without_caption_metadata(transfer_info)
         caption_ffprobe = None
         if "subtitleslangs" in options:
             caption_ffprobe = self._find_ffprobe() or _ffprobe_for_ffmpeg(ffmpeg)
@@ -6371,6 +6413,8 @@ class DownloadWorkerCore:
 
         def prepare_refreshed(fresh: dict[str, Any]) -> dict[str, Any]:
             """Apply the same caption choice to the fresh metadata, or stop."""
+            if job.output_type == OutputType.MP4 and not job.include_captions:
+                return without_caption_metadata(fresh)
             if "subtitleslangs" not in options:
                 return fresh
             scratch: dict[str, Any] = {"postprocessors": []}

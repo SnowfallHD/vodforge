@@ -120,8 +120,10 @@ def test_runtime_admission_preserves_explicit_language(profile, monkeypatch):
         runtime.close()
 
 
+@pytest.mark.parametrize("without_captions", [False, True])
 def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_choices(
     profile,
+    without_captions,
 ):
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtTest import QTest
@@ -131,9 +133,13 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
 
     bridge = Bridge(None)
     job = make_job(profile)
-    job.translated_subtitle_language = "qu"
+    job.translated_subtitle_language = None if without_captions else "qu"
     job.preview_info = {"title": "Failed video"}
-    bridge._runtime.recovery.terminal_attempt(job, "Failed", "Subtitle HTTP 429")
+    bridge._runtime.recovery.terminal_attempt(
+        job,
+        "Failed",
+        "The site rate-limited the selected subtitles. Wait before retrying.",
+    )
     bridge._runtime.recovered = bridge._runtime.recovery.store.load_terminal_jobs()
     bridge._runtime._make_worker = lambda admitted: setattr(
         bridge._runtime, "active_job", admitted
@@ -146,20 +152,33 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
         assert bridge.openRunRetrySettings(job.run_id)
         QTest.qWait(100)
         button = window.findChild(QObject, "libraryIssueSubtitleButton")
+        if without_captions:
+            quick = window.findChild(QObject, "libraryIssueRetryWithoutCaptions")
+            assert quick is not None and quick.isVisible()
+            quick.activated.emit()
+            _APP.processEvents()
+        else:
+            assert (
+                button.isVisible()
+                and button.property("label") == "Translated subtitles: Quechua (qu)"
+            )
+            button.activated.emit()
+            QTest.qWait(100)
+            menu = window.findChild(QObject, "libraryIssueSubtitleMenu")
+            assert menu.property("visible")
+            off = visual_item(
+                menu.property("contentItem"), "libraryIssueSubtitleChoice_"
+            )
+            assert off is not None
+            off.activated.emit()
+            _APP.processEvents()
+            assert button.property("label") == "Translated subtitles: Off"
+            assert bridge.downloadSelectedIssue()
+        assert bridge._runtime.active_job.include_captions is not without_captions
         assert (
-            button.isVisible()
-            and button.property("label") == "Translated subtitles: Quechua (qu)"
+            bridge._runtime.recovery.store.load()["job"]["include_captions"]
+            is not without_captions
         )
-        button.activated.emit()
-        QTest.qWait(100)
-        menu = window.findChild(QObject, "libraryIssueSubtitleMenu")
-        assert menu.property("visible")
-        off = visual_item(menu.property("contentItem"), "libraryIssueSubtitleChoice_")
-        assert off is not None
-        off.activated.emit()
-        _APP.processEvents()
-        assert button.property("label") == "Translated subtitles: Off"
-        assert bridge.downloadSelectedIssue()
         assert bridge._runtime.active_job.translated_subtitle_language is None
         assert (
             bridge._runtime.recovery.store.load()["job"]["translated_subtitle_language"]

@@ -44,7 +44,9 @@ def sanitize_output_config_display(value: Any) -> dict[str, Any] | None:
         )
     except ValueError:
         translation = None
-    if translation:
+    if value.get("include_captions") is False:
+        result["include_captions"] = False
+    elif translation:
         result["translated_subtitle_language"] = translation
     return result
 
@@ -60,6 +62,9 @@ def output_config_display(job: DownloadJob) -> dict[str, Any]:
     display = sanitize_output_config_display(
         {
             "access": access,
+            "include_captions": job.include_captions
+            if job.output_type == OutputType.MP4
+            else True,
             "translated_subtitle_language": job.translated_subtitle_language
             if job.output_type == OutputType.MP4
             else None,

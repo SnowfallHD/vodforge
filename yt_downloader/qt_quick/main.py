@@ -4337,6 +4337,18 @@ class Bridge(QObject):
             "output_url": QUrl.fromLocalFile(output_dir).toString(),
             "output_type": job.output_type.value,
             "translated_subtitle_language": job.translated_subtitle_language or "",
+            "include_captions": job.include_captions,
+            "caption_failure": job.output_type is OutputType.MP4
+            and job.include_captions
+            and job.terminal_status in {"Failed", "Partial"}
+            and job.terminal_message.startswith(
+                (
+                    "The site rate-limited the selected subtitles",
+                    "Selected translated subtitles",
+                    "Original-language captions could not",
+                    "Selected subtitle language could not",
+                )
+            ),
             "export_mode": job.export_mode.value,
             "quality": job.quality_label
             if job.quality_label in QUALITY_OPTIONS
@@ -4446,7 +4458,13 @@ class Bridge(QObject):
             or self._folder_browser.mode != "issues"
         ):
             return
+        if (
+            key == "include_captions"
+            and self._issue_settings.get("output_type") != OutputType.MP4.value
+        ):
+            return
         if key not in {
+            "include_captions",
             "single_video_only",
             "use_nvenc",
             "embed_thumbnail",
@@ -4567,6 +4585,7 @@ class Bridge(QObject):
                 config["export_mode"],
                 config["quality"],
                 DownloadPreferences(
+                    include_captions=config.get("include_captions", True),
                     **{
                         key: bool(config[key])
                         for key in (
@@ -4577,7 +4596,7 @@ class Bridge(QObject):
                             "embed_metadata",
                             "write_info_json",
                         )
-                    }
+                    },
                 ),
                 manual_settings,
                 job.mp3_settings,
@@ -4666,6 +4685,9 @@ class Bridge(QObject):
                 )
             }
             flags["single_video_only"] = True
+            flags["include_captions"] = selected_type == OutputType.MP4 and config.get(
+                "include_captions", True
+            )
             if job is not None:
                 prepared = replace(
                     job,
@@ -4676,6 +4698,9 @@ class Bridge(QObject):
                     if manual is not None
                     else job.manual_settings,
                     single_video_only=flags["single_video_only"],
+                    include_captions=flags["include_captions"]
+                    if selected_type == OutputType.MP4
+                    else True,
                     use_nvenc=flags["use_nvenc"],
                     embed_thumbnail=flags["embed_thumbnail"],
                     write_thumbnail=flags["write_thumbnail"],
@@ -4684,7 +4709,7 @@ class Bridge(QObject):
                     translated_subtitle_language=(
                         config.get("translated_subtitle_language") or None
                     )
-                    if selected_type == OutputType.MP4
+                    if selected_type == OutputType.MP4 and flags["include_captions"]
                     else None,
                     nvenc_applicable=self.nvencAvailable,
                 )

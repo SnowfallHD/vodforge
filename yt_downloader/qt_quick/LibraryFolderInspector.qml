@@ -430,11 +430,20 @@ Column {
                 onChosen: value => inspector.appBridge.setIssueRetrySetting("output_type", value)
             }
 
+            StoneCheckBox {
+                objectName: "libraryIssueIncludeCaptions"
+                visible: inspector.issueSettings.output_type === "MP4"
+                width: parent.width; height: 36
+                text: "Include captions in this MP4"
+                checked: inspector.issueSettings.include_captions !== false
+                onToggled: inspector.appBridge.setIssueRetryFlag("include_captions", checked)
+            }
             StoneButton {
                 id: retrySubtitleButton
                 objectName: "libraryIssueSubtitleButton"
                 visible: inspector.issueSettings.output_type === "MP4"
                 width: parent.width; height: 39
+                enabled: inspector.issueSettings.include_captions !== false
                 label: "Translated subtitles: " + issueSubtitleMenu.selectedLabel
                 onActivated: issueSubtitleMenu.toggleFrom(this)
             }
@@ -449,7 +458,7 @@ Column {
                 onChosen: function(code) { inspector.appBridge.setIssueRetrySetting("translated_subtitle_language", code) }
             }
             Text {
-                visible: retrySubtitleButton.visible
+                visible: retrySubtitleButton.visible && retrySubtitleButton.enabled
                 width: parent.width
                 text: "MP4s also include available original-language captions."
                 color: theme.muted
@@ -563,6 +572,17 @@ Column {
                 color: theme.muted; font.pixelSize: 12
             }
             }
+            }
+            StoneButton {
+                objectName: "libraryIssueRetryWithoutCaptions"
+                visible: !!inspector.issueSettings.caption_failure && !inspector.item.retryUnavailable
+                         && inspector.issueSettings.output_type === "MP4"
+                width: parent.width; height: 42
+                label: "Retry without captions"
+                onActivated: {
+                    inspector.appBridge.setIssueRetryFlag("include_captions", false)
+                    inspector.appBridge.downloadSelectedIssue()
+                }
             }
             StoneButton {
                 objectName: "libraryIssueDownload"

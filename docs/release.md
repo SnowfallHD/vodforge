@@ -97,6 +97,12 @@ waive it by rerunning until it passes.
    packets and the recovered MP4’s decoded audio and video with an uninterrupted export.
    A separate run must exhaust a permanently missing segment, record the failure and
    leave the Library and saved files intact. The real retry backoff takes several minutes.
+   For a direct YouTube recording, change or omit the version validator on a later
+   range while keeping its size and timestamps plausible. Compare every Original
+   audio packet to the uninterrupted source and verify the Library after relaunch.
+   With translations off, rate-limit advertised original captions, then choose
+   **Retry without captions** in Issues & Recovery. Verify the new MP4 contains
+   video and audio, and the retry made zero subtitle requests.
    Review the failure invitation and cancel the form. The runner never presses Send.
    - **Apple silicon Mac:** install from the DMG, then
      `python engineering-quality/runners/release_journey.py --app /Applications/VODForge.app --output <folder>`

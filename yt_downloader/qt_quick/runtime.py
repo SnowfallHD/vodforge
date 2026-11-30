@@ -106,6 +106,7 @@ class DownloadPreferences:
     write_thumbnail: bool = True
     embed_metadata: bool = False
     write_info_json: bool = True
+    include_captions: bool = True
 
 
 class _WorkerEventQueue(queue.Queue[Any]):
@@ -453,10 +454,13 @@ class DownloadRuntime:
         validate_output_directory_access(output_dir)
         job = DownloadJob(
             url=url,
+            include_captions=preferences.include_captions
+            if selected_type == OutputType.MP4
+            else True,
             translated_subtitle_language=validate_subtitle_language(
                 translated_subtitle_language
             )
-            if selected_type == OutputType.MP4
+            if selected_type == OutputType.MP4 and preferences.include_captions
             else None,
             urls=selected_urls,
             output_dir=output_dir,

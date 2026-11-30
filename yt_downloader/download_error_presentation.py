@@ -238,7 +238,8 @@ def download_error_message(error: object) -> str:
     if "subtitles" in text and reason == "rate_limited":
         return (
             "The site rate-limited the selected subtitles. No output was committed. "
-            "Wait before retrying. If this run requested a translation, choose Change settings "
+            "Wait before retrying, or choose Retry without captions in Issues & Recovery to save the video. "
+            "If this run requested a translation, choose Change settings "
             "and turn translated subtitles Off to retry with original captions only."
         )
     if "selected translated subtitles are unavailable" in text:

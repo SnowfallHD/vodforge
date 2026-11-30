@@ -259,7 +259,10 @@ def serialize_download_job(job: DownloadJob) -> dict[str, Any]:
         "write_thumbnail": job.write_thumbnail,
         "embed_metadata": job.embed_metadata,
         "write_info_json": job.write_info_json,
-        "translated_subtitle_language": job.translated_subtitle_language,
+        "include_captions": job.include_captions,
+        "translated_subtitle_language": job.translated_subtitle_language
+        if job.include_captions
+        else None,
         "tags": [sanitize_durable_text(value)[:500] for value in job.tags[:500]],
         "batch_mode": job.batch_mode,
         "completed_batch_items": job.completed_batch_items,
@@ -365,9 +368,14 @@ def deserialize_download_job(
             write_thumbnail=_required_bool(payload, "write_thumbnail"),
             embed_metadata=_required_bool(payload, "embed_metadata"),
             write_info_json=_required_bool(payload, "write_info_json"),
+            include_captions=_required_bool(payload, "include_captions")
+            if "include_captions" in payload
+            else True,
             translated_subtitle_language=translated_subtitle_language(
                 payload.get("translated_subtitle_language")
-            ),
+            )
+            if payload.get("include_captions", True) is True
+            else None,
             tags=[str(value)[:500] for value in payload.get("tags", [])[:500]],
             batch_mode=_required_bool(payload, "batch_mode"),
             completed_batch_items=payload.get("completed_batch_items", 0),
