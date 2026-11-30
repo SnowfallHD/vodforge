@@ -16,11 +16,11 @@ from .source_suite_interaction import _read
 from .transaction_interaction import _trace
 
 CATALOG = json.loads(Path(__file__).with_name("telemetry_catalog.json").read_text())
-# One stored event per reviewed producer signature (the catalog is the roster).
-SIGNATURE_COUNT = len(CATALOG["event_signatures"])
+LEGACY_LOCAL_CONTRACT = "loopback-worker-d1-lifetime-v1"
+LOCAL_SCENARIO = "unit_static.telemetry_local_contract"
 TELEMETRY_CONTRACTS = {
     "unit_static.telemetry_backend_suite": "clean-backend-per-case-suite-v1",
-    "unit_static.telemetry_local_contract": "loopback-worker-d1-lifetime-v1",
+    LOCAL_SCENARIO: "loopback-worker-d1-lifetime-v2",
     "unit_static.telemetry_isolation": "isolated-telemetry-audit-control-v1",
 }
 SCOPES = {
@@ -31,9 +31,24 @@ SCOPES = {
 
 
 def _roster_digest(names):
-    # Sort only the order. Parameterized cases may share a display name.
+    # Execution order varies. Repeated cases and event signatures are significant.
     data = json.dumps(sorted(names), ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+# Each probe revision has its own reviewed event roster and typed HTTP 500 cause.
+LOCAL_EXPECTATIONS = {
+    LEGACY_LOCAL_CONTRACT: (
+        len(CATALOG["event_signatures"]),
+        _roster_digest(CATALOG["event_signatures"]),
+        "unknown",
+    ),
+    TELEMETRY_CONTRACTS[LOCAL_SCENARIO]: (
+        CATALOG["qt_local_events"]["count"],
+        CATALOG["qt_local_events"]["signatures_sha256"],
+        "network",
+    ),
+}
 
 
 # Pair each reviewed website tree with that version's exact Vitest case names.
@@ -211,6 +226,7 @@ def _identity(v):
 
 
 def _local(raw, root, check):
+    event_count, event_digest, http_500_reason = LOCAL_EXPECTATIONS[raw["contract"]]
     rows = _trace(
         raw,
         "trace",
@@ -252,6 +268,7 @@ def _local(raw, root, check):
         "Real Worker endpoint is pinned to an empty private loopback D1",
     )
     refs = ready.get("failure_workers")
+    worker_details = {}
     check(
         "during",
         "both_real_failure_workers",
@@ -265,6 +282,16 @@ def _local(raw, root, check):
             worker = _read(
                 ref.get("worker"), root.parent, check, "during", "worker_" + str(suffix)
             )
+            diagnostic = (
+                worker.get("failure_diagnostic") if isinstance(worker, dict) else None
+            )
+            if isinstance(diagnostic, dict):
+                # The public payload omits unset fields in the worker's diagnostic.
+                worker_details[diagnostic.get("http_status")] = {
+                    name: value
+                    for name, value in diagnostic.items()
+                    if value is not None
+                }
             check(
                 "during",
                 "worker_diagnostic_" + str(suffix),
@@ -318,7 +345,7 @@ def _local(raw, root, check):
         "complete_event_roster",
         typed,
         typed
-        and sorted(
+        and _roster_digest(
             json.dumps(
                 [
                     v.get(k)
@@ -333,14 +360,14 @@ def _local(raw, root, check):
             )
             for v in emitted
         )
-        == CATALOG["event_signatures"]
-        and len(emitted) == SIGNATURE_COUNT
-        and len(snap["events"]) == SIGNATURE_COUNT + 1
-        and len({v.get("event_id") for v in emitted}) == SIGNATURE_COUNT
-        and len({v.get("event_id") for v in snap["events"]}) == SIGNATURE_COUNT + 1
+        == event_digest
+        and len(emitted) == event_count
+        and len(snap["events"]) == event_count + 1
+        and len({v.get("event_id") for v in emitted}) == event_count
+        and len({v.get("event_id") for v in snap["events"]}) == event_count + 1
         and "PRIVATE" not in json.dumps(emitted)
         and "PRIVATE" not in json.dumps(snap),
-        f"All {SIGNATURE_COUNT} reviewed producer signatures and one update are uniquely stored; controlled private canaries are absent",
+        f"All {event_count} reviewed producer signatures and one update are uniquely stored; controlled private canaries are absent",
     )
     if typed:
         stored = {v["event_id"]: v for v in snap["events"]}
@@ -405,18 +432,19 @@ def _local(raw, root, check):
             True,
             sorted(
                 (
-                    v.get("failure_reason"),
                     v.get("failure_detail", {}).get("http_status"),
+                    v.get("failure_reason"),
                 )
                 for v in failures
             )
-            == [("source_unavailable", 404), ("unknown", 500)]
+            == [(404, "source_unavailable"), (500, http_500_reason)]
             and all(
-                v["failure_detail"].get("error_type") == "HTTPError"
-                and v["failure_detail"].get("stage") == "analysis"
+                v["failure_detail"]
+                == worker_details.get(v["failure_detail"]["http_status"])
+                and v["failure_detail"].get("reason") == v["failure_reason"]
                 for v in failures
             ),
-            "Real 404 and 500 causes survive local transport without narrowing the unknown 500 reason",
+            "Both HTTP failures retain the reviewed cause and their complete bounded worker diagnostics through local delivery",
         )
     check(
         "after",
@@ -560,6 +588,13 @@ def _isolation(raw, root, check):
 def evaluate_telemetry(scenario):
     raw, reason = load_observation(scenario)
     assertions = []
+    contract = TELEMETRY_CONTRACTS[scenario["id"]]
+    if (
+        scenario["id"] == LOCAL_SCENARIO
+        and raw is not None
+        and raw.get("contract") == LEGACY_LOCAL_CONTRACT
+    ):
+        contract = LEGACY_LOCAL_CONTRACT
 
     def check(phase, name, present, valid, detail):
         assertions.append(
@@ -585,7 +620,7 @@ def evaluate_telemetry(scenario):
                 "explicit_local_identity",
                 all(k in raw for k in ("scenario_id", "contract", "scope")),
                 raw.get("scenario_id") == scenario["id"]
-                and raw.get("contract") == TELEMETRY_CONTRACTS[scenario["id"]]
+                and raw.get("contract") == contract
                 and raw.get("scope") == SCOPES[scenario["id"]],
                 "Contract identity and bounded local execution scope match",
             )
@@ -625,6 +660,6 @@ def evaluate_telemetry(scenario):
         "required_phases": list(phases),
         "phase_review": phases,
         "assertion_mapping": assertions,
-        "domain_contract": TELEMETRY_CONTRACTS[scenario["id"]],
+        "domain_contract": contract,
         "reason": "Local suite, HTTP/Worker/D1 and synthetic audit evidence only; no deployed ingestion, production D1, native or audible-output acceptance.",
     }

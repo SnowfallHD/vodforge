@@ -880,5 +880,9 @@
     "source_paths_sha256": "9d2c75b82d6b271ff4db0d77f8e783b46ae5e0061bf3717da3c8901e05de7acf",
     "case_count": 697,
     "case_names_sha256": "e1929e2a5f8a86e00aeaf91bbf106fcf083f5e78aa1b4d8614ea10fa9e5be93f"
+  },
+  "qt_local_events": {
+    "count": 267,
+    "signatures_sha256": "3477085b18dd24d97cecf89c784c1ecb5f416b8244efe6fdba4a3a599b8d19c3"
   }
 }

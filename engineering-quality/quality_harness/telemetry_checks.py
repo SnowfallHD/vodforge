@@ -879,16 +879,17 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
                 assert all(
                     "http_status" in json.loads(e["failure_detail"]) for e in stored
                 )
-                # HTTP 500 is not guessed into a narrower reason: a failure seen
-                # by the extractor is reported as provider_extraction (since
-                # Sep 27), and its real status/type/stage must survive.
-                assert sorted(
+                stored_causes = sorted(
                     (
-                        e["failure_reason"],
                         json.loads(e["failure_detail"])["http_status"],
+                        e["failure_reason"],
                     )
                     for e in stored
-                ) == [("provider_extraction", 500), ("source_unavailable", 404)]
+                )
+                assert stored_causes == [
+                    (404, "source_unavailable"),
+                    (500, "network"),
+                ], f"Unexpected HTTP failure reasons in local D1: {stored_causes}"
                 assert all(
                     json.loads(e["failure_detail"])["error_type"] == "HTTPError"
                     and json.loads(e["failure_detail"])["stage"] == "analysis"
@@ -933,9 +934,7 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
             "Real 404/500 worker failures stored only bounded machine facts.",
             "Actual app history failures preserve main/pending, parse/schema cause, source frame, revision and ordered operation steps in D1.",
             "Six actual canonical Library copy producers store only bounded action names; source/personal content is absent.",
-            "Actual Watch hero and player disclosure producers store bounded actions without media titles, paths, notes or panel identities.",
-            "Controlled backend/player/app volume transitions and original failure boundaries survive actual HTTP and D1; repeated polls are silent, command flood is capped, final pending-at-close is retained. This does not prove native or audible output.",
-            "Six real installation entry points: retry, second actor, durable credential count, legacy write exclusion.",
+            "All five installation entry points preserve credential ownership across retries and exclude legacy writes.",
         ],
         [artifact],
     )
@@ -944,7 +943,7 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
         case_dir,
         {
             "scenario_id": scenario["id"],
-            "contract": "loopback-worker-d1-lifetime-v1",
+            "contract": "loopback-worker-d1-lifetime-v2",
             "scope": "real desktop HTTP and local Worker/D1 with controlled providers; no production D1, native or audible output",
             "trace": trace,
             "receipt": file_observation(artifact),

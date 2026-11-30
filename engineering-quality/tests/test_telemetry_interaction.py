@@ -7,10 +7,14 @@ from pathlib import Path
 import pytest
 from quality_harness.interaction_coverage import interaction_coverage
 from quality_harness.observation_fixtures import relocate_observation
-from quality_harness.telemetry_interaction import SIGNATURE_COUNT
 
 FIXTURES = json.loads(
     Path(__file__).with_name("telemetry_observations.json").read_text()
+)
+LEGACY_LOCAL = next(
+    fixture
+    for fixture in FIXTURES
+    if fixture["scenario"]["id"] == "unit_static.telemetry_local_contract"
 )
 COMMON = [
     "foreign_identity",
@@ -50,6 +54,7 @@ LOCAL = [
     "missing_worker",
     "changed_worker",
     "wrong_worker_code",
+    "different_worker_cause",
     "consent_leak",
     "false_denial",
     "duplicate_client",
@@ -71,7 +76,10 @@ LOCAL = [
     "legacy_write",
     "worker_survived",
     "changed_receipt",
-] + [f"stored_dimensions:{i}" for i in range(SIGNATURE_COUNT)]
+] + [
+    f"stored_dimensions:{i}"
+    for i in range(len(LEGACY_LOCAL["raw"]["trace"][5]["delivered"]))
+]
 ISOLATION = [
     "guard_missing",
     "enabled_parent",
@@ -246,6 +254,16 @@ def mutate(s, a, name, root):
             ready["failure_workers"][0]["worker"]["sha256"] = "0" * 64
         elif name == "wrong_worker_code":
             ready["failure_workers"][0]["diagnostic"]["http_status"] = 500
+        elif name == "different_worker_cause":
+            ref = ready["failure_workers"][1]
+            ref["diagnostic"]["reason"] = "rate_limited"
+            edit_constituent(
+                a,
+                ref["worker"],
+                lambda worker: worker["failure_diagnostic"].update(
+                    reason="rate_limited"
+                ),
+            )
         elif name == "consent_leak":
             denied["snapshot"]["events"] = [{"event_name": "leak"}]
         elif name == "false_denial":
@@ -352,6 +370,18 @@ def test_actual_telemetry_shapes_qualify(tmp_path, i):
     q = interaction_coverage(s)
     assert q["status"] == "passed", q
     assert q["usability_review"]["status"] == "not_applicable"
+
+
+def test_current_local_contract_rejects_relabelled_historical_evidence(tmp_path):
+    scenario, raw, root = materialize(tmp_path, LEGACY_LOCAL)
+    raw["contract"] = "loopback-worker-d1-lifetime-v2"
+    ref = save(root / "observation.json", raw)
+    scenario.update(raw_result=ref["path"], raw_result_sha256=ref["sha256"])
+    coverage = interaction_coverage(scenario)
+    statuses = {v["assertion"]: v["status"] for v in coverage["assertion_mapping"]}
+    assert statuses["explicit_local_identity"] == "passed"
+    assert statuses["complete_event_roster"] == "failed"
+    assert statuses["both_bounded_failure_causes"] == "failed"
 
 
 @pytest.mark.parametrize(
