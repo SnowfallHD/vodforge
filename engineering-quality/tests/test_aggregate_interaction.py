@@ -474,6 +474,37 @@ def test_source_only_exclusions_remain_explicit_and_do_not_prove_execution(
     assert result["usability_review"]["status"] == "not_applicable"
 
 
+@pytest.mark.parametrize(
+    ("platform", "known_node", "reason", "valid"),
+    [
+        ("darwin", True, "Windows lock semantics", True),
+        ("linux", True, "Windows lock semantics", True),
+        ("win32", True, "Windows lock semantics", False),
+        (None, True, "Windows lock semantics", False),
+        ("darwin", False, "Windows lock semantics", False),
+        ("darwin", True, "changed reason", False),
+    ],
+)
+def test_windows_only_source_case_requires_its_node_reason_and_host(
+    platform, known_node, reason, valid
+):
+    from quality_harness.aggregate_interaction import _cases
+
+    suite = ET.Element("testsuite")
+    ET.SubElement(suite, "testcase", classname="tests.fixture", name="ran", time="0")
+    case = ET.SubElement(
+        suite,
+        "testcase",
+        classname="tests.test_automatic_updates",
+        name="test_windows_lease_is_shared_between_app_windows_and_excludes_installer"
+        if known_node
+        else "other",
+        time="0",
+    )
+    ET.SubElement(case, "skipped", message=reason)
+    assert _cases(suite, source_only=True, platform=platform)[1] is valid
+
+
 def test_command_durations_cannot_fit_in_fabricated_instantaneous_phase(tmp_path):
     root, raw = build(tmp_path, IDS[0])
     raw["trace"][1]["elapsed_seconds"] = 0.000001

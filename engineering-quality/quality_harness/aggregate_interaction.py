@@ -120,7 +120,34 @@ SOURCE_ONLY_SKIP_REASONS = {
 }
 
 
-def _cases(junit, *, source_only=False):
+WINDOWS_ONLY_CASES = {
+    "tests/test_automatic_updates.py::test_windows_lease_is_shared_between_app_windows_and_excludes_installer": "Windows lock semantics",
+    "tests/test_qt_application_fullscreen.py::test_windows_f11_with_focused_input_and_another_window": "Actual Windows F11 dispatch; other hosts test shared controller",
+    **{
+        "tests/test_windows_trash_receipt.py::test_windows_trash_requires_native_recycling_receipt["
+        + case
+        + "]": "Windows native bindings"
+        for case in (
+            "success",
+            "recycled_success",
+            "nonrecyclable",
+            "missing_receipt",
+            "aborted",
+            "native_error",
+        )
+    },
+}
+
+
+def _source_skip(node, reason, platform):
+    return reason in SOURCE_ONLY_SKIP_REASONS or (
+        platform in ("darwin", "linux")
+        and node in WINDOWS_ONLY_CASES
+        and reason == WINDOWS_ONLY_CASES[node]
+    )
+
+
+def _cases(junit, *, source_only=False, platform=None):
     cases = junit.findall(".//testcase") if junit is not None else []
     nodes = [
         c.get("classname", "").replace(".", "/") + ".py::" + c.get("name", "")
@@ -134,12 +161,12 @@ def _cases(junit, *, source_only=False):
             c.find("skipped") is None
             or (
                 source_only
-                and c.find("skipped").get("message") in SOURCE_ONLY_SKIP_REASONS
+                and _source_skip(node, c.find("skipped").get("message"), platform)
             )
         )
         and _number(float(c.get("time", "nan")))
         and float(c.get("time", "-1")) >= 0
-        for c in cases
+        for node, c in zip(nodes, cases)
     )
 
 
@@ -278,7 +305,9 @@ def _repository(raw, root, check):
                 name + "_junit",
                 xml=True,
             )
-            _nodes, valid = _cases(junit, source_only=True)
+            _nodes, valid = _cases(
+                junit, source_only=True, platform=raw.get("platform")
+            )
             check(
                 "during",
                 name + "_case_results",

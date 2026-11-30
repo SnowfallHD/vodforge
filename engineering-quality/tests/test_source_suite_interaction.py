@@ -229,6 +229,22 @@ def test_source_suite_actual_shape_qualifies(tmp_path, i):
     assert q["usability_review"]["status"] == "not_applicable"
 
 
+def test_catalog_order_does_not_change_exact_case_membership(tmp_path, monkeypatch):
+    from quality_harness.source_suite_interaction import CATALOG
+
+    scenario, _, _ = materialize(tmp_path, FIXTURES[0])
+    original = CATALOG[scenario["id"]]
+    revised = {
+        **original,
+        "executed_nodeids": list(reversed(original["executed_nodeids"])),
+        "required_nodeids": list(reversed(original["required_nodeids"])),
+    }
+    monkeypatch.setitem(CATALOG, scenario["id"], revised)
+    assert interaction_coverage(scenario)["status"] == "passed"
+    revised["executed_nodeids"].pop()
+    assert interaction_coverage(scenario)["status"] == "failed"
+
+
 @pytest.mark.parametrize(
     "i,name", [(i, n) for i in range(len(FIXTURES)) for n in CONTROLS]
 )

@@ -395,6 +395,7 @@ def run_static_suite(
     }
     observation.finish(
         scenario,
+        platform=sys.platform,
         commands={name: ref(case_dir / (name + ".command.json")) for name in outputs},
         logs={
             name: {

@@ -30,6 +30,32 @@ SCOPES = {
 }
 
 
+def _roster_digest(names):
+    # Sort only the order. Parameterized cases may share a display name.
+    data = json.dumps(sorted(names), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+# Pair each reviewed website tree with that version's exact Vitest case names.
+BACKEND_CASE_ROSTERS = {
+    _roster_digest(CATALOG["site_source_paths"]): (
+        len(CATALOG["backend_cases"]),
+        _roster_digest(CATALOG["backend_cases"]),
+    ),
+    CATALOG["website_0_3_1"]["source_paths_sha256"]: (
+        CATALOG["website_0_3_1"]["case_count"],
+        CATALOG["website_0_3_1"]["case_names_sha256"],
+    ),
+}
+
+
+def _backend_roster(site):
+    files = site.get("source_manifest", {}).get("files")
+    if isinstance(files, dict):
+        return BACKEND_CASE_ROSTERS.get(_roster_digest(files))
+    return None
+
+
 def _site(value):
     if not isinstance(value, dict):
         return False
@@ -47,7 +73,7 @@ def _site(value):
         and Path(value["root"]).is_absolute()
         and m.get("format") == "vodforge-source-files-v1"
         and isinstance(m.get("files"), dict)
-        and sorted(m["files"]) == CATALOG["site_source_paths"]
+        and _backend_roster(value) is not None
         and all(
             v.get("kind") == "file"
             and isinstance(v.get("sha256"), str)
@@ -119,12 +145,11 @@ def _backend(raw, root, check):
             "during",
             "complete_reviewed_cases",
             isinstance(suites, list),
-            sorted(cases) == CATALOG["backend_cases"]
+            (len(cases), _roster_digest(cases)) == _backend_roster(before["site"])
             and report.get("success") is True
             and report.get("numTotalTests")
             == report.get("numPassedTests")
             == len(cases)
-            == 263
             and all(
                 report.get(k) == 0
                 for k in (
@@ -145,7 +170,7 @@ def _backend(raw, root, check):
                 )
                 for s in suites
             ),
-            "Exactly 263 reviewed per-case outcomes pass with exact reviewed name multiplicities and no omissions, substitutions or skips",
+            "The bound website's complete reviewed case roster passes, with exact name multiplicities and no omissions, substitutions or skips",
         )
     else:
         check(

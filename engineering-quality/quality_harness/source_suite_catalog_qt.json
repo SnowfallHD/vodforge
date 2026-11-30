@@ -522,7 +522,7 @@
       "tests/test_watch_queue.py",
       "tests/test_qt_scene_port.py::test_qt_watch_queue_advances_only_from_current_playback_generation"
     ],
-    "minimum": 50,
+    "minimum": 53,
     "required_nodeids": [
       "tests/test_watch_queue.py::test_queue_keys_match_watch_source_keys",
       "tests/test_watch_queue.py::test_playlist_order_deduplicates_variants_and_resolves_preferred_output",
@@ -602,7 +602,10 @@
       "tests/test_watch_queue.py::test_synchronous_handoff_does_not_cancel_but_user_close_does",
       "tests/test_watch_queue.py::test_telemetry_failure_cannot_interrupt_queue",
       "tests/test_watch_queue.py::test_up_next_jump_preserves_remaining_order_and_ignores_nonmembers",
-      "tests/test_watch_queue.py::test_up_next_projection_is_actual_queue_order_and_excludes_unrelated"
+      "tests/test_watch_queue.py::test_up_next_projection_is_actual_queue_order_and_excludes_unrelated",
+      "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[removed-source_unavailable]",
+      "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[unexpected_end-unsupported_format]",
+      "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[unsaved-filesystem]"
     ]
   },
   "unit_static.scene_window_chrome": {
@@ -819,7 +822,7 @@
       "tests/test_watch_progress.py",
       "tests/test_qt_runtime_event_ownership.py"
     ],
-    "minimum": 44,
+    "minimum": 46,
     "required_nodeids": [
       "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants",
       "tests/test_watch_progress.py::test_resume_acknowledgement_prevents_startup_zero_overwriting_progress",
@@ -891,7 +894,9 @@
       "tests/test_watch_progress.py::test_nonplayback_states_do_not_invent_watched_time[Stopped]",
       "tests/test_watch_progress.py::test_numeric_overflow_in_persisted_progress_is_rejected_without_crashing",
       "tests/test_watch_progress.py::test_resume_acknowledgement_prevents_startup_zero_overwriting_progress",
-      "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants"
+      "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants",
+      "tests/test_qt_runtime_event_ownership.py::test_card_title_is_the_link_until_the_video_title_is_known",
+      "tests/test_qt_runtime_event_ownership.py::test_single_run_retains_redacted_failure_in_technical_view_after_restart"
     ]
   },
   "unit_static.scene_volume_truth": {

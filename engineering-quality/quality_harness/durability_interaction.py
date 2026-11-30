@@ -195,13 +195,31 @@ def _mutants(raw, root, check):
         return
     before, baseline, after = rows
     source = before.get("source")
+    # The Qt tree retired archive_artwork.py and its 29 widget tests together.
+    # A receipt from a tree that still contains the module must prove both files.
+    has_artwork = (
+        isinstance(source, dict) and "yt_downloader/archive_artwork.py" in source
+    )
+    target_files = (
+        {"history.py", "archive_artwork.py"} if has_artwork else {"history.py"}
+    )
+    expected_mutants = [m for m in CATALOG["mutants"] if m["file"] in target_files]
+    expected_nodes = [
+        node
+        for node in CATALOG["executed_nodeids"]
+        if has_artwork or node.split("::", 1)[0] != "tests/test_archive_artwork.py"
+    ]
+    expected_scope = (
+        "nine explicit private-copy history/artwork mutations; not repository-wide quality"
+        if has_artwork
+        else "seven explicit private-copy history mutations; not repository-wide quality"
+    )
     check(
         "before",
         "bounded_campaign_scope",
         "scope" in raw,
-        raw.get("scope")
-        == "nine explicit private-copy history/artwork mutations; not repository-wide quality",
-        "Exactly nine reviewed source changes in disposable non-Git fixture copies",
+        raw.get("scope") == expected_scope,
+        "The reviewed mutation targets match the observed source tree",
     )
     check(
         "before",
@@ -223,7 +241,7 @@ def _mutants(raw, root, check):
         "actual_green_baseline",
         xml is not None and isinstance(baseline.get("result"), dict),
         _result(baseline.get("result"), 0)
-        and sorted(nodes) == CATALOG["executed_nodeids"]
+        and sorted(nodes) == expected_nodes
         and len(nodes) == len(set(nodes))
         and bool(cases)
         and all(
@@ -236,7 +254,7 @@ def _mutants(raw, root, check):
     baseline_sources = raw.get("baseline_sources")
     sources = {}
     if isinstance(baseline_sources, dict):
-        for name in ("history.py", "archive_artwork.py"):
+        for name in sorted(target_files):
             sources[name] = _source(
                 baseline_sources.get(name), root, check, "baseline_" + name
             )
@@ -245,32 +263,31 @@ def _mutants(raw, root, check):
         "baseline_source_matrix",
         isinstance(baseline_sources, dict),
         isinstance(baseline_sources, dict)
-        and set(baseline_sources) == {"history.py", "archive_artwork.py"}
+        and set(baseline_sources) == target_files
         and isinstance(source, dict)
         and all(
             _file(baseline_sources.get(n))
             and baseline_sources[n]["sha256"] == source.get("yt_downloader/" + n)
             for n in sources
         ),
-        "Both mutation target files bind to the actual baseline copy",
+        "Every mutation target file binds to the actual baseline copy",
     )
     mutants = raw.get("mutants")
     typed = (
         isinstance(mutants, list)
-        and len(mutants) == 9
+        and len(mutants) == len(expected_mutants)
         and all(isinstance(m, dict) for m in mutants)
     )
     check(
         "during",
         "exact_mutant_roster",
         typed,
-        typed
-        and [m.get("id") for m in mutants] == [m["id"] for m in CATALOG["mutants"]],
+        typed and [m.get("id") for m in mutants] == [m["id"] for m in expected_mutants],
         "Every reviewed history/artwork mutant has a distinct actual invocation",
     )
     if not typed:
         return
-    for i, (m, expected) in enumerate(zip(mutants, CATALOG["mutants"])):
+    for i, (m, expected) in enumerate(zip(mutants, expected_mutants)):
         name = m.get("id", str(i))
         key = "yt_downloader/" + expected["file"]
         text = sources.get(expected["file"])
@@ -329,7 +346,7 @@ def _mutants(raw, root, check):
             name + "_real_assertion_failure",
             xml is not None and isinstance(m.get("result"), dict),
             _result(m.get("result"), 1)
-            and sorted(nodes) == CATALOG["executed_nodeids"]
+            and sorted(nodes) == expected_nodes
             and len(nodes) == len(set(nodes))
             and any(c.find("failure") is not None for c in cases)
             and not any(
@@ -344,7 +361,7 @@ def _mutants(raw, root, check):
         all(k in after for k in ("production_source", "baseline_source")),
         after.get("production_source") == source
         and after.get("baseline_source") == source,
-        "Canonical production and the green baseline source remain untouched after all nine private mutations",
+        "Canonical production and the green baseline source remain untouched after every mutation",
     )
 
 
@@ -411,5 +428,5 @@ def evaluate_durability(scenario):
         "phase_review": phases,
         "assertion_mapping": rows,
         "domain_contract": DURABILITY_CONTRACTS[scenario["id"]],
-        "reason": "Optional durable sink episodes or nine private-copy mutation outcomes only; no native or repository-wide acceptance.",
+        "reason": "Optional durable sink episodes or the reviewed private-copy mutation outcomes only; no native or repository-wide acceptance.",
     }

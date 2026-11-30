@@ -102,7 +102,8 @@ def _evaluate(raw, root, specification, check):
         all(k in raw for k in ("selectors", "minimum", "required_nodeids", "scope")),
         selectors == specification["selectors"]
         and minimum == specification["minimum"]
-        and required == specification["required_nodeids"]
+        and isinstance(required, list)
+        and sorted(required) == sorted(specification["required_nodeids"])
         and raw.get("scope")
         == "maintained source regression execution; not native or packaged UX",
         "Each domain has an explicit reviewed selector/minimum/required-node roster and source-only scope",
@@ -198,7 +199,7 @@ def _evaluate(raw, root, specification, check):
         junit is not None,
         bool(cases)
         and len(nodes) == len(set(nodes))
-        and sorted(nodes) == specification["executed_nodeids"]
+        and sorted(nodes) == sorted(specification["executed_nodeids"])
         and len(cases) >= minimum
         and all(
             not any(c.find(tag) is not None for tag in ("skipped", "failure", "error"))
