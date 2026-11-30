@@ -10,6 +10,59 @@ from yt_downloader.support_payload import feedback_payload, review_payload
 from yt_downloader.support_transport import SubmissionError
 
 
+def test_validation_report_keeps_paths_and_source_out_of_diagnostics(tmp_path):
+    import shutil
+
+    from tests.worker_fixtures import _worker_test_job
+    from yt_downloader.download_error_presentation import technical_download_error
+    from yt_downloader.download_service import validate_output_artifact
+    from yt_downloader.failure_diagnostics import capture_failure
+    from yt_downloader.models import OutputType
+    from yt_downloader.support_diagnostics import failure_context
+
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        pytest.skip("FFprobe is required for the real validation error")
+    folder = tmp_path / "Projects VioletFolder"
+    folder.mkdir()
+    media = folder / "SensitiveTitle.mp4"
+    media.write_bytes(b"incomplete media")
+    job = _worker_test_job(folder, url="https://www.youtube.com/watch?v=vftestA0bC1")
+    job.single_video_only = True
+    with pytest.raises(RuntimeError) as raised:
+        validate_output_artifact(media, OutputType.MP4, ffprobe)
+    job.failure_diagnostic = capture_failure(raised.value, stage="validation")
+    job.activity_lines = [
+        technical_download_error(raised.value),
+        r"WARNING: cannot open \\PrivateShare\Customer Name\SensitiveTitle.mp4",
+        "ERROR: another item vftestB0bC2 was unavailable",
+    ]
+    context = failure_context(job, str(raised.value))
+    for folder_on in (False, True):
+        for url_on in (False, True):
+            payload = feedback_payload(
+                reason="Download problem",
+                message="Please investigate",
+                context=context,
+                include_diagnostics=True,
+                include_output_folder=folder_on,
+                include_video_url=url_on,
+            )
+            assert ("VioletFolder" in payload["diagnostics"]) is folder_on
+            assert all(
+                marker not in payload["diagnostics"]
+                for marker in (
+                    "PrivateShare",
+                    "Customer Name",
+                    "SensitiveTitle",
+                    "vftestB0bC2",
+                    "vftestA0bC1",
+                )
+            )
+            assert "validation" in payload["diagnostics"]
+            assert bool(payload["video_url"]) is url_on
+
+
 def test_explicit_feedback_consent_controls_private_diagnostics_and_url():
     context = FailureContext(
         "bounded diagnostic", "https://www.youtube.com/watch?v=8mv2Gonsdog&list=private"

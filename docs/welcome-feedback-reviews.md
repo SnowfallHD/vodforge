@@ -59,16 +59,17 @@ queued, and nothing is playing.
   does not enable analytics.
 - **Include recent diagnostics** is unchecked by default and is enabled only when
   a recent failed run left failure context; otherwise the form says no recent
-  diagnostics are available. **Review diagnostics** shows the bounded, redacted
-  attachment before sending.
+  diagnostics are available. **Review diagnostics** shows the app and engine
+  versions, export mode,
+  quality and classified failure details before sending. Process output and
+  activity text stay on the device.
 - The YouTube source link and the output folder have their own unchecked
   options, shown only when that context exists. The folder is attached only if
   diagnostics are also included. The review view and the sent payload use the
   same attachment projection and include only the selected options.
 - A YouTube link is not evidence that a video is public; private or unlisted
   links can identify content. Cookies, credentials, whole logs, local media and
-  arbitrary source URLs are never attached. Redaction is a safeguard, not a
-  guarantee that every provider message is anonymous.
+  arbitrary source URLs are never attached.
 
 ## Public reviews
 

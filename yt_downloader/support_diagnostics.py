@@ -11,15 +11,18 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .export_planning import QUALITY_OPTIONS
+from .failure_diagnostics import (
+    FailureDiagnostic,
+    classify_failure,
+    validate_failure_detail,
+)
+from .models import ExportMode, OutputType
 from .version import __version__
 
 MAX_DIAGNOSTICS = 6000
 _SECRET = re.compile(
     r"authorization|cookie|password|token|secret|api.?key|signature|bearer|set-cookie",
-    re.IGNORECASE,
-)
-_RELEVANT = re.compile(
-    r"error|warning|failed|selected format|selected video|selected audio|FFmpeg command started|transcod|validat|HTTP Error|extract",
     re.IGNORECASE,
 )
 
@@ -114,53 +117,41 @@ def failure_context(job: Any, message: str) -> FailureContext:
     except PackageNotFoundError:
         downloader_version = "bundled (package metadata unavailable)"
 
+    # Build the shared attachment from closed machine facts. Even a redacted
+    # local error can contain a private filename, a network share or a video ID.
+    detail = job.failure_diagnostic
+    try:
+        facts = (
+            validate_failure_detail(detail.payload()).payload()
+            if isinstance(detail, FailureDiagnostic)
+            else {"reason": classify_failure(message)}
+        )
+    except (TypeError, ValueError):
+        facts = {"reason": "unknown"}
+    release = re.match(r"[0-9.]{1,32}", platform.release())
     lines = [
         f"VODForge: {__version__}",
-        f"OS: {platform.system()} {platform.release()}",
+        f"OS: {platform.system()} {release[0] if release else ''}".rstrip(),
         f"yt-dlp: {downloader_version}",
-        f"Output: {job.output_type.value}; {job.quality_label}; {job.export_mode.value}",
-        f"Playlist ignored: {job.single_video_only}",
-        f"Failure: {redact_line(message)}",
+        "Failure facts: " + json.dumps(facts, sort_keys=True),
     ]
-    if job.failure_diagnostic:
-        # Closed machine-valued failure facts already owned by failure classification.
-        lines.append(f"Failure facts: {job.failure_diagnostic.payload()}")
-    for group, fields in (
-        (
-            "manual_settings",
-            (
-                "video_bitrate_kbps",
-                "audio_bitrate_kbps",
-                "audio_sample_rate",
-                "audio_channels",
-                "fps",
-                "x264_preset",
-            ),
-        ),
-        (
-            "mp3_settings",
-            (
-                "bitrate_kbps",
-                "sample_rate",
-                "channels",
-                "embed_metadata",
-                "embed_cover_art",
-            ),
-        ),
+    for label, value, allowed in (
+        ("Output", job.output_type.value, tuple(item.value for item in OutputType)),
+        ("Mode", job.export_mode.value, tuple(item.value for item in ExportMode)),
+        ("Quality", job.quality_label, QUALITY_OPTIONS),
     ):
-        settings = getattr(job, group, None)
-        if settings is not None:
-            lines.extend(
-                f"{group}.{key}: {redact_line(str(getattr(settings, key)))}"
-                for key in fields
-                if hasattr(settings, key)
+        if value in allowed:
+            lines.append(f"{label}: {value}")
+    lines.append(f"Playlist ignored: {job.single_video_only is True}")
+    if "http_status" not in facts:
+        # Older jobs lack structured status. Retain only the numeric observation.
+        for line in reversed(job.activity_lines[-100:]):
+            status = re.search(
+                r"\bHTTP Error ([45][0-9]{2})\b", str(line), re.IGNORECASE
             )
-    recent = [
-        redact_line(str(line))
-        for line in job.activity_lines[-100:]
-        if _RELEVANT.search(str(line))
-    ]
-    lines.extend(recent[-18:])
+            if status:
+                lines.append(f"Recent HTTP status: {status[1]}")
+                break
     # A playlist's initiating URL is not proof of which child failed. Do not
     # mislabel its first video as the reproducible failing source.
     source = None
@@ -171,16 +162,6 @@ def failure_context(job: Any, message: str) -> FailureContext:
         elif job.single_video_only and getattr(job, "playlist_selection", None) is None:
             source = public_video_url(job.url)
     diagnostics = "\n".join(lines)
-    # yt-dlp can also print a bare video ID, including on a line without a URL.
-    for link in (source, public_video_url(job.url)):
-        if link:
-            diagnostics = diagnostics.replace(link.rsplit("=", 1)[1], "[video ID]")
-    diagnostics = re.sub(
-        r"(\[youtube\]\s+)[\w-]{11}(?=:)",
-        r"\1[video ID]",
-        diagnostics,
-        flags=re.IGNORECASE,
-    )
     output_folder = getattr(job, "output_dir", None)
     try:
         output_folder = (
