@@ -9,6 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from email.utils import parsedate_to_datetime
+from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -180,11 +181,12 @@ def _whole_response(response, size):
     )
 
 
-def _download_track(ydl, name, info, chunk, control_check):
+def _download_track(downloader, name, info, *, chunk, control_check):
     from yt_dlp.networking import Request
     from yt_dlp.networking.exceptions import HTTPError, TransportError
     from yt_dlp.utils import DownloadError
 
+    ydl = downloader.ydl
     size = info["filesize"]
     headers = {
         **(info.get("http_headers") or ydl._calc_headers(info)),
@@ -211,8 +213,7 @@ def _download_track(ydl, name, info, chunk, control_check):
                 "elapsed": elapsed,
                 "speed": received / elapsed,
             }
-            for hook in ydl._progress_hooks:
-                hook(event.copy())
+            downloader._hook_progress(event, info)
 
     def read_extent(response, output, count):
         _copy_bytes(response, output, count, progress, control_check, stop)
@@ -326,7 +327,7 @@ def _download_track(ydl, name, info, chunk, control_check):
             )
         replace_file(temporary, target)
         progress(finished=True)
-    return True, True
+    return True
 
 
 def bind_youtube_ranges(ydl, lifetime: ExitStack, control_check) -> None:
@@ -341,40 +342,40 @@ def bind_youtube_ranges(ydl, lifetime: ExitStack, control_check) -> None:
             and Path(name).parent == staging
         ):
             chunk = _youtube_chunk_size(info)
-            if chunk and (
-                not Path(name).exists() or ydl.params.get("overwrites") is True
-            ):
-                size = info.get("filesize")
-                if type(size) is int and size > 0:
-                    return _download_track(
-                        ydl, name, info, min(chunk, size), control_check
-                    )
-                # Without a known extent, keep native streaming and prohibit range stitching
-                # across both the extractor's chunks and automatic partial-file retries.
+            if chunk:
                 from yt_dlp.downloader.http import HttpFD
 
-                fd = HttpFD(
-                    ydl,
-                    {
-                        **ydl.params,
+                selected = ydl._copy_infodict(info)
+                if selected.get("http_headers") is None:
+                    selected["http_headers"] = ydl._calc_headers(selected)
+                size = selected.get("filesize")
+                params = ydl.params
+                if type(size) is not int or size <= 0:
+                    # Keep native streaming for unknown extents without ever joining
+                    # unverified chunks or an old partial from a different response.
+                    params = {
+                        **params,
                         "http_chunk_size": 0,
                         "continuedl": False,
                         "retries": 0,
-                    },
-                )
+                    }
+                    selected["downloader_options"] = {
+                        **selected["downloader_options"],
+                        "http_chunk_size": 0,
+                    }
+                fd = HttpFD(ydl, params)
+                if type(size) is int and size > 0:
+                    fd.real_download = partial(
+                        _download_track,
+                        fd,
+                        chunk=min(chunk, size),
+                        control_check=control_check,
+                    )
                 for hook in ydl._progress_hooks:
                     fd.add_progress_hook(hook)
-                return fd.download(
-                    name,
-                    {
-                        **info,
-                        "http_headers": ydl._calc_headers(info),
-                        "downloader_options": {
-                            **info["downloader_options"],
-                            "http_chunk_size": 0,
-                        },
-                    },
-                )
+                # FileDownloader.download owns the provider's available_at timestamp,
+                # configured waits and existing-file policy before opening any request.
+                return fd.download(name, selected)
         return ordinary(name, info, subtitle=subtitle, test=test)
 
     ydl.dl = download

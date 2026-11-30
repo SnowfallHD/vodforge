@@ -20,6 +20,7 @@ _URL = "https://media.googlevideo.com/videoplayback?itag=247"
     "condition",
     [
         "healthy",
+        "future_availability",
         "wrong_length",
         "short_body",
         "changed_etag",
@@ -85,9 +86,27 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
         if stop.is_set():
             raise Cancelled
 
+    if condition == "future_availability":
+        import time
+        from unittest.mock import Mock
+
+        from yt_dlp.downloader import common
+
+        clock = Mock(wraps=time)
+        clock.time.return_value = time.time()
+
+        def advance_clock(seconds):
+            clock.time.return_value += seconds
+
+        clock.sleep.side_effect = advance_clock
+        available_at = int(clock.time()) + 4
+        monkeypatch.setattr(common, "time", clock)
+
     def serve(_ydl, request):
         nonlocal active, peak
         assert request.url == url
+        if condition == "future_availability" and clock.time() < available_at:
+            raise HTTPError(Response(io.BytesIO(), request.url, {}, status=403))
         if request.headers.get("If-Range"):
             assert request.headers["If-Range"] == (modified if dated else '"stable"')
             start, end = map(
@@ -242,6 +261,9 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
         ],
     }
 
+    if condition == "future_availability":
+        info["formats"][0]["available_at"] = available_at
+
     def transfer():
         return _download_preflight_result_step(
             yt_dlp, options, info, (), control_check=check
@@ -298,9 +320,13 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
         "redirected_range",
         "existing_part",
         "serial",
+        "future_availability",
     }:
         assert segmented and ordinary == [url] * (
-            1 if condition in {"signed_date", "existing_part", "serial"} else 2
+            1
+            if condition
+            in {"signed_date", "existing_part", "serial", "future_availability"}
+            else 2
         )
     elif condition == "retry_whole":
         assert not segmented and ordinary == [url] * 3
