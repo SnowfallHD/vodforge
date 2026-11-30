@@ -14,7 +14,11 @@ Journey (each step records pass/fail, timings and a window screenshot):
 4. not_blocked   - a NEW download starts and completes while that run is held
 5. resume        - the interrupted run resumes and completes
 6. youtube_mp4 / youtube_mp3 - a real YouTube video downloads in both formats
-7. reopen        - normal quit, relaunch, Library shows the saved items
+7. original_audio - the exported audio packets match the source track
+8. segment_retry - recovered audio and video match an uninterrupted export
+9. reopen        - normal quit, relaunch, Library shows the saved items
+10. segment_missing - a permanently missing segment fails without a saved export
+11. failure_report - inspect the optional report, then cancel without submitting
 
 Every saved file is checked with the app's own bundled ffprobe.
 
@@ -31,6 +35,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -44,7 +49,7 @@ from typing import Any, ClassVar
 HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 
-from quality_harness.fault_server import FixtureHTTPServer
+from quality_harness.fault_server import MIDDLE_SEGMENT_ROUTE, FixtureHTTPServer
 from quality_harness.fixtures import generate_fixtures
 
 # Short, public, long-standing YouTube upload used by earlier QA rounds.
@@ -211,6 +216,12 @@ class MacDriver:
         value = self._attr(element, "AXValue")
         return value if isinstance(value, str) else ""
 
+    def checked(self, element) -> bool:
+        value = self._attr(element, "AXValue")
+        if value not in (0, 1):
+            raise JourneyError(f"Unreadable checkbox value: {value!r}")
+        return bool(value)
+
     def screenshot(self, path: Path) -> bool:
         import Quartz
 
@@ -323,7 +334,11 @@ class WindowsDriver:
         window = self.window()
         if window is None:
             return None
-        control = {"AXButton": "Button", "AXTextField": "Edit"}[role]
+        control = {
+            "AXButton": "Button",
+            "AXTextField": "Edit",
+            "AXCheckBox": "CheckBox",
+        }[role]
         object_names = {self.OBJECT_NAMES[n] for n in names if n in self.OBJECT_NAMES}
         for element in window.descendants(control_type=control):
             automation_id = element.element_info.automation_id or ""
@@ -344,6 +359,12 @@ class WindowsDriver:
             for e in window.descendants(control_type=control)
             if e.window_text() in names and e.is_enabled()
         ]
+
+    def checked(self, element) -> bool:
+        value = element.get_toggle_state()
+        if value not in (0, 1):
+            raise JourneyError(f"Unreadable checkbox value: {value!r}")
+        return bool(value)
 
     def texts(self) -> list[str]:
         window = self.window()
@@ -408,6 +429,7 @@ class Journey:
         self.downloads = self.home / "Downloads"
         self.steps: list[dict[str, Any]] = []
         self.server: FixtureHTTPServer | None = None
+        self.ffmpeg = self.driver.helper(self.app, "ffmpeg")
         self.ffprobe = self.driver.helper(self.app, "ffprobe")
 
     # Environment -------------------------------------------------------
@@ -474,6 +496,226 @@ class Journey:
             "bytes": path.stat().st_size,
             "duration": round(float(data.get("format", {}).get("duration", 0) or 0), 2),
             "streams": streams,
+        }
+
+    def history(self) -> list[dict[str, Any]]:
+        path = next(self.home.rglob("download-history.json"), None)
+        if path is None:
+            return []
+        data = json.loads(path.read_text("utf-8"))
+        return data.get("items", []) if isinstance(data, dict) else data
+
+    def committed_export(self, url: str, label: str) -> Path:
+        before = self.saved_media()
+        self.submit(url, format_label=label)
+        media = self.wait_for_new_media(before, 240, f"the {label} export")
+        wait_for(
+            lambda: any(
+                Path(row.get("vodforge_output_path", "")) == media
+                and row.get("vodforge_output_type") == label
+                for row in self.history()
+            ),
+            30,
+            f"the {label} export to appear in the Library",
+        )
+        return media
+
+    def stream_hashes(
+        self, path: Path, *, original_audio: bool = False
+    ) -> dict[str, str]:
+        """Hash decoded video and audio, or the compressed packets for a stream copy."""
+        mapping = (
+            ["-map", "0:a:0", "-c:a", "copy"]
+            if original_audio
+            else ["-map", "0:v:0", "-map", "0:a:0"]
+        )
+        output = subprocess.run(
+            [
+                str(self.ffmpeg),
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-i",
+                str(path),
+                *mapping,
+                "-f",
+                "streamhash",
+                "-hash",
+                "sha256",
+                "-",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        ).stdout
+        hashes = dict(
+            re.findall(r"^\d+,([av]),SHA256=([0-9a-f]{64})$", output, re.MULTILINE)
+        )
+        if set(hashes) != ({"a"} if original_audio else {"a", "v"}):
+            raise JourneyError(f"Missing expected stream hashes for {path.name}")
+        return hashes
+
+    def original_audio(self) -> dict[str, Any]:
+        route = "/hls/original-aac/master.m3u8"
+        media = self.committed_export(self.server.url(route), "Original audio")
+        # The audio-only HLS fixture is a stream copy of this exact AAC track.
+        source = self.output / "fixtures/short-av.mp4"
+        expected = self.stream_hashes(source, original_audio=True)
+        actual = self.stream_hashes(media, original_audio=True)
+        probe = self.probe(media)
+        if probe["streams"] != ["audio"] or actual != expected:
+            raise JourneyError(
+                f"Original audio changed the source track: {expected} vs {actual}, {probe}"
+            )
+        return {"media": probe, "source_packets": expected, "export_packets": actual}
+
+    def segment_retry(self) -> dict[str, Any]:
+        reference = self.committed_export(
+            self.server.url("/page/segment-reference"), "MP4"
+        )
+        expected = self.stream_hashes(reference)
+        if not self.server.state.snapshot()["bytes_sent"].get(MIDDLE_SEGMENT_ROUTE):
+            raise JourneyError(
+                "The uninterrupted export never fetched the middle segment"
+            )
+        with FixtureHTTPServer(
+            self.output / "fixtures", segment_outage="once"
+        ) as server:
+            recovered = self.committed_export(server.url("/page/segment-retry"), "MP4")
+            requests = server.state.snapshot()
+        statuses = [
+            r["status"]
+            for r in requests["responses"]
+            if r["route"] == MIDDLE_SEGMENT_ROUTE
+        ]
+        if (
+            statuses.count(503) != 1
+            or requests["segment_fetches"] < 2
+            or not any(
+                status in (200, 206) for status in statuses[statuses.index(503) + 1 :]
+            )
+        ):
+            raise JourneyError(
+                f"The middle segment did not fail once and recover: {statuses}"
+            )
+        actual = self.stream_hashes(recovered)
+        if actual != expected:
+            raise JourneyError(
+                f"Recovered audio or video differs from the uninterrupted export: {expected} vs {actual}"
+            )
+        return {
+            "middle_segment_responses": statuses,
+            "uninterrupted_streams": expected,
+            "recovered_streams": actual,
+        }
+
+    def segment_missing(self) -> dict[str, Any]:
+        forge = self.control("AXButton", ("Forge",), 20, "Forge")
+        self.driver.press(forge)
+        files_before, history_before = self.saved_media(), self.history()
+        history_file = next(self.home.rglob("download-history.json"), None)
+        if history_file is None:
+            raise JourneyError(
+                "The existing Library is missing before the permanent outage"
+            )
+        journal = history_file.with_name("active-run.json")
+        with FixtureHTTPServer(
+            self.output / "fixtures", segment_outage="permanent"
+        ) as server:
+            url = server.url("/page/segment-missing")
+            self.submit(url, format_label="MP4")
+
+            def failed():
+                if (
+                    self.saved_media() != files_before
+                    or self.history() != history_before
+                ):
+                    raise JourneyError(
+                        "The incomplete download created an export or changed the Library"
+                    )
+                if not journal.is_file():
+                    return None
+                payload = json.loads(journal.read_text("utf-8"))
+                return next(
+                    (
+                        row
+                        for row in payload.get("recovered_failures", [])
+                        if row.get("terminal_status") == "Failed"
+                        and row["job"].get("url") == url
+                    ),
+                    None,
+                )
+
+            # The production downloader can sleep up to 15 seconds on each of 15 retries.
+            record = wait_for(failed, 300, "the missing segment's own durable failure")
+            requests = server.state.snapshot()
+        statuses = [
+            r["status"]
+            for r in requests["responses"]
+            if r["route"] == MIDDLE_SEGMENT_ROUTE
+        ]
+        if (
+            requests["segment_fetches"] < 2
+            or statuses.count(503) != requests["segment_fetches"]
+        ):
+            raise JourneyError(
+                f"The missing segment was not retried to failure: {statuses}"
+            )
+        return {
+            "terminal_status": record["terminal_status"],
+            "run_id": record["job"]["run_id"],
+            "middle_segment_responses": statuses,
+            "new_media": 0,
+            "new_library_rows": 0,
+        }
+
+    def failure_report(
+        self, *, expect_video_link: bool = False, dismiss: bool = False
+    ) -> dict[str, Any]:
+        report = self.control(
+            "AXButton", ("Report…",), 60, "the failed download's Report option"
+        )
+        ignore = self.control(
+            "AXButton", ("Dismiss",), 10, "the option to dismiss the report"
+        )
+        if dismiss:
+            self.driver.press(ignore)
+        else:
+            self.driver.press(report)
+            diagnostics = self.control(
+                "AXCheckBox",
+                ("Include recent diagnostics",),
+                20,
+                "the diagnostics checkbox",
+            )
+            link = self.driver.find("AXCheckBox", ("Include YouTube source link",))
+            if (
+                self.driver.checked(diagnostics)
+                or (link is not None) != expect_video_link
+                or (link is not None and self.driver.checked(link))
+            ):
+                raise JourneyError(
+                    "The report's attachment defaults do not match the failed source"
+                )
+            self.control("AXButton", ("Send feedback",), 10, "the explicit Send action")
+            self.driver.press(
+                self.control("AXButton", ("Cancel",), 10, "Cancel feedback")
+            )
+        wait_for(
+            lambda: not self.driver.find("AXButton", ("Report…", "Send feedback")),
+            10,
+            "the report to close",
+        )
+        if any(self.home.rglob("support-credential.json")):
+            raise JourneyError(
+                "The isolated profile enrolled with support without submitting a report"
+            )
+        return {
+            "action": "dismiss" if dismiss else "review_and_cancel",
+            "submitted": False,
+            "support_enrolled": False,
         }
 
     def dismiss_first_run(self) -> list[str]:
@@ -747,7 +989,11 @@ class Journey:
                 ("resume", resume),
                 ("youtube_mp4", youtube("MP4")),
                 ("youtube_mp3", youtube("MP3")),
+                ("original_audio", self.original_audio),
+                ("segment_retry", self.segment_retry),
                 ("reopen", reopen),
+                ("segment_missing", self.segment_missing),
+                ("failure_report", self.failure_report),
             ):
                 self.step(name, action)
         finally:

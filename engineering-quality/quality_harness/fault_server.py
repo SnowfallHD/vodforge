@@ -11,7 +11,7 @@ from collections import Counter
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from .fixtures import (
     LIBRARY_DESCRIPTION_STRESS_DESCRIPTION,
@@ -23,6 +23,12 @@ LIBRARY_DESCRIPTION_STRESS_ROUTE = "/page/library-description-stress"
 SLOW_LIBRARY_DESCRIPTION_STRESS_ROUTE = "/slow/page/library-description-stress"
 CANCELLATION_ROUTE = "/slow/page/cancellation"
 QUEUED_LIBRARY_DESCRIPTION_STRESS_ROUTE = "/slow/page/queued-library-description-stress"
+MIDDLE_SEGMENT_ROUTE = "/hls/hls-long/segment-001.ts"
+SEGMENT_PAGES = {
+    "/page/segment-reference": "Uninterrupted segment check",
+    "/page/segment-retry": "Recovered segment check",
+    "/page/segment-missing": "Missing segment check",
+}
 
 
 class _ExclusiveFixtureServer(ThreadingHTTPServer):
@@ -47,6 +53,7 @@ class FaultState:
         self.interruption_trace: list[dict[str, Any]] = []
         self.bytes_sent: Counter[str] = Counter()
         self.retry_failures_remaining = 2
+        self.segment_fetches = 0
         self.interruptions_remaining = 1
         self.interruptions_injected = 0
 
@@ -89,6 +96,7 @@ class FaultState:
                 "responses": [dict(row) for row in self.responses],
                 "interruption_trace": [dict(row) for row in self.interruption_trace],
                 "retry_failures_remaining": self.retry_failures_remaining,
+                "segment_fetches": self.segment_fetches,
                 "interruptions_remaining": self.interruptions_remaining,
                 "bytes_sent": dict(self.bytes_sent),
                 "total_requests": sum(self.requests.values()),
@@ -105,6 +113,7 @@ class FixtureHTTPServer:
         slow_chunk_delay: float = 0.02,
         listen_port: int = 0,
         strong_hls_etags: bool = False,
+        segment_outage: Literal["once", "permanent"] | None = None,
     ) -> None:
         if type(listen_port) is not int or not 0 <= listen_port <= 65535:
             raise ValueError("listen_port must be an integer between 0 and 65535")
@@ -113,6 +122,7 @@ class FixtureHTTPServer:
             raise ValueError("slow_chunk_delay must be between 0 and 1 second")
         self.fixture_dir = fixture_dir
         self.strong_hls_etags = strong_hls_etags
+        self.segment_outage = segment_outage
         self.slow_chunk_delay = slow_chunk_delay
         self.state = FaultState()
         self._server: ThreadingHTTPServer | None = None
@@ -133,6 +143,7 @@ class FixtureHTTPServer:
         state = self.state
         slow_chunk_delay = self.slow_chunk_delay
         strong_hls_etags = self.strong_hls_etags
+        segment_outage = self.segment_outage
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "VODForgeQualityOrigin/1.0"
@@ -150,6 +161,20 @@ class FixtureHTTPServer:
             def _dispatch(self, *, send_body: bool) -> None:
                 route = urllib.parse.urlsplit(self.path).path
                 state.record_request(route)
+                if send_body and route == MIDDLE_SEGMENT_ROUTE:
+                    with state.lock:
+                        state.segment_fetches += 1
+                        attempt = state.segment_fetches
+                    if segment_outage == "permanent" or (
+                        segment_outage == "once" and attempt == 1
+                    ):
+                        self._bytes_response(
+                            b"Segment unavailable\n",
+                            "text/plain",
+                            status=503,
+                            send_body=True,
+                        )
+                        return
                 if route == "/health":
                     self._bytes_response(
                         b"ok\n", "text/plain; charset=utf-8", send_body=send_body
@@ -207,21 +232,26 @@ class FixtureHTTPServer:
                         return
                     self._page_response(send_body=send_body)
                     return
-                if route in {
-                    LIBRARY_DESCRIPTION_STRESS_ROUTE,
-                    SLOW_LIBRARY_DESCRIPTION_STRESS_ROUTE,
-                    CANCELLATION_ROUTE,
-                    QUEUED_LIBRARY_DESCRIPTION_STRESS_ROUTE,
-                    "/page/unicode",
-                    "/page/normal",
-                    "/page/long",
-                    "/page/multi",
-                    "/slow/page",
-                    "/fault/interrupt/page",
-                }:
+                if (
+                    route
+                    in {
+                        LIBRARY_DESCRIPTION_STRESS_ROUTE,
+                        SLOW_LIBRARY_DESCRIPTION_STRESS_ROUTE,
+                        CANCELLATION_ROUTE,
+                        QUEUED_LIBRARY_DESCRIPTION_STRESS_ROUTE,
+                        "/page/unicode",
+                        "/page/normal",
+                        "/page/long",
+                        "/page/multi",
+                        "/slow/page",
+                        "/fault/interrupt/page",
+                    }
+                    or route in SEGMENT_PAGES
+                ):
                     self._page_response(
                         slow=route.startswith("/slow/"),
-                        long=route == "/page/long",
+                        long=route == "/page/long" or route in SEGMENT_PAGES,
+                        title=SEGMENT_PAGES.get(route),
                         multi=route == "/page/multi",
                         interrupt=route == "/fault/interrupt/page",
                         library_description_stress=(
@@ -284,6 +314,7 @@ class FixtureHTTPServer:
                 multi: bool = False,
                 interrupt: bool = False,
                 library_description_stress: bool = False,
+                title: str | None = None,
                 send_body: bool,
             ) -> None:
                 if interrupt:
@@ -299,7 +330,7 @@ class FixtureHTTPServer:
                 title = (
                     LIBRARY_DESCRIPTION_STRESS_TITLE
                     if library_description_stress
-                    else UNICODE_TITLE
+                    else title or UNICODE_TITLE
                 )
                 description = (
                     LIBRARY_DESCRIPTION_STRESS_DESCRIPTION

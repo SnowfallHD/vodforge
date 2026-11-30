@@ -4,8 +4,13 @@
 
 `release_journey.py` runs one packaged app through the pre-release journey
 without anyone at the keyboard: hard kill mid-download, relaunch, a new
-download while the interrupted run is held, Resume, real YouTube MP4 and MP3,
-then a normal quit and reopen. It finds controls by accessible name (macOS
+download while the interrupted run is held, Resume, and real YouTube MP4 and MP3.
+It checks a controlled Original audio export against the source AAC packets.
+A recovered middle HLS segment must produce the same decoded video and audio as
+an uninterrupted MP4. After a normal quit and reopen, a permanently missing
+segment must fail and leave the existing Library and downloads intact. The
+runner opens the optional feedback form and cancels without sending anything.
+It finds controls by accessible name (macOS
 Accessibility, Windows UI Automation through pywinauto), dismisses prompts a
 user would, and probes every saved file with the app's own ffprobe. State lives
 in the output folder and telemetry is off. On Windows, run it through

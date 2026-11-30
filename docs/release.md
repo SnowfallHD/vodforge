@@ -93,7 +93,11 @@ waive it by rerunning until it passes.
    drives the real app through the OS accessibility interface: a download killed
    mid-transfer, relaunch, a new download while the killed one is held, Resume,
    real YouTube MP4 and MP3, and a quit and reopen that must show no stale Paused
-   item or leftover staging. It probes every saved file and takes about two minutes:
+   item or leftover staging. It also compares Original audio with the source’s compressed
+   packets and the recovered MP4’s decoded audio and video with an uninterrupted export.
+   A separate run must exhaust a permanently missing segment, record the failure and
+   leave the Library and saved files intact. The real retry backoff takes several minutes.
+   Review the failure invitation and cancel the form. The runner never presses Send.
    - **Apple silicon Mac:** install from the DMG, then
      `python engineering-quality/runners/release_journey.py --app /Applications/VODForge.app --output <folder>`
      (the terminal needs Accessibility permission; Screen Recording too for window
@@ -117,6 +121,14 @@ waive it by rerunning until it passes.
    machine (Library deletion through the app's buttons, checked against the real
    Trash), and the 56 deletion-hierarchy cases against the real Trash:
    `VODFORGE_NATIVE_TRASH_RECEIPTS=<file> pytest tests/test_archive_trash_hierarchy.py`.
+
+   On the signed Mac and Windows builds, repeat the failure invitation in the isolated
+   preview profiles with usage analytics explicitly on and off. Use a single identified
+   YouTube test video for the source-link checkbox. On a genuine terminal failure,
+   verify that Report opens with diagnostics and the link unchecked, then cancel.
+   In a fresh session dismiss the invitation and check that a later failure does not
+   open it again. Actual feedback submissions belong in the local test receiver. The
+   support endpoint is independent of the analytics preview setting.
 
    Then check by hand what the journey can't: Library, Watch playback, My Files and
    Issues & Recovery look right, full screen and the menu-bar reveal on the Macs, and

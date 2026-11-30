@@ -57,13 +57,6 @@ class DeletionJourney(rj.Journey):
     def files(self) -> dict[str, str]:
         return {str(p): sha256(p) for p in self.downloads.rglob("*") if p.is_file()}
 
-    def history(self) -> list[dict[str, Any]]:
-        path = next(self.home.rglob("download-history.json"), None)
-        if path is None:
-            return []
-        data = json.loads(path.read_text("utf-8"))
-        return data.get("items", []) if isinstance(data, dict) else data
-
     def journals(self) -> list[Path]:
         path = next(self.home.rglob("download-history.json"), None)
         if path is None:
