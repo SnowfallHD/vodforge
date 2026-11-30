@@ -3,7 +3,6 @@
 import io
 import threading
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yt_dlp
@@ -24,6 +23,21 @@ _URL = "https://media.googlevideo.com/videoplayback?itag=247"
         "wrong_length",
         "short_body",
         "changed_etag",
+        "signed_date",
+        "changed_signed_date",
+        "missing_peer_etag",
+        "weak_peer_etag",
+        "no_validator",
+        "weak_validator",
+        "whole_on_probe",
+        "bad_probe",
+        "interrupted_whole",
+        "retry_whole",
+        "ignored_range",
+        "redirected_range",
+        "invalid_full",
+        "short_full",
+        "full_rate_limit",
         "wrong_range",
         "unsupported",
         "rate_limited",
@@ -46,6 +60,11 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
         if condition == "unqualified_host"
         else _URL
     )
+    modified = "Tue, 14 Nov 2023 22:13:20 GMT"
+    dated = condition in {"signed_date", "changed_signed_date"}
+    date_headers = {"Date": "Wed, 15 Nov 2023 22:13:20 GMT", "Last-Modified": modified}
+    if dated:
+        url += f"&id=fixture&clen={len(blob)}&lmt=1700000000123456&sig=fixture&sparams=id,clen,lmt"
     ordinary = []
     segmented = []
     finished = []
@@ -68,9 +87,12 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
 
     def serve(_ydl, request):
         nonlocal active, peak
-        requested = parse_qs(urlsplit(request.url).query).get("range")
-        if requested:
-            start, end = map(int, requested[0].split("-"))
+        assert request.url == url
+        if request.headers.get("If-Range"):
+            assert request.headers["If-Range"] == (modified if dated else '"stable"')
+            start, end = map(
+                int, request.headers["Range"].removeprefix("bytes=").split("-")
+            )
             with lock:
                 segmented.append((start, end))
                 active += 1
@@ -78,7 +100,7 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
                 if active >= 2:
                     overlapping.set()
             try:
-                if condition == "healthy" and start == 0:
+                if condition == "healthy" and start < 3 * _MIB:
                     assert overlapping.wait(3)
                 if condition == "cancel":
                     stop.set()
@@ -95,7 +117,23 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
                         )
                     )
                 data = blob[start : end + 1]
-                headers = {"Content-Length": str(len(data))}
+                headers = {
+                    "Content-Length": str(len(data)),
+                    "Content-Range": f"bytes {start}-{end}/{len(blob)}",
+                    "ETag": '"stable"',
+                }
+                if dated:
+                    del headers["ETag"]
+                    headers.update(date_headers)
+                    if condition == "changed_signed_date":
+                        headers["Last-Modified"] = "Tue, 14 Nov 2023 22:13:21 GMT"
+                        data = bytes(len(data))
+                if condition == "missing_peer_etag":
+                    del headers["ETag"]
+                    data = bytes(len(data))
+                if condition == "weak_peer_etag":
+                    headers["ETag"] = 'W/"stable"'
+                    data = bytes(len(data))
                 if condition == "short_body":
                     data = data[:-1]
                 if condition == "changed_etag":
@@ -110,31 +148,61 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
                     if condition == "cancel_in_body"
                     else io.BytesIO(data)
                 )
-                return Response(body, request.url, headers)
+                return Response(
+                    body,
+                    request.url + ("/other" if condition == "redirected_range" else ""),
+                    headers,
+                    status=200 if condition == "ignored_range" else 206,
+                )
             finally:
                 with lock:
                     active -= 1
         ordinary.append(request.url)
-        if condition == "denied_both":
-            raise HTTPError(Response(io.BytesIO(), request.url, {}, status=403))
+        if condition in {"denied_both", "full_rate_limit"}:
+            raise HTTPError(
+                Response(
+                    io.BytesIO(),
+                    request.url,
+                    {},
+                    status=403 if condition == "denied_both" else 429,
+                )
+            )
         header = request.headers.get("Range")
-        if header:
+        start, end = 0, len(blob) - 1
+        if condition == "unknown_size":
+            assert header is None
+        if header and condition != "whole_on_probe":
             lo, hi = header.removeprefix("bytes=").split("-")
             start = int(lo)
-            end = min(int(hi) if hi else len(blob) - 1, len(blob) - 1)
-            data = blob[start : end + 1]
-            return Response(
-                io.BytesIO(data),
-                request.url,
-                {
-                    "Content-Length": str(len(data)),
-                    "Content-Range": f"bytes {start}-{end}/{len(blob)}",
-                },
-                status=206,
+            end = min(int(hi) if hi else end, end)
+        data = blob[start : end + 1]
+        headers = {"Content-Length": str(len(data))}
+        if condition not in {
+            "no_validator",
+            "interrupted_whole",
+            "retry_whole",
+            "short_full",
+            "invalid_full",
+        }:
+            headers["ETag"] = (
+                'W/"stable"' if condition == "weak_validator" else '"stable"'
             )
-        return Response(
-            io.BytesIO(blob), request.url, {"Content-Length": str(len(blob))}
-        )
+        if dated:
+            headers.pop("ETag", None)
+            headers.update(date_headers)
+        status = 200
+        if header and condition != "whole_on_probe":
+            status = 206
+            headers["Content-Range"] = f"bytes {start}-{end}/{len(blob)}"
+        if condition == "bad_probe" and header:
+            headers["Content-Range"] = f"bytes 1-{end + 1}/{len(blob)}"
+        if condition == "invalid_full" and not header:
+            headers["Content-Length"] = str(len(blob) - 1)
+        if condition in {"short_full", "interrupted_whole"} and not header:
+            data = data[:-1]
+        if condition == "retry_whole" and not header and len(ordinary) == 2:
+            data = bytes(len(data) // 3)
+        return Response(io.BytesIO(data), request.url, headers, status=status)
 
     def progress(event):
         if event["status"] == "finished":
@@ -149,7 +217,7 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
         "paths": {"home": str(tmp_path)},
         "outtmpl": "output.%(ext)s",
         "progress_hooks": [progress],
-        "retries": 0,
+        "retries": 1 if condition in {"retry_whole", "interrupted_whole"} else 0,
         "fragment_retries": 0,
         "skip_unavailable_fragments": False,
         "concurrent_fragment_downloads": 1 if condition == "serial" else 4,
@@ -179,32 +247,110 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
             yt_dlp, options, info, (), control_check=check
         )
 
-    if condition in {"rate_limited", "cancel", "cancel_in_body", "denied_both"}:
+    if condition in {
+        "cancel",
+        "cancel_in_body",
+        "denied_both",
+        "full_rate_limit",
+        "rate_limited",
+        "interrupted_whole",
+        "invalid_full",
+        "short_full",
+    }:
         with pytest.raises(
             Cancelled if condition.startswith("cancel") else yt_dlp.utils.DownloadError
         ):
             transfer()
-        assert 1 <= len(segmented) <= 4 and not finished
-        assert ordinary == ([url] if condition == "denied_both" else [])
+        assert not finished and ordinary == [url] * (
+            3
+            if condition == "interrupted_whole"
+            else 2
+            if condition in {"invalid_full", "short_full"}
+            else 1
+        )
         assert not list(tmp_path.iterdir())
         return
+    partial = tmp_path / "output.mp4.part"
     if condition == "existing_part":
-        (tmp_path / "output.mp4.part").write_bytes(blob[:100])
+        partial.write_bytes(b"previous unrelated bytes")
     transfer()
     assert finished == [blob] and (tmp_path / "output.mp4").read_bytes() == blob
-    assert list(tmp_path.iterdir()) == [tmp_path / "output.mp4"]
+    if partial.exists():
+        # The staging owner retires the old partial. Never append its bytes.
+        assert partial.read_bytes() == b"previous unrelated bytes"
+    assert not any(p.is_dir() for p in tmp_path.iterdir())
     if condition == "healthy":
-        assert 1 < peak <= 4 and not ordinary
+        assert 1 < peak <= 4 and ordinary == [url]
         assert sorted(segmented) == [
-            (n, min(n + _MIB, len(blob)) - 1) for n in range(0, len(blob), _MIB)
+            (n, min(n + _MIB, len(blob)) - 1) for n in range(_MIB, len(blob), _MIB)
         ]
     elif condition in {
+        "signed_date",
+        "changed_signed_date",
         "wrong_range",
         "wrong_length",
         "short_body",
         "changed_etag",
         "unsupported",
+        "missing_peer_etag",
+        "weak_peer_etag",
+        "ignored_range",
+        "redirected_range",
+        "existing_part",
+        "serial",
     }:
-        assert segmented and ordinary
+        assert segmented and ordinary == [url] * (
+            1 if condition in {"signed_date", "existing_part", "serial"} else 2
+        )
+    elif condition == "retry_whole":
+        assert not segmented and ordinary == [url] * 3
     else:
         assert ordinary and not segmented
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "unsigned",
+        "missing_signature",
+        "duplicate",
+        "different_size",
+        "recent_date",
+        "invalid_date",
+        "missing_date",
+        "different_revision",
+        "weak_etag",
+    ],
+)
+def test_date_only_validates_the_signed_cdn_revision(case):
+    from yt_downloader.transfer_parallel import _version_validator
+
+    info = {
+        "filesize": 15,
+        "url": _URL
+        + "&id=example&clen=15&lmt=1700000000123456&sig=fixture&sparams=id,clen,lmt",
+    }
+    headers = {
+        "Last-Modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+        "Date": "Wed, 15 Nov 2023 22:13:20 GMT",
+    }
+    assert _version_validator(headers, info) == headers["Last-Modified"]
+    if case == "unsigned":
+        info["url"] = info["url"].replace("id,clen,lmt", "id,clen")
+    elif case == "missing_signature":
+        info["url"] = info["url"].replace("sig=fixture", "sig=")
+    elif case == "duplicate":
+        info["url"] += "&lmt=1700000000123456"
+    elif case == "different_size":
+        info["filesize"] = 16
+    elif case == "recent_date":
+        headers["Date"] = headers["Last-Modified"]
+    elif case == "invalid_date":
+        headers["Date"] = "yesterday"
+    elif case == "missing_date":
+        del headers["Date"]
+    elif case == "different_revision":
+        headers["Last-Modified"] = "Tue, 14 Nov 2023 22:13:21 GMT"
+    else:
+        headers["ETag"] = 'W/"example"'
+    assert _version_validator(headers, info) is None

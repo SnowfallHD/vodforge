@@ -1,10 +1,14 @@
-"""Bounded parallel downloads using the pinned yt-dlp native fragment reader."""
+"""Bounded recording transfers with a common version for every part of a direct track."""
 
 from __future__ import annotations
 
+import re
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -48,26 +52,21 @@ def bind_fragment_control(downloader, control_check) -> None:
     downloader._download_fragment = checked_fetch
 
 
-def _youtube_ranges(info):
-    """Use YouTube's native DASH range layout only for known-size CDN tracks."""
-    from yt_dlp.utils import update_url_query
-
-    size = info.get("filesize")
+def _youtube_chunk_size(info):
+    """Recognize the selected finite YouTube recording and its provider chunk size."""
     chunk = (info.get("downloader_options") or {}).get("http_chunk_size")
     if (
         info.get("extractor_key") != "Youtube"
         or info.get("protocol") != "https"
         or info.get("has_drm")
         or info.get("request_data")
-        or not isinstance(size, int)
-        or not isinstance(chunk, int)
+        or type(chunk) is not int
         or not _MIB <= chunk <= 16 * _MIB
-        or not chunk < size <= 4096 * chunk
     ):
-        return {}
+        return None
     url = info.get("url")
     if not isinstance(url, str):
-        return {}
+        return None
     parts = urlsplit(url)
     if (
         parts.scheme != "https"
@@ -80,157 +79,237 @@ def _youtube_ranges(info):
             for k in (info.get("http_headers") or {})
         )
     ):
-        return {}
-    ranges = {}
-    for start in range(0, size, chunk):
-        end = min(start + chunk, size) - 1
-        ranges[update_url_query(url, {"range": f"{start}-{end}"})] = (start, end)
-    return ranges
+        return None
+    return chunk
 
 
-class _RangeUnavailable(Exception):
-    """The origin did not serve the requested representation."""
-
-
-def _download_ranges(ydl, name, info, ranges, temporary, control_check):
-    from yt_dlp.downloader.dash import DashSegmentsFD
-    from yt_dlp.networking import Response
-    from yt_dlp.networking.exceptions import HTTPError, TransportError
-
-    network = ydl.urlopen
-    stopped = threading.Event()
-    state_lock = threading.Lock()
-    active_responses = set()
-    refused = None
-    etag = None
-    size = info["filesize"]
-
-    def open_range(request):
-        nonlocal refused, etag
-        control_check()
-        if stopped.is_set():
-            raise _RangeUnavailable
-        start, end = ranges[request.url]
-        try:
-            response = network(request)
-        except HTTPError as exc:
-            with state_lock:
-                if exc.status not in {
-                    400,
-                    403,
-                    405,
-                    408,
-                    416,
-                    500,
-                    501,
-                    502,
-                    503,
-                    504,
-                } or exc.response.headers.get("Retry-After"):
-                    refused = exc
-                stopped.set()
-            exc.close()
-            raise _RangeUnavailable from exc
-        except TransportError as exc:
-            stopped.set()
-            raise _RangeUnavailable from exc
-        content_range = response.headers.get("Content-Range")
-        tag = response.headers.get("ETag")
-        with state_lock:
-            if tag and not tag.startswith("W/"):
-                if etag is not None and etag != tag:
-                    stopped.set()
-                etag = tag
-        if (
-            stopped.is_set()
-            or response.status not in (200, 206)
-            or response.headers.get("Content-Length") != str(end - start + 1)
-            or response.headers.get("Content-Encoding", "identity").lower()
-            != "identity"
-            or (response.status == 206 or content_range is not None)
-            and content_range != f"bytes {start}-{end}/{size}"
-        ):
-            stopped.set()
-            response.close()
-            raise _RangeUnavailable
-        remaining = end - start + 1
-        with state_lock:
-            active_responses.add(response)
-
-        def checked_read(amount=None):
-            nonlocal remaining
-            if remaining == 0:
-                return b""
-            control_check()
-            try:
-                data = response.read(amount)
-            except TransportError as exc:
-                response.close()
-                stopped.set()
-                raise _RangeUnavailable from exc
-            remaining -= len(data)
-            if remaining < 0 or (not data and amount != 0 and remaining):
-                response.close()
-                stopped.set()
-                raise _RangeUnavailable
-            if not remaining:
-                response.close()
-                with state_lock:
-                    active_responses.discard(response)
-            return data
-
-        body = Response(
-            response, response.url, response.headers, status=response.status
+def _version_validator(headers, info):
+    """Prefer a strong ETag. A CDN date must also match the signed media revision."""
+    tag = headers.get("ETag")
+    if tag is not None:
+        return tag if re.fullmatch(r'"[!#-~]{0,256}"', tag) else None
+    modified = headers.get("Last-Modified")
+    date = headers.get("Date")
+    if not modified or not date:
+        return None
+    query = parse_qs(urlsplit(info["url"]).query, keep_blank_values=True)
+    # The exact URL pins the rendition. Some video URLs sign its media ID, size
+    # and microsecond revision without listing itag in sparams.
+    required = {"id", "clen", "lmt"}
+    if (
+        any(len(query.get(key, ())) != 1 for key in (*required, "itag", "sparams"))
+        or not any(
+            len(query.get(k, ())) == 1 and query[k][0] for k in ("sig", "signature")
         )
-        body.read = checked_read
-        return body
-
-    params = {
-        **ydl.params,
-        "_no_ytdl_file": True,
-        "continuedl": False,
-        "retries": 0,
-        "fragment_retries": 0,
-        "skip_unavailable_fragments": False,
-    }
-    downloader = DashSegmentsFD(ydl, params)
-    track = {
-        **info,
-        "protocol": "http_dash_segments",
-        "fragments": [{"url": url} for url in ranges],
-    }
-    if track.get("http_headers") is None:
-        track["http_headers"] = ydl._calc_headers(track)
-
-    def progress(event):
-        if event["status"] == "finished":
-            control_check()
-            if temporary.stat().st_size != size:
-                raise _RangeUnavailable
-            replace_file(temporary, Path(name))
-        public_event = {**event, "filename": name, "info_dict": info}
-        for hook in ydl._progress_hooks:
-            hook(public_event)
-
-    downloader.add_progress_hook(progress)
-    ydl.urlopen = open_range
+        or not required <= set(query["sparams"][0].split(","))
+        or query["clen"][0] != str(info["filesize"])
+        or not re.fullmatch(r"[0-9]{15,16}", query["lmt"][0])
+    ):
+        return None
     try:
-        result = downloader.download(str(temporary), track)
-        if not result[0]:
-            raise _RangeUnavailable
-        return result
-    except _RangeUnavailable:
-        if refused is not None:
-            raise refused
-        raise
-    finally:
-        ydl.urlopen = network
-        for response in active_responses:
-            response.close()
+        modified_date = parsedate_to_datetime(modified)
+        response_date = parsedate_to_datetime(date)
+        if (
+            modified_date.tzinfo is not None
+            and response_date.tzinfo is not None
+            and int(modified_date.timestamp()) == int(query["lmt"][0]) // 1_000_000
+            and (response_date - modified_date).total_seconds() >= 60
+        ):
+            return modified
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return None
+
+
+class _IncompleteTrack(Exception):
+    """A media response ended before its declared extent."""
+
+
+def _copy_bytes(response, output, count, advance, control_check, stop=None):
+    while count:
+        control_check()
+        if stop is not None and stop.is_set():
+            return
+        block = response.read(min(count, 256 * 1024))
+        if not block or len(block) > count:
+            raise _IncompleteTrack
+        if output.write(block) != len(block):
+            raise OSError("The selected media track could not be written completely.")
+        advance(len(block))
+        count -= len(block)
+
+
+def _matches_extent(response, url, start, end, size):
+    return (
+        response.status == 206
+        and response.url == url
+        and response.headers.get("Content-Range") == f"bytes {start}-{end}/{size}"
+        and response.headers.get("Content-Length") == str(end - start + 1)
+        and response.headers.get("Content-Encoding", "identity").lower() == "identity"
+    )
+
+
+def _whole_response(response, size):
+    extent = response.headers.get("Content-Range")
+    return (
+        (response.status == 200 and extent is None)
+        or (response.status == 206 and extent == f"bytes 0-{size - 1}/{size}")
+    ) and (
+        response.headers.get("Content-Length", str(size)) == str(size)
+        and response.headers.get("Content-Encoding", "identity").lower() == "identity"
+    )
+
+
+def _download_track(ydl, name, info, chunk, control_check):
+    from yt_dlp.networking import Request
+    from yt_dlp.networking.exceptions import HTTPError, TransportError
+    from yt_dlp.utils import DownloadError
+
+    size = info["filesize"]
+    headers = {
+        **(info.get("http_headers") or ydl._calc_headers(info)),
+        "Accept-Encoding": "identity",
+    }
+    target = Path(name)
+    url = info["url"]
+    started = time.monotonic()
+    received = 0
+    lock = threading.Lock()
+    stop = threading.Event()
+
+    def progress(amount=0, *, finished=False):
+        nonlocal received
+        with lock:
+            received += amount
+            elapsed = max(time.monotonic() - started, 0.001)
+            event = {
+                "status": "finished" if finished else "downloading",
+                "filename": name,
+                "info_dict": info,
+                "downloaded_bytes": received,
+                "total_bytes": size,
+                "elapsed": elapsed,
+                "speed": received / elapsed,
+            }
+            for hook in ydl._progress_hooks:
+                hook(event.copy())
+
+    def read_extent(response, output, count):
+        _copy_bytes(response, output, count, progress, control_check, stop)
+        if not stop.is_set() and response.read(1):
+            raise _IncompleteTrack
+
+    def request(start, end, version=None):
+        conditional = {"If-Range": version} if version else {}
+        return Request(
+            url, headers={**headers, "Range": f"bytes={start}-{end}", **conditional}
+        )
+
+    def copy_ranges(temporary, original, version):
+        offsets = iter(range(chunk, size, chunk))
+
+        def fetch():
+            with temporary.open("r+b", buffering=0) as part:
+                while not stop.is_set():
+                    with lock:
+                        start = next(offsets, None)
+                    if start is None:
+                        return
+                    control_check()
+                    end = min(start + chunk, size) - 1
+                    try:
+                        with ydl.urlopen(request(start, end, version)) as response:
+                            if not _matches_extent(response, url, start, end, size) or (
+                                _version_validator(response.headers, info) != version
+                            ):
+                                stop.set()
+                                return
+                            part.seek(start)
+                            read_extent(response, part, end - start + 1)
+                    except HTTPError as exc:
+                        stop.set()
+                        if exc.status in (403, 429):
+                            raise
+                        exc.close()
+                    except (TransportError, _IncompleteTrack):
+                        stop.set()
+
+        workers = max(
+            1,
+            min(
+                FRAGMENT_WORKERS,
+                ydl.params.get("concurrent_fragment_downloads", 1),
+                (size + chunk - 1) // chunk,
+            ),
+        )
+        with temporary.open("xb", buffering=0) as first, ExitStack() as active:
+            pending = []
+            if workers > 1:
+                pool = active.enter_context(ThreadPoolExecutor(max_workers=workers - 1))
+                pending = [pool.submit(fetch) for _ in range(workers - 1)]
+            try:
+                read_extent(original, first, chunk)
+                fetch()
+                for task in pending:
+                    task.result()
+            finally:
+                if received != size:
+                    stop.set()
+
+    def copy_whole(response, temporary):
+        if not _whole_response(response, size):
+            raise DownloadError(
+                "The source returned an incomplete full media response."
+            )
+        with temporary.open("wb", buffering=0) as output:
+            read_extent(response, output, size)
+
+    control_check()
+    with tempfile.TemporaryDirectory(prefix="r", dir=target.parent) as scratch:
+        temporary = Path(scratch) / "track"
+        try:
+            with ydl.urlopen(request(0, chunk - 1)) as first:
+                if _whole_response(first, size):
+                    copy_whole(first, temporary)
+                elif _matches_extent(first, url, 0, chunk - 1, size):
+                    version = _version_validator(first.headers, info)
+                    if version:
+                        copy_ranges(temporary, first, version)
+        except HTTPError as exc:
+            if exc.status not in (400, 416):
+                raise
+            exc.close()
+        except (_IncompleteTrack, TransportError):
+            stop.set()
+
+        if received != size or stop.is_set():
+            ydl.report_warning(
+                "Restarting the selected media track from a single response because its ranges could not be verified."
+            )
+            stop.clear()
+            for attempt in range(2 if ydl.params.get("retries", 0) else 1):
+                control_check()
+                received = 0
+                try:
+                    with ydl.urlopen(Request(url, headers=headers)) as whole:
+                        copy_whole(whole, temporary)
+                    break
+                except (_IncompleteTrack, TransportError) as exc:
+                    if attempt or not ydl.params.get("retries", 0):
+                        raise DownloadError(
+                            "The full media transfer was interrupted before the track could be verified."
+                        ) from exc
+        control_check()
+        if received != size or temporary.stat().st_size != size:
+            raise DownloadError(
+                "The complete selected media track could not be verified."
+            )
+        replace_file(temporary, target)
+        progress(finished=True)
+    return True, True
 
 
 def bind_youtube_ranges(ydl, lifetime: ExitStack, control_check) -> None:
-    """Adapt only the chosen media track. All other downloads use yt-dlp as usual."""
     ordinary = ydl.dl
     staging = Path(ydl.params["paths"]["home"])
 
@@ -241,24 +320,39 @@ def bind_youtube_ranges(ydl, lifetime: ExitStack, control_check) -> None:
             and isinstance(name, str)
             and Path(name).parent == staging
         ):
-            target = Path(name)
-            ranges = _youtube_ranges(info)
-            if ranges and not target.exists() and not Path(name + ".part").exists():
-                # The native fragment reader can keep a handle until the outer
-                # tracked operation unwinds. Keep its scratch separate from both
-                # the ordinary fallback and existing resumable bytes on Windows.
-                scratch = lifetime.enter_context(
-                    tempfile.TemporaryDirectory(prefix="r", dir=staging)
+            chunk = _youtube_chunk_size(info)
+            if chunk and not Path(name).exists():
+                size = info.get("filesize")
+                if type(size) is int and size > 0:
+                    return _download_track(
+                        ydl, name, info, min(chunk, size), control_check
+                    )
+                # Without a known extent, keep native streaming and prohibit range stitching
+                # across both the extractor's chunks and automatic partial-file retries.
+                from yt_dlp.downloader.http import HttpFD
+
+                fd = HttpFD(
+                    ydl,
+                    {
+                        **ydl.params,
+                        "http_chunk_size": 0,
+                        "continuedl": False,
+                        "retries": 0,
+                    },
                 )
-                try:
-                    return _download_ranges(
-                        ydl, name, info, ranges, Path(scratch) / "track", control_check
-                    )
-                except _RangeUnavailable:
-                    control_check()
-                    ydl.report_warning(
-                        "The source did not serve the requested ranges. Downloading this track normally."
-                    )
+                for hook in ydl._progress_hooks:
+                    fd.add_progress_hook(hook)
+                return fd.download(
+                    name,
+                    {
+                        **info,
+                        "http_headers": ydl._calc_headers(info),
+                        "downloader_options": {
+                            **info["downloader_options"],
+                            "http_chunk_size": 0,
+                        },
+                    },
+                )
         return ordinary(name, info, subtitle=subtitle, test=test)
 
     ydl.dl = download

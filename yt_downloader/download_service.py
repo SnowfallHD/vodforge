@@ -3355,11 +3355,13 @@ def _download_preflight_result_step(
     fragment_resume: FragmentResume | None = None,
 ) -> tuple[Any, tuple[Any, ...]]:
     """Download one analyzed item using only its bound iteration inputs."""
-    if not public_recording(preflight_info):
+    recording = public_recording(preflight_info)
+    if not recording:
         ydl_options = {**ydl_options, "concurrent_fragment_downloads": 1}
     with ytdlp_module.YoutubeDL(ydl_options) as ydl, ExitStack() as lifetime:
         if (
-            ydl_options.get("concurrent_fragment_downloads", 1) > 1
+            recording
+            and "concurrent_fragment_downloads" in ydl_options
             and preflight_info.get("extractor_key") == "Youtube"
             and (ydl_options.get("paths") or {}).get("home")
         ):
