@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+from .transfer_parallel import youtube_media_revision
+
 
 class TransferRefreshError(RuntimeError):
     """Fresh metadata could not safely resume the selected transfer."""
@@ -150,6 +152,18 @@ class SplitTransferRefresh:
             )
         self.verify_video()
         return fresh
+
+    def can_keep_video(self, fresh: dict[str, Any]) -> bool:
+        if self.completed_stat is None or self.video is None:
+            return False
+        current = _format(fresh, self.video_id)
+        old = youtube_media_revision(self.video)
+        return bool(
+            old
+            and current
+            and self.completed_stat[0] == old[2]
+            and youtube_media_revision(current) == old
+        )
 
     def verify_video(self) -> None:
         path = self.completed_video

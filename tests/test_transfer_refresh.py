@@ -60,7 +60,51 @@ def finished(guard, path):
     )
 
 
-def test_refresh_reselects_exact_formats_once_preserving_video(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "revision", ["verified", "changed", "absent", "different_size"]
+)
+def test_audio_refresh_only_keeps_video_bound_to_current_edition(
+    tmp_path, monkeypatch, revision
+):
+    info, fresh, path, _ = prepared(tmp_path)
+    size = path.stat().st_size
+    signed = (
+        f"https://media.googlevideo.com/videoplayback?id=fixture&itag=22&clen={size}"
+        "&lmt=1700000000123456&sig=one&sparams=id,clen,lmt"
+    )
+    if revision != "absent":
+        info["formats"][0]["url"] = signed
+        fresh["formats"][0]["url"] = signed.replace("sig=one", "sig=two")
+    if revision == "changed":
+        fresh["formats"][0]["url"] = fresh["formats"][0]["url"].replace(
+            "123456", "123457"
+        )
+    if revision == "different_size":
+        fresh["formats"][0]["filesize"] = size + 1
+    guard = SplitTransferRefresh(info, "v", "a", tmp_path)
+
+    def transfer(module, options, current, cookies, *, control_check):
+        if current is info:
+            finished(guard, path)
+            raise HTTPError(info["formats"][1]["url"], 403, "Forbidden", None, None)
+        assert options["continuedl"] is False
+        assert options["overwrites"] is (revision != "verified")
+        return current, cookies
+
+    monkeypatch.setattr(app, "_download_preflight_result_step", transfer)
+    app._download_with_audio_url_refresh(
+        object(),
+        {"format": "v+a"},
+        info,
+        (),
+        guard,
+        refresh=lambda: (fresh, ()),
+        control_check=lambda: None,
+        emit_log=lambda _: None,
+    )
+
+
+def test_refresh_reselects_exact_formats_once_preserving_access(tmp_path, monkeypatch):
     info, fresh, path, guard = prepared(tmp_path)
     calls, logs, refreshes = [], [], []
     original = path.read_bytes()
@@ -583,7 +627,9 @@ def test_cancel_after_rejection_starts_nothing_more(monkeypatch):
     assert len(calls) == 1 and not refreshes
 
 
-def test_split_recovery_still_takes_priority_and_keeps_the_video(tmp_path, monkeypatch):
+def test_split_recovery_takes_priority_and_restarts_unverified_video(
+    tmp_path, monkeypatch
+):
     info, fresh, path, guard = prepared(tmp_path)
     finished(guard, path)
     run, calls, refreshes, logs = _restart_run(
@@ -596,8 +642,7 @@ def test_split_recovery_still_takes_priority_and_keeps_the_video(tmp_path, monke
     )
     run()
     assert len(calls) == 2 and len(refreshes) == 1
-    assert any("without redownloading completed video" in line for line in logs)
-    assert path.read_bytes() == b"completed original video"
+    assert any("downloading both selected tracks again" in line for line in logs)
 
 
 def test_caption_choice_is_reapplied_to_the_fresh_link(monkeypatch):

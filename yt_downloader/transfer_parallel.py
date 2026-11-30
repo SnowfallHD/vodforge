@@ -64,7 +64,15 @@ def _youtube_chunk_size(info):
         or not _MIB <= chunk <= 16 * _MIB
     ):
         return None
-    url = info.get("url")
+    if _googlevideo_query(info.get("url")) is None or any(
+        k.lower() in {"range", "authorization", "cookie", "proxy-authorization"}
+        for k in (info.get("http_headers") or {})
+    ):
+        return None
+    return chunk
+
+
+def _googlevideo_query(url):
     if not isinstance(url, str):
         return None
     parts = urlsplit(url)
@@ -73,14 +81,37 @@ def _youtube_chunk_size(info):
         or not (parts.hostname or "").endswith(".googlevideo.com")
         or parts.netloc.lower() != parts.hostname
         or parts.path != "/videoplayback"
-        or "range" in parse_qs(parts.query, keep_blank_values=True)
-        or any(
-            k.lower() in {"range", "authorization", "cookie", "proxy-authorization"}
-            for k in (info.get("http_headers") or {})
-        )
     ):
         return None
-    return chunk
+    query = parse_qs(parts.query, keep_blank_values=True)
+    return None if "range" in query else query
+
+
+def youtube_media_revision(info: dict) -> tuple[str, str, int, int] | None:
+    """Identify the CDN edition across a renewed URL using its signed media fields."""
+    query = _googlevideo_query(info.get("url"))
+    if query is None:
+        return None
+    # The exact rendition is also compared. Some video URLs sign its media ID,
+    # size and microsecond revision without listing itag in sparams.
+    required = {"id", "clen", "lmt"}
+    if (
+        any(
+            len(query.get(key, ())) != 1 or not query[key][0]
+            for key in (*required, "itag", "sparams")
+        )
+        or not any(
+            len(query.get(k, ())) == 1 and query[k][0] for k in ("sig", "signature")
+        )
+        or not required <= set(query["sparams"][0].split(","))
+        or not re.fullmatch(r"[1-9][0-9]{0,17}", query["clen"][0])
+        or not re.fullmatch(r"[0-9]{15,16}", query["lmt"][0])
+    ):
+        return None
+    size = int(query["clen"][0])
+    if info.get("filesize") is not None and size != info["filesize"]:
+        return None
+    return query["id"][0], query["itag"][0], size, int(query["lmt"][0])
 
 
 def _version_validator(headers, info):
@@ -92,19 +123,8 @@ def _version_validator(headers, info):
     date = headers.get("Date")
     if not modified or not date:
         return None
-    query = parse_qs(urlsplit(info["url"]).query, keep_blank_values=True)
-    # The exact URL pins the rendition. Some video URLs sign its media ID, size
-    # and microsecond revision without listing itag in sparams.
-    required = {"id", "clen", "lmt"}
-    if (
-        any(len(query.get(key, ())) != 1 for key in (*required, "itag", "sparams"))
-        or not any(
-            len(query.get(k, ())) == 1 and query[k][0] for k in ("sig", "signature")
-        )
-        or not required <= set(query["sparams"][0].split(","))
-        or query["clen"][0] != str(info["filesize"])
-        or not re.fullmatch(r"[0-9]{15,16}", query["lmt"][0])
-    ):
+    revision = youtube_media_revision(info)
+    if not revision:
         return None
     try:
         modified_date = parsedate_to_datetime(modified)
@@ -112,7 +132,7 @@ def _version_validator(headers, info):
         if (
             modified_date.tzinfo is not None
             and response_date.tzinfo is not None
-            and int(modified_date.timestamp()) == int(query["lmt"][0]) // 1_000_000
+            and int(modified_date.timestamp()) == revision[3] // 1_000_000
             and (response_date - modified_date).total_seconds() >= 60
         ):
             return modified
@@ -321,7 +341,9 @@ def bind_youtube_ranges(ydl, lifetime: ExitStack, control_check) -> None:
             and Path(name).parent == staging
         ):
             chunk = _youtube_chunk_size(info)
-            if chunk and not Path(name).exists():
+            if chunk and (
+                not Path(name).exists() or ydl.params.get("overwrites") is True
+            ):
                 size = info.get("filesize")
                 if type(size) is int and size > 0:
                     return _download_track(

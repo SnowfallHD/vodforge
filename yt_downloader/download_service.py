@@ -3428,7 +3428,7 @@ def _download_with_audio_url_refresh(
             if restart is None or not restart.eligible(status, chain):
                 raise
             # A rejected link is often accepted minutes later, so ask once for a
-            # fresh one. Same formats, same access; partial files are resumed.
+            # fresh one. An unversioned partial cannot span these selections.
             control_check()
             emit_log(
                 "YouTube rejected the transfer (HTTP 403); requesting a fresh link once with the same access settings and the same selected formats."
@@ -3438,7 +3438,9 @@ def _download_with_audio_url_refresh(
             fresh = restart.checked_refresh(fresh)
             if prepare_refreshed is not None:
                 fresh = prepare_refreshed(fresh)
-            transfer_options["format"] = restart.selector
+            transfer_options.update(
+                format=restart.selector, continuedl=False, overwrites=True
+            )
             emit_log("Fresh link received; retrying the transfer once.")
             try:
                 return transfer(
@@ -3461,9 +3463,16 @@ def _download_with_audio_url_refresh(
         fresh = guard.checked_refresh(fresh)
         # Re-select exactly the original streams. /best is not a transfer-failure
         # fallback and must not silently reduce quality during recovery.
-        transfer_options["format"] = f"{guard.video_id}+{guard.audio_id}"
+        keep_video = guard.can_keep_video(fresh)
+        transfer_options.update(
+            format=f"{guard.video_id}+{guard.audio_id}",
+            continuedl=False,
+            overwrites=not keep_video,
+        )
         emit_log(
-            "Fresh audio URL available for the same selected formats; resuming the staged transfer once without redownloading completed video."
+            "Fresh audio link received; reusing the verified video edition."
+            if keep_video
+            else "Fresh link received; downloading both selected tracks again to verify the current edition."
         )
         try:
             return transfer(
