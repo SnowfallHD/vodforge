@@ -12,6 +12,13 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$
 # Highlights per public version. Add an entry before rendering a new release so
 # published notes never fall back to another version's text.
 HIGHLIGHTS = {
+    "0.3.1": """- Choose which videos to save from a playlist. VODForge remembers your selection and the original playlist positions when you resume or retry.
+- Supported downloads can fetch up to four parts at once. When you resume a supported HLS download, VODForge can reuse the completed parts after verifying that the source still matches.
+- Removing a retry from the queue preserves the paused download’s progress. If the server cannot supply a required part after retries, VODForge marks the download as failed and keeps the incomplete export out of your Library.
+- When a translated subtitle causes a download to fail, open **Retry → Change settings** to choose another language or turn translation off for that download.
+- A failed download can now offer **Report…** or **Dismiss**. You choose whether to attach diagnostics or the video link. With usage analytics enabled, failure reports can distinguish an empty list of formats from a list without a usable match. Usage analytics never include the video link.
+- Long video titles wrap above the player and suggestions in Watch. On Windows, the running app uses the VODForge window icon.
+""",
     "0.3.0": """- Updated the YouTube download component (yt-dlp 2026.11.23). It fixes downloads that failed with “no downloadable video” after a change on YouTube. When a failure does come from YouTube’s player check, VODForge now says so and suggests checking for updates, instead of pointing to browser access.
 - When YouTube refuses a transfer partway through, VODForge gets a fresh link once and continues. When YouTube is limiting requests, it says so and asks you to wait.
 - A video that failed inside a playlist now shows why in Issues & Recovery and can be retried on its own.
