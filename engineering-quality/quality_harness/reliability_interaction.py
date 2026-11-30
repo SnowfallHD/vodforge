@@ -490,7 +490,15 @@ def evaluate_refusal(
             isinstance(diagnostic, dict)
             and diagnostic.get("reason") == "invalid_input"
             and diagnostic.get("stage") == "analysis"
-            and diagnostic.get("error_type") == "DownloadError"
+            and (
+                diagnostic.get("error_type") == "DownloadError"
+                or (
+                    diagnostic.get("error_type") == "UnsupportedError"
+                    and diagnostic.get("failure_code") == "unsupported_url"
+                    and diagnostic.get("error_chain")
+                    == "DownloadError>UnsupportedError"
+                )
+            )
             and isinstance(raw.get("error"), str)
             and raw["error"].startswith("_DownloadItemExecutionError:")
             and "Unsupported URL:" in raw["error"],

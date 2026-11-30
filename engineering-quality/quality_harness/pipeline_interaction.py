@@ -15,6 +15,11 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from urllib.parse import urlsplit
 
+WORKER_ENTRYPOINTS = (
+    "yt_downloader.app.DownloadWorkerCore._download_worker_single",
+    "yt_downloader.download_service.DownloadWorkerCore._download_worker_single",
+)
+
 CONTRACTS = {
     "reliability.transient_http_retry": ("MP3", None, None, "reliability-retry-503"),
     "reliability.network_interruption_recovery": (
@@ -574,11 +579,7 @@ def _evaluate(raw: dict[str, Any], specification: tuple, check: Any) -> None:
         isinstance(job, dict),
         bool(job.get("run_id"))
         and job.get("output_type") == output_type
-        and raw.get("pipeline_entrypoint")
-        in {
-            "yt_downloader.app.DownloadWorkerCore._download_worker_single",
-            "yt_downloader.download_service.DownloadWorkerCore._download_worker_single",
-        },
+        and raw.get("pipeline_entrypoint") in WORKER_ENTRYPOINTS,
         "Actual worker entrypoint and requested format/run identity",
     )
     times = (

@@ -295,6 +295,25 @@ def test_causal_fault_or_absence_is_not_overridden_by_functional_pass(
 
 
 @pytest.mark.parametrize(
+    ("code", "chain", "status"),
+    [
+        ("unsupported_url", "DownloadError>UnsupportedError", "passed"),
+        ("unsupported_url", "DownloadError>HTTPError", "failed"),
+        ("no_video_stream", "DownloadError>UnsupportedError", "failed"),
+    ],
+)
+def test_malformed_url_requires_a_matching_typed_provider_refusal(
+    tmp_path, code, chain, status
+):
+    sid = "reliability.malformed_url"
+    raw = copy.deepcopy(OBSERVATIONS[sid])
+    raw["failure_diagnostic"].update(
+        error_type="UnsupportedError", failure_code=code, error_chain=chain
+    )
+    assert interaction_coverage(scenario(tmp_path, sid, raw))["status"] == status
+
+
+@pytest.mark.parametrize(
     "fault", [None, "missing_binary_error", "successful_media_child", "no_media_child"]
 )
 def test_functional_child_failure_requires_actual_ffmpeg_exit(tmp_path, fault):

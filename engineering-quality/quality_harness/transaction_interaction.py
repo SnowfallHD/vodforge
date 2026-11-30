@@ -158,6 +158,15 @@ def _restart(raw, root, check):
     )
     job = state.get("job", {}) if isinstance(state, dict) else {}
     pid, argv = launched.get("child_pid"), launched.get("child_argv")
+    child = {"pid": pid, "argv": argv}
+    birth_time = launched.get("child_birth_time")
+    schema = state.get("schema_version") if isinstance(state, dict) else None
+    if _number(birth_time) and birth_time > 0:
+        child["birth_time"] = birth_time
+    identity_recorded = type(schema) is int and (
+        (schema == 1 and "child_birth_time" not in launched)
+        or (schema == 2 and "birth_time" in child)
+    )
     authority = (
         typed
         and type(pid) is int
@@ -175,7 +184,8 @@ def _restart(raw, root, check):
         and job.get("run_id") == "hard-exit-run"
         and before.get("child_pid") == pid
         and before.get("child_command") == " ".join(argv)
-        and state["children"] == [{"pid": pid, "argv": argv}]
+        and identity_recorded
+        and state["children"] == [child]
         and before.get("stage_exists") is True
         and before.get("partial_size", 0) > 0
         and len(state["staging_dirs"]) == 1

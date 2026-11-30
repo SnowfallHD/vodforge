@@ -5,7 +5,12 @@ from __future__ import annotations
 from itertools import pairwise
 from pathlib import Path
 
-from .pipeline_interaction import _evaluate, _number, load_observation
+from .pipeline_interaction import (
+    WORKER_ENTRYPOINTS,
+    _evaluate,
+    _number,
+    load_observation,
+)
 
 PUBLIC_CONTRACTS = {
     "correctness.public_w3c_generic_boundary": "observed-public-generic-boundary-v1"
@@ -66,8 +71,7 @@ def _refusal(raw, check):
         and isinstance(baseline, dict)
         and baseline.get("output_files") == []
         and baseline.get("output_exists") is False
-        and raw.get("pipeline_entrypoint")
-        == "yt_downloader.app.DownloadWorkerCore._download_worker_single"
+        and raw.get("pipeline_entrypoint") in WORKER_ENTRYPOINTS
         and isinstance(job.get("run_id"), str)
         and len(job["run_id"]) == 32,
         "A fresh destination and an owned real product worker precede public-source analysis",

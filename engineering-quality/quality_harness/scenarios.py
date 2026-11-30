@@ -1000,6 +1000,7 @@ def _recover_with_orphan_child(
     try:
         # Record the creation time as the app does; recovery never signals a
         # child without one (since 0.2.6).
+        trace[0]["child_birth_time"] = process_birth_time(pid)
         store.child_started(pid, child_command, birth_time=process_birth_time(pid))
         trace.append(
             {

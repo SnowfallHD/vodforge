@@ -8,6 +8,8 @@ import pytest
 from quality_harness.interaction_coverage import interaction_coverage
 from quality_harness.observation_fixtures import relocate_observation
 
+from yt_downloader.download_service import DownloadWorkerCore
+
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = json.loads(
     (REPO / "engineering-quality/tests/public_observation.json").read_text()
@@ -16,6 +18,8 @@ FIXTURE = json.loads(
 
 def receipt(root, invalid=None):
     raw = relocate_observation(FIXTURE["raw"], FIXTURE["old_root"], root)
+    worker = DownloadWorkerCore._download_worker_single
+    raw["pipeline_entrypoint"] = f"{worker.__module__}.{worker.__qualname__}"
     raw["failure_diagnostic"] = {
         "failure_code": "no_video_stream",
         "format_count": 1,

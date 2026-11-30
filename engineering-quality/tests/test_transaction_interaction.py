@@ -382,3 +382,24 @@ def test_mutated_transaction_cannot_qualify(tmp_path, index, name):
     ref = save(folder / "mutation.json", raw)
     scenario.update(raw_result=ref["path"], raw_result_sha256=ref["sha256"])
     assert interaction_coverage(scenario)["status"] in {"failed", "unproven"}
+
+
+@pytest.mark.parametrize("observed", [1700000000.25, 1700000000.5, None, False])
+def test_restart_binds_the_journal_to_the_observed_process_creation_time(
+    tmp_path, observed
+):
+    fixture = next(
+        item
+        for item in FIXTURES
+        if item["scenario"]["id"] == "lifecycle.quit_restart_recovery"
+    )
+    scenario, raw, folder = materialize(tmp_path, fixture)
+    launched, before = raw["snapshots"][:2]
+    if observed is not None:
+        launched["child_birth_time"] = observed
+    before["run_state"]["schema_version"] = 2
+    before["run_state"]["children"][0]["birth_time"] = 1700000000.25
+    ref = save(folder / "process-identity.json", raw)
+    scenario.update(raw_result=ref["path"], raw_result_sha256=ref["sha256"])
+    expected = "passed" if observed == 1700000000.25 else "failed"
+    assert interaction_coverage(scenario)["status"] == expected
