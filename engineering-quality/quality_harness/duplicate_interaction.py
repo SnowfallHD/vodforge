@@ -67,7 +67,11 @@ def _reuse_sidecar_staging(worker):
         if not isinstance(row, dict) or not _number(row.get("elapsed_seconds")):
             return False
         if row.get("root_present") is False:
-            if row.get("entries") != [] or row.get("run_directories") != []:
+            if (
+                row.get("entries") != []
+                or row.get("run_directories") != []
+                or row.get("root_mode") is not None
+            ):
                 return False
             continue
         directories = row.get("run_directories")
@@ -78,11 +82,16 @@ def _reuse_sidecar_staging(worker):
             or row.get("final") is not False
             or not start <= row["elapsed_seconds"] < end
             or not isinstance(directories, list)
-            or len(directories) != 1
+            or not isinstance(entries, list)
+        ):
+            return False
+        if not directories and not entries and row.get("root_empty_confirmed") is True:
+            continue
+        if (
+            len(directories) != 1
             or not isinstance(directories[0], str)
             or len(directories[0]) != 8
             or any(c not in "0123456789abcdef" for c in directories[0])
-            or not isinstance(entries, list)
             or not 1 <= len(entries) <= 2
         ):
             return False

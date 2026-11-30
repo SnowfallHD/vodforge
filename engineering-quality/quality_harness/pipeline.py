@@ -5,6 +5,7 @@ import json
 import os
 import queue
 import re
+import stat
 import threading
 import time
 from collections.abc import Callable
@@ -225,6 +226,23 @@ def active_child_snapshot(app_module: Any) -> list[dict[str, Any]]:
     return snapshot
 
 
+def _check_empty_staging_root(
+    root: Path, observed: os.stat_result
+) -> tuple[bool, bool]:
+    """Return presence and a positive empty listing for the same directory."""
+    try:
+        with os.scandir(root) as children:
+            empty = next(children, None) is None
+        current = root.lstat()
+        return True, empty and os.path.samestat(
+            observed, current
+        ) and observed.st_mode == current.st_mode
+    except FileNotFoundError:
+        return False, False  # The worker retired the root during enumeration.
+    except OSError:
+        return True, False  # An unreadable directory provides no proof of emptiness.
+
+
 class StagingTraceRecorder:
     """Observe private staging topology without reading media contents."""
 
@@ -249,12 +267,20 @@ class StagingTraceRecorder:
     def _snapshot(self, *, final: bool = False) -> None:
         staging_root = self.output_dir / ".vfstage"
         entries: list[dict[str, Any]] = []
-        root_present = False
+        root_present: bool | None = None
+        root_empty_confirmed = False
         try:
             root_stat = staging_root.lstat()
-            root_present = not staging_root.is_symlink() and staging_root.is_dir()
+            if stat.S_ISDIR(root_stat.st_mode) and not (
+                getattr(root_stat, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                root_present = True
             root_mode = root_stat.st_mode & 0o777
-        except (FileNotFoundError, OSError):
+        except FileNotFoundError:
+            root_present = False
+            root_mode = None
+        except OSError:
             root_mode = None
         if root_present:
             try:
@@ -264,7 +290,7 @@ class StagingTraceRecorder:
             for path in candidates:
                 try:
                     path_stat = path.lstat()
-                    relative = str(path.relative_to(staging_root))
+                    relative = path.relative_to(staging_root).as_posix()
                     if path.is_symlink():
                         kind = "symlink"
                     elif path.is_dir():
@@ -282,10 +308,17 @@ class StagingTraceRecorder:
                     )
                 except (FileNotFoundError, OSError, ValueError):
                     continue
+            if not entries:
+                root_present, root_empty_confirmed = _check_empty_staging_root(
+                    staging_root, root_stat
+                )
+                if not root_present:
+                    root_mode = None
         status = self._status()
         signature = (
             root_present,
             root_mode,
+            root_empty_confirmed,
             status,
             tuple((entry["path"], entry["kind"]) for entry in entries),
         )
@@ -298,6 +331,7 @@ class StagingTraceRecorder:
                 "status": status,
                 "root_present": root_present,
                 "root_mode": root_mode,
+                "root_empty_confirmed": root_empty_confirmed,
                 "run_directories": [
                     entry["path"]
                     for entry in entries

@@ -2,12 +2,21 @@
 
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
-from quality_harness.duplicate_interaction import CASES, history_path
+from quality_harness.duplicate_interaction import (
+    CASES,
+    _reuse_sidecar_staging,
+    history_path,
+)
 from quality_harness.interaction_coverage import interaction_coverage
 from quality_harness.observation_fixtures import relocate_observation
+from quality_harness.pipeline import StagingTraceRecorder, TracingQueue
+
+from yt_downloader import safe_output
 
 FIXTURE = json.loads(Path(__file__).with_name("duplicate_observation.json").read_text())
 GLOBAL = [
@@ -163,6 +172,120 @@ def test_actual_duplicate_shape_qualifies(tmp_path):
     q = interaction_coverage(s)
     assert q["status"] == "passed", q
     assert q["usability_review"]["status"] == "not_applicable"
+
+
+@pytest.fixture
+def observed_sidecar_cleanup(tmp_path, monkeypatch):
+    events = TracingQueue()
+    recorder = StagingTraceRecorder(tmp_path, events)
+    cleanup_root = safe_output._remove_idle_staging_root
+
+    def observe_then_retire(root):
+        assert root.is_dir() and list(root.iterdir()) == []
+        recorder._snapshot()
+        return cleanup_root(root)
+
+    monkeypatch.setattr(safe_output, "_remove_idle_staging_root", observe_then_retire)
+    recorder._snapshot()
+    start = time.monotonic() - events.started
+    target = tmp_path / "metadata.json"
+    safe_output.write_file_beneath(
+        tmp_path, target, lambda path: path.write_bytes(b"{}")
+    )
+    end = time.monotonic() - events.started
+    recorder._snapshot(final=True)
+    assert target.read_bytes() == b"{}" and not (tmp_path / ".vfstage").exists()
+    return {
+        "progress_trace": [],
+        "control_trace": [
+            {"phase": "worker_started", "elapsed_seconds": start},
+            {"phase": "worker_finished", "elapsed_seconds": end},
+        ],
+        "staging_trace": recorder.trace,
+    }
+
+
+def test_reuse_accepts_observed_private_parent_during_real_sidecar_cleanup(
+    observed_sidecar_cleanup,
+):
+    if os.name == "nt":
+        observed = next(
+            row
+            for row in observed_sidecar_cleanup["staging_trace"]
+            if row["root_present"]
+        )
+        assert observed["root_empty_confirmed"]
+        # Windows can report synthesized mode bits for an ACL-protected directory.
+        assert _reuse_sidecar_staging(observed_sidecar_cleanup) == (
+            observed["root_mode"] == 0o700
+        )
+        return
+    assert _reuse_sidecar_staging(observed_sidecar_cleanup)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"root_empty_confirmed": False},
+        {"root_mode": 0o755},
+        {"entries": [{"path": "foreign.mp4", "kind": "file", "size_bytes": 1}]},
+        {"run_directories": ["unknown"]},
+        {"final": True},
+        {"elapsed_seconds": -1},
+    ],
+)
+def test_reuse_rejects_unverified_or_unowned_empty_parent(
+    observed_sidecar_cleanup, change
+):
+    sample = next(
+        row for row in observed_sidecar_cleanup["staging_trace"] if row["root_present"]
+    )
+    sample.update(change)
+    assert not _reuse_sidecar_staging(observed_sidecar_cleanup)
+
+
+@pytest.mark.parametrize(
+    "condition", ["unreadable", "missed_child", "replaced", "retired"]
+)
+def test_empty_listing_is_bound_to_the_observed_directory(
+    tmp_path, monkeypatch, condition
+):
+    root = tmp_path / ".vfstage"
+    root.mkdir(mode=0o700)
+    recorder = StagingTraceRecorder(tmp_path, TracingQueue())
+
+    def incomplete_inventory(*_args):
+        if condition == "replaced":
+            root.rename(tmp_path / "previous")
+            root.mkdir(mode=0o700)
+        elif condition == "retired":
+            root.rmdir()
+        return []
+
+    monkeypatch.setattr(Path, "rglob", incomplete_inventory)
+    if condition == "unreadable":
+
+        def deny_listing(_path):
+            raise PermissionError
+
+        monkeypatch.setattr(os, "scandir", deny_listing)
+    elif condition == "missed_child":
+        (root / "foreign.mp4").touch()
+    recorder._snapshot()
+    row = recorder.trace[0]
+    assert row["entries"] == [] and not row["root_empty_confirmed"]
+    assert row["root_present"] is (condition != "retired")
+
+
+def test_unreadable_staging_root_is_distinct_from_absence(tmp_path, monkeypatch):
+    recorder = StagingTraceRecorder(tmp_path, TracingQueue())
+
+    def deny_stat(_path):
+        raise PermissionError
+
+    monkeypatch.setattr(Path, "lstat", deny_stat)
+    recorder._snapshot(final=True)
+    assert recorder.trace[0]["root_present"] is None
 
 
 @pytest.mark.parametrize("name", CONTROLS)
