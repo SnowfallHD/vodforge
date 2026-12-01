@@ -23,6 +23,7 @@ from yt_downloader.models import (
     Mp3ExportSettings,
     OutputType,
 )
+from yt_downloader.run_state import ActiveRunStore
 
 
 def _job(
@@ -320,6 +321,7 @@ def test_skipped_playlist_child_does_not_supersede_completed_siblings(
     parent = _job(tmp_path, video_id="next")
     child = _job(tmp_path, video_id="skipped")
     child.origin_run_id = parent.run_id
+    child.execution_run_id = parent.run_id
     child.item_terminal_emitted = True
     child.terminal_status = "Skipped"
     history = [
@@ -335,17 +337,63 @@ def test_skipped_playlist_child_does_not_supersede_completed_siblings(
         )[0]
         for video_id in ("first", "second")
     ]
-    projection = _projection(
-        LibraryProjectionOwner(), history=history, active=parent, terminal=[child]
-    )
-    assert {
-        row.get("id")
-        for row in projection.rows
-        if row.get("vodforge_run_id") == parent.run_id
-    } == {"first", "second"}
+    journal = tmp_path / "active-run.json"
+    store = ActiveRunStore(journal)
+    store.record_terminal_attempt(child, "Skipped", "Skipped this item")
+    for terminal in (
+        [child],
+        store.load_terminal_jobs(),
+        ActiveRunStore(journal).load_terminal_jobs(),
+    ):
+        projection = _projection(
+            LibraryProjectionOwner(), history=history, active=parent, terminal=terminal
+        )
+        assert {
+            row.get("id")
+            for row in projection.rows
+            if row.get(PROJECTION_OWNER_KIND_KEY) == "history"
+        } == {"first", "second"}
+        assert any(
+            row.get("vodforge_terminal_run_id") == child.run_id
+            for row in projection.rows
+        )
     records = persisted_run_deck_records(
         history,
         completed_jobs=[parent],
     )
     assert len(records) == 2
     assert len({record["run_id"] for record in records}) == 2
+
+
+def test_redownload_from_shared_run_replaces_only_the_selected_export(
+    tmp_path: Path,
+) -> None:
+    retry = _job(tmp_path, video_id="same")
+    retry.origin_run_id = retry.retry_of_run_id = "original-list"
+    saved = [
+        {
+            "id": video_id,
+            "vodforge_run_id": retry.origin_run_id,
+            "vodforge_output_type": "MP4",
+            "vodforge_output_dir": str(tmp_path),
+            "vodforge_output_path": str(tmp_path / name),
+        }
+        for video_id, name in [("same", "a.mp4"), ("same", "b.mp4"), ("other", "c.mp4")]
+    ]
+    for preview, replaced in [
+        (saved[0], [saved[0]]),
+        ({"id": "other"}, [saved[2]]),
+        ({"id": "same"}, []),
+        ({"id": "unknown"}, []),
+        ({}, []),
+    ]:
+        retry.preview_info = preview
+        projection = _projection(
+            LibraryProjectionOwner(), history=saved, queued=[retry]
+        )
+        assert {
+            row["vodforge_output_path"]
+            for row in projection.rows
+            if row.get(PROJECTION_OWNER_KIND_KEY) == "history"
+        } == {row["vodforge_output_path"] for row in saved if row not in replaced}
+        assert projection.violations == ()

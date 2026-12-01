@@ -11,6 +11,7 @@ from .history import (
     history_annotation_owner,
     history_archive_owner,
     history_identity,
+    history_media_identity,
     history_output_dir,
     history_output_type,
 )
@@ -260,6 +261,43 @@ def _clean_projection_row(info: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def _replacement_target(job: DownloadJob) -> tuple[str, ...] | None:
+    origin = job.origin_run_id
+    if not origin or origin == job.execution_run_id or job.item_terminal_emitted:
+        # An item recorded by the parent execution is a sibling, even after
+        # the transient item_terminal_emitted flag is lost on journal reload.
+        return None
+    preview = job.preview_info or {}
+    if preview.get("vodforge_output_path"):
+        return (origin, "file", *history_identity(preview))
+    if preview.get("id"):
+        return (origin, "media", *history_media_identity(preview))
+    return (origin,)  # Older jobs can identify only their original run.
+
+
+def _replaced_history_owners(
+    history: Sequence[dict[str, Any]], jobs: Iterable[DownloadJob]
+) -> set[str]:
+    targets = {target for job in jobs if (target := _replacement_target(job))}
+    if not targets:
+        return set()
+    origins = {target[0] for target in targets}
+    matches: dict[tuple[str, ...], str | None] = {}
+    for row in history:
+        origin = str(row.get("vodforge_run_id") or "").strip()
+        if origin not in origins:
+            continue
+        for key in (
+            (origin,),
+            (origin, "file", *history_identity(row)),
+            (origin, "media", *history_media_identity(row)),
+        ):
+            if key in targets:
+                # A retry may replace only one identifiable saved export.
+                matches[key] = None if key in matches else history_archive_owner(row)
+    return {owner for owner in matches.values() if owner is not None}
+
+
 class LibraryProjectionOwner:
     """Derive Library rows from canonical run, history, and preview owners.
 
@@ -385,11 +423,9 @@ class LibraryProjectionOwner:
         for job in terminal_jobs:
             add_run_source("terminal", job)
 
-        superseded_history_run_ids = {
-            str(job.origin_run_id).strip()
-            for _kind, job in run_sources.values()
-            if str(job.origin_run_id or "").strip() and not job.item_terminal_emitted
-        }
+        superseded_owners = _replaced_history_owners(
+            history_items, (job for _kind, job in run_sources.values())
+        )
 
         history_rows: list[dict[str, Any]] = []
         committed_run_ids: set[str] = set()
@@ -397,9 +433,9 @@ class LibraryProjectionOwner:
         for source in history_items:
             row = _clean_projection_row(source)
             run_id = str(row.get("vodforge_run_id") or "").strip()
-            if run_id and run_id in superseded_history_run_ids:
-                continue
             owner = history_archive_owner(row)
+            if owner in superseded_owners:
+                continue
             if owner in seen_history_owners:
                 violations.append(
                     LibraryInvariantViolation(code="duplicate_history_owner")
@@ -446,6 +482,9 @@ class LibraryProjectionOwner:
             ):
                 continue
             row = _clean_projection_row(job.preview_info or {})
+            # A missing-file retry inherits the selected saved row as a preview.
+            # Its committed run ID belongs to the source export.
+            row.pop("vodforge_run_id", None)
             row.setdefault("webpage_url", job.url)
             row.setdefault("original_url", job.url)
             row["vodforge_output_type"] = job.output_type.value
