@@ -33,7 +33,12 @@ BUSY_RETRY_GAVE_UP: Counter[str] = Counter()
 BUSY_RETRY_FILES: Counter[str] = Counter()
 
 
-def retry_while_file_is_busy(operation: Callable[[], T], label: str = "") -> T:
+def retry_while_file_is_busy(
+    operation: Callable[[], T],
+    label: str = "",
+    *,
+    retry_if: Callable[[PermissionError], bool] | None = None,
+) -> T:
     """Retry while Windows refuses a file because it is open elsewhere.
 
     Windows can't replace a file, or open one being replaced, while another
@@ -58,7 +63,9 @@ def retry_while_file_is_busy(operation: Callable[[], T], label: str = "") -> T:
         while True:
             try:
                 return operation()
-            except PermissionError:
+            except PermissionError as exc:
+                if retry_if is not None and not retry_if(exc):
+                    raise
                 if time.monotonic() >= deadline:
                     BUSY_RETRY_STATS["gave_up"] += 1
                     BUSY_RETRY_GAVE_UP[label or "unnamed"] += 1

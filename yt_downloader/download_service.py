@@ -117,7 +117,12 @@ from .platform_services import (
     probe_runtime_version,
 )
 from .playlist_selection import MAX_PICKER_ITEMS, picker_playlist_id
-from .private_files import open_private_text_file, replace_file, write_private_bytes
+from .private_files import (
+    open_private_text_file,
+    replace_file,
+    retry_while_file_is_busy,
+    write_private_bytes,
+)
 from .process_lifecycle import ACTIVE_CHILD_PROCESS_REGISTRY
 from .product_telemetry import (
     product_output_kind,
@@ -3357,6 +3362,48 @@ def _analyze_source_formats_step(
     )
 
 
+def _run_staged_metadata(run, staging, control_check, info):
+    from yt_dlp.utils import prepend_extension
+
+    def busy_replacement(exc):
+        if getattr(exc, "winerror", None) not in (5, 32, 33):
+            return False
+        target = info.get("filepath")
+        if not target or not exc.filename or not exc.filename2:
+            return False
+        destination = Path(target)
+        temporary = Path(prepend_extension(str(destination), "temp"))
+        return (
+            destination.parent == staging
+            and Path(exc.filename) == temporary
+            and Path(exc.filename2) == destination
+            and is_regular_file_beneath(staging, temporary)
+            and is_regular_file_beneath(staging, destination)
+        )
+
+    def attempt():
+        control_check()
+        return run(info)
+
+    # The unsuccessful atomic swap leaves the original intact. Repeat only this
+    # local stream-copy pass so yt-dlp still owns chapter cleanup and every hook.
+    return retry_while_file_is_busy(
+        attempt, "staged metadata", retry_if=busy_replacement
+    )
+
+
+def _bind_staged_metadata_retry(ydl, lifetime, staging, control_check):
+    from yt_dlp.postprocessor.ffmpeg import FFmpegMetadataPP
+
+    for processor in getattr(ydl, "_pps", {}).get("post_process", ()):
+        if type(processor) is FFmpegMetadataPP and "run" not in vars(processor):
+            run = processor.run
+            processor.run = partial(
+                _run_staged_metadata, run, Path(staging), control_check
+            )
+            lifetime.callback(delattr, processor, "run")
+
+
 def _download_preflight_result_step(
     ytdlp_module: Any,
     ydl_options: dict[str, Any],
@@ -3371,6 +3418,9 @@ def _download_preflight_result_step(
     if not recording:
         ydl_options = {**ydl_options, "concurrent_fragment_downloads": 1}
     with ytdlp_module.YoutubeDL(ydl_options) as ydl, ExitStack() as lifetime:
+        staging = (ydl_options.get("paths") or {}).get("home")
+        if sys.platform == "win32" and staging:
+            _bind_staged_metadata_retry(ydl, lifetime, staging, control_check)
         if (
             recording
             and "concurrent_fragment_downloads" in ydl_options
