@@ -71,7 +71,7 @@ def _parser() -> argparse.ArgumentParser:
                 type=int,
                 choices=(50, 100),
                 default=50,
-                help="Run the controlled lifecycle soak for 50 jobs, or 100 after a persistent 50-job signal",
+                help="Jobs per lifecycle or parallel-transfer workload (100 for a release receipt)",
             )
     e2e = subparsers.add_parser(
         "packaged-e2e", help="Prepare/run a full packaged-app E2E evidence session"
@@ -584,6 +584,7 @@ def run_profile(
             profile=profile,
             ui=args.ui,
             soak_jobs=getattr(args, "soak_jobs", None),
+            report_dir=report_dir,
             include_public=bool(args.include_public),
             selected=selected,
             e2e_result=args.e2e_result.resolve() if args.e2e_result else None,

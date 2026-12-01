@@ -18,6 +18,8 @@ from .maintainability import change_surface_probe
 from .metrics import LifecycleCheckpointRecorder, lifecycle_growth_summary
 from .mutation import run_bounded_mutation_campaign
 from .native_ui_checks import native_surface_contract
+from .parallel_interaction import SCENARIO as PARALLEL_SCENARIO
+from .parallel_soak import parallel_soak
 from .pipeline import (
     HeadlessPipelineRunner,
     active_child_snapshot,
@@ -3102,6 +3104,7 @@ def run_scenarios(
     selected: set[str] | None,
     e2e_result: Path | None,
     progress: Callable[[str], None],
+    report_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     runner = HeadlessPipelineRunner(run_root)
     deep = profile == "deep"
@@ -3189,6 +3192,15 @@ def run_scenarios(
             ),
         ),
         ("reliability.malformed_url", lambda: reliability_malformed(runner)),
+        (
+            PARALLEL_SCENARIO,
+            lambda: parallel_soak(
+                run_root,
+                server.fixture_dir,
+                lifecycle_jobs if deep else 1,
+                report_dir or run_root,
+            ),
+        ),
         (
             "lifecycle.repeated_job_soak",
             lambda: lifecycle_soak(

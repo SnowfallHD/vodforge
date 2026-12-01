@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.parse
 from collections import Counter
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -114,6 +115,8 @@ class FixtureHTTPServer:
         listen_port: int = 0,
         strong_hls_etags: bool = False,
         segment_outage: Literal["once", "permanent"] | None = None,
+        direct_media_etag: str | None = None,
+        before_media_body: Callable[[str, int, int, int, str, str], None] | None = None,
     ) -> None:
         if type(listen_port) is not int or not 0 <= listen_port <= 65535:
             raise ValueError("listen_port must be an integer between 0 and 65535")
@@ -123,6 +126,8 @@ class FixtureHTTPServer:
         self.fixture_dir = fixture_dir
         self.strong_hls_etags = strong_hls_etags
         self.segment_outage = segment_outage
+        self.direct_media_etag = direct_media_etag
+        self.before_media_body = before_media_body
         self.slow_chunk_delay = slow_chunk_delay
         self.state = FaultState()
         self._server: ThreadingHTTPServer | None = None
@@ -144,6 +149,8 @@ class FixtureHTTPServer:
         slow_chunk_delay = self.slow_chunk_delay
         strong_hls_etags = self.strong_hls_etags
         segment_outage = self.segment_outage
+        direct_etag = self.direct_media_etag
+        before_media_body = self.before_media_body
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "VODForgeQualityOrigin/1.0"
@@ -473,7 +480,12 @@ class FixtureHTTPServer:
                 start = 0
                 end = size - 1
                 range_header = self.headers.get("Range") or ""
-                if range_header.startswith("bytes="):
+                if_range = self.headers.get("If-Range") or ""
+                etag = direct_etag if route == "/media/long-av.mp4" else None
+                use_range = bool(range_header) and not (
+                    etag and if_range and if_range != etag
+                )
+                if use_range and range_header.startswith("bytes="):
                     raw = range_header[6:].split(",", 1)[0]
                     left, _, right = raw.partition("-")
                     try:
@@ -490,7 +502,7 @@ class FixtureHTTPServer:
                         )
                         return
                 length = max(0, end - start + 1)
-                status = HTTPStatus.PARTIAL_CONTENT if range_header else HTTPStatus.OK
+                status = HTTPStatus.PARTIAL_CONTENT if use_range else HTTPStatus.OK
                 should_interrupt = False
                 if interrupt and send_body:
                     with state.lock:
@@ -499,6 +511,8 @@ class FixtureHTTPServer:
                             state.interruptions_remaining -= 1
                             state.interruptions_injected += 1
                 self.send_response(status)
+                if etag:
+                    self.send_header("ETag", etag)
                 if strong_hls_etags and path.suffix == ".ts":
                     with path.open("rb") as source:
                         digest = hashlib.file_digest(source, "sha256").hexdigest()
@@ -514,6 +528,10 @@ class FixtureHTTPServer:
                 if not send_body:
                     return
                 remaining = length
+                if before_media_body is not None:
+                    before_media_body(
+                        route, start, end, int(status), range_header, if_range
+                    )
                 sent = 0
                 interrupt_after = max(1, length // 3)
                 try:

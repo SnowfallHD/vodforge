@@ -1705,18 +1705,28 @@ Deeper run (longer fixtures/soak plus the first default-download W3C public boun
 ./engineering-quality/run deep
 ```
 
-The deep profile uses a controlled 50-job worker soak. If its post-warmup signal
-persists and needs a longer observation under the same contract, run 100 jobs
-explicitly:
+NORMAL compares a one-reader control with the production transfer policy for
+a multi-segment HLS-to-MP3 export and a direct YouTube range transfer. The
+direct case feeds synthetic provider metadata to the production downloader
+and routes its media requests to loopback. The origin records each outstanding
+media request before sending its body. Segment coverage, range boundaries,
+version validators, file hashes, decoded MP3 audio and cleanup are checked.
+The report retains the per-trial evidence and the first failed output for each
+transport. This check measures concurrency and integrity. Throughput on a
+particular connection requires a separate timing comparison.
+
+DEEP repeats each transfer 50 times by default. For the release receipt, run
+100 of each alongside the independent worker lifecycle soak:
 
 ```sh
-./engineering-quality/run deep \
+./engineering-quality/run deep --soak-jobs 100 \
   --scenario lifecycle.repeated_job_soak \
-  --soak-jobs 100
+  --scenario concurrency.parallel_media_transfers
 ```
 
-Run the 50-job form first. The 100-job option is diagnostic evidence, not a
-machine-independent memory gate.
+The lifecycle soak tracks resource growth across repeated jobs. The transfer
+soak requires overlap on every eligible trial and the full available concurrency
+at least once per transport. Each serial control must measure exactly one.
 
 Add the W3C public-media boundary to a normal run:
 

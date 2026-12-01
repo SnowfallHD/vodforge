@@ -16,6 +16,8 @@ from .duplicate_interaction import DUPLICATE_CONTRACTS, evaluate_duplicate
 from .durability_interaction import DURABILITY_CONTRACTS, evaluate_durability
 from .lifecycle_interaction import COMPOSITE_CONTRACTS, evaluate_lifecycle
 from .packaged_interaction import evaluate_packaged_interaction
+from .parallel_interaction import SCENARIO as PARALLEL_SCENARIO
+from .parallel_interaction import evaluate_parallel
 from .pipeline_interaction import CONTRACTS, evaluate_pipeline
 from .public_boundary_interaction import PUBLIC_CONTRACTS, evaluate_public_boundary
 from .security_interaction import SECURITY_CONTRACTS, evaluate_security
@@ -127,6 +129,7 @@ def _usability_review(
         in (
             CONTRACTS.keys()
             | COMPOSITE_CONTRACTS.keys()
+            | {PARALLEL_SCENARIO}
             | DUPLICATE_CONTRACTS.keys()
             | PUBLIC_CONTRACTS.keys()
         )
@@ -159,6 +162,15 @@ def _usability_review(
 def interaction_coverage(scenario: Mapping[str, Any]) -> dict[str, Any]:
     """Fail closed for unknown/new scenarios and legacy success-only receipts."""
     scenario_id = str(scenario.get("id", ""))
+    if (
+        scenario_id == PARALLEL_SCENARIO
+        and scenario.get("evidence_tier") == "headless_production_pipeline"
+    ):
+        coverage = evaluate_parallel(scenario)
+        coverage["usability_review"] = _usability_review(
+            scenario_id, None, scenario["evidence_tier"]
+        )
+        return coverage
     reason = _STATIC_EXEMPTIONS.get(scenario_id)
     if reason is not None:
         return {

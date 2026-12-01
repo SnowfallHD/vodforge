@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from .parallel_interaction import SCENARIO as PARALLEL_SCENARIO
 from .recovery_contract import REQUIRED_SCENARIOS as RECOVERY_REQUIRED_SCENARIOS
 from .scene_contract import REQUIRED_SCENARIOS as SCENE_REQUIRED_SCENARIOS
 from .schema_validation import validate_receipt_schema
@@ -50,6 +51,7 @@ NORMAL_REQUIRED_SCENARIOS = frozenset(
         "lifecycle.staging_transaction_transitions",
         "lifecycle.quit_restart_recovery",
         "concurrency.simultaneous_worker_attack",
+        PARALLEL_SCENARIO,
         "security.path_and_subprocess_arguments",
         "security.symlink_containment_and_staging_permissions",
         "security.url_secret_persistence",
@@ -430,6 +432,14 @@ def evaluate_engineering_result(
         if scenario_id == "packaged_app_e2e.full_journey" and profile == "normal":
             continue
         coverage = interaction_coverage(scenarios.get(scenario_id, {"id": scenario_id}))
+        if scenario_id == PARALLEL_SCENARIO and coverage["status"] == "passed":
+            required_trials = 100 if profile == "deep" else 1
+            if coverage.get("jobs_per_transport") != required_trials:
+                coverage = {
+                    **coverage,
+                    "status": "failed",
+                    "reason": f"The {profile} release profile requires {required_trials} parallel trials per transport.",
+                }
         checks.append(
             _check(
                 f"{prefix}.interaction.{scenario_id}",
