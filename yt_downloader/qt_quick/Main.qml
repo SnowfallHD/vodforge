@@ -2618,6 +2618,10 @@ Window {
                 }
             }
             onVolumeRequested: function(value) { window.playerVolume = value }
+            onRetryRequested: function(generation) {
+                const keepMini = window.miniPlayerActive
+                if (bridge.retryPlayback(generation)) window.miniPlayerActive = keepMini
+            }
             onEditDetailsRequested: function(owner) {
                 if (bridge.openAnnotationOwner(owner)) annotationPopup.open()
             }
@@ -2686,11 +2690,7 @@ Window {
                 sceneIcon: window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState ? "pause" : "play"
                 accessibilityLabel: sceneIcon === "pause" ? "Pause mini player" : "Play mini player"
                 width: 32; height: 30
-                onActivated: {
-                    if (!window.mediaPlayer) return
-                    if (window.mediaPlayer.playbackState === MediaPlayer.PlayingState) window.mediaPlayer.pause()
-                    else window.mediaPlayer.play()
-                }
+                onActivated: playerScene.togglePlayback()
             }
         }
         StoneButton {

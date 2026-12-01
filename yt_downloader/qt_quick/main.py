@@ -6635,7 +6635,11 @@ class Bridge(QObject):
 
     @Slot(int, result=bool)
     def openLibraryItem(
-        self, index: int, queue_token: QueueToken | None = None
+        self,
+        index: int,
+        queue_token: QueueToken | None = None,
+        *,
+        retry_current: bool = False,
     ) -> bool:
         if queue_token is None:
             self._watch_queue.cancel()
@@ -6688,7 +6692,8 @@ class Bridge(QObject):
         )
         # Before "requested", which reports where playback started; it used to
         # carry the previous video's origin.
-        self._playback_origin_selection = self._selection
+        if not retry_current:
+            self._playback_origin_selection = self._selection
         self._observe_playback_phase("requested")
         self._playback_output_type = str(
             self._runtime.history[index].get("vodforge_output_type") or ""
@@ -6721,9 +6726,26 @@ class Bridge(QObject):
             self._watch_queue.attach(self, self._runtime.history[index], queue_token)
         self.playbackUrlChanged.emit()
         self.playerSceneChanged.emit()
-        self.select("Watch")
+        if not retry_current:
+            self.select("Watch")
         self.playbackRequested.emit(self._playback_generation)
         return True
+
+    @Slot(int, result=bool)
+    def retryPlayback(self, generation: int) -> bool:
+        """Reopen the same saved export in a fresh provider after a media error."""
+        if (
+            generation != self._playback_generation
+            or self._playback_status != "Failed"
+            or self._playback_record is None
+        ):
+            return False
+        item = self._saved_item_for_owner(history_archive_owner(self._playback_record))
+        if item is None:
+            return False
+        return self.openLibraryItem(
+            self._runtime.history.index(item), retry_current=True
+        )
 
     def _saved_item_for_owner(self, owner: str) -> dict[str, Any] | None:
         matches = [

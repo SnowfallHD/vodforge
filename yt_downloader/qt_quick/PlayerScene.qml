@@ -15,6 +15,7 @@ Item {
             Math.floor(total / 60) + ":" + tail
     }
     property var player
+    signal retryRequested(int generation)
     property real volume: 0.8
     property alias videoSurface: videoSurface
     property string presentationMode: "embedded"
@@ -174,7 +175,8 @@ Item {
     }
     function togglePlayback() {
         if (!player) return
-        if (player.playbackState === MediaPlayer.PlayingState) player.pause()
+        if (player.error !== MediaPlayer.NoError) retryRequested(player.generation)
+        else if (player.playbackState === MediaPlayer.PlayingState) player.pause()
         else player.play()
     }
     function seekTo(seconds) {
