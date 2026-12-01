@@ -397,6 +397,7 @@ SCENE_REQUIRED_TESTS = {
         "tests/test_history_publication.py::test_active_archive_commit_still_defers_through_existing_journal",
         "tests/test_qt_history_startup.py::test_damaged_history_keeps_runtime_available_but_refuses_new_work",
         "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission",
+        "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent",
     ),
     "player_related": (
         "tests/test_qt_player_related_fallback.py::test_player_local_fallback_is_owner_safe_and_balanced",
