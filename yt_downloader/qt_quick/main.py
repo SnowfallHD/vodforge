@@ -559,7 +559,9 @@ class Bridge(QObject):
         # read outside that moment builds it fresh, so it is never stale.
         self._run_deck_cache: dict[str, Any] | None = None
         self._run_deck_delivering = 0
-        self._runtime = DownloadRuntime()
+        self._analytics = QtAnalyticsSession(application_data_dir(), __version__)
+        self._runtime = DownloadRuntime(product_telemetry=self._analytics.telemetry)
+        self._analytics.bind_run_recovery(self._runtime.recovery)
         self._download_poll_failed = False
         self._run_menu_identity_job: Any | None = None
         self._run_menu_identity_token = ""  # nosec B105 - empty UI identity sentinel
@@ -619,12 +621,6 @@ class Bridge(QObject):
             "Session started "
             + datetime.now(timezone.utc).isoformat(timespec="seconds")
         )
-        self._analytics = QtAnalyticsSession(
-            application_data_dir(),
-            __version__,
-            self._runtime.recovery,
-        )
-        self._runtime.product_telemetry = self._analytics.telemetry
         self._analytics_allowed = self._analytics.allowed
         self._analytics_snapshot_sent = False
         self._updates = QtUpdateSession(__version__)

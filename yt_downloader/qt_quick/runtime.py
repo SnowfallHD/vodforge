@@ -130,13 +130,14 @@ class DownloadRuntime:
     def history_recovery_required(self) -> bool:
         return self._history_store.blocked
 
-    def __init__(self) -> None:
+    def __init__(self, *, product_telemetry: Any | None = None) -> None:
         self.annotation_snapshot: (
             Callable[[], Mapping[str, LibraryAnnotation]] | None
         ) = None
         self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.history_path = history_file_path()
-        self._history_store = LibraryHistory(self.history_path)
+        self.product_telemetry = product_telemetry
+        self._history_store = LibraryHistory(self.history_path, product_telemetry)
         self._history_store.load()
         self.history = self._history_store.download_history
         self.recovery = RunRecoveryOwner(run_state_file_path())
@@ -166,7 +167,6 @@ class DownloadRuntime:
         self.provider_network = ProviderNetworkCoordinator()
         self._closing = False
         self._history_error = self._history_store.blocked
-        self.product_telemetry: Any | None = None
         self.activity: list[dict[str, str]] = []
         for job in [*self.recovered, *self.queued]:
             if job.retry_of_run_id:

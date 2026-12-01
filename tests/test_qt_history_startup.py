@@ -110,3 +110,83 @@ def test_absent_or_valid_history_retains_normal_admission(
         assert runtime.recovery_notice is None
     finally:
         runtime.close()
+
+
+@pytest.mark.usefixtures("production_telemetry_contract")
+@pytest.mark.parametrize("choice", ["granted", "denied", "unknown"])
+@pytest.mark.parametrize("damaged", [False, True])
+def test_library_startup_observes_recovery_with_existing_consent(
+    tmp_path, monkeypatch, choice, damaged
+):
+    import json
+
+    from tests.test_qt_scene_port import qt_app
+    from yt_downloader.analytics_consent import AnalyticsConsentOwner
+    from yt_downloader.history import stage_history_mutation
+    from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
+    from yt_downloader.qt_quick import analytics, main
+
+    for variable in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME"):
+        monkeypatch.setenv(variable, str(tmp_path))
+    monkeypatch.setattr(analytics, "telemetry_collection_allowed", lambda: True)
+    directory = main.application_data_dir()
+    consent = AnalyticsConsentOwner(directory)
+    consent.update(mode="opt-in", region_checked=True)
+    if choice != "unknown":
+        consent.choose_data_sharing(choice == "granted")
+
+    def local_outbox(**kwargs):
+        return ProductTelemetryOwner(**kwargs, d1_recorder=lambda _event: False)
+
+    monkeypatch.setattr(analytics, "ProductTelemetryOwner", local_outbox)
+    history = module.history_file_path()
+    private = b'{"PRIVATE_LIBRARY_URL":'
+    if damaged:
+        history.parent.mkdir(parents=True, exist_ok=True)
+        history.write_bytes(private)
+    else:
+        stage_history_mutation(
+            history, {"kind": "activity", "owners": [], "activity": []}
+        )
+
+    qt_app()
+    bridge = main.Bridge(None)
+    try:
+        assert bridge._runtime.history_recovery_required is damaged
+        assert bridge._analytics.allowed == (choice == "granted")
+        assert bridge._analytics.telemetry.shutdown(2)
+        rows = [
+            event.public_payload()
+            for event in _load_outbox(directory / "product-telemetry.json")
+        ]
+        events = [
+            row for row in rows if row.get("feature") == "archive_history_operation"
+        ]
+        assert str(tmp_path) not in json.dumps(rows)
+        assert "PRIVATE_LIBRARY_URL" not in json.dumps(rows)
+        if damaged:
+            assert history.read_bytes() == private
+        else:
+            assert not pending_history_path(history).exists()
+        if choice != "granted":
+            assert events == []
+            return
+        assert [event["action"] for event in events] == (
+            ["started", "failed"] if damaged else ["started", "recovered", "completed"]
+        )
+        dimensions = [event["dimensions"] for event in events]
+        assert {d["history_boundary"] for d in dimensions} == {"startup"}
+        assert len({d["operation_id"] for d in dimensions}) == 1
+        assert [d["operation_step"] for d in dimensions] == [
+            str(i) for i in range(1, len(events) + 1)
+        ]
+        if damaged:
+            assert dimensions[1]["history_document"] == "main"
+            assert dimensions[1]["history_phase"] == "parse"
+            assert (
+                events[1]["failure_detail"]["failure_code"] == "history_malformed_json"
+            )
+        else:
+            assert dimensions[1]["item_count"] == "1"
+    finally:
+        bridge.close()

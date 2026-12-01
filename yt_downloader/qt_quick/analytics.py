@@ -37,7 +37,7 @@ class QtAnalyticsSession:
         self,
         directory: Path,
         app_version: str,
-        recovery: RunRecoveryOwner,
+        recovery: RunRecoveryOwner | None = None,
     ) -> None:
         self.owner: AnalyticsConsentOwner | None = None
         self.telemetry: ProductTelemetryOwner | None = None
@@ -50,6 +50,7 @@ class QtAnalyticsSession:
         self._opened = False
         self._baseline_started = False
         self._closed = False
+        self._startup_consent_epoch: str | None = None
         self._choice_save_failed = False
         self._next_telemetry_flush = time.monotonic() + 30.0
         self._app_version = app_version
@@ -81,12 +82,22 @@ class QtAnalyticsSession:
         self.owner = owner
         self.telemetry = telemetry
         self.lifecycle = ApplicationLifecycle(telemetry, directory)
+        if initial_allowed:
+            self._startup_consent_epoch = initial_epoch
+        if recovery is not None:
+            self.bind_run_recovery(recovery)
+
+    def bind_run_recovery(self, recovery: RunRecoveryOwner) -> None:
+        """Deliver a retained startup observation only within its original consent."""
+        if self.owner is None or self.telemetry is None:
+            return
+        epoch, self._startup_consent_epoch = self._startup_consent_epoch, None
         recovery.bind_observer(
-            telemetry.record_operation,
+            self.telemetry.record_operation,
             report_startup=(
-                initial_allowed
-                and owner.allowed
-                and initial_epoch == owner.snapshot().get("collection_epoch")
+                epoch is not None
+                and self.owner.allowed
+                and epoch == self.owner.snapshot().get("collection_epoch")
             ),
         )
 

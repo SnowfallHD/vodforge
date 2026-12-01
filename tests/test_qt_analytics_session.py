@@ -471,3 +471,20 @@ def test_a_privacy_request_after_a_refusal_asks_only_what_it_needs(
     assert not session.telemetry.record_baseline("app_started")
     session.close()
     assert len(release_build) == 2
+
+
+def test_recovery_not_replayed_across_a_change_in_consent(tmp_path, monkeypatch):
+    monkeypatch.setattr(analytics, "telemetry_collection_allowed", lambda: True)
+    owner = AnalyticsConsentOwner(tmp_path)
+    owner.choose_data_sharing(True)
+    session = analytics.QtAnalyticsSession(tmp_path, "0.3.1")
+    try:
+        owner.choose_data_sharing(False)
+        owner.choose_data_sharing(True)
+        recovery = Mock()
+        session.bind_run_recovery(recovery)
+        recovery.bind_observer.assert_called_once_with(
+            session.telemetry.record_operation, report_startup=False
+        )
+    finally:
+        session.close()
