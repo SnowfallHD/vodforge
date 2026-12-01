@@ -23,6 +23,7 @@ def telemetry_fixture(candidate, platform="macos"):
     archive = candidate["immutable_archive"]["sha256"]
     installation = {
         "install_id": "qa",
+        "platform": platform,
         "created_at": "2026-09-10 12:00:00",
         "first_launched_at": "2026-09-10 12:00:00",
         "last_seen_at": "2026-09-10 12:00:00",
@@ -175,6 +176,41 @@ def telemetry_fixture(candidate, platform="macos"):
     updated["events"] = [
         {"event_name": "client_update", "from_version": "0.2.1", "to_version": "0.2.2"}
     ]
+    for scenario in (("started", "recovered", "completed"), ("started", "failed")):
+        operation_id = str(uuid.uuid4())
+        for step, action in enumerate(scenario, start=1):
+            detail = None
+            dims = {
+                "operation_id": operation_id,
+                "operation_step": str(step),
+                "build_revision": candidate["source"]["commit"],
+                "instrumentation": "diagnostics_v1",
+                "history_boundary": "startup",
+            }
+            if action == "recovered":
+                dims["item_count"] = "1"
+            if action == "failed":
+                dims.update(history_document="pending", history_phase="parse")
+                detail = json.dumps(
+                    {
+                        "stage": "history",
+                        "reason": "validation",
+                        "failure_code": "history_malformed_json",
+                    }
+                )
+            updated["events"].append(
+                {
+                    "event_id": str(uuid.uuid4()),
+                    "schema_version": 2,
+                    "event_name": "feature_used",
+                    "app_version": "0.2.2",
+                    "platform": platform,
+                    "feature": "archive_history_operation",
+                    "action": action,
+                    "dimensions": json.dumps(dims),
+                    "failure_detail": detail,
+                }
+            )
     unknown = deepcopy(first)
     unknown.update(installations=[], clients=0, events=[])
     denied = deepcopy(complete)
@@ -230,10 +266,13 @@ def candidate():
         name: {
             "kind": "file",
             "sha256": hashlib.sha256(
-                (telemetry_release.ANNOUNCEMENT_SOURCE_ROOT / name).read_bytes()
+                (telemetry_release.SOURCE_ROOT / name).read_bytes()
             ).hexdigest(),
         }
-        for name in telemetry_release.ANNOUNCEMENT_SOURCE_FILES
+        for name in (
+            *telemetry_release.ANNOUNCEMENT_SOURCE_FILES,
+            *telemetry_release.HISTORY_SOURCE_FILES,
+        )
     }
     manifest = {"format": "vodforge-source-files-v1", "files": files}
     digest = hashlib.sha256(
@@ -589,10 +628,10 @@ def editorial_candidate(tmp_path, monkeypatch, mode, keys):
 
     from quality_harness import telemetry_release as module
 
-    for name in module.ANNOUNCEMENT_SOURCE_FILES:
+    for name in (*module.ANNOUNCEMENT_SOURCE_FILES, *module.HISTORY_SOURCE_FILES):
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(module.ANNOUNCEMENT_SOURCE_ROOT / name, target)
+        shutil.copyfile(module.SOURCE_ROOT / name, target)
     catalog = ",".join(f"FeatureHighlight({key!r})" for key in keys)
     if catalog:
         catalog += ","
@@ -600,7 +639,7 @@ def editorial_candidate(tmp_path, monkeypatch, mode, keys):
         f"SHOWCASE_MODE={mode!r}\nSHOWCASE_ID='synthetic'\n"
         f"HIGHLIGHTS=({catalog})\nDID_YOU_KNOW_HIGHLIGHTS=({catalog})\n"
     )
-    monkeypatch.setattr(module, "ANNOUNCEMENT_SOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(module, "SOURCE_ROOT", tmp_path)
     monkeypatch.setattr(module, "SHOWCASE_MODE", mode)
     return candidate()
 
@@ -768,3 +807,81 @@ def test_actual_qt_editorial_owner_distinguishes_done_and_try_it(
     Bridge.dismissEditorial(owner, True)
     assert observed == ([("announcement", "try_it")] if try_it else [])
     assert not owner._editorial_kind and not owner._editorial_slides
+
+
+@pytest.mark.parametrize("platform", ["macos", "windows"])
+def test_qt_startup_observations_cover_the_retired_history_actions(platform):
+    from quality_harness.telemetry_release import DEFERRED_HISTORY_ACTIONS
+
+    data = telemetry_fixture(candidate(), platform)
+    for pair in DEFERRED_HISTORY_ACTIONS:
+        without_action(data, *pair)
+    assert validate_journey(data) == []
+
+    data["packaged_e2e"]["launches"][0]["verified"] = False
+    assert any("('archive', 'history_deferred')" in e for e in validate_journey(data))
+
+
+@pytest.mark.parametrize(
+    ("action", "changed"),
+    [
+        ("recovered", {"item_count": "0"}),
+        ("recovered", {"history_boundary": "settlement"}),
+        ("failed", {"history_document": "unknown"}),
+        ("failed", {"history_phase": "unknown"}),
+        ("started", {"operation_step": "3"}),
+        ("completed", {"operation_id": "359eb239-e8c4-42c3-a1ca-59984f3c0602"}),
+        ("failed", {"build_revision": "c" * 40}),
+    ],
+)
+def test_qt_history_equivalence_needs_the_complete_typed_operation(action, changed):
+    import json
+
+    data = telemetry_fixture(candidate())
+    rows = data["update"]["after"]["events"]
+    event = next(e for e in rows if e.get("action") == action)
+    event["dimensions"] = json.dumps({**json.loads(event["dimensions"]), **changed})
+    assert any("Signed Qt startup" in e for e in validate_journey(data))
+
+
+@pytest.mark.parametrize(
+    ("field", "other"),
+    [("platform", "windows"), ("app_version", "0.2.1"), ("failure_detail", "{}")],
+)
+def test_qt_history_equivalence_requires_the_current_failure_from_this_platform(
+    field, other
+):
+    data = telemetry_fixture(candidate())
+    failed = next(
+        e for e in data["update"]["after"]["events"] if e.get("action") == "failed"
+    )
+    failed[field] = other
+    assert any(
+        "history qualification" in e or "Signed Qt startup" in e
+        for e in validate_journey(data)
+    )
+
+
+def test_reintroduced_deferral_or_unbound_source_retains_original_requirements(
+    tmp_path, monkeypatch
+):
+    from quality_harness import telemetry_release as module
+
+    bound = editorial_candidate(tmp_path, monkeypatch, "none", [])
+    data = telemetry_fixture(bound)
+    without_action(data, "archive", "history_deferred")
+    assert module.validate_journey(data, candidate=bound) == []
+    runtime = tmp_path / module.HISTORY_SOURCE_FILES[0]
+    runtime.write_text(
+        runtime.read_text()
+        + "\ndef defer_changes(self):\n    self._history_store.defer()\n"
+    )
+    assert any(
+        "producer source differs" in e
+        for e in module.validate_journey(data, candidate=bound)
+    )
+    rebound = candidate()
+    assert any(
+        "('archive', 'history_deferred')" in e
+        for e in module.validate_journey(data, candidate=rebound)
+    )

@@ -11,7 +11,7 @@ import hashlib
 import json
 import subprocess
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -37,7 +37,7 @@ from yt_downloader.whats_new import SHOWCASE_MODE
 
 EVENTS = PRODUCT_EVENT_NAMES
 
-ANNOUNCEMENT_SOURCE_ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOT = Path(__file__).resolve().parents[2]
 ANNOUNCEMENT_SOURCE_FILES = (
     "yt_downloader/whats_new.py",
     "yt_downloader/qt_quick/main.py",
@@ -45,6 +45,36 @@ ANNOUNCEMENT_SOURCE_FILES = (
     "yt_downloader/qt_quick/Main.qml",
     "yt_downloader/telemetry_features.py",
 )
+
+
+HISTORY_SOURCE_FILES = (
+    "yt_downloader/qt_quick/runtime.py",
+    "yt_downloader/library_history.py",
+)
+# Older clients staged Library writes and reported success and failure of that
+# boundary. The Qt desktop publishes changes synchronously and can still recover
+# staged history made by those clients on startup.
+DEFERRED_HISTORY_ACTIONS = {
+    ("archive", "history_deferred"),
+    ("archive", "history_recovered"),
+    ("archive", "history_defer_failed"),
+    ("archive", "history_recovery_failed"),
+    ("archive_history_operation", "deferred"),
+}
+
+
+def _bound_source_files(manifest, names):
+    contents = {}
+    for name in names:
+        path = SOURCE_ROOT / name
+        entry = manifest["files"].get(name, {})
+        if path.is_symlink() or entry.get("kind") != "file":
+            raise ValueError(f"{name}: producer source is not a bound regular file")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
+            raise ValueError(f"{name}: producer source differs from candidate")
+        contents[name] = raw.decode("utf-8")
+    return contents
 
 
 def candidate_announcement_actions(candidate, data) -> set[str]:
@@ -71,16 +101,7 @@ def candidate_announcement_actions(candidate, data) -> set[str]:
         raise ValueError(
             "Announcement applicability requires verified candidate source and renderer"
         )
-    contents = {}
-    for name in ANNOUNCEMENT_SOURCE_FILES:
-        path = ANNOUNCEMENT_SOURCE_ROOT / name
-        entry = manifest["files"].get(name, {})
-        if path.is_symlink() or entry.get("kind") != "file":
-            raise ValueError("Announcement producer source is not a bound regular file")
-        raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
-            raise ValueError("Announcement producer source differs from candidate")
-        contents[name] = raw.decode("utf-8")
+    contents = _bound_source_files(manifest, ANNOUNCEMENT_SOURCE_FILES)
     tree = ast.parse(contents[ANNOUNCEMENT_SOURCE_FILES[0]])
     values = {
         target.id: node.value
@@ -135,6 +156,97 @@ QT_LEGACY_ACTIONS = frozenset(
         ("watch", "singleton_shown"),
     }
 )
+
+
+def _qt_publishes_history_immediately(manifest) -> bool:
+    sources = _bound_source_files(manifest, HISTORY_SOURCE_FILES)
+    runtime = ast.parse(sources[HISTORY_SOURCE_FILES[0]])
+    members = set()
+    for parent in ast.walk(runtime):
+        for child in ast.iter_child_nodes(parent):
+            if (
+                isinstance(child, ast.Attribute)
+                and child.attr == "_history_store"
+                and isinstance(child.ctx, ast.Load)
+            ):
+                # Passing the store to an unknown caller also needs a fresh review.
+                if not isinstance(parent, ast.Attribute):
+                    return False
+                members.add(parent.attr)
+    if members != {"load", "publish", "blocked", "download_history", "notice"}:
+        return False
+    history = ast.parse(sources[HISTORY_SOURCE_FILES[1]])
+    for cls in history.body:
+        if isinstance(cls, ast.ClassDef) and cls.name == "LibraryHistory":
+            for method in cls.body:
+                if isinstance(method, ast.FunctionDef) and method.name == "publish":
+                    statements = [
+                        ast.unparse(stmt.value)
+                        for stmt in method.body
+                        if isinstance(stmt, ast.Expr)
+                    ]
+                    return statements == ["save_history(self.history_path, records)"]
+    return False
+
+
+def _history_startup_outcomes(snapshot, revision, platform):
+    """Require ordered observations from one operation and isolated installation."""
+    from yt_downloader.failure_diagnostics import validate_failure_detail
+
+    installations = snapshot.get("installations", [])
+    if (
+        len(installations) != 1
+        or installations[0].get("install_id") != snapshot.get("install_id")
+        or installations[0].get("platform") != platform
+        or not installations[0].get("current_app_version")
+        or snapshot.get("worker") != PREVIEW_WORKER
+        or snapshot.get("database_id") != PREVIEW_DATABASE_ID
+        or snapshot.get("rows_written") != 0
+    ):
+        return set()
+    version = installations[0].get("current_app_version")
+    operations = defaultdict(list)
+    for row in snapshot.get("events", []):
+        if (
+            row.get("event_name") != "feature_used"
+            or row.get("feature") != "archive_history_operation"
+            or row.get("app_version") != version
+            or row.get("platform") != platform
+            or row.get("schema_version") != 2
+        ):
+            continue
+        dimensions = validate_dimensions(json.loads(row.get("dimensions") or "{}"))
+        validate_operation_fields(row["feature"], dimensions, row.get("action"))
+        if (
+            dimensions.get("build_revision") != revision
+            or dimensions.get("history_boundary") != "startup"
+        ):
+            continue
+        action = row["action"]
+        if action == "recovered" and int(dimensions.get("item_count", "0")) <= 0:
+            continue
+        if action == "failed":
+            diagnostic = validate_failure_detail(
+                json.loads(row.get("failure_detail") or "{}")
+            )
+            if (
+                diagnostic.stage != "history"
+                or dimensions.get("history_document") not in {"main", "pending"}
+                or dimensions.get("history_phase") in {None, "unknown"}
+            ):
+                continue
+        operations[dimensions["operation_id"]].append(
+            (int(dimensions["operation_step"]), action)
+        )
+    sequences = {tuple(sorted(steps)) for steps in operations.values()}
+    return {
+        outcome
+        for outcome, sequence in [
+            ("recovered", ((1, "started"), (2, "recovered"), (3, "completed"))),
+            ("failed", ((1, "started"), (2, "failed"))),
+        ]
+        if sequence in sequences
+    }
 
 
 def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
@@ -283,6 +395,7 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         for action in actions
     }
     announcement_disabled = candidate is None and SHOWCASE_MODE == "none"
+    source_verified = False
     if candidate is not None:
         try:
             announcement_actions = candidate_announcement_actions(candidate, data)
@@ -294,12 +407,13 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
             ValueError,
             SyntaxError,
         ) as error:
-            errors.append(str(error))
+            errors.append(f"Announcement applicability: {error}")
             # Failure to prove applicability never removes a vocabulary action.
             required_actions.update(
                 ("announcement", a) for a in FEATURE_ACTIONS["announcement"]
             )
         else:
+            source_verified = True
             announcement_disabled = not announcement_actions
             required_actions.difference_update(
                 ("announcement", a) for a in FEATURE_ACTIONS["announcement"]
@@ -327,6 +441,27 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         required_actions.discard(("player", "controls_fallback"))
     if data.get("platform") in {"macos", "windows"} and verified_qt:
         required_actions.difference_update(QT_LEGACY_ACTIONS)
+        if source_verified:
+            try:
+                if _qt_publishes_history_immediately(candidate["source"]["manifest"]):
+                    outcomes = _history_startup_outcomes(
+                        complete, data["source_commit"], data["platform"]
+                    )
+                    outcomes.update(
+                        _history_startup_outcomes(
+                            data.get("update", {}).get("after", {}),
+                            data["source_commit"],
+                            data["platform"],
+                        )
+                    )
+                    if outcomes == {"recovered", "failed"}:
+                        required_actions.difference_update(DEFERRED_HISTORY_ACTIONS)
+                    else:
+                        errors.append(
+                            "Signed Qt startup must recover real pending history and report a typed Library read failure"
+                        )
+            except (KeyError, OSError, SyntaxError, TypeError, ValueError) as error:
+                errors.append(f"Invalid Qt history qualification: {error}")
     if announcement_disabled and any(
         feature == "announcement" for feature, _ in observed_actions
     ):

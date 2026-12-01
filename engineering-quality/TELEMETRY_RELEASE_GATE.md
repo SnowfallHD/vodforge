@@ -208,14 +208,32 @@ A helper directly posting events is a transport test, not packaged journey proof
 
 ## Renderer applicability
 
-The shared 215-action vocabulary stays intact. A nonempty set of verified Qt
+A nonempty set of verified Qt
 launch attestations on macOS or Windows excludes seven distinct legacy Tk
 semantics: synchronous Help popup return; copying original source tags or a
 thumbnail URL; focusing an existing player; expanding/collapsing its description;
-and the dedicated lone-episode Watch presentation. Together with the existing
-embedded Mac controls-fallback exclusion, verified Qt requires 207 actions.
+and the dedicated lone-episode Watch presentation. The verifier also accounts for the embedded Mac controls fallback.
 Unknown, unverified or mixed renderers retain the legacy requirements. Windows
 always excludes the embedded Mac fallback, including with an unknown renderer.
+
+The current Qt desktop saves Library edits synchronously. Older clients could
+stage writes and leave a pending Library operation for the next launch. For a
+verified candidate with the synchronous writer, the preview must show two
+startup outcomes from the signed desktop before its four historical usage
+names and the deferred-write operation qualify through their replacements.
+
+- Stage a compatible, nonempty pending journal in the isolated QA profile before reopening.
+  Verify the saved Library and media hashes. Preview must show one operation progressing
+  through `started`, `recovered` with a positive item count, and `completed`.
+- In the isolated, opted-in upgrade profile, verify the real update and saved files first.
+  Exercise a damaged QA-only pending journal on the updated app. Verify that the
+  app preserves the journal and reports a correlated `started` and `failed` with
+  the history document, phase and bounded diagnostic. Remove only this known fixture
+  after the app closes. Reopen and verify the original Library and media again.
+
+The verifier checks the source manifest, app version, platform, build revision and
+operation steps in the scoped preview readbacks. A change to the history write path
+keeps the historical requirements until its behavior is qualified.
 
 Qt Help panel replacement and shared download output reuse remain required.
 Applicability does not waive ordered native launches, consent/privacy controls,
