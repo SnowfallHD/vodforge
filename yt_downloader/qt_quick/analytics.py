@@ -50,7 +50,7 @@ class QtAnalyticsSession:
         self._opened = False
         self._baseline_started = False
         self._closed = False
-        self._startup_consent_epoch: str | None = None
+        self._startup_permission: tuple[bool, str | None] | None = None
         self._choice_save_failed = False
         self._next_telemetry_flush = time.monotonic() + 30.0
         self._app_version = app_version
@@ -67,13 +67,12 @@ class QtAnalyticsSession:
             owner.migrate_data_sharing_choice()
         except (OSError, RuntimeError, ValueError):
             return  # An unreadable/unwritable migration cannot enable collection.
-        initial_allowed = owner.allowed
-        initial_epoch = owner.snapshot().get("collection_epoch")
+        initial_permission = owner.collection_permission
         telemetry = ProductTelemetryOwner(
             state_path=directory / PRODUCT_TELEMETRY_STATE_FILENAME,
             installation_state_path=installation_state_path(data_dir=directory),
             app_version=app_version,
-            enabled=initial_allowed,
+            enabled=initial_permission[0],
             baseline_permitted=lambda: (
                 not self._closed and owner.native_baseline_allowed
             ),
@@ -82,8 +81,8 @@ class QtAnalyticsSession:
         self.owner = owner
         self.telemetry = telemetry
         self.lifecycle = ApplicationLifecycle(telemetry, directory)
-        if initial_allowed:
-            self._startup_consent_epoch = initial_epoch
+        if initial_permission[0]:
+            self._startup_permission = initial_permission
         if recovery is not None:
             self.bind_run_recovery(recovery)
 
@@ -91,13 +90,14 @@ class QtAnalyticsSession:
         """Deliver a retained startup observation only within its original consent."""
         if self.owner is None or self.telemetry is None:
             return
-        epoch, self._startup_consent_epoch = self._startup_consent_epoch, None
+        initial, self._startup_permission = self._startup_permission, None
         recovery.bind_observer(
             self.telemetry.record_operation,
             report_startup=(
-                epoch is not None
-                and self.owner.allowed
-                and epoch == self.owner.snapshot().get("collection_epoch")
+                initial is not None
+                and not self._choice_save_failed
+                and not self._closed
+                and initial == self.owner.collection_permission
             ),
         )
 

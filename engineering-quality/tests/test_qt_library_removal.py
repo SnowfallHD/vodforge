@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -16,6 +17,7 @@ from PySide6.QtTest import QSignalSpy
 
 from yt_downloader.history import HistoryError, history_archive_owner, load_history
 from yt_downloader.qt_quick import main as qt_main
+from yt_downloader.run_state import RunRecoveryOwner
 
 
 @pytest.fixture
@@ -40,8 +42,8 @@ def bridge(tmp_path: Path, monkeypatch: Any) -> qt_main.Bridge:
     }
 
     class Runtime:
-        def __init__(self) -> None:
-            self.recovery = object()
+        def __init__(self, *, product_telemetry: Any) -> None:
+            self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
             self.history_path = tmp_path / "history.json"
             self.history = [record]

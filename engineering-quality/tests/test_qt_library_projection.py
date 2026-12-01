@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,6 +19,7 @@ from PySide6.QtTest import QSignalSpy
 from yt_downloader.playback_progress import PlaybackProgressOwner
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick import runtime as qt_runtime
+from yt_downloader.run_state import RunRecoveryOwner
 from yt_downloader.settings_store import load_settings
 
 
@@ -45,8 +47,8 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
     ]
 
     class Runtime:
-        def __init__(self) -> None:
-            self.recovery = object()
+        def __init__(self, *, product_telemetry: Any) -> None:
+            self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
             self.history_path = tmp_path / "download-history.json"
             self.history = records
@@ -174,8 +176,8 @@ def test_qt_annotation_editor_preserves_malformed_private_ledger(
     ledger.write_bytes(b"{malformed private data")
 
     class Runtime:
-        def __init__(self) -> None:
-            self.recovery = object()
+        def __init__(self, *, product_telemetry: Any) -> None:
+            self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
             self.history_path = tmp_path / "download-history.json"
             self.history = [{"title": "Saved item", "vodforge_output_type": "MP4"}]
@@ -234,8 +236,8 @@ def test_qt_library_uses_shared_projection_for_active_queued_and_terminal_rows(
     terminal.terminal_message = "Source unavailable"
 
     class Runtime:
-        def __init__(self) -> None:
-            self.recovery = object()
+        def __init__(self, *, product_telemetry: Any) -> None:
+            self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
             self.history_path = tmp_path / "history.json"
             self.history = [

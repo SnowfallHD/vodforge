@@ -1060,7 +1060,7 @@
       "tests/test_history_publication.py",
       "tests/test_qt_history_startup.py"
     ],
-    "minimum": 17,
+    "minimum": 23,
     "required_nodeids": [
       "tests/test_history_publication.py::test_new_history_failure_keeps_saved_media_and_does_not_publish_row",
       "tests/test_history_publication.py::test_retry_after_failed_history_write_publishes_one_durable_row",
@@ -1069,7 +1069,8 @@
       "tests/test_history_publication.py::test_history_recovery_block_still_prevents_admission",
       "tests/test_history_publication.py::test_active_archive_commit_still_defers_through_existing_journal",
       "tests/test_qt_history_startup.py::test_damaged_history_keeps_runtime_available_but_refuses_new_work",
-      "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission"
+      "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent"
     ],
     "executed_nodeids": [
       "tests/test_history_publication.py::test_new_history_failure_keeps_saved_media_and_does_not_publish_row",
@@ -1088,7 +1089,13 @@
       "tests/test_qt_history_startup.py::test_damaged_history_keeps_runtime_available_but_refuses_new_work[main-{\"schema_version\":999,\"items\":[]}]",
       "tests/test_qt_history_startup.py::test_damaged_history_keeps_runtime_available_but_refuses_new_work[pending-{\"PRIVATE\":]",
       "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission[False]",
-      "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission[True]"
+      "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission[True]",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[False-denied]",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[False-granted]",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[False-unknown]",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-denied]",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-granted]",
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-unknown]"
     ]
   },
   "unit_static.scene_player_related": {

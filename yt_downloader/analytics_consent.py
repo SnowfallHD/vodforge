@@ -157,10 +157,16 @@ class AnalyticsConsentOwner:
     @property
     def allowed(self) -> bool:
         """The one switch every analytics request depends on."""
+        return self.collection_permission[0]
+
+    @property
+    def collection_permission(self) -> tuple[bool, str | None]:
+        """Read permission and its revocation epoch from the same saved choice."""
         state = self.snapshot()
-        return state.get("choice") == "granted" or (
+        allowed = state.get("choice") == "granted" or (
             not _declined(state) and state.get("mode") == "default-on"
         )
+        return allowed, state.get("collection_epoch")
 
     def choose(self, enabled: bool) -> None:
         self.update(choice="granted" if enabled else "denied", prompted=True)

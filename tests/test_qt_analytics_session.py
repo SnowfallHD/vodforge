@@ -488,3 +488,28 @@ def test_recovery_not_replayed_across_a_change_in_consent(tmp_path, monkeypatch)
         )
     finally:
         session.close()
+
+
+@pytest.mark.parametrize("previous_refusal", [False, True])
+def test_startup_recovery_delivered_once_with_unbroken_permission(
+    tmp_path, monkeypatch, previous_refusal
+):
+    monkeypatch.setattr(analytics, "telemetry_collection_allowed", lambda: True)
+    owner = AnalyticsConsentOwner(tmp_path)
+    if previous_refusal:
+        owner.choose_data_sharing(False)
+    owner.choose_data_sharing(True)
+    session = analytics.QtAnalyticsSession(tmp_path, "0.3.1")
+    try:
+        recovery = Mock()
+        session.bind_run_recovery(recovery)
+        recovery.bind_observer.assert_called_once_with(
+            session.telemetry.record_operation, report_startup=True
+        )
+        recovery.reset_mock()
+        session.bind_run_recovery(recovery)
+        recovery.bind_observer.assert_called_once_with(
+            session.telemetry.record_operation, report_startup=False
+        )
+    finally:
+        session.close()
