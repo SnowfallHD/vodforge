@@ -153,6 +153,7 @@ minimum_macos="$("$python_bin" -c 'import os,sys; from scripts.build_macos_fulls
     --ignore=tests/test_qt_player_frame_handoff.py \
     --ignore=tests/test_qt_player_hover_aspect.py \
     --ignore=tests/test_qt_player_presentation_return.py \
+    --ignore=tests/test_qt_playback_retry.py \
     --ignore=tests/test_qt_player_related_fallback.py \
     --ignore=tests/test_qt_recently_added_aspect.py \
     --ignore=tests/test_qt_run_deck_responsive_labels.py \
@@ -277,6 +278,7 @@ minimum_macos="$("$python_bin" -c 'import os,sys; from scripts.build_macos_fulls
     tests/test_qt_player_frame_handoff.py \
     tests/test_qt_player_hover_aspect.py \
     tests/test_qt_player_presentation_return.py \
+    tests/test_qt_playback_retry.py \
     tests/test_qt_player_related_fallback.py \
     tests/test_qt_recently_added_aspect.py \
     tests/test_qt_run_deck_responsive_labels.py \
