@@ -169,3 +169,17 @@ def test_bound_postprocessor_preserves_metadata_and_cleanup(tmp_path, monkeypatc
         )
     )
     assert tags["format"]["tags"]["title"] == info["title"]
+
+
+def test_successful_processing_time_does_not_spend_the_lock_retry_budget(monkeypatch):
+    monkeypatch.setattr(private_files, "_ON_WINDOWS", True)
+    elapsed = [0.0]
+    monkeypatch.setattr(private_files.time, "monotonic", lambda: elapsed[0])
+
+    def slow_pass():
+        elapsed[0] += 60
+        if elapsed[0] == 60:
+            raise PermissionError("lock encountered after a long stream copy")
+        return True
+
+    assert private_files.retry_while_file_is_busy(slow_pass) is True

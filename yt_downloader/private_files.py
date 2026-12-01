@@ -50,15 +50,13 @@ def retry_while_file_is_busy(
     """
     if not _ON_WINDOWS:
         return operation()
-    started = time.monotonic()
+    started: float | None = None
     budget = (
         BUSY_FILE_RETRY_SECONDS
         if threading.current_thread() is threading.main_thread()
         else BACKGROUND_BUSY_FILE_RETRY_SECONDS
     )
-    deadline = started + budget
     delay = 0.002
-    retried = False
     try:
         while True:
             try:
@@ -66,15 +64,17 @@ def retry_while_file_is_busy(
             except PermissionError as exc:
                 if retry_if is not None and not retry_if(exc):
                     raise
-                if time.monotonic() >= deadline:
+                now = time.monotonic()
+                if started is None:
+                    started = now
+                if now - started >= budget:
                     BUSY_RETRY_STATS["gave_up"] += 1
                     BUSY_RETRY_GAVE_UP[label or "unnamed"] += 1
                     raise
-            retried = True
             time.sleep(delay)
             delay = min(delay * 2, 0.05)
     finally:
-        if retried:
+        if started is not None:
             waited = time.monotonic() - started
             BUSY_RETRY_STATS["operations"] += 1
             BUSY_RETRY_STATS["seconds"] += waited
