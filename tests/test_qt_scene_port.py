@@ -113,6 +113,14 @@ def settle_popups(window):
     settle_liquid(window)
 
 
+def wait_for_scene_frame(window):
+    """Wait for the shown or resized scene to present before sending input."""
+    assert QTest.qWaitForWindowExposed(window, 3000), "Window was never exposed"
+    frame = QSignalSpy(window.frameSwapped)
+    window.update()
+    assert frame.count() or frame.wait(3000), "Window did not present a frame"
+
+
 def hover_pointer(window, point):
     """Move the real cursor as well as delivering the move event.
 
@@ -7606,10 +7614,12 @@ def test_batch_current_metadata_and_whole_batch_progress(
 
 
 def test_forge_retry_chooses_settings_without_starting_download(tmp_path, monkeypatch):
+    from tests.test_qt_click_reliability import center
+
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     job = make_job(tmp_path)
     job.terminal_status = "Failed"
@@ -7619,19 +7629,18 @@ def test_forge_retry_chooses_settings_without_starting_download(tmp_path, monkey
     window = engine.rootObjects()[0]
     bridge._window = window
     try:
-        window.findChild(QObject, "forgeFailedRetry").activated.emit()
-        # The first popup opened in a process also builds its border and
-        # shadow, so its opening can outlast a fixed wait; wait for it to settle.
-        from tests.test_qt_popup_toggle_order import settle_liquid
-
-        settle_liquid(window)
+        wait_for_scene_frame(window)
+        retry = window.findChild(QObject, "forgeFailedRetry")
+        assert retry.isVisible() and retry.isEnabled()
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(retry))
+        settle_popups(window)
         popup = window.findChild(QObject, "forgeRetryPopup")
         assert popup.property("opened")
         assert popup.property("preferAbove")
         assert bridge._runtime.active_job is None
-        window.findChild(QObject, "forgeRetryChangeSettings").activated.emit()
-        app.processEvents()
-        QTest.qWait(50)
+        change = window.findChild(QObject, "forgeRetryChangeSettings")
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(change))
+        wait_for_scene_frame(window)
         assert bridge.selection == "Library"
         assert bridge._issue_run_id == job.run_id
         assert window.findChild(QObject, "libraryIssueRetrySettingsHeading").property(

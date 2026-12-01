@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PIL import Image
@@ -14,9 +15,10 @@ def render_probe(
     source: Path, replacement: Path, avatar: Path, component: Path, output: Path
 ) -> None:
     """Keep QQuickView teardown outside the repository's long pytest process."""
-    from PySide6.QtCore import QEventLoop, QTimer, QUrl
+    from PySide6.QtCore import QUrl
     from PySide6.QtGui import QColor, QGuiApplication
     from PySide6.QtQuick import QQuickView
+    from PySide6.QtTest import QTest
 
     app = QGuiApplication([])
     view = QQuickView()
@@ -25,37 +27,37 @@ def render_probe(
     if view.errors():
         raise RuntimeError("Artwork component failed to load")
     artwork = view.rootObject()
+    picture = next(
+        child
+        for child in artwork.childItems()
+        if child.property("presentationPaintedReady") is not None
+    )
     artwork.setWidth(120)
     artwork.setHeight(120)
     view.setWidth(120)
     view.setHeight(120)
     view.show()
-    for circular, name, path in (
-        (False, "square.png", source),
-        (True, "circle.png", avatar),
+    assert QTest.qWaitForWindowExposed(view, 3000)
+    for circular, height, name, path in (
+        (False, 120, "square.png", source),
+        (True, 120, "circle.png", avatar),
+        (False, 72, "wide.png", source),
+        (False, 72, "replacement.png", replacement),
     ):
         artwork.setProperty("circular", circular)
+        artwork.setHeight(height)
+        view.setHeight(height)
         artwork.setProperty("source", QUrl.fromLocalFile(str(path)))
-        settled = QEventLoop()
-        QTimer.singleShot(300 if not circular else 100, settled.quit)
-        settled.exec()
+        deadline = time.monotonic() + 3
+        while (
+            picture.property("sourceSize").isEmpty()
+            or artwork.property("waitingForPaint")
+            or not picture.property("presentationPaintedReady")
+        ):
+            assert time.monotonic() < deadline, f"{name} did not finish painting"
+            QTest.qWait(10)
         if not view.grabWindow().save(str(output / name)):
             raise RuntimeError("Artwork render capture failed")
-    artwork.setProperty("circular", False)
-    artwork.setProperty("source", QUrl.fromLocalFile(str(source)))
-    artwork.setHeight(72)
-    view.setHeight(72)
-    settled = QEventLoop()
-    QTimer.singleShot(100, settled.quit)
-    settled.exec()
-    if not view.grabWindow().save(str(output / "wide.png")):
-        raise RuntimeError("Wide artwork render capture failed")
-    artwork.setProperty("source", QUrl.fromLocalFile(str(replacement)))
-    settled = QEventLoop()
-    QTimer.singleShot(100, settled.quit)
-    settled.exec()
-    if not view.grabWindow().save(str(output / "replacement.png")):
-        raise RuntimeError("Replaced artwork render capture failed")
     view.close()
     app.quit()
 

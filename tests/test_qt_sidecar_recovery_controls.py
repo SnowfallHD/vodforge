@@ -13,16 +13,9 @@ from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_optional_sidecar_recovery import fixture, image_bytes
-from tests.test_qt_scene_port import polish_scene, visual_item
+from tests.test_qt_scene_port import settle_popups, visual_item, wait_for_scene_frame
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick import sidecar_recovery
-
-
-def settle(app, window):
-    for _ in range(3):
-        app.processEvents()
-        polish_scene(window.contentItem())
-    QTest.qWait(100)
 
 
 def click(window, item, button=Qt.LeftButton):
@@ -88,7 +81,7 @@ def test_saved_partial_actual_click_recovers_artwork_without_media_retry(
     bridge._timer.stop()
     try:
         window.resize(width, 740)
-        settle(app, window)
+        wait_for_scene_frame(window)
         deck = window.findChild(QObject, "forgeRunDeck")
         status = visual_item(deck, "runDeckStatus")
         warning = visual_item(deck, "runDeckOptionalWarning")
@@ -100,36 +93,41 @@ def test_saved_partial_actual_click_recovers_artwork_without_media_retry(
         assert bridge._runtime.recovered[0].terminal_status == "Partial"
         if surface == "forge":
             more = window.findChild(QObject, "forgeMoreActions")
-            if more.isVisible():
+            overflow = more.isVisible()
+            if overflow:
                 click(window, more)
-                settle(app, window)
-            retry = (
-                visual_item(window.contentItem(), "forgeFailedRetryOverflow")
-                if more.isVisible()
-                else window.findChild(QObject, "forgeFailedRetry")
-            )
+                settle_popups(window)
+                menu = window.findChild(QObject, "forgeSecondaryPopup")
+                assert menu.property("opened")
+                retry = visual_item(
+                    menu.property("contentItem"), "forgeFailedRetryOverflow"
+                )
+            else:
+                retry = window.findChild(QObject, "forgeFailedRetry")
         else:
             deck = window.findChild(QObject, "forgeRunDeck")
             card = visual_item(deck, "runCardContextArea")
             click(window, card, Qt.RightButton)
-            settle(app, window)
-            assert window.findChild(QObject, "runActionsPopup").property("visible")
-            retry = visual_item(window.contentItem(), "runResumeOrRetry")
-        assert retry.isVisible() and retry.isEnabled()
+            settle_popups(window)
+            menu = window.findChild(QObject, "runActionsPopup")
+            assert menu.property("opened")
+            retry = visual_item(menu.property("contentItem"), "runResumeOrRetry")
+        assert retry is not None and retry.isVisible() and retry.isEnabled()
         click(window, retry)
-        settle(app, window)
+        settle_popups(window)
         assert entered.wait(0.3), "First click must dispatch artwork repair directly"
         assert not window.findChild(QObject, "forgeRetryPopup").property("visible")
         assert retry.property("label") == "Retry artwork"
         assert bridge._runtime.active_job is None and bridge._runtime.queued == []
         if surface == "forge":
-            if more.isVisible():
+            if overflow:
                 click(window, more)
-                settle(app, window)
+                settle_popups(window)
+                assert menu.property("opened")
             assert retry.isVisible()
             assert not retry.isEnabled()
             click(window, retry)
-            settle(app, window)
+            wait_for_scene_frame(window)
             assert calls == [1]
         release.set()
         deadline = time.monotonic() + 3
