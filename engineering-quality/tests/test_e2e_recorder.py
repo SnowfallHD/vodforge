@@ -169,6 +169,38 @@ def _verified_live_receipt(_launch: dict[str, Any]) -> dict[str, Any]:
     return {"verified": True, "errors": []}
 
 
+def test_owned_qt_player_records_measured_volume_only_on_its_player_step(
+    monkeypatch, tmp_path
+):
+    session_path, trace_path = _write_session(tmp_path)
+    session = json.loads(session_path.read_text())
+    session["e2e_profile"] = "telemetry"
+    session["current_launch"]["attestation"] = {"renderer": "qt"}
+    session_path.write_text(json.dumps(session))
+    monkeypatch.setattr(e2e_record, "verify_live_launch", _verified_live_receipt)
+    screenshot = tmp_path / "volume.png"
+    screenshot.write_bytes(b"test screenshot")
+    args = _args(
+        session_path, "player_features_observed", screenshot=screenshot, allow_gap=True
+    )
+    with pytest.raises(ValueError, match="volume levels"):
+        record_e2e_event(args)
+    assert json.loads(trace_path.read_text())["events"] == []
+    args.volume_levels = [0.8, 0.3, 0.0, 0.3]
+    args.volume_playback_ms = [123, 780]
+    args.event = "app_visible"
+    with pytest.raises(ValueError, match="player_features_observed"):
+        record_e2e_event(args)
+    args.event = "player_features_observed"
+    assert record_e2e_event(args) == 0
+    (observed,) = json.loads(trace_path.read_text())["events"]
+    assert observed["volume_controls"] == {
+        "levels": args.volume_levels,
+        "playback_ms": [123, 780],
+    }
+    assert observed["pid"] == TEST_PID and observed["launch_id"] == "launch-1"
+
+
 @pytest.mark.parametrize(
     "event",
     [

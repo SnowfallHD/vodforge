@@ -529,7 +529,9 @@ def test_qualified_aggregate_can_use_core_without_rewriting_original_status(
     assert json.loads(before)["scenario"]["status"] == "failed"
 
 
-@pytest.mark.parametrize("defect", [None, "archive", "privacy", "malformed"])
+@pytest.mark.parametrize(
+    "defect", [None, "archive", "privacy", "malformed", "missing_volume"]
+)
 def test_preview_gate_consumes_qualified_native_aggregate_without_waiving_d1(
     tmp_path, monkeypatch, defect
 ):
@@ -559,6 +561,13 @@ def test_preview_gate_consumes_qualified_native_aggregate_without_waiving_d1(
         data["snapshots"]["denied"]["clients"] = 2
     elif defect == "malformed":
         data["native_composition"] = True
+    elif defect == "missing_volume":
+        player = next(
+            row
+            for row in data["packaged_e2e"]["driver_trace"]["events"]
+            if row["event"] == "player_features_observed"
+        )
+        del player["volume_controls"]
     monkeypatch.setattr(
         native_composition, "release_checks", lambda d: [{"status": "passed"}]
     )

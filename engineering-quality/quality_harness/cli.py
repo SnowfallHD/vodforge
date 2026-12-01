@@ -229,6 +229,20 @@ def _parser() -> argparse.ArgumentParser:
         "--observed-text",
         help="Exact visible text for UI events whose contract requires semantic content",
     )
+    record.add_argument(
+        "--volume-levels",
+        type=float,
+        nargs=4,
+        metavar=("INITIAL", "SELECTED", "MUTED", "RESTORED"),
+        help="Slider readings from the signed Qt player, from zero to one",
+    )
+    record.add_argument(
+        "--volume-playback-ms",
+        type=float,
+        nargs=2,
+        metavar=("BEFORE", "AFTER"),
+        help="Playback position before and after exercising the volume controls",
+    )
     record.add_argument("--window-pid", type=int, required=True)
     record.add_argument("--window-owner-pid", type=int, required=True)
     record.add_argument("--window-id", type=int, required=True)

@@ -216,6 +216,15 @@ and the dedicated lone-episode Watch presentation. The verifier also accounts fo
 Unknown, unverified or mixed renderers retain the legacy requirements. Windows
 always excludes the embedded Mac fallback, including with an unknown renderer.
 
+During signed Qt playback, read the volume slider, change it to another positive
+level, press Mute, then press Unmute. Record the four readings and the advancing
+playback position from the same window. Pass them to `record-e2e-event` at
+`player_features_observed` using `--volume-levels INITIAL SELECTED MUTED RESTORED`
+and `--volume-playback-ms BEFORE AFTER`. These measurements stay in local QA
+evidence. The fresh installation must produce zero volume analytics events.
+The receiver continues to accept the four playback volume actions from older
+widget clients and their queued events.
+
 The current Qt desktop saves Library edits synchronously. Older clients could
 stage writes and leave a pending Library operation for the next launch. For a
 verified candidate with the synchronous writer, the preview must show two
@@ -327,13 +336,10 @@ the real player and require `player/failed`, with no completion attributed to
 that failed attempt. Restore the original bytes and permissions, then verify
 successful playback in the same player window: capture `Playing` with advancing
 position before eventual completion. Also replay after a normal ending and
-require advancing playback again. Retain the provider error and UI evidence: libVLC can emit
-`MediaPlayerEncounteredError` while its later polled state is `Ended`. A zero-time
-Ended display is neither failure-path nor recovery proof. VLC 3 can accept
-`play()` on an ended input without restarting it; replay must reset that input.
-The backend/UI regression in
-`tests/test_libvlc_backend.py` covers this transition and retry reset in the
-repository test gate.
+require advancing playback again. Retain the original error, the restored file's
+hash and the advancing playback position. The Qt regression in
+`tests/test_qt_playback_retry.py` also exercises the saved item's recovery and
+reads the real audio output after moving the slider, muting and restoring it.
 
 Compare `attempt_id` across start/outcome and `retry_of` to the previous attempt.
 They are installation-scoped opaque UUIDs, independent of content and local paths.

@@ -6,6 +6,7 @@ from quality_harness.telemetry_release import (
     CHECKPOINTS,
     PREVIEW_DATABASE_ID,
     PREVIEW_WORKER,
+    WIDGET_VOLUME_ACTIONS,
     release_checks,
 )
 from quality_harness.telemetry_release import (
@@ -17,7 +18,7 @@ def validate_journey(data):
     return validate_unbound_journey(data, candidate=candidate())
 
 
-def telemetry_fixture(candidate, platform="macos"):
+def telemetry_fixture(candidate, platform="macos", *, widget_volume=False):
     from quality_harness.packaged_e2e import TELEMETRY_UI_EVENT_ORDER
 
     archive = candidate["immutable_archive"]["sha256"]
@@ -33,6 +34,9 @@ def telemetry_fixture(candidate, platform="macos"):
         "verified": True,
         "archive_sha256": archive,
         "artifact_policy": "release",
+        "bundle_tree_sha256": "b" * 64,
+        "source_commit": candidate["source"]["commit"],
+        "source_manifest_sha256": candidate["source"].get("manifest_sha256"),
     }
     first = {
         "install_id": "qa",
@@ -76,6 +80,7 @@ def telemetry_fixture(candidate, platform="macos"):
         for feature, actions in FEATURE_ACTIONS.items()
         if feature != "announcement" or telemetry_release.SHOWCASE_MODE != "none"
         for action in actions
+        if widget_volume or (feature, action) not in WIDGET_VOLUME_ACTIONS
         if not (
             feature == "announcement"
             and action == "try_it"
@@ -217,21 +222,39 @@ def telemetry_fixture(candidate, platform="macos"):
     denied["consent_choice"] = "denied"
     disabled = deepcopy(complete)
     disabled["launch"] = {"attestation": {"telemetry_preview": False}}
+    players = [
+        {
+            "launch_id": f"launch-{index}",
+            "pid": 1000 + index,
+            "session_nonce": "fixture-session",
+            "executable_sha256": "c" * 64,
+            "bundle_tree_sha256": binding["bundle_tree_sha256"],
+        }
+        for index in range(2)
+    ]
+    trace = [{"event": name} for name in TELEMETRY_UI_EVENT_ORDER]
+    next(row for row in trace if row["event"] == "player_features_observed").update(
+        players[1],
+        recorder="quality_harness.e2e_record/1",
+        window_owner_pid=players[1]["pid"],
+        native_window_identity={"verified": True},
+        screenshot_sha256="d" * 64,
+        volume_controls={"levels": [0.8, 0.3, 0, 0.3], "playback_ms": [100, 800]},
+    )
     return {
         "platform": platform,
         "source_commit": candidate["source"]["commit"],
         "telemetry_mode": "preview",
         "packaged_e2e": {
             "scenario": {"status": "passed"},
-            "driver_trace": {
-                "events": [{"event": name} for name in TELEMETRY_UI_EVENT_ORDER]
-            },
+            "driver_trace": {"events": trace},
             "driver_trace_validation": {"valid": True},
             "telemetry_mode": "preview",
             "process_provenance": {"verified": True},
             "artifact_integrity": {"verified": True},
             "launches": [
                 {
+                    **player,
                     "verified": True,
                     "attestation": {
                         "renderer": "qt",
@@ -239,7 +262,7 @@ def telemetry_fixture(candidate, platform="macos"):
                         "telemetry_production": False,
                     },
                 }
-                for _ in range(2)
+                for player in players
             ],
             "candidate_binding": binding,
         },
@@ -272,6 +295,7 @@ def candidate():
         for name in (
             *telemetry_release.ANNOUNCEMENT_SOURCE_FILES,
             *telemetry_release.HISTORY_SOURCE_FILES,
+            *telemetry_release.QT_VOLUME_SOURCE_FILES,
         )
     }
     manifest = {"format": "vodforge-source-files-v1", "files": files}
@@ -533,7 +557,7 @@ def without_action(data, feature, action):
 def test_native_fallback_requirement_matches_platform_and_attested_renderer(
     platform, renderers, required
 ):
-    data = telemetry_fixture(candidate(), platform)
+    data = telemetry_fixture(candidate(), platform, widget_volume="tk" in renderers)
     for launch, renderer in zip(data["packaged_e2e"]["launches"], renderers):
         if renderer is not None:
             launch["attestation"]["renderer"] = renderer
@@ -628,7 +652,11 @@ def editorial_candidate(tmp_path, monkeypatch, mode, keys):
 
     from quality_harness import telemetry_release as module
 
-    for name in (*module.ANNOUNCEMENT_SOURCE_FILES, *module.HISTORY_SOURCE_FILES):
+    for name in {
+        *module.ANNOUNCEMENT_SOURCE_FILES,
+        *module.HISTORY_SOURCE_FILES,
+        *module.QT_VOLUME_SOURCE_FILES,
+    }:
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(module.SOURCE_ROOT / name, target)
@@ -885,3 +913,95 @@ def test_reintroduced_deferral_or_unbound_source_retains_original_requirements(
         "('archive', 'history_deferred')" in e
         for e in module.validate_journey(data, candidate=rebound)
     )
+
+
+@pytest.mark.parametrize("platform", ["macos", "windows"])
+def test_signed_qt_volume_controls_are_local_and_legacy_clients_keep_their_contract(
+    platform,
+):
+    bound = candidate()
+    assert not validate_unbound_journey(
+        telemetry_fixture(bound, platform), candidate=bound
+    )
+    old = telemetry_fixture(bound, platform, widget_volume=True)
+    assert (
+        "The fresh Qt playback journey sent volume analytics"
+        in validate_unbound_journey(old, candidate=bound)
+    )
+    for launch in old["packaged_e2e"]["launches"]:
+        launch["attestation"]["renderer"] = "tk"
+    assert not validate_unbound_journey(old, candidate=bound)
+    without_action(old, "playback_operation", "volume_unresolved")
+    assert any(
+        "volume_unresolved" in e for e in validate_unbound_journey(old, candidate=bound)
+    )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "no_controls",
+        "no_change",
+        "failed_mute",
+        "wrong_restore",
+        "stopped",
+        "nonfinite",
+        "different_launch",
+        "different_process",
+        "different_executable",
+        "different_bundle",
+        "duplicate",
+        "no_preview",
+        "foreign_window",
+        "missing_capture",
+    ],
+)
+def test_qt_volume_gate_requires_owned_measurements(mutation):
+    data = telemetry_fixture(candidate())
+    journey = data["packaged_e2e"]
+    events = journey["driver_trace"]["events"]
+    event = next(row for row in events if row["event"] == "player_features_observed")
+    readback = event["volume_controls"]
+    if mutation == "no_controls":
+        del event["volume_controls"]
+    elif mutation == "no_change":
+        readback["levels"] = [0.8, 0.8, 0, 0.8]
+    elif mutation == "failed_mute":
+        readback["levels"][2] = 0.1
+    elif mutation == "wrong_restore":
+        readback["levels"][3] = 0.8
+    elif mutation == "stopped":
+        readback["playback_ms"] = [800, 800]
+    elif mutation == "nonfinite":
+        readback["playback_ms"][1] = float("inf")
+    elif mutation == "duplicate":
+        events.append(deepcopy(event))
+    elif mutation == "no_preview":
+        journey["launches"][1]["attestation"]["telemetry_preview"] = False
+    elif mutation == "foreign_window":
+        event["window_owner_pid"] += 1
+    elif mutation == "missing_capture":
+        del event["screenshot_sha256"]
+    else:
+        key = {
+            "different_launch": "launch_id",
+            "different_process": "pid",
+            "different_executable": "executable_sha256",
+            "different_bundle": "bundle_tree_sha256",
+        }[mutation]
+        event[key] = "different"
+    assert any("Signed Qt playback must show" in e for e in validate_journey(data))
+
+
+def test_qt_volume_cannot_qualify_against_changed_provider_source(
+    tmp_path, monkeypatch
+):
+    from quality_harness import telemetry_release as module
+
+    bound = editorial_candidate(tmp_path, monkeypatch, "none", [])
+    data = telemetry_fixture(bound)
+    overlay = tmp_path / module.QT_VOLUME_SOURCE_FILES[-1]
+    overlay.write_text("import QtQuick\nItem {}\n")
+    errors = module.validate_journey(data, candidate=bound)
+    assert any("Invalid Qt volume qualification" in e for e in errors)
+    assert any("volume_applied" in e for e in errors)

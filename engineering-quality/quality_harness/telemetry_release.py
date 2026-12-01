@@ -16,6 +16,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from yt_downloader.product_telemetry import PRODUCT_EVENT_NAMES
+from yt_downloader.telemetry_features import (
+    FEATURE_ACTIONS,
+    OPERATION_FEATURES,
+    validate_dimensions,
+    validate_operation_fields,
+)
+from yt_downloader.whats_new import SHOWCASE_MODE
+
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 
 CHECKPOINTS = (
@@ -26,15 +35,6 @@ CHECKPOINTS = (
     "disabled",
     "unknown",
 )
-from yt_downloader.product_telemetry import PRODUCT_EVENT_NAMES
-from yt_downloader.telemetry_features import (
-    FEATURE_ACTIONS,
-    OPERATION_FEATURES,
-    validate_dimensions,
-    validate_operation_fields,
-)
-from yt_downloader.whats_new import SHOWCASE_MODE
-
 EVENTS = PRODUCT_EVENT_NAMES
 
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +51,21 @@ HISTORY_SOURCE_FILES = (
     "yt_downloader/qt_quick/runtime.py",
     "yt_downloader/library_history.py",
 )
+QT_VOLUME_SOURCE_FILES = (
+    "yt_downloader/qt_quick/Main.qml",
+    "yt_downloader/qt_quick/PlayerScene.qml",
+    "yt_downloader/qt_quick/PlayerOverlay.qml",
+)
+# Public widget releases can still deliver these actions from their outboxes.
+WIDGET_VOLUME_ACTIONS = {
+    ("playback_operation", action)
+    for action in (
+        "volume_pending",
+        "volume_applied",
+        "volume_failed",
+        "volume_unresolved",
+    )
+}
 # Older clients staged Library writes and reported success and failure of that
 # boundary. The Qt desktop publishes changes synchronously and can still recover
 # staged history made by those clients on startup.
@@ -75,6 +90,70 @@ def _bound_source_files(manifest, names):
             raise ValueError(f"{name}: producer source differs from candidate")
         contents[name] = raw.decode("utf-8")
     return contents
+
+
+def valid_volume_readback(levels, playback_ms) -> bool:
+    """Four UI slider values and two QMediaPlayer positions in milliseconds."""
+    if not isinstance(levels, list) or len(levels) != 4:
+        return False
+    if not isinstance(playback_ms, list) or len(playback_ms) != 2:
+        return False
+    if any(type(v) not in (int, float) for v in (*levels, *playback_ms)):
+        return False
+    initial, selected, muted, restored = levels
+    return (
+        0 < initial <= 1
+        and 0 < selected <= 1
+        and 0 < restored <= 1
+        and abs(initial - selected) >= 0.01
+        and muted == 0
+        and abs(selected - restored) <= 0.001
+        and 0 <= playback_ms[0] < playback_ms[1] < 2**63
+    )
+
+
+def _signed_volume_controls(journey, source) -> bool:
+    records = [
+        row
+        for row in journey.get("driver_trace", {}).get("events", [])
+        if row.get("event") == "player_features_observed"
+    ]
+    if len(records) != 1:
+        return False
+    record = records[0]
+    keys = (
+        "launch_id",
+        "pid",
+        "session_nonce",
+        "executable_sha256",
+        "bundle_tree_sha256",
+    )
+    launches = [
+        launch
+        for launch in journey.get("launches", [])
+        if all(record.get(k) and launch.get(k) == record[k] for k in keys)
+    ]
+    if len(launches) != 1:
+        return False
+    launch = launches[0]
+    attestation = launch.get("attestation", {})
+    readback = record.get("volume_controls")
+    binding = journey.get("candidate_binding", {})
+    return (
+        launch.get("verified") is True
+        and record.get("recorder") == "quality_harness.e2e_record/1"
+        and record.get("window_owner_pid") == launch["pid"]
+        and record.get("native_window_identity", {}).get("verified") is True
+        and bool(record.get("screenshot_sha256"))
+        and attestation.get("renderer") == "qt"
+        and attestation.get("telemetry_preview") is True
+        and attestation.get("telemetry_production") is False
+        and record["bundle_tree_sha256"] == binding.get("bundle_tree_sha256")
+        and binding.get("source_commit") == source["commit"]
+        and binding.get("source_manifest_sha256") == source["manifest_sha256"]
+        and isinstance(readback, dict)
+        and valid_volume_readback(readback.get("levels"), readback.get("playback_ms"))
+    )
 
 
 def candidate_announcement_actions(candidate, data) -> set[str]:
@@ -442,6 +521,27 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
     if data.get("platform") in {"macos", "windows"} and verified_qt:
         required_actions.difference_update(QT_LEGACY_ACTIONS)
         if source_verified:
+            manifest = candidate["source"]["manifest"]
+            if "yt_downloader/media_player_ui.py" not in manifest["files"]:
+                try:
+                    _bound_source_files(manifest, QT_VOLUME_SOURCE_FILES)
+                except (OSError, UnicodeError, ValueError) as error:
+                    errors.append(f"Invalid Qt volume qualification: {error}")
+                else:
+                    required_actions.difference_update(WIDGET_VOLUME_ACTIONS)
+                    if not _signed_volume_controls(
+                        data["packaged_e2e"], candidate["source"]
+                    ):
+                        errors.append(
+                            "Signed Qt playback must show the volume change, mute and restore"
+                        )
+                    if any(
+                        (e.get("feature"), e.get("action")) in WIDGET_VOLUME_ACTIONS
+                        for e in events
+                    ):
+                        errors.append(
+                            "The fresh Qt playback journey sent volume analytics"
+                        )
             try:
                 if _qt_publishes_history_immediately(candidate["source"]["manifest"]):
                     outcomes = _history_startup_outcomes(

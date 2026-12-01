@@ -118,6 +118,23 @@ def record_e2e_event(args: argparse.Namespace) -> int:
     else:
         unobserved_prior_events = []
 
+    volume_controls = None
+    levels = getattr(args, "volume_levels", None)
+    positions = getattr(args, "volume_playback_ms", None)
+    qt_player = (
+        args.event == "player_features_observed"
+        and current_launch.get("attestation", {}).get("renderer") == "qt"
+    )
+    if qt_player or levels is not None or positions is not None:
+        from .telemetry_release import valid_volume_readback
+
+        if not qt_player or not valid_volume_readback(levels, positions):
+            raise ValueError(
+                "Record the signed Qt player's four volume levels and its advancing "
+                "playback position at player_features_observed"
+            )
+        volume_controls = {"levels": levels, "playback_ms": positions}
+
     if needs_visibility:
         visibility = _library_description_visibility_receipt(
             state_paths=current_launch.get("state_paths") or {},
@@ -271,6 +288,8 @@ def record_e2e_event(args: argparse.Namespace) -> int:
         event["capture_method"] = capture_method
     if active_evidence is not None:
         event["active_work_evidence"] = active_evidence
+    if volume_controls is not None:
+        event["volume_controls"] = volume_controls
     if unobserved_prior_events:
         event["unobserved_prior_events"] = unobserved_prior_events
     events.append(event)
