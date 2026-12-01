@@ -84,7 +84,17 @@ def test_play_reopens_only_the_failed_saved_export(tmp_path, monkeypatch):
         assert bridge._playback_generation == failed
         shutil.copyfile(healthy, media)
         stage = window.findChild(QObject, "playerMediaStage")
-        point = stage.mapToItem(window.contentItem(), QPointF(stage.width() / 2, 80))
+        assert until(
+            lambda: (
+                window.isExposed()
+                and stage.isVisible()
+                and stage.width() > 1
+                and stage.height() > 1
+            )
+        )
+        point = stage.mapToItem(
+            window.contentItem(), QPointF(stage.width() / 2, stage.height() / 3)
+        )
         QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
         assert until(
             lambda: (
