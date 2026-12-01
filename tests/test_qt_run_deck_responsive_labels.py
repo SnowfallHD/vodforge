@@ -6,7 +6,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
-from tests.test_qt_scene_port import make_job
+from tests.test_qt_scene_port import make_job, wait_for_scene_frame
 from yt_downloader.button_metrics import BUTTON_METRICS
 
 
@@ -19,7 +19,7 @@ def text_items(item):
 
 @pytest.mark.parametrize("width", [280, 320, 400, 560, 800])
 def test_deck_labels_do_not_paint_into_adjacent_controls(run_scene, width):  # noqa: F811
-    app, bridge, window, _button, _popup = run_scene
+    _app, bridge, window, _button, _popup = run_scene
     queued = make_job(bridge._runtime.active_job.output_dir)
     terminal = make_job(bridge._runtime.active_job.output_dir)
     terminal.terminal_status = "Failed"
@@ -33,8 +33,7 @@ def test_deck_labels_do_not_paint_into_adjacent_controls(run_scene, width):  # n
     deck.setParentItem(host)
     deck.setWidth(width)
     deck.setHeight(139)
-    app.processEvents()
-    QTest.qWait(50)
+    wait_for_scene_frame(window)
     texts = list(text_items(deck))
     summary = next(
         text for text in texts if text.property("text") == deck.property("workSummary")
