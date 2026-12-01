@@ -169,10 +169,7 @@ class DeletionJourney(rj.Journey):
             raise rj.JourneyError(f"Expected one audio item, Library shows {section!r}")
         self.go(section)
         name = (f"Details for {self.title}",)
-        cards = rj.wait_for(
-            lambda: self.driver.find_all("AXButton", name), 30, "the card"
-        )
-        self.driver.press(cards[0])
+        self.driver.press(self.control("AXButton", name, 30, "the audio card"))
         time.sleep(2)
 
     def delete_in_app(self) -> None:
@@ -180,16 +177,17 @@ class DeletionJourney(rj.Journey):
         done_before = self.completed_journals()
         self.open_details()
         self.go("More actions")
+        # The packaged product localizes the destination name to the operating system.
+        place = "Recycle Bin" if sys.platform == "win32" else "Trash"
+        move_media = f"Move media to {place}"
+        self.driver.press(self.control("AXButton", (move_media,), 20, move_media))
         self.driver.press(
-            self.control(
-                "AXButton", ("Move media to Trash",), 20, "Move media to Trash"
-            )
+            self.control("AXButton", (f"Move to {place}",), 60, "confirm")
         )
-        self.driver.press(self.control("AXButton", ("Move to Trash",), 60, "confirm"))
         rj.wait_for(
             lambda: self.completed_journals() > done_before or None,
             120,
-            "the app to finish moving the files to Trash",
+            f"the app to finish moving the files to {place}",
         )
         time.sleep(1)
         # On Windows the title bar's close button is also named "Close".

@@ -184,16 +184,6 @@ class MacDriver:
                     return element
         return None
 
-    def find_all(self, role: str, names: tuple[str, ...]) -> list:
-        return [
-            element
-            for window in self.windows()
-            for element in self._walk(window)
-            if self._attr(element, "AXRole") == role
-            and self._label(element) in names
-            and self._attr(element, "AXEnabled") is not False
-        ]
-
     def texts(self) -> list[str]:
         return [self._label(e) for window in self.windows() for e in self._walk(window)]
 
@@ -343,22 +333,15 @@ class WindowsDriver:
         for element in window.descendants(control_type=control):
             automation_id = element.element_info.automation_id or ""
             if (
-                element.window_text() in names
-                or automation_id.rsplit(".", 1)[-1] in object_names
-            ) and element.is_enabled():
+                (
+                    element.window_text() in names
+                    or automation_id.rsplit(".", 1)[-1] in object_names
+                )
+                and element.is_visible()
+                and element.is_enabled()
+            ):
                 return element
         return None
-
-    def find_all(self, role: str, names: tuple[str, ...]) -> list:
-        window = self.window()
-        if window is None:
-            return []
-        control = {"AXButton": "Button", "AXTextField": "Edit"}[role]
-        return [
-            e
-            for e in window.descendants(control_type=control)
-            if e.window_text() in names and e.is_enabled()
-        ]
 
     def checked(self, element) -> bool:
         value = element.get_toggle_state()
@@ -388,9 +371,31 @@ class WindowsDriver:
         return rows
 
     def press(self, element) -> None:
-        element.invoke()
+        from pywinauto import mouse
+        from win32gui import GetAncestor, GetForegroundWindow, WindowFromPoint
+
+        window = self.window()
+        if (
+            window is None
+            or self.process is None
+            or window.process_id() != self.process.pid
+            or element.process_id() != self.process.pid
+        ):
+            raise JourneyError("The control does not belong to the running QA app")
+        window.set_focus()
+        wait_for(
+            lambda: GetForegroundWindow() == window.handle,
+            5,
+            "the owned QA window to come to the foreground",
+        )
+        point = element.rectangle().mid_point()
+        target = (point.x, point.y)
+        if GetAncestor(WindowFromPoint(target), 2) != window.handle:
+            raise JourneyError("The QA control is outside its window or obscured")
+        mouse.click(coords=target)
 
     def set_text(self, element, text: str) -> None:
+        self.press(element)
         element.set_edit_text(text)
 
     def text_of(self, element) -> str:
@@ -524,37 +529,37 @@ class Journey:
         self, path: Path, *, original_audio: bool = False
     ) -> dict[str, str]:
         """Hash decoded video and audio, or the compressed packets for a stream copy."""
-        mapping = (
-            ["-map", "0:a:0", "-c:a", "copy"]
-            if original_audio
-            else ["-map", "0:v:0", "-map", "0:a:0"]
-        )
-        output = subprocess.run(
-            [
-                str(self.ffmpeg),
-                "-nostdin",
-                "-v",
-                "error",
-                "-xerror",
-                "-i",
-                str(path),
-                *mapping,
-                "-f",
-                "streamhash",
-                "-hash",
-                "sha256",
-                "-",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=180,
-        ).stdout
-        hashes = dict(
-            re.findall(r"^\d+,([av]),SHA256=([0-9a-f]{64})$", output, re.MULTILINE)
-        )
-        if set(hashes) != ({"a"} if original_audio else {"a", "v"}):
-            raise JourneyError(f"Missing expected stream hashes for {path.name}")
+        hashes = {}
+        for kind in ("a",) if original_audio else ("v", "a"):
+            # The per-file hash muxer has the same output on both bundled FFmpeg
+            # versions. Hash one mapped stream so audio and video stay independent.
+            output = subprocess.run(
+                [
+                    str(self.ffmpeg),
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-xerror",
+                    "-i",
+                    str(path),
+                    "-map",
+                    f"0:{kind}:0",
+                    *(["-c:a", "copy"] if original_audio else []),
+                    "-f",
+                    "hash",
+                    "-hash",
+                    "sha256",
+                    "-",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=180,
+            ).stdout.strip()
+            match = re.fullmatch(r"SHA256=([0-9a-f]{64})", output)
+            if not match:
+                raise JourneyError(f"Missing {kind} stream hash for {path.name}")
+            hashes[kind] = match.group(1)
         return hashes
 
     def original_audio(self) -> dict[str, Any]:
@@ -733,10 +738,9 @@ class Journey:
         """Wait for a control, dismissing prompts that may cover it meanwhile."""
 
         def look():
-            found = self.driver.find(role, names)
-            if found is None:
-                self.dismiss_first_run()
-            return found
+            # Accessibility APIs can expose controls behind an in-window modal.
+            self.dismiss_first_run()
+            return self.driver.find(role, names)
 
         return wait_for(look, timeout, what)
 

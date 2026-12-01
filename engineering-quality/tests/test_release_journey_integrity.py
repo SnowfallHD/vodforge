@@ -67,3 +67,109 @@ def test_dismissing_native_feedback_never_enters_the_form(tmp_path):
     run.control = lambda role, names, timeout, description: names[0]
     assert run.failure_report(dismiss=True)["submitted"] is False
     assert clicked == ["Dismiss"]
+
+
+@pytest.mark.parametrize("original_audio", [False, True])
+def test_release_hashes_handle_bundled_windows_ffmpeg(monkeypatch, original_audio):
+    video, audio, packets = ("a" * 64, "b" * 64, "c" * 64)
+
+    def ffmpeg(argv, **options):
+        assert options["check"] and "-xerror" in argv
+        streams = [
+            argv[i + 1].split(":")[1] for i, arg in enumerate(argv) if arg == "-map"
+        ]
+        assert len(streams) == len(set(streams))
+        copied = "-c:a" in argv and argv[argv.index("-c:a") + 1] == "copy"
+        assert copied is original_audio
+        values = {"v": video, "a": packets if copied else audio}
+        if argv[argv.index("-f") + 1] == "streamhash":
+            header = "#format: stream checksums\n#version: 2\n#hash: SHA256\n"
+            for index, stream in enumerate(streams):
+                kind = "video" if stream == "v" else "audio"
+                header += f"#media_type {index}: {kind}\n"
+            output = header + "".join(
+                f"{i}, 12345, {values[s]}\n" for i, s in enumerate(streams)
+            )
+        else:
+            assert argv[argv.index("-f") + 1] == "hash"
+            (stream,) = streams
+            output = f"SHA256={values[stream]}\n"
+        return SimpleNamespace(stdout=output)
+
+    monkeypatch.setattr(journey.subprocess, "run", ffmpeg)
+    runner = object.__new__(journey.Journey)
+    runner.ffmpeg = Path("ffmpeg")
+    expected = {"a": packets} if original_audio else {"v": video, "a": audio}
+    assert (
+        runner.stream_hashes(Path("recording.mkv"), original_audio=original_audio)
+        == expected
+    )
+
+
+def test_release_hashes_reject_truncated_digest(monkeypatch):
+    monkeypatch.setattr(
+        journey.subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(stdout="SHA256=abcd\n"),
+    )
+    runner = object.__new__(journey.Journey)
+    runner.ffmpeg = Path("ffmpeg")
+    with pytest.raises(journey.JourneyError, match="hash"):
+        runner.stream_hashes(Path("recording.mkv"))
+
+
+@pytest.mark.parametrize(
+    ("platform", "place", "close"),
+    [("win32", "Recycle Bin", "fileActionDismissButton"), ("darwin", "Trash", "Close")],
+)
+def test_deletion_journey_uses_visible_system_trash_controls(
+    monkeypatch, platform, place, close
+):
+    import deletion_journey as deletion
+
+    clicked = []
+    controls = [f"Move media to {place}", f"Move to {place}", close]
+    journals = iter([0, 1])
+    run = object.__new__(deletion.DeletionJourney)
+    run.driver = SimpleNamespace(press=clicked.append)
+    run.go = lambda name: None
+    run.open_details = lambda: None
+    run.dismiss_first_run = lambda: None
+    run.completed_journals = lambda: next(journals)
+
+    def control(role, names, timeout, description):
+        assert role == "AXButton"
+        assert names == (controls[len(clicked)],)
+        return names[0]
+
+    run.control = control
+    monkeypatch.setattr(deletion, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(deletion, "time", SimpleNamespace(sleep=lambda _: None))
+    run.delete_in_app()
+    assert clicked == controls
+
+
+def test_journey_dismisses_a_modal_even_when_accessibility_exposes_a_button_behind_it(
+    monkeypatch,
+):
+    run = object.__new__(journey.Journey)
+    pressed = []
+    modal = ["No thanks"]
+
+    def find(_role, names):
+        if modal and "No thanks" in names:
+            return modal[0]
+        return "Library" if "Library" in names else None
+
+    def press(button):
+        pressed.append(button)
+        modal.clear()
+
+    run.driver = SimpleNamespace(find=find, _label=str, press=press)
+    monkeypatch.setattr(
+        journey,
+        "time",
+        SimpleNamespace(sleep=lambda _: None, monotonic=journey.time.monotonic),
+    )
+    assert run.control("AXButton", ("Library",), 2, "the Library") == "Library"
+    assert pressed == ["No thanks"]
