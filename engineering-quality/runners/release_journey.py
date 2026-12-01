@@ -746,7 +746,14 @@ class Journey:
 
     def wait_ready(self) -> None:
         wait_for(self.driver.window, 90, "the VODForge window")
-        self.control("AXTextField", ("Paste a video URL",), 60, "the URL field")
+        wait_for(
+            lambda: (
+                self.driver.find("AXTextField", ("Paste a video URL",))
+                or self.driver.find("AXButton", FIRST_RUN_DISMISS)
+            ),
+            60,
+            "the Forge URL field or a startup prompt",
+        )
 
     def submit(self, url: str, *, format_label: str | None = None) -> str:
         field = self.control("AXTextField", ("Paste a video URL",), 30, "the URL field")

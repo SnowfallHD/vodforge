@@ -173,3 +173,19 @@ def test_journey_dismisses_a_modal_even_when_accessibility_exposes_a_button_behi
     )
     assert run.control("AXButton", ("Library",), 2, "the Library") == "Library"
     assert pressed == ["No thanks"]
+
+
+@pytest.mark.parametrize("url_field_visible", [True, False])
+def test_observing_startup_leaves_consent_for_the_journey_to_choose(url_field_visible):
+    run = object.__new__(journey.Journey)
+
+    def find(role, names):
+        if role == "AXTextField" and url_field_visible:
+            return "URL"
+        return "No thanks" if "No thanks" in names else None
+
+    def unexpected_press(button):
+        pytest.fail(f"Observing startup pressed {button!r}")
+
+    run.driver = SimpleNamespace(window=lambda: True, find=find, press=unexpected_press)
+    run.wait_ready()
