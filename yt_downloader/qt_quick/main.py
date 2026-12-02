@@ -43,6 +43,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QIcon,
     QImage,
+    QInputDevice,
     QWindow,
 )
 from PySide6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink
@@ -318,6 +319,7 @@ from yt_downloader.whats_new import (
     HIGHLIGHTS,
     SHOWCASE_ID,
     SHOWCASE_MODE,
+    SHOWCASE_VERSION,
     FeatureHighlight,
 )
 from yt_downloader.youtube_access import COOKIE_BROWSER_OPTIONS
@@ -2637,6 +2639,21 @@ class Bridge(QObject):
         }.get(self._editorial_kind, "")
 
     @Property(bool, notify=editorialChanged)
+    def releaseShowcase(self) -> bool:
+        return self._editorial_kind == "whats-new"
+
+    @Property(bool, constant=True)
+    def touchScreenAvailable(self) -> bool:
+        return any(
+            device.type() == QInputDevice.DeviceType.TouchScreen
+            for device in QInputDevice.devices()
+        )
+
+    @Property(str, constant=True)
+    def showcaseVersion(self) -> str:
+        return SHOWCASE_VERSION
+
+    @Property(bool, notify=editorialChanged)
     def compactWelcome(self) -> bool:
         return self._editorial_kind == "welcome"
 
@@ -2663,6 +2680,8 @@ class Bridge(QObject):
                 "preview": slide.preview.value,
                 "recording": slide.recording,
                 "poster": slide.poster,
+                "playLabel": slide.play_label,
+                "note": slide.note,
             }
             for slide in self._editorial_slides
         ]

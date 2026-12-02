@@ -74,17 +74,19 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
     assets = root / "assets/whats-new"
     manifest = json.loads((assets / "manifest.json").read_text())
     entries = manifest["clips"]
-    assert len(entries) == 4
-    assert len(HIGHLIGHTS) == 8
-    # Full-window previews must share a visual footprint across the carousel.
-    assert {(entry["width"], entry["height"]) for entry in entries} == {(960, 646)}
+    assert len(entries) == 2
+    assert len(HIGHLIGHTS) == 3
+    # Each exhibit crops the real control so the selections remain legible.
+    assert {(entry["width"], entry["height"]) for entry in entries} == {
+        (940, 424),
+        (750, 268),
+    }
     assert {(h.recording, h.poster) for h in HIGHLIGHTS if h.recording} == {
         (entry["recording"], entry["poster"]) for entry in entries
     }
     names = {"manifest.json"}
     for entry in entries:
-        assert 3 < entry["duration_seconds"] < 8
-        assert entry["width"] == 960
+        assert 2 < entry["duration_seconds"] < 4
         for field, hash_field in (("recording", "sha256"), ("poster", "poster_sha256")):
             name = entry[field]
             assert Path(name).name == name

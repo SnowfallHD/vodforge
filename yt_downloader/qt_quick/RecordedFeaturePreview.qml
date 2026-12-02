@@ -9,12 +9,12 @@ Item {
     property string description: "Recorded UI demonstration"
     property bool active: false
     property bool reducedMotion: false
-    property bool pausedByUser: false
+    signal finished()
     readonly property bool windowVisible: Window.window &&
         Window.window.visibility !== Window.Hidden && Window.window.visibility !== Window.Minimized
     property bool foreground: Window.window && Window.window.active
     readonly property bool loadRecording: active && visible && windowVisible && !reducedMotion && recordingSource.toString().length > 0
-    readonly property bool playRecording: loadRecording && foreground && !pausedByUser
+    readonly property bool playRecording: loadRecording && foreground
     readonly property bool frameReady: recordingLoader.item &&
         recordingLoader.item.sourceOwner.toString() === recordingSource.toString() && recordingLoader.item.frameReady
     readonly property var mediaPlayer: recordingLoader.item ? recordingLoader.item.mediaPlayer : null
@@ -23,7 +23,6 @@ Item {
     // Each slide owns a separate decoder/output. Queued frames from a retired
     // source must never be adopted by a newly selected slide.
     onRecordingSourceChanged: {
-        pausedByUser = false
         recordingLoader.sourceComponent = null
         recordingLoader.sourceComponent = recordingComponent
     }
@@ -71,12 +70,14 @@ Item {
                 id: player
                 objectName: "recordedPreviewPlayer"
                 source: recording.sourceOwner
-                loops: MediaPlayer.Infinite
+                loops: 1
                 videoOutput: video
                 audioOutput: AudioOutput { muted: true; volume: 0 }
                 onSourceChanged: video.clearOutput()
                 onMediaStatusChanged: {
-                    if (recordingLoader.item && (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia))
+                    if (mediaStatus === MediaPlayer.EndOfMedia || mediaStatus === MediaPlayer.InvalidMedia) {
+                        Qt.callLater(function() { if (recordingLoader.item === recording) preview.finished() })
+                    } else if (recordingLoader.item && (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia))
                         recording.syncPlayback()
                 }
             }

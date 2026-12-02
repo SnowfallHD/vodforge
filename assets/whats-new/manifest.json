@@ -1,60 +1,22 @@
 {
-  "schema": 1,
-  "tool": "Shotbase 1.5.0",
-  "content": "Original procedural landscape illustrations and fictional records; actual recorded application interactions. Forge completion stages use explicitly synthetic UI history, not an actual network download.",
-  "editing": "Temporal cuts in Shotbase; full captured window aspect preserved, zero outside padding, all auto-zoom effects disabled. Delivery scaling and compression only outside editor.",
-  "audio": "No audio streams; application preview also muted",
-  "acceptance_scope": "Feature demonstrations, not successor native qualification",
   "clips": [
     {
-      "key": "forge-feedback",
-      "recording": "forge-feedback.mp4",
-      "poster": "forge-feedback.jpg",
-      "sha256": "6d27cc0719d38e446d4452094f2187f7186d285d0801bcdd93b3fccdec095c07",
-      "poster_sha256": "4b10803e2b111e42462847c358e82383d8211919151a03c52ac05a683ed8e7b0",
-      "duration_seconds": 4.616667,
-      "width": 960,
-      "height": 646,
-      "capture_source_commit": "b956d68548fb3c381a7911a98f2f6fded0441f8d",
-      "poster_frame_seconds": 0
+      "recording": "playlist-selection.mp4",
+      "poster": "playlist-selection.jpg",
+      "width": 940,
+      "height": 424,
+      "duration_seconds": 2.9,
+      "sha256": "b7aadf159a807537a8f2a6e14fca5fd8cc0394034494ec18d607d572d2616c1b",
+      "poster_sha256": "ac61303055e5f1a10601ea08d01d79f8eedd3d85afdb8126518d543977dcc5e9"
     },
     {
-      "key": "watch-player",
-      "recording": "watch-player.mp4",
-      "poster": "watch-player.jpg",
-      "sha256": "92b37d9f97313518fadec3f33b04ef2d4616bed3918562dda8ceff92acc57e0d",
-      "poster_sha256": "6fcb10be6bb4807641beda728384a81270d7e7c418c3693e6bd736fe60afb498",
-      "duration_seconds": 5.15,
-      "width": 960,
-      "height": 646,
-      "capture_source_commit": "b956d68548fb3c381a7911a98f2f6fded0441f8d",
-      "poster_frame_seconds": 0
-    },
-    {
-      "key": "library-actions",
-      "recording": "library-actions.mp4",
-      "poster": "library-actions.jpg",
-      "sha256": "93f646c5ede6477ab4f325c36ebba85dafb3d737a074ed4ae19a28fe0d30b1d8",
-      "poster_sha256": "c97643108eec37f5cd31938304d48c1576e09dc625893e4fc12236b57cd59b8f",
-      "duration_seconds": 5.166667,
-      "width": 960,
-      "height": 646,
-      "capture_source_commit": "b956d68548fb3c381a7911a98f2f6fded0441f8d",
-      "poster_frame_seconds": 0
-    },
-    {
-      "key": "captions-player",
-      "recording": "captions-player.mp4",
-      "poster": "captions-player.jpg",
-      "sha256": "bed4bce057bbae52a21cfbd413b6e69d511245e1744d5809ddf0f61e3a4c625a",
-      "poster_sha256": "b80ce9847ca82e2cf32058f455d3943ff666103894bf636ed5374ec927f79bf6",
-      "duration_seconds": 6.866667,
-      "width": 960,
-      "height": 646,
-      "capture_source_commit": "b956d68548fb3c381a7911a98f2f6fded0441f8d",
-      "poster_frame_seconds": 0
+      "recording": "subtitle-retry.mp4",
+      "poster": "subtitle-retry.jpg",
+      "width": 750,
+      "height": 268,
+      "duration_seconds": 2.9,
+      "sha256": "0d372a786d5c357af413dc664bea039cbb0b2cd99d5c9dd519261daf186bc505",
+      "poster_sha256": "3fd39c668c41d2819e7185cac267a75a600bfe8be506136eff26269b82d6bdd7"
     }
-  ],
-  "poster_policy": "Opening frame of the exact delivered clip; avoid unrelated result-frame flashes while decoding",
-  "framing": "All four clips share full-window 2200x1480 source framing and 960x646 delivery; no shallow strip crop or stretching."
+  ]
 }

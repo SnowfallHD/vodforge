@@ -25,8 +25,6 @@ def bridge(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    # These catalog journeys explicitly exercise an enabled editorial fixture.
-    monkeypatch.setattr(qt_main, "SHOWCASE_MODE", "whats-new")
     qt_app()
     owner = qt_main.Bridge(None)
     owner._engagement.presented_welcome()
@@ -38,15 +36,15 @@ def bridge(tmp_path, monkeypatch):
         owner.close()
 
 
-def test_release_editorial_choice_does_not_automatically_present(bridge, monkeypatch):
+def test_release_editorial_choice_reaches_an_idle_existing_install(bridge):
     from yt_downloader.whats_new import SHOWCASE_MODE
 
-    monkeypatch.setattr(qt_main, "SHOWCASE_MODE", SHOWCASE_MODE)
+    assert SHOWCASE_MODE == "whats-new"
     requested = QSignalSpy(bridge.editorialRequested)
     bridge._settings["whats_new_seen"] = ""
     bridge.checkEditorial(True)
-    assert not bridge.editorialSlides
-    assert requested.count() == 0
+    assert bridge.editorialSlides
+    assert requested.count() == 1
 
 
 def test_new_editorial_id_is_eligible_once_and_waits_for_idle_ready_ui(
@@ -169,8 +167,8 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
         for index, slide in enumerate(bridge.editorialSlides):
             popup.setProperty("index", index)
             settle(30)
-            title = window.findChild(QObject, "editorialSlideTitle")
-            description = window.findChild(QObject, "editorialSlideDescription")
+            title = window.findChild(QObject, "releaseSlideTitle")
+            description = window.findChild(QObject, "releaseSlideDescription")
             assert title.property("text") == slide["title"]
             assert description.property("text") == slide["description"]
             for item in (title, description):
@@ -184,6 +182,62 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
             assert window.grabWindow().save(str(tmp_path / f"orientation-{index}.png"))
         popup.close()
         settle()
+    finally:
+        window.close()
+        engine.deleteLater()
+        settle()
+
+
+def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(bridge):
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    popup = window.findChild(QObject, "editorialPopup")
+    assert bridge.openWhatsNew()
+    settle_popups(window)
+
+    def visible_item(name):
+        pending = [window.contentItem()]
+        while pending:
+            item = pending.pop()
+            if item.objectName() == name and item.isVisible():
+                return item
+            pending.extend(item.childItems())
+        raise AssertionError(name)
+
+    def click(name):
+        item = visible_item(name)
+        p = item.mapToItem(None, item.width() / 2, item.height() / 2)
+        QTest.mouseClick(
+            window, Qt.LeftButton, Qt.NoModifier, QPoint(round(p.x()), round(p.y()))
+        )
+        settle(35)
+
+    try:
+        assert bridge.showcaseVersion == "0.3.1"
+        popup.setProperty("reducedMotion", True)
+        assert visible_item("showcaseParallelTime").property("text") == "22.5"
+        selector = visible_item("showcaseNetworkCondition")
+        selector.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Right)
+        assert popup.property("index") == 0
+        assert visible_item("showcaseParallelTime").property("text") == "45.9"
+        click("showcasePlayComparison")
+        assert visible_item("showcaseSerialTime").property("text") == "47.4"
+        click("showcaseDot1")
+        film = visible_item("recordedFeaturePreview")
+        click("showcasePlayRecording")
+        assert film.property("mediaPlayer") is None
+        assert visible_item("showcaseMark1").width() == 16
+        assert visible_item("showcaseMark0").width() == 6
+        click("showcaseNext")
+        assert popup.property("index") == 2
+        click("showcasePrevious")
+        assert popup.property("index") == 1
+        QTest.keyClick(window, Qt.Key_Right)
+        assert popup.property("index") == 2
+        click("showcaseNext")
+        assert not popup.property("visible")
     finally:
         window.close()
         engine.deleteLater()
@@ -364,23 +418,31 @@ def test_actual_fresh_profile_uses_one_welcome_and_no_upgrade_invitation(
 
 
 @pytest.mark.parametrize(
-    "previous", ["", "output-settings-presets-v2", "workspace-orientation-v1"]
+    "previous",
+    [
+        "",
+        "output-settings-presets-v2",
+        "workspace-orientation-v1",
+        "release-0.2.5-design-v1",
+    ],
 )
-def test_release_025_catalog_reaches_upgraders_and_keeps_all_demo_clips(
+def test_release_catalog_reaches_upgraders_and_keeps_the_reviewed_demos(
     bridge, previous
 ):
     bridge._settings["whats_new_seen"] = previous
     bridge.checkEditorial(True)
     slides = bridge.editorialSlides
-    assert len(slides) == 8
+    assert [s["key"] for s in slides] == [
+        "parallel-downloads",
+        "playlist-selection",
+        "subtitle-retry",
+    ]
     assert {s["recording"] for s in slides if s.get("recording")} == {
-        "forge-feedback.mp4",
-        "watch-player.mp4",
-        "library-actions.mp4",
-        "captions-player.mp4",
+        "playlist-selection.mp4",
+        "subtitle-retry.mp4",
     }
     bridge.dismissEditorial(False)
-    assert bridge._settings["whats_new_seen"] == "release-0.2.5-design-v1"
+    assert bridge._settings["whats_new_seen"] == qt_main.SHOWCASE_ID
     bridge.checkEditorial(True)
     assert not bridge.editorialSlides
 

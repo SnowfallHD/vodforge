@@ -462,9 +462,9 @@ def test_private_development_artifact_cannot_satisfy_release_telemetry():
     assert release_checks([data], c)[1]["status"] == "failed"
 
 
-def test_silent_release_rejects_announcement_event(monkeypatch):
-    monkeypatch.setattr("quality_harness.telemetry_release.SHOWCASE_MODE", "none")
-    data = telemetry_fixture(candidate())
+def test_silent_release_rejects_announcement_event(tmp_path, monkeypatch):
+    bound = editorial_candidate(tmp_path, monkeypatch, "none", [])
+    data = telemetry_fixture(bound)
     data["snapshots"]["events_complete"]["events"].append(
         {
             "event_id": "unexpected-announcement",
@@ -475,7 +475,10 @@ def test_silent_release_rejects_announcement_event(monkeypatch):
             "dimensions": "{}",
         }
     )
-    assert "Disabled release announcement emitted telemetry" in validate_journey(data)
+    assert (
+        "Disabled release announcement emitted telemetry"
+        in validate_unbound_journey(data, candidate=bound)
+    )
 
 
 def test_operation_release_observations_require_correlation_and_exact_source():

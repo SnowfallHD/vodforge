@@ -8,6 +8,9 @@ from enum import Enum
 
 
 class NativePreview(str, Enum):
+    PARALLEL = "parallel-downloads"
+    PLAYLIST_SELECTION = "playlist-selection"
+    SUBTITLE_RETRY = "subtitle-retry"
     YOUTUBE_ACCESS_EXPANDED = "youtube-access-expanded"
     PLAYLISTS = "playlists"
     YOUTUBE_ACCESS = "youtube-access"
@@ -31,6 +34,8 @@ class FeatureHighlight:
     preview: NativePreview
     recording: str = ""
     poster: str = ""
+    play_label: str = ""
+    note: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.preview, NativePreview):
@@ -45,81 +50,42 @@ class FeatureHighlight:
 # Editorial opt-in: change this ID ONLY when intentionally shipping a new
 # showcase. A new app version, patch release, or release-note edit is not enough.
 # An empty highlights tuple disables the showcase. Keep copy factual and short.
-SHOWCASE_ID = "release-0.2.5-design-v1"
+SHOWCASE_ID = "release-0.3.1-parallel-downloads"
+SHOWCASE_VERSION = "0.3.1"
 HIGHLIGHTS = (
     FeatureHighlight(
-        "design",
-        "A refreshed VODForge workspace",
-        "Subtle glass, sculpted controls, theme accents and fluid transitions connect "
-        "the workspace. File, Edit, View, Window and Help are now in the menu bar.",
-        NativePreview.ACTIVITY,
-        recording="forge-feedback.mp4",
-        poster="forge-feedback.jpg",
+        "parallel-downloads",
+        "Parallel downloads",
+        "VODForge can fetch up to four parts of a supported download at once. "
+        "How much time you save depends on your connection.",
+        NativePreview.PARALLEL,
+        play_label="Play comparison",
+        note="Measured on one YouTube video with 80 ms of added latency. Times cover the transfer only.",
     ),
     FeatureHighlight(
-        "workspace",
-        "Feedback beside your download",
-        "Forge keeps URL feedback beside the download controls. Selected-run details "
-        "stay separate from new input notices, with Activity available for the full log.",
-        NativePreview.ACTIVITY,
-        recording="forge-feedback.mp4",
-        poster="forge-feedback.jpg",
+        "playlist-selection",
+        "Choose videos from a playlist",
+        "Paste a playlist link, select Choose videos, and check the ones you want. "
+        "VODForge remembers your picks when you resume or retry.",
+        NativePreview.PLAYLIST_SELECTION,
+        recording="playlist-selection.mp4",
+        poster="playlist-selection.jpg",
+        play_label="Play selection",
     ),
     FeatureHighlight(
-        "custom-output",
-        "Custom settings, kept in view",
-        "Options expands smoothly for Custom controls. Choose Quality with CRF or CBR with "
-        "a video bitrate; only the relevant field appears. Selections stay open until you close Options.",
-        NativePreview.OUTPUT_SETTINGS,
-    ),
-    FeatureHighlight(
-        "watch",
-        "An updated Watch player",
-        "Watch keeps the video in view as the layout changes. Move playback between "
-        "the main player, Pop out and Fullscreen without starting it over.",
-        NativePreview.PLAYER,
-        recording="watch-player.mp4",
-        poster="watch-player.jpg",
-    ),
-    FeatureHighlight(
-        "library",
-        "Clearer file and recovery actions",
-        "Library’s responsive channel and playlist cards keep artwork in view. Select items "
-        "for file actions, or open My Files → Issues & Recovery for missing media.",
-        NativePreview.LIBRARY,
-        recording="library-actions.mp4",
-        poster="library-actions.jpg",
-    ),
-    FeatureHighlight(
-        "file-moves",
-        "Move your selection with care",
-        "Move selected media together in Library. Loose imports move as individual files; "
-        "VODForge-managed media keeps its recognized archive structure when relocated.",
-        NativePreview.LIBRARY,
-        recording="library-actions.mp4",
-        poster="library-actions.jpg",
-    ),
-    FeatureHighlight(
-        "captions",
-        "Independent captions and subtitles",
-        "Use Captions for a saved original track and Subtitles for a saved translation. "
-        "To request a translation with a new MP4, choose its language in Settings.",
-        NativePreview.TRANSPORT,
-        recording="captions-player.mp4",
-        poster="captions-player.jpg",
-    ),
-    FeatureHighlight(
-        "release-fixes",
-        "Folder and download fixes",
-        "This update improves folder-picker shortcuts and file-move confirmation, "
-        "retries temporary file locks, and can retry an expired download link with a refreshed URL.",
-        NativePreview.ACTIVITY,
+        "subtitle-retry",
+        "Change subtitles for one retry",
+        "If subtitles hold up an MP4, open Retry → Change settings. Pick another translation "
+        "or turn it off for that download. Your usual settings stay saved.",
+        NativePreview.SUBTITLE_RETRY,
+        recording="subtitle-retry.mp4",
+        poster="subtitle-retry.jpg",
+        play_label="Play subtitle change",
     ),
 )
 
-# Release editorial switch: choose one surface, never both. Keep the current
-# mode until a release explicitly changes its editorial choice and SHOWCASE_ID.
-SHOWCASE_MODE = "none"
+# A release chooses one editorial surface. A version change alone never reopens it.
+SHOWCASE_MODE = "whats-new"
 DID_YOU_KNOW_HIGHLIGHTS = (
     FeatureHighlight(
         "youtube-access-tip",

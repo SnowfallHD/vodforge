@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QTimer, QUrl
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
+from PySide6.QtTest import QSignalSpy
 
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.qt_quick import main
@@ -25,7 +26,7 @@ def wait_until(predicate, timeout=3):
 
 @pytest.mark.parametrize(
     "asset",
-    [None, "forge-feedback", "watch-player", "library-actions", "captions-player"],
+    [None, "playlist-selection", "subtitle-retry"],
 )
 def test_recorded_preview_decodes_silently_and_releases_hidden_media(
     tmp_path, monkeypatch, asset
@@ -101,11 +102,9 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
         )
         # Paging must retire the old decoder/output owner, including rapid reversals.
         for key in (
-            "watch-player",
-            "captions-player",
-            "forge-feedback",
-            "library-actions",
-            "watch-player",
+            "subtitle-retry",
+            "playlist-selection",
+            "subtitle-retry",
         ):
             old_player = player
             target = Path(__file__).parents[1] / "assets/whats-new" / f"{key}.mp4"
@@ -128,19 +127,15 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
         assert player.audioOutput().isMuted()
         assert player.audioOutput().volume() == 0
         wait_until(lambda: player.duration() > 0)
-        player.setPosition(player.duration() - 100)
-        wait_until(
-            lambda: (
-                player.position() < 500
-                and player.playbackState() == QMediaPlayer.PlayingState
-            )
-        )
-        preview.setProperty("pausedByUser", True)
+        preview.setProperty("foreground", False)
         wait_until(lambda: player.playbackState() == QMediaPlayer.PausedState)
         assert preview.property("frameReady")
-        preview.setProperty("foreground", False)
-        preview.setProperty("pausedByUser", False)
         assert not preview.property("playRecording")
+        finished = QSignalSpy(preview.finished)
+        preview.setProperty("foreground", True)
+        player.setPosition(player.duration() - 100)
+        wait_until(lambda: finished.count() == 1)
+        assert player.playbackState() == QMediaPlayer.StoppedState
         preview.setProperty("reducedMotion", True)
         wait_until(lambda: current_player() is None)
         assert not preview.property("loadRecording")

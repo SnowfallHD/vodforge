@@ -466,6 +466,7 @@ Window {
         reducedMotion: bridge.reducedMotion
         heading: bridge.editorialHeading
         finishLabel: bridge.editorialFinishLabel
+        releaseShowcase: bridge.releaseShowcase
         showSocialInvitation: bridge.compactWelcome
         onSocialFollowRequested: bridge.openSocialAccount("welcome")
         onAcknowledged: function(tryIt) {

@@ -13,7 +13,8 @@ StonePopup {
     property bool reducedMotion: false
     property bool showSocialInvitation: false
     signal socialFollowRequested()
-    readonly property bool hasRecording: !!current.recording
+    property bool releaseShowcase: false
+    surfaceOpacity: releaseShowcase ? 0 : 0.84
     readonly property var current: slides.length ? slides[Math.max(0, Math.min(index, slides.length - 1))] : ({})
     signal acknowledged(bool tryIt)
     function finish(tryIt) {
@@ -23,16 +24,32 @@ StonePopup {
     }
     onOpened: { index = 0; completed = false }
     onClosed: { if (!completed) editorial.acknowledged(false) }
-    width: Math.min(showSocialInvitation ? 620 : 490, parent.width - 40)
-    height: Math.min(showSocialInvitation ? 510 : hasRecording ? 550 : 470, parent.height - 40)
+    width: Math.min(showSocialInvitation ? 620 : releaseShowcase ? 510 : 490, parent.width - (releaseShowcase ? 16 : 40))
+    height: Math.min(showSocialInvitation ? 510 : releaseShowcase ? 504 : 470, parent.height - 40)
     x: Math.max(0, (parent.width - width) / 2)
     y: Math.max(0, (parent.height - height) / 2)
-    padding: 20
+    padding: releaseShowcase ? 0 : 20
     modal: true
     closePolicy: Popup.CloseOnEscape
 
+    Loader {
+        id: releaseLoader
+        anchors.fill: parent
+        active: editorial.releaseShowcase && editorial.visible
+        sourceComponent: Component {
+            ReleaseShowcase {
+                slides: editorial.slides
+                page: editorial.index
+                reducedMotion: editorial.reducedMotion
+                finishLabel: editorial.finishLabel
+                onNavigate: function(page) { editorial.index = page }
+                onFinish: function(tryIt) { editorial.finish(tryIt) }
+                Component.onCompleted: forceActiveFocus()
+            }
+        }
+    }
     ColumnLayout {
-        visible: !editorial.showSocialInvitation
+        visible: !editorial.showSocialInvitation && !editorial.releaseShowcase
         anchors.fill: parent
         spacing: 11
         RowLayout {
@@ -68,17 +85,7 @@ StonePopup {
             objectName: "editorialPreviewRegion"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            RecordedFeaturePreview {
-                anchors.fill: parent
-                visible: editorial.hasRecording
-                active: editorial.visible && editorial.hasRecording
-                reducedMotion: editorial.reducedMotion
-                recordingSource: editorial.hasRecording ? assetUrl + "whats-new/" + editorial.current.recording : ""
-                posterSource: editorial.current.poster ? assetUrl + "whats-new/" + editorial.current.poster : ""
-                description: editorial.current.description || ""
-            }
             FeaturePreview {
-                visible: !editorial.hasRecording
                 previewKey: editorial.current.preview || ""
                 anchors.centerIn: parent
                 width: Math.min(preferredWidth, parent.width - 20)
