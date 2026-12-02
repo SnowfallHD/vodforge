@@ -37,17 +37,22 @@ FocusScope {
         anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: panel.inset; rightMargin: panel.inset }
         height: Math.max(53, heading.implicitHeight + 18)
         spacing: 6
-        Image { source: assetUrl + "brand/vf-mark.png"; Layout.preferredWidth: 27; Layout.preferredHeight: 27; fillMode: Image.PreserveAspectFit }
-        Text { text: "VODForge"; font.pixelSize: 14 * panel.textScale; font.bold: true; color: theme.text }
+        Image { id: logo; source: assetUrl + "brand/vf-mark.png"; Layout.preferredWidth: 27; Layout.preferredHeight: 27; fillMode: Image.PreserveAspectFit }
+        Text {
+            text: "VODForge"; font.pixelSize: 14 * panel.textScale; font.bold: true; color: theme.text
+            visible: logo.Layout.preferredWidth + implicitWidth + heading.implicitWidth + versionLabel.implicitWidth
+                     + closeButton.Layout.preferredWidth + 5 * header.spacing <= header.width
+        }
         Item { Layout.fillWidth: true }
         Text { id: heading; text: "What’s new"; font.pixelSize: 13 * panel.textScale; font.weight: Font.DemiBold; color: theme.text }
-        Text { text: "· " + bridge.showcaseVersion; font.pixelSize: 12 * panel.textScale; color: theme.muted }
+        Text { id: versionLabel; text: "· " + bridge.showcaseVersion; font.pixelSize: 12 * panel.textScale; color: theme.muted }
         ShowcaseButton {
+            id: closeButton
             objectName: "showcaseClose"
-            text: "×"; Accessible.name: "Close What’s New"; fontPixels: 19; quiet: true
+            label: "×"; accessibilityLabel: "Close What’s New"; fontPixels: 19; quiet: true
             Layout.preferredWidth: bridge.touchScreenAvailable ? 44 : 32
             reducedMotion: panel.reducedMotion
-            onClicked: panel.finish(false)
+            onActivated: panel.finish(false)
         }
     }
     Rectangle {
@@ -107,11 +112,11 @@ FocusScope {
                             objectName: "showcasePlayRecording"
                             Layout.alignment: Qt.AlignHCenter
                             fontPixels: 11
-                            text: "▸  " + (panel.slide.playLabel || "")
-                            Accessible.name: panel.slide.playLabel || ""
+                            label: "▸  " + (panel.slide.playLabel || "")
+                            accessibilityLabel: panel.slide.playLabel || ""
                             reducedMotion: panel.reducedMotion
                             enabled: !panel.demonstrationRequested
-                            onClicked: { if (!panel.reducedMotion) panel.demonstrationRequested = true }
+                            onActivated: { if (!panel.reducedMotion) panel.demonstrationRequested = true }
                         }
                         Item { Layout.fillHeight: true }
                     }
@@ -154,48 +159,47 @@ FocusScope {
         Rectangle { width: parent.width; height: 1; color: theme.border }
         ShowcaseButton {
             objectName: "showcasePrevious"; anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-            text: panel.compact ? "Back" : "← Back"; Accessible.name: "Previous highlight"
+            label: panel.compact ? "Back" : "← Back"; accessibilityLabel: "Previous highlight"
             visible: panel.page > 0; reducedMotion: panel.reducedMotion
-            onClicked: panel.navigate(panel.page - 1)
+            onActivated: panel.navigate(panel.page - 1)
         }
         Row {
             objectName: "showcasePagination"
             anchors.centerIn: parent
             Repeater {
                 model: panel.slides
-                delegate: Button {
+                delegate: StoneButton {
+                    id: dot
                     required property int index
                     required property var modelData
                     objectName: "showcaseDot" + index
                     width: bridge.touchScreenAvailable ? 44 : 25; height: bridge.touchScreenAvailable ? 44 : 32
-                    focusPolicy: Qt.StrongFocus
-                    hoverEnabled: true
-                    readonly property bool current: panel.page === index
-                    Accessible.name: modelData.title + ", " + (index + 1) + " of " + panel.slides.length
-                    Accessible.selected: current
-                    background: Rectangle {
+                    customFace: true
+                    selected: panel.page === index
+                    accessibilityLabel: modelData.title + ", " + (index + 1) + " of " + panel.slides.length
+                    Rectangle {
+                        anchors.fill: parent
                         radius: 7; color: "transparent"
-                        border.width: parent.visualFocus ? 2 : 0; border.color: theme.focus
+                        border.width: dot.activeFocus ? 2 : 0; border.color: theme.focus
                     }
-                    contentItem: Item {
-                        Rectangle {
-                            objectName: "showcaseMark" + index
-                            anchors.centerIn: parent
-                            width: current ? 16 : 6; height: 6; radius: 3
-                            color: current ? Qt.lighter(theme.accent, 1.15) : Qt.darker(theme.subtle, 1.08)
-                            Behavior on width { NumberAnimation { duration: panel.reducedMotion ? 0 : 160; easing.type: Easing.BezierSpline; easing.bezierCurve: [.2,.75,.25,1,1,1] } }
-                            Behavior on color { ColorAnimation { duration: panel.reducedMotion ? 0 : 160 } }
-                        }
+                    Rectangle {
+                        objectName: "showcaseMark" + dot.index
+                        anchors.centerIn: parent
+                        width: dot.selected ? 16 : 6; height: 6; radius: 3
+                        color: dot.selected ? Qt.lighter(theme.accent, 1.15) : Qt.darker(theme.subtle, 1.08)
+                        Behavior on width { NumberAnimation { duration: panel.reducedMotion ? 0 : 160; easing.type: Easing.BezierSpline; easing.bezierCurve: [.2,.75,.25,1,1,1] } }
+                        Behavior on color { ColorAnimation { duration: panel.reducedMotion ? 0 : 160 } }
                     }
-                    onClicked: panel.navigate(index)
+                    onActivated: panel.navigate(index)
                 }
             }
         }
         ShowcaseButton {
             objectName: "showcaseNext"; anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             primary: true; reducedMotion: panel.reducedMotion
-            text: panel.page === panel.slides.length - 1 ? panel.finishLabel : panel.compact ? "Next" : "Next →"
-            onClicked: {
+            width: Math.max(74, implicitWidth)
+            label: panel.page === panel.slides.length - 1 ? panel.finishLabel : panel.compact ? "Next" : "Next →"
+            onActivated: {
                 if (panel.page + 1 < panel.slides.length) panel.navigate(panel.page + 1)
                 else panel.finish(panel.finishLabel === "Try it")
             }

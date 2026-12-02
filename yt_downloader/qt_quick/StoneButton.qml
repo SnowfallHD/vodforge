@@ -24,10 +24,13 @@ Item {
     property bool interactive: true
     property bool doubleActivationEnabled: false
     property bool quiet: false
+    // An illustrated control can supply its face and keep the shared input and accessibility behavior.
+    property bool customFace: false
     property string size: "default"
     readonly property bool overflowGlyph: !icon.length && !sceneIcon.length &&
             ["⋯", "⋮", "…"].indexOf(label) >= 0
     readonly property bool hovered: mouse.containsMouse
+    readonly property bool pressed: mouse.pressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
             (persistentMaterial && (activeFocus || selected)) || (pressedWhenSelected && selected)
     // Artwork cards keep their content inside the same inset face in every state.
@@ -54,8 +57,8 @@ Item {
                  ? Window.window.glassControlOpacity : 1.0
         property string presentationRole: "control"
         anchors.fill: parent
-        visible: !control.quiet || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected)
-        source: "image://vodforge/button/" + Math.max(1, Math.round(control.width))
+        visible: !control.customFace && (!control.quiet || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
+        source: control.customFace ? "" : "image://vodforge/button/" + Math.max(1, Math.round(control.width))
                 + "/" + Math.max(1, Math.round(control.height)) + "/"
                 + (!control.transientMaterial || !control.enabled ? "normal" : mouse.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
                 + "/" + (!control.primary && control.emphasized ? "1" : "0")
@@ -73,9 +76,10 @@ Item {
         color: "transparent"
         border.width: 1
         border.color: theme.accent
-        visible: !control.persistentMaterial && control.activeFocus
+        visible: !control.customFace && !control.persistentMaterial && control.activeFocus
     }
     Row {
+        visible: !control.customFace
         anchors.centerIn: control.quiet ? undefined : parent
         anchors.left: control.quiet ? parent.left : undefined
         anchors.leftMargin: control.quiet ? 8 : 0
@@ -123,7 +127,7 @@ Item {
     Item {
         id: overflowDots
         objectName: "stoneButtonOverflowGlyph"
-        visible: control.overflowGlyph
+        visible: !control.customFace && control.overflowGlyph
         anchors.fill: parent
         readonly property real span: buttonMetrics[control.size].fontPixels
         readonly property real diameter: Math.max(2, span * 0.15)

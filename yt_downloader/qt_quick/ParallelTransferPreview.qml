@@ -143,11 +143,11 @@ Item {
             spacing: 4
             ShowcaseButton {
                 objectName: "showcasePlayComparison"
-                text: "▸  " + root.playLabel
-                Accessible.name: root.playLabel
+                label: "▸  " + root.playLabel
+                accessibilityLabel: root.playLabel
                 fontPixels: 11
                 reducedMotion: root.reducedMotion
-                onClicked: root.replay()
+                onActivated: root.replay()
             }
             Item { Layout.fillWidth: true }
             ComboBox {
@@ -167,10 +167,14 @@ Item {
                     text: condition.displayText; color: theme.text; font: condition.font
                 }
                 indicator: Text { anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; text: "⌄"; color: theme.muted }
-                background: Rectangle {
-                    radius: 7; color: theme.surface_2
-                    border.width: condition.visualFocus ? 2 : 1
-                    border.color: condition.visualFocus ? theme.focus : theme.border
+                background: LiquidSurface {
+                    fillColor: theme.surface_2
+                    borderColor: condition.visualFocus ? theme.focus : theme.border
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8; color: "transparent"; border.width: 2; border.color: theme.focus
+                        visible: condition.visualFocus
+                    }
                 }
             }
         }

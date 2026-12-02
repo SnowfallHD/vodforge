@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtCore import QEventLoop, QMetaObject, QObject, QPoint, Qt, QTimer
 from PySide6.QtTest import QSignalSpy, QTest
 
-from tests.test_qt_scene_port import qt_app, settle_popups
+from tests.test_qt_scene_port import qt_app, settle_popups, visual_item
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.settings_store import load_settings
 
@@ -171,6 +171,19 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
             description = window.findChild(QObject, "releaseSlideDescription")
             assert title.property("text") == slide["title"]
             assert description.property("text") == slide["description"]
+            if slide["recording"]:
+                film = window.findChild(QObject, "recordedFeaturePreview")
+                assert film.isVisible()
+                assert film.property("recordingSource").fileName() == slide["recording"]
+                assert film.property("posterSource").fileName() == slide["poster"]
+            elif slide["preview"] == "parallel-downloads":
+                assert window.findChild(QObject, "showcasePlayComparison").isVisible()
+                assert (
+                    visual_item(window.contentItem(), "showcaseParallelTime").property(
+                        "text"
+                    )
+                    == "22.5"
+                )
             for item in (title, description):
                 assert item.isVisible()
                 position = item.mapToItem(popup.property("contentItem"), 0, 0)
@@ -236,7 +249,15 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         assert popup.property("index") == 1
         QTest.keyClick(window, Qt.Key_Right)
         assert popup.property("index") == 2
-        click("showcaseNext")
+        visible_item("showcaseDot0").forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Space)
+        assert popup.property("index") == 0
+        visible_item("showcaseDot2").forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        assert popup.property("index") == 2
+        visible_item("showcaseNext").forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        settle()
         assert not popup.property("visible")
     finally:
         window.close()

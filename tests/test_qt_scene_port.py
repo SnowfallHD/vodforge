@@ -3968,12 +3968,20 @@ def test_qt_editorial_projects_all_shared_feature_previews_and_acknowledges(
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     qt_app()
-    source = (
-        Path(qt_main.__file__)
-        .with_name("FeaturePreview.qml")
-        .read_text(encoding="utf-8")
+    qml = Path(qt_main.__file__).parent
+    previews = (qml / "FeaturePreview.qml").read_text(encoding="utf-8")
+    showcase = (qml / "ReleaseShowcase.qml").read_text(encoding="utf-8")
+    recorded = {
+        slide.preview
+        for slide in qt_main.HIGHLIGHTS
+        if slide.recording and slide.poster
+    }
+    # Recorded slides use a shared video surface. Every other preview needs a native renderer.
+    assert all(
+        f'"{preview.value}"' in previews
+        or f'panel.slide.preview === "{preview.value}"' in showcase
+        for preview in set(NativePreview) - recorded
     )
-    assert all(f'"{preview.value}"' in source for preview in NativePreview)
     bridge = qt_main.Bridge(None)
     try:
         assert bridge.openWelcomeTour()
