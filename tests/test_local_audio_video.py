@@ -4,13 +4,16 @@ import inspect
 import io
 import json
 import os
+import shutil
 import subprocess
 import threading
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
 
 from yt_downloader.history import upsert_history
 from yt_downloader.library_state import LibraryProjectionOwner
@@ -25,6 +28,7 @@ from yt_downloader.local_audio_video import (
     LocalAudioVideoRuntime,
     LocalConversionRecoveryOwner,
     LocalVideoProfile,
+    build_local_audio_command,
     build_local_audio_video_command,
     build_local_audio_video_history_metadata,
     local_video_filename,
@@ -65,6 +69,8 @@ def _output_probe():
             {
                 "codec_type": "video",
                 "codec_name": "h264",
+                "duration_ts": 90,
+                "time_base": "1/30",
                 "width": LOCAL_VIDEO_WIDTH,
                 "height": LOCAL_VIDEO_HEIGHT,
                 "avg_frame_rate": "30/1",
@@ -75,6 +81,8 @@ def _output_probe():
             {
                 "codec_type": "audio",
                 "codec_name": "aac",
+                "duration_ts": 144000,
+                "time_base": "1/48000",
                 "bit_rate": "192000",
                 "sample_rate": "48000",
                 "channels": 2,
@@ -176,7 +184,9 @@ def _owner(
     )
 
 
-def test_static_image_command_is_one_offline_mp4_encode(tmp_path: Path) -> None:
+def test_static_image_uses_one_video_encode_and_copies_full_audio(
+    tmp_path: Path,
+) -> None:
     audio = tmp_path / "source.mp3"
     image = tmp_path / "still.png"
     output = tmp_path / "result.mp4"
@@ -186,11 +196,12 @@ def test_static_image_command_is_one_offline_mp4_encode(tmp_path: Path) -> None:
         audio_path=audio,
         image_path=image,
         output_path=output,
+        frame_count=91,
     )
 
     assert command[0] == "/trusted/ffmpeg"
     assert command.count("-i") == 2
-    assert command[command.index("-loop") + 1] == "1"
+    assert "loop=loop=90:size=1:start=0" in command[command.index("-vf") + 1]
     assert "scale=1920:1080" in command[command.index("-vf") + 1]
     assert command[command.index("-c:v") + 1] == "libx264"
     assert command[command.index("-g") + 1] == str(LOCAL_VIDEO_GOP_FRAMES)
@@ -199,8 +210,8 @@ def test_static_image_command_is_one_offline_mp4_encode(tmp_path: Path) -> None:
     assert command[command.index("-flags") + 1] == "+cgop"
     assert command[command.index("-crf") + 1] == "18"
     assert "-minrate" not in command
-    assert command[command.index("-c:a") + 1] == "aac"
-    assert "-shortest" in command
+    assert command[command.index("-c:a") + 1] == "copy"
+    assert "-shortest" not in command
     assert command[command.index("-movflags") + 1] == "+faststart"
     assert command[-1] == str(output)
     assert not any(value.startswith(("http://", "https://")) for value in command)
@@ -226,11 +237,16 @@ def test_static_video_profiles_own_their_encoding_policy(
         audio_path=tmp_path / "source.mp3",
         image_path=tmp_path / "still.png",
         output_path=tmp_path / "result.mp4",
+        frame_count=90,
         profile=profile,
     )
 
     assert resolution in command[command.index("-vf") + 1]
-    assert command[command.index("-b:a") + 1] == audio_bitrate
+    audio = build_local_audio_command(
+        "/trusted/ffmpeg", tmp_path / "source.mp3", tmp_path / "audio.m4a", profile
+    )
+    assert audio[audio.index("-b:a") + 1] == audio_bitrate
+    assert audio[audio.index("-c:a") + 1] == "aac"
     assert command[command.index("-g") + 1] == "60"
     if profile is LocalVideoProfile.STRICT_CBR:
         assert command[command.index("-b:v") + 1] == "2000k"
@@ -705,3 +721,127 @@ def test_commit_observer_failure_does_not_interrupt_history_or_cleanup(tmp_path)
     assert result.history_metadata["vodforge_output_path"] == str(result.output_path)
     assert not (tmp_path / "out" / ".vfstage").exists()
     assert not owner.active
+
+
+@pytest.mark.parametrize("duration", ["0.012", "3.017"])
+def test_real_static_picture_covers_every_encoded_audio_sample(tmp_path, duration):
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("Native FFmpeg and FFprobe are required")
+    image, audio = tmp_path / "still.png", tmp_path / "sound.mp3"
+    Image.new("RGB", (40, 30), "navy").save(image)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=sample_rate=48000:duration={duration}",
+            "-codec:a",
+            "libmp3lame",
+            "-q:a",
+            "4",
+            str(audio),
+        ],
+        check=True,
+    )
+    owner = LocalAudioVideoConversionOwner(
+        ffmpeg=ffmpeg,
+        ffprobe=ffprobe,
+        recovery=LocalConversionRecoveryOwner(tmp_path / "state.json"),
+    )
+    result = owner.convert(
+        new_local_audio_video_request(
+            audio, image, tmp_path / "save", profile=LocalVideoProfile.COMPACT
+        ),
+        on_progress=lambda _: None,
+    )
+    reference = tmp_path / "reference.m4a"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(audio),
+            "-map",
+            "0:a:0",
+            "-c:a",
+            "aac",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-b:a",
+            "160k",
+            "-movie_timescale",
+            "48000",
+            str(reference),
+        ],
+        check=True,
+    )
+
+    def audio_bytes(path, options):
+        return subprocess.check_output(
+            [ffmpeg, "-v", "error", "-i", str(path), "-map", "0:a:0", *options, "-"]
+        )
+
+    for options in (["-c:a", "copy", "-f", "adts"], ["-f", "s16le"]):
+        assert audio_bytes(result.output_path, options) == audio_bytes(
+            reference, options
+        )
+    probe = json.loads(
+        subprocess.check_output(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_streams",
+                "-of",
+                "json",
+                str(result.output_path),
+            ]
+        )
+    )
+    lengths = {
+        s["codec_type"]: int(s["duration_ts"]) * Fraction(s["time_base"])
+        for s in probe["streams"]
+    }
+    assert 0 <= lengths["video"] - lengths["audio"] < Fraction(1, 30)
+    assert not (tmp_path / "save" / ".vfstage").exists()
+
+
+@pytest.mark.parametrize("kind,ticks", [("audio", 143999), ("video", 91)])
+def test_track_timing_mismatch_rolls_back_before_adding_output(tmp_path, kind, ticks):
+    audio = tmp_path / "Sound.mp3"
+    image = tmp_path / "Image.png"
+    audio.write_bytes(b"mp3")
+    image.write_bytes(b"image")
+
+    def probe(_ffprobe, path):
+        if path.suffix == ".mp3":
+            return _input_probe()
+        result = _output_probe()
+        if path.suffix == ".mp4":
+            track = next(s for s in result["streams"] if s["codec_type"] == kind)
+            track["duration_ts"] = ticks
+        return result
+
+    owner = _owner(
+        tmp_path, popen=lambda command, **kw: FakeProcess(command), probe_reader=probe
+    )
+    existing = tmp_path / "save" / "Sound.mp4"
+    existing.parent.mkdir()
+    existing.write_bytes(b"previous export")
+    commits = []
+    with pytest.raises(LocalAudioVideoError, match="timing"):
+        owner.convert(
+            new_local_audio_video_request(audio, image, existing.parent),
+            on_progress=lambda _: None,
+            on_commit=commits.append,
+        )
+    assert not commits
+    assert list(existing.parent.iterdir()) == [existing]
+    assert existing.read_bytes() == b"previous export"

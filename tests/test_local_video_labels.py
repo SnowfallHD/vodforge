@@ -1,14 +1,13 @@
 """Presentation rename preserves actual converter profiles and saved records."""
 
 import copy
-import hashlib
-import json
 from pathlib import Path
 
 import pytest
 
 from yt_downloader.local_audio_video import (
     LocalVideoProfile,
+    build_local_audio_command,
     build_local_audio_video_command,
     new_local_audio_video_request,
 )
@@ -23,49 +22,41 @@ from yt_downloader.run_identity import (
 
 
 @pytest.mark.parametrize(
-    "profile,label,digest",
+    "profile,label",
     [
-        (
-            LocalVideoProfile.STANDARD,
-            "Everyday",
-            "c57dac6814ed354c9e14da9d6e590943695b962253ec79035cf3009b149ad8ce",
-        ),
-        (
-            LocalVideoProfile.UHD,
-            "4K",
-            "bd0ee64b8c9a6a1d87cc31105d59b0e3a329936a28d16a28dc5e11be5bdecf72",
-        ),
-        (
-            LocalVideoProfile.STRICT_CBR,
-            "Broadcast",
-            "c02ad663a28055795a7d1a0ac72b156e56b5d16ba3fff0c3320dc6e5067c9881",
-        ),
-        (
-            LocalVideoProfile.COMPACT,
-            "Smaller File",
-            "07eb71614c95d44488823be4f6363bea4d11129f64b1c557aad686ff639a8081",
-        ),
+        (LocalVideoProfile.STANDARD, "Everyday"),
+        (LocalVideoProfile.UHD, "4K"),
+        (LocalVideoProfile.STRICT_CBR, "Broadcast"),
+        (LocalVideoProfile.COMPACT, "Smaller File"),
     ],
 )
-def test_display_selection_roundtrip_retains_pre_rename_full_ffmpeg_argv(
-    profile, label, digest
+def test_display_selection_roundtrip_uses_the_same_audio_and_picture_settings(
+    profile, label
 ):
-    # Golden argv hashes captured from unchanged628 product before edits.
     assert local_video_profile_label(profile.value) == label
     assert local_video_profile_value(label) == profile.value
+    commands = []
     for choice in (profile.value, label):
         request = new_local_audio_video_request(
             Path("input.mp3"), Path("still.png"), Path("."), profile=choice
         )
         assert request.profile is profile
-        argv = build_local_audio_video_command(
-            "ffmpeg",
-            audio_path=Path("input.mp3"),
-            image_path=Path("still.png"),
-            output_path=Path("output.mp4"),
-            profile=choice,
+        commands.append(
+            (
+                build_local_audio_command(
+                    "ffmpeg", request.audio_path, Path("audio.m4a"), choice
+                ),
+                build_local_audio_video_command(
+                    "ffmpeg",
+                    audio_path=Path("audio.m4a"),
+                    image_path=request.image_path,
+                    output_path=Path("output.mp4"),
+                    frame_count=90,
+                    profile=choice,
+                ),
+            )
         )
-        assert hashlib.sha256(json.dumps(argv).encode()).hexdigest() == digest
+    assert commands[0] == commands[1]
 
 
 @pytest.mark.parametrize(

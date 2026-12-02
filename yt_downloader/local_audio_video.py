@@ -12,6 +12,7 @@ import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,7 @@ LOCAL_VIDEO_FPS = 30
 LOCAL_VIDEO_GOP_SECONDS = 2
 LOCAL_VIDEO_GOP_FRAMES = LOCAL_VIDEO_FPS * LOCAL_VIDEO_GOP_SECONDS
 LOCAL_AUDIO_BITRATE_KBPS = 192
+LOCAL_AUDIO_SAMPLE_RATE = 48_000
 MAX_LOCAL_IMAGE_BYTES = 50 * 1024 * 1024
 MAX_LOCAL_IMAGE_PIXELS = 40_000_000
 _WINDOWS_UNSAFE_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -226,15 +228,52 @@ def local_video_filename(audio_path: Path) -> str:
     return f"{stem[:180].rstrip(' .')}.mp4"
 
 
+def build_local_audio_command(
+    ffmpeg: str, audio_path: Path, output_path: Path, profile: LocalVideoProfile | str
+) -> list[str]:
+    """Encode the full audio once, retaining a sample-accurate clock for the picture."""
+    spec = local_video_profile_spec(profile)
+    return [
+        ffmpeg,
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-xerror",
+        "-i",
+        str(audio_path),
+        "-map",
+        "0:a:0",
+        "-map_metadata",
+        "0",
+        "-c:a",
+        "aac",
+        "-b:a",
+        f"{spec.audio_bitrate_kbps}k",
+        "-ar",
+        str(LOCAL_AUDIO_SAMPLE_RATE),
+        "-ac",
+        "2",
+        "-movie_timescale",
+        str(LOCAL_AUDIO_SAMPLE_RATE),
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-y",
+        str(output_path),
+    ]
+
+
 def build_local_audio_video_command(
     ffmpeg: str,
     *,
     audio_path: Path,
     image_path: Path,
     output_path: Path,
+    frame_count: int,
     profile: LocalVideoProfile | str = LocalVideoProfile.STANDARD,
 ) -> list[str]:
-    """Build one offline, shell-free static-image MP4 encode."""
+    """Render the finite picture track and copy the complete staged AAC stream."""
 
     spec = local_video_profile_spec(profile)
     rate_control = (
@@ -259,8 +298,6 @@ def build_local_audio_video_command(
         "-hide_banner",
         "-loglevel",
         "error",
-        "-loop",
-        "1",
         "-framerate",
         str(LOCAL_VIDEO_FPS),
         "-i",
@@ -278,7 +315,7 @@ def build_local_audio_video_command(
             f"scale={spec.width}:{spec.height}:"
             "force_original_aspect_ratio=decrease,"
             f"pad={spec.width}:{spec.height}:"
-            "(ow-iw)/2:(oh-ih)/2,setsar=1"
+            f"(ow-iw)/2:(oh-ih)/2,setsar=1,loop=loop={frame_count - 1}:size=1:start=0"
         ),
         "-c:v",
         "libx264",
@@ -302,14 +339,9 @@ def build_local_audio_video_command(
         "-flags",
         "+cgop",
         "-c:a",
-        "aac",
-        "-b:a",
-        f"{spec.audio_bitrate_kbps}k",
-        "-ar",
-        "48000",
-        "-ac",
-        "2",
-        "-shortest",
+        "copy",
+        "-movie_timescale",
+        str(LOCAL_AUDIO_SAMPLE_RATE),
         "-movflags",
         "+faststart",
         "-progress",
@@ -345,6 +377,17 @@ def _stream(probe: Mapping[str, Any], kind: str) -> Mapping[str, Any]:
 def _format_kbps(value: Any) -> str:
     number = _finite_number(value)
     return f"{number / 1000:.0f} kbps" if number and number > 0 else "Not available"
+
+
+def _track_duration(stream: Mapping[str, Any]) -> Fraction:
+    try:
+        ticks = int(stream["duration_ts"])
+        tick_size = Fraction(stream["time_base"])
+        if ticks > 0 and tick_size > 0:
+            return ticks * tick_size
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        pass
+    raise LocalAudioVideoError("The encoded track has no usable duration.")
 
 
 def _format_size(value: Any) -> str:
@@ -477,7 +520,7 @@ def _default_probe_reader(ffprobe: str, path: Path) -> dict[str, Any]:
             (
                 "format=format_name,size,duration:format_tags:"
                 "stream=codec_type,codec_name,width,height,avg_frame_rate,"
-                "r_frame_rate,bit_rate,pix_fmt,profile,sample_rate,channels:"
+                "r_frame_rate,bit_rate,pix_fmt,profile,sample_rate,channels,duration_ts,time_base:"
                 "stream_disposition"
             ),
             str(path),
@@ -860,7 +903,7 @@ class LocalAudioVideoConversionOwner:
 
     @staticmethod
     def _progress_from_line(
-        line: str, duration: float
+        line: str, duration: float, start: float, end: float, label: str
     ) -> LocalAudioVideoProgress | None:
         key, separator, value = line.strip().partition("=")
         if not separator or key not in {"out_time_ms", "out_time_us"}:
@@ -869,7 +912,7 @@ class LocalAudioVideoConversionOwner:
         if elapsed is None:
             return None
         fraction = min(1.0, max(0.0, elapsed / 1_000_000 / duration))
-        return LocalAudioVideoProgress(0.12 + fraction * 0.78, "Creating MP4…")
+        return LocalAudioVideoProgress(start + fraction * (end - start), label)
 
     def _monitor_ffmpeg(
         self,
@@ -877,6 +920,8 @@ class LocalAudioVideoConversionOwner:
         lines: queue.Queue[str | None],
         *,
         duration: float,
+        progress_range: tuple[float, float],
+        label: str,
         on_progress: Callable[[LocalAudioVideoProgress], None],
     ) -> None:
         while True:
@@ -889,7 +934,7 @@ class LocalAudioVideoConversionOwner:
                 continue
             if line is None:
                 break
-            progress = self._progress_from_line(line, duration)
+            progress = self._progress_from_line(line, duration, *progress_range, label)
             if progress is not None:
                 on_progress(progress)
         try:
@@ -931,6 +976,8 @@ class LocalAudioVideoConversionOwner:
         command: list[str],
         *,
         duration: float,
+        progress_range: tuple[float, float],
+        label: str,
         on_progress: Callable[[LocalAudioVideoProgress], None],
     ) -> None:
         process = self._start_ffmpeg(command)
@@ -941,6 +988,8 @@ class LocalAudioVideoConversionOwner:
                 process,
                 lines,
                 duration=duration,
+                progress_range=progress_range,
+                label=label,
                 on_progress=on_progress,
             )
             confirmed_exited = True
@@ -961,7 +1010,7 @@ class LocalAudioVideoConversionOwner:
 
     @staticmethod
     def _validate_output_shape(
-        probe: Mapping[str, Any], profile: LocalVideoProfile
+        probe: Mapping[str, Any], profile: LocalVideoProfile, audio_duration: Fraction
     ) -> None:
         spec = local_video_profile_spec(profile)
         video = _stream(probe, "video")
@@ -974,6 +1023,16 @@ class LocalAudioVideoConversionOwner:
         ):
             raise LocalAudioVideoError(
                 "The rendered MP4 did not match VODForge's playback profile."
+            )
+        picture_duration = Fraction(
+            math.ceil(audio_duration * LOCAL_VIDEO_FPS), LOCAL_VIDEO_FPS
+        )
+        if (
+            _track_duration(audio) != audio_duration
+            or _track_duration(video) != picture_duration
+        ):
+            raise LocalAudioVideoError(
+                "The rendered MP4 did not preserve the audio and picture timing."
             )
 
     def _commit_distinct_output(
@@ -1042,21 +1101,40 @@ class LocalAudioVideoConversionOwner:
         self._image_normalizer(prepared.image_path, normalized_image)
         on_progress(LocalAudioVideoProgress(0.10, "Preparing still image…"))
         self._raise_if_cancelled()
-        command = build_local_audio_video_command(
-            self.ffmpeg or "ffmpeg",
-            audio_path=prepared.audio_path,
-            image_path=normalized_image,
-            output_path=staged_output,
-            profile=request.profile,
-        )
         self._diagnostic(
             "local audio-to-video encode started "
             f"run_id={request.run_id} duration_seconds={prepared.duration:.3f}"
         )
         self._failure_stage = "transcode"
+        staged_audio = staging_dir / "audio.m4a"
+        self._run_ffmpeg(
+            build_local_audio_command(
+                self.ffmpeg or "ffmpeg",
+                prepared.audio_path,
+                staged_audio,
+                request.profile,
+            ),
+            duration=prepared.duration,
+            progress_range=(0.12, 0.32),
+            label="Preparing audio…",
+            on_progress=on_progress,
+        )
+        self._raise_if_cancelled()
+        audio_duration = _track_duration(_stream(self._probe(staged_audio), "audio"))
+        command = build_local_audio_video_command(
+            self.ffmpeg or "ffmpeg",
+            audio_path=staged_audio,
+            image_path=normalized_image,
+            output_path=staged_output,
+            frame_count=math.ceil(audio_duration * LOCAL_VIDEO_FPS),
+            profile=request.profile,
+        )
+        self._raise_if_cancelled()
         self._run_ffmpeg(
             command,
-            duration=prepared.duration,
+            duration=float(audio_duration),
+            progress_range=(0.32, 0.90),
+            label="Creating MP4…",
             on_progress=on_progress,
         )
         self._raise_if_cancelled()
@@ -1068,12 +1146,12 @@ class LocalAudioVideoConversionOwner:
             OutputType.MP4,
             self.ffprobe or "ffprobe",
             probe_reader=lambda *_args, **_kwargs: dict(output_probe),
-            expected_duration_seconds=prepared.duration,
+            expected_duration_seconds=float(audio_duration),
             require_audio=True,
             expected_audio_codec="aac",
             ffprobe_data=dict(output_probe),
         )
-        self._validate_output_shape(output_probe, request.profile)
+        self._validate_output_shape(output_probe, request.profile, audio_duration)
         self._raise_if_cancelled()
         on_progress(LocalAudioVideoProgress(0.97, "Saving to Forge destination…"))
         self._failure_stage = "commit"
