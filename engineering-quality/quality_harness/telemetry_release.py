@@ -564,6 +564,48 @@ def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
     }
 
 
+def _predecessor_updater_actions(before, after, platform, version):
+    installations = before.get("installations", [])
+    if len(installations) != 1:
+        return set()
+    prior = installations[0].get("current_app_version")
+    transitions = [
+        e
+        for e in after.get("events", [])
+        if e.get("event_name") == "client_update"
+        and e.get("from_version") == prior
+        and e.get("to_version") == version
+    ]
+    if not prior or prior == version or len(transitions) != 1:
+        return set()
+    try:
+        start = datetime.fromisoformat(before["read_at"])
+        end = datetime.fromisoformat(transitions[0]["occurred_at"])
+    except (KeyError, TypeError, ValueError):
+        return set()
+    if start.utcoffset() is None or end.utcoffset() is None or end < start:
+        return set()
+    baseline_ids = {e.get("event_id") for e in before.get("events", [])}
+    actions = set()
+    for e in after.get("events", []):
+        if (
+            e.get("event_name") != "feature_used"
+            or e.get("feature") not in {"updater", "updater_operation"}
+            or e.get("platform") != platform
+            or e.get("app_version") != prior
+            or not e.get("event_id")
+            or e["event_id"] in baseline_ids
+        ):
+            continue
+        try:
+            at = datetime.fromisoformat(e["occurred_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at.utcoffset() is not None and start <= at <= end:
+            actions.add((e["feature"], e.get("action")))
+    return actions
+
+
 def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
     """Recompute assertions from readbacks; never trust a supplied passed flag."""
     errors: list[str] = []
@@ -644,10 +686,6 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
                 errors.append(f"Missing {name}/{output or 'Original audio'} journey")
     update = data.get("update", {})
     before, after = update.get("before", {}), update.get("after", {})
-    prior_versions = {
-        i.get("current_app_version") for i in before.get("installations", [])
-    }
-    baseline_ids = {e.get("event_id") for e in before.get("events", [])}
     version = last.get("current_app_version")
     platform = data.get("platform")
     observed_actions = {
@@ -660,15 +698,7 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
     # The installed predecessor legitimately downloads and hands off its upgrade.
     # Only new updater observations from that side of the transition qualify.
     observed_actions.update(
-        (e["feature"], e.get("action"))
-        for e in after.get("events", [])
-        if e.get("event_name") == "feature_used"
-        and e.get("feature") in {"updater", "updater_operation"}
-        and e.get("platform") == platform
-        and e.get("app_version") in prior_versions
-        and e.get("app_version") != version
-        and e.get("event_id")
-        and e["event_id"] not in baseline_ids
+        _predecessor_updater_actions(before, after, platform, version)
     )
     required_actions = {
         (feature, action)

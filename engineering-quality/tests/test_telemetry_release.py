@@ -1184,19 +1184,28 @@ def test_artwork_requires_a_visible_painted_scene_in_one_operation(mutation, exp
 
 
 @pytest.mark.parametrize(
-    "feature,action,old_version,in_baseline,platform,counts",
+    "feature,action,old_version,in_baseline,platform,when,counts",
     [
-        ("watch", "hero_played", True, False, "macos", False),
-        ("watch", "hero_played", False, False, "macos", True),
-        ("watch", "hero_played", False, False, "windows", False),
-        ("updater_operation", "handoff", True, False, "macos", True),
-        ("updater_operation", "handoff", True, True, "macos", False),
+        ("watch", "hero_played", True, False, "macos", "12:01", False),
+        ("watch", "hero_played", False, False, "macos", "12:01", True),
+        ("watch", "hero_played", False, False, "windows", "12:01", False),
+        ("updater_operation", "handoff", True, False, "macos", "12:01", True),
+        ("updater_operation", "handoff", True, True, "macos", "12:01", False),
+        ("updater_operation", "handoff", True, False, "macos", "11:59", False),
+        ("updater_operation", "handoff", True, False, "macos", "12:03", False),
     ],
 )
 def test_upgrade_only_proves_current_features_or_its_own_updater(
-    feature, action, old_version, in_baseline, platform, counts
+    feature, action, old_version, in_baseline, platform, when, counts
 ):
     data = telemetry_fixture(candidate())
+    data["update"]["before"]["read_at"] = "2026-09-10T12:00:00Z"
+    transition = next(
+        e
+        for e in data["update"]["after"]["events"]
+        if e["event_name"] == "client_update"
+    )
+    transition["occurred_at"] = "2026-09-10T12:02:00Z"
     target = (feature, action)
     for checkpoint in ("events_complete", "denied", "disabled"):
         row = next(
@@ -1209,6 +1218,7 @@ def test_upgrade_only_proves_current_features_or_its_own_updater(
     released_row.update(
         app_version="0.2.1" if old_version else "0.2.2",
         platform=platform,
+        occurred_at=f"2026-09-10T{when}:00Z",
         event_id="10ee5135-d902-4bb0-a5eb-e2d9c9cd1234",
     )
     data["update"]["after"]["events"].append(released_row)

@@ -246,7 +246,8 @@ older loaded-artwork check. Missing artwork requires its own evidence.
 
 An upgrade profile can supply feature observations from the candidate on the
 tested platform. The previous version also supplies the updater actions it
-performs after the baseline readback to install the candidate.
+performs between the baseline readback and the recorded version transition.
+A delayed event from an earlier session cannot qualify the upgrade.
 
 The current Qt desktop saves Library edits synchronously. Older clients could
 stage writes and leave a pending Library operation for the next launch. For a
