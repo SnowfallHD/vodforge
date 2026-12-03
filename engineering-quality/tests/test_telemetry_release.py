@@ -170,6 +170,8 @@ def telemetry_fixture(candidate, platform="macos", *, widget_volume=False):
         )
     for index, event in enumerate(events):
         event["event_id"] = str(index)
+        event["app_version"] = installation["current_app_version"]
+        event["platform"] = platform
     first["events"] = deepcopy(events[:1])
     reopened["events"] = deepcopy(events[:2])
     complete["events"] = events
@@ -469,6 +471,8 @@ def test_silent_release_rejects_announcement_event(tmp_path, monkeypatch):
         {
             "event_id": "unexpected-announcement",
             "event_name": "feature_used",
+            "app_version": "0.2.2",
+            "platform": data["platform"],
             "feature": "announcement",
             "action": "shown",
             "schema_version": 2,
@@ -704,6 +708,8 @@ def test_bound_editorial_action_semantics_and_rejections(
             {
                 "event_id": "editorial-" + action,
                 "event_name": "feature_used",
+                "app_version": "0.2.2",
+                "platform": data["platform"],
                 "feature": "announcement",
                 "action": action,
                 "schema_version": 2,
@@ -1119,8 +1125,94 @@ def test_qt_theme_and_conversion_require_current_signed_behavior(
         | {("player", "fullscreen")}
     )
     errors = []
-    module._qualify_qt_theme_and_conversion(data, c, required, errors)
+    module._qualify_reviewed_qt_actions(data, c, required, errors)
     assert not errors
     assert required.isdisjoint(module.QT_THEME_TRANSITIONS) == theme_covered
     assert required.isdisjoint(module.QT_CONVERSION_OPERATIONS) == conversion_covered
     assert ("player", "fullscreen") in required
+
+
+@pytest.mark.parametrize(
+    "mutation,expected",
+    [
+        ({}, True),
+        ({"artwork_state": "decoded_awaiting_render"}, ValueError),
+        ({"artwork_state": "mixed", "artwork_unavailable_bucket": "1"}, False),
+        ({"artwork_expected_bucket": "0", "artwork_displayed_bucket": "0"}, False),
+        ({"artwork_displayed_bucket": "1"}, False),
+        ({"presentation_visibility": "hidden"}, False),
+        ({"presentation_surface": "watch"}, False),
+        ({"operation_id": "112a007b-4681-5856-86e7-2a1959b39fff"}, False),
+        ({"operation_step": "1"}, False),
+        ({"build_revision": "a" * 40}, False),
+    ],
+)
+def test_artwork_requires_a_visible_painted_scene_in_one_operation(mutation, expected):
+    import json
+
+    from quality_harness.telemetry_release import _qt_painted_artwork
+
+    revision = "b" * 40
+    rows = []
+    for step, action in enumerate(("observed", "settled"), start=1):
+        dims = dict(
+            diagnostic_context("presentation_operation", action),
+            instrumentation="diagnostics_v1",
+            build_revision=revision,
+            operation_id="42fd28fb-dcdd-424c-bfd3-2c97d286b7f4",
+            operation_step=str(step),
+            presentation_surface="library",
+            presentation_scene="current",
+            presentation_visibility="visible",
+        )
+        if action == "settled":
+            dims.update(mutation)
+        rows.append(
+            {
+                "event_name": "feature_used",
+                "feature": "presentation_operation",
+                "action": action,
+                "occurred_at": f"2026-01-01T12:00:0{step}Z",
+                "dimensions": json.dumps(dims),
+            }
+        )
+    if expected is ValueError:
+        with pytest.raises(ValueError, match="pending presentation cannot be settled"):
+            _qt_painted_artwork(rows, "library", revision)
+    else:
+        assert _qt_painted_artwork(rows, "library", revision) is expected
+
+
+@pytest.mark.parametrize(
+    "feature,action,old_version,in_baseline,platform,counts",
+    [
+        ("watch", "hero_played", True, False, "macos", False),
+        ("watch", "hero_played", False, False, "macos", True),
+        ("watch", "hero_played", False, False, "windows", False),
+        ("updater_operation", "handoff", True, False, "macos", True),
+        ("updater_operation", "handoff", True, True, "macos", False),
+    ],
+)
+def test_upgrade_only_proves_current_features_or_its_own_updater(
+    feature, action, old_version, in_baseline, platform, counts
+):
+    data = telemetry_fixture(candidate())
+    target = (feature, action)
+    for checkpoint in ("events_complete", "denied", "disabled"):
+        row = next(
+            r
+            for r in data["snapshots"][checkpoint]["events"]
+            if (r.get("feature"), r.get("action")) == target
+        )
+        released_row = dict(row)
+        row.update(feature="watch", action="opened", dimensions="{}")
+    released_row.update(
+        app_version="0.2.1" if old_version else "0.2.2",
+        platform=platform,
+        event_id="10ee5135-d902-4bb0-a5eb-e2d9c9cd1234",
+    )
+    data["update"]["after"]["events"].append(released_row)
+    if in_baseline:
+        data["update"]["before"]["events"].append(released_row)
+    errors = validate_journey(data)
+    assert (not any(repr(target) in error for error in errors)) == counts

@@ -238,6 +238,16 @@ source manifest against the reviewed desktop and packaging inputs. Changes to
 those inputs require another producer review before applying the replacement.
 Older clients can still deliver their queued events under the original names.
 
+For Library and Watch artwork, verify that the signed app displayed its images
+during the recorded Library and player interactions. Each surface must report a
+visible, current scene and a settled operation with all expected artwork
+painted. A decoded image awaiting paint or an empty scene cannot satisfy the
+older loaded-artwork check. Missing artwork requires its own evidence.
+
+An upgrade profile can supply feature observations from the candidate on the
+tested platform. The previous version also supplies the updater actions it
+performs after the baseline readback to install the candidate.
+
 The current Qt desktop saves Library edits synchronously. Older clients could
 stage writes and leave a pending Library operation for the next launch. For a
 verified candidate with the synchronous writer, the preview must show two

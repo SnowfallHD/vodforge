@@ -163,8 +163,8 @@ def _signed_volume_controls(journey, source) -> bool:
     )
 
 
-# The reviewed Qt runtime has one theme-change producer and distinct local
-# conversion lifecycle events. Earlier clients can still deliver the old names.
+# The reviewed Qt runtime reports theme changes, conversion outcomes and painted
+# artwork through the producers below. Earlier clients can still deliver the old names.
 # A changed runtime retains the full requirements until its producers are reviewed.
 REVIEWED_QT_RUNTIME_SHA256 = (
     "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb"
@@ -177,6 +177,11 @@ QT_CONVERSION_OPERATIONS = {
     ("local_conversion_operation", action)
     for action in ("started", "committed", "completed", "failed", "cancelled")
 }
+QT_ARTWORK_CAPTURES = {
+    "library": ("completion_observed", "library_observed"),
+    "watch": ("library_organization_observed", "player_features_observed"),
+}
+QT_LOADED_ARTWORK = {("archive", "artwork_loaded"), ("watch", "artwork_loaded")}
 
 
 def _qt_runtime_digest(manifest):
@@ -232,7 +237,45 @@ def _qt_conversion_outcomes(rows):
     return {attempt: sequence[1] for attempt, sequence in attempts.items()}
 
 
-def _qualify_qt_theme_and_conversion(data, candidate, required, errors):
+def _qt_painted_artwork(rows, surface, revision):
+    observations = defaultdict(list)
+    settled = []
+    for row in rows:
+        if (
+            row.get("feature") != "presentation_operation"
+            or row["event_name"] != "feature_used"
+        ):
+            continue
+        dims = validate_dimensions(json.loads(row["dimensions"]))
+        validate_operation_fields(row["feature"], dims, row["action"])
+        if (
+            dims.get("build_revision") != revision
+            or dims.get("presentation_surface") != surface
+            or dims.get("presentation_scene") != "current"
+            or dims.get("presentation_visibility") != "visible"
+        ):
+            continue
+        operation = dims["operation_id"]
+        step = int(dims["operation_step"])
+        at = datetime.fromisoformat(row["occurred_at"])
+        if row["action"] == "observed":
+            observations[operation].append((step, at))
+        elif (
+            row["action"] == "settled"
+            and dims["artwork_state"] == "ready"
+            and dims["artwork_expected_bucket"] != "0"
+            and dims["artwork_displayed_bucket"] == dims["artwork_expected_bucket"]
+            and dims["artwork_unavailable_bucket"] == "0"
+        ):
+            settled.append((operation, step, at))
+    return any(
+        earlier < step and first <= at
+        for operation, step, at in settled
+        for earlier, first in observations[operation]
+    )
+
+
+def _qualify_reviewed_qt_actions(data, candidate, required, errors):
     if (
         _qt_runtime_digest(candidate["source"]["manifest"])
         != REVIEWED_QT_RUNTIME_SHA256
@@ -249,7 +292,7 @@ def _qualify_qt_theme_and_conversion(data, candidate, required, errors):
     events = data["snapshots"]["events_complete"]["events"]
     if any(
         (r.get("feature"), r.get("action"))
-        in (QT_THEME_TRANSITIONS | QT_CONVERSION_OPERATIONS)
+        in (QT_THEME_TRANSITIONS | QT_CONVERSION_OPERATIONS | QT_LOADED_ARTWORK)
         for r in events
     ):
         errors.append(
@@ -288,6 +331,12 @@ def _qualify_qt_theme_and_conversion(data, candidate, required, errors):
         and conversion.keys().isdisjoint(interrupted)
     ):
         required.difference_update(QT_CONVERSION_OPERATIONS)
+    for surface, captures in QT_ARTWORK_CAPTURES.items():
+        rows = _events_between_captures(data, candidate, *captures)
+        if _qt_painted_artwork(rows, surface, candidate["source"]["commit"]):
+            required.discard(
+                ("archive" if surface == "library" else surface, "artwork_loaded")
+            )
 
 
 def candidate_announcement_actions(candidate, data) -> set[str]:
@@ -593,14 +642,34 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
                 for e in events
             ):
                 errors.append(f"Missing {name}/{output or 'Original audio'} journey")
-    observed_actions = {
-        (event.get("feature"), event.get("action"))
-        for event in [
-            *events,
-            *data.get("update", {}).get("after", {}).get("events", []),
-        ]
-        if event.get("event_name") == "feature_used"
+    update = data.get("update", {})
+    before, after = update.get("before", {}), update.get("after", {})
+    prior_versions = {
+        i.get("current_app_version") for i in before.get("installations", [])
     }
+    baseline_ids = {e.get("event_id") for e in before.get("events", [])}
+    version = last.get("current_app_version")
+    platform = data.get("platform")
+    observed_actions = {
+        (e.get("feature"), e.get("action"))
+        for e in [*events, *after.get("events", [])]
+        if e.get("event_name") == "feature_used"
+        and e.get("app_version") == version
+        and e.get("platform") == platform
+    }
+    # The installed predecessor legitimately downloads and hands off its upgrade.
+    # Only new updater observations from that side of the transition qualify.
+    observed_actions.update(
+        (e["feature"], e.get("action"))
+        for e in after.get("events", [])
+        if e.get("event_name") == "feature_used"
+        and e.get("feature") in {"updater", "updater_operation"}
+        and e.get("platform") == platform
+        and e.get("app_version") in prior_versions
+        and e.get("app_version") != version
+        and e.get("event_id")
+        and e["event_id"] not in baseline_ids
+    )
     required_actions = {
         (feature, action)
         for feature, actions in FEATURE_ACTIONS.items()
@@ -657,13 +726,9 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         if source_verified:
             manifest = candidate["source"]["manifest"]
             try:
-                _qualify_qt_theme_and_conversion(
-                    data, candidate, required_actions, errors
-                )
+                _qualify_reviewed_qt_actions(data, candidate, required_actions, errors)
             except (KeyError, TypeError, ValueError) as error:
-                errors.append(
-                    f"Invalid signed Qt theme or conversion observation: {error}"
-                )
+                errors.append(f"Invalid signed Qt observation: {error}")
             if "yt_downloader/media_player_ui.py" not in manifest["files"]:
                 try:
                     _bound_source_files(manifest, QT_VOLUME_SOURCE_FILES)
@@ -807,8 +872,6 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         is not False
     ):
         errors.append("Disabled checkpoint requires an attested disabled launch")
-    update = data.get("update", {})
-    before, after = update.get("before", {}), update.get("after", {})
     if not before or not after:
         errors.append("Real old-to-candidate version update readbacks required")
     else:
