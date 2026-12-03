@@ -712,12 +712,9 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
                 copy_app = SimpleNamespace(
                     _library_detail_owner=fixture_owner,
                     _folder_inspector_owner="",
-                    _playback_record=None,
+                    _playback_record=row,
                     # Copy actions read the projected Library (since Oct).
                     _projected_library=lambda: [row],
-                    _saved_item_for_owner=lambda requested: (
-                        row if requested == fixture_owner else None
-                    ),
                     statusChanged=SimpleNamespace(emit=lambda: None),
                     _analytics=SimpleNamespace(telemetry=usage),
                 )
@@ -759,7 +756,7 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
                         QGuiApplication, "clipboard", return_value=clipboard
                     ):
                         copied_successfully = (
-                            Bridge.copySavedYoutubeUrl(copy_app, fixture_owner)
+                            Bridge.copyPlayerSourceUrl(copy_app, fixture_owner)
                             if method == "youtube_url"
                             else Bridge.copyLibraryText(copy_app, fixture_owner, method)
                         )

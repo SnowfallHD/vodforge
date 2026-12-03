@@ -8,6 +8,7 @@ from dataclasses import replace
 import psutil
 import pytest
 
+from tests.test_analytics_consent import save_historical_provider_choice
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.application_lifecycle import ApplicationLifecycle
 from yt_downloader.posthog_analytics import (
@@ -34,7 +35,7 @@ class Sink:
 def setup_owner(tmp_path, *, recorder=lambda event: True):
     consent = AnalyticsConsentOwner(tmp_path)
     consent.choose(True)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink()
     owner = ProductTelemetryOwner(
         state_path=tmp_path / "events.json",
@@ -79,7 +80,7 @@ def test_real_owner_session_context_survives_queue_retry_and_consent_rotation(
     current = _load_outbox(tmp_path / "events.json")[0]
     assert current.posthog_session_id != pending.posthog_session_id
     assert current.posthog_sequence == 1
-    consent.choose_posthog(False)
+    save_historical_provider_choice(consent, False)
     assert owner.record("run_started") and owner.shutdown(3)
     assert len(sink.events) == 2
 

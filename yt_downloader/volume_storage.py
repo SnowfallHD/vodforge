@@ -74,9 +74,7 @@ class VolumeCapacity:
 
 @dataclass(frozen=True, slots=True)
 class StorageSnapshot:
-    selected: str
     status: Literal["loading", "ready", "unavailable"]
-    choices: tuple[StorageVolume, ...] = ()
     capacity: VolumeCapacity | None = None
 
 
@@ -243,21 +241,21 @@ def available_volumes(cancelled: threading.Event) -> tuple[StorageVolume, ...]:
 def read_volume_capacity(
     selected: str,
     cancelled: threading.Event,
-) -> tuple[tuple[StorageVolume, ...], VolumeCapacity | None]:
+) -> VolumeCapacity | None:
     choices = available_volumes(cancelled)
     if cancelled.is_set():
-        return choices, None
+        return None
     volume = next((item for item in choices if item.path == selected), None)
     if volume is None:
         # Never reinterpret an unmounted path as its parent/system volume.
-        return choices, None
+        return None
     try:
         usage = shutil.disk_usage(volume.path)
     except OSError:
-        return choices, None
+        return None
     if cancelled.is_set() or usage.total <= 0:
-        return choices, None
-    return choices, VolumeCapacity(
+        return None
+    return VolumeCapacity(
         volume,
         usage.total,
         max(0, usage.total - usage.free),
@@ -280,51 +278,29 @@ class StorageCapacityOwner:
         self._reader, self._clock = reader, clock
         self._worker = worker or ArchiveWorkOwner()
         self._selected = selected or default_volume()
-        self._snapshot = StorageSnapshot(self._selected, "loading")
+        self._snapshot = StorageSnapshot("loading")
         self._due = 0.0
-        self._submitted = ""
         self._closed = False
 
     @property
     def snapshot(self) -> StorageSnapshot:
         return self._snapshot
 
-    def select(self, path: str) -> None:
-        if self._closed or not path or path == self._selected:
-            return
-        self._worker.cancel()
-        self._selected = path
-        self._snapshot = StorageSnapshot(path, "loading", self._snapshot.choices)
-        self._due = 0.0
-
-    def refresh(self) -> None:
-        self._due = 0.0
-
     def poll(self) -> StorageSnapshot:
         if self._closed:
             return self._snapshot
         result = self._worker.poll()
-        if result is not None and self._submitted == self._selected:
-            choices, capacity = (
-                result.value if not result.error and result.value else ((), None)
-            )
+        if result is not None:
+            capacity = result.value if not result.error else None
             self._snapshot = StorageSnapshot(
-                self._selected,
-                "ready" if capacity is not None else "unavailable",
-                tuple(choices),
-                capacity,
+                "ready" if capacity is not None else "unavailable", capacity
             )
             self._due = self._clock() + 30
         if not self._worker.busy and self._clock() >= self._due:
-            selected = self._selected
-            if (
-                self._worker.submit(
-                    "volume_capacity",
-                    lambda cancelled: self._reader(selected, cancelled),
-                )
-                is not None
-            ):
-                self._submitted = selected
+            self._worker.submit(
+                "volume_capacity",
+                lambda cancelled: self._reader(self._selected, cancelled),
+            )
         return self._snapshot
 
     def close(self) -> None:

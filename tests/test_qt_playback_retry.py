@@ -215,8 +215,8 @@ def test_volume_slider_mute_and_restore_reach_the_playing_audio_output(
             replacement = window.property("mediaPlayer")
             return (
                 replacement is not None
-                and replacement.source().toLocalFile()
-                == next_row["vodforge_output_path"]
+                and Path(replacement.source().toLocalFile())
+                == Path(next_row["vodforge_output_path"])
                 and replacement.playbackState() == QMediaPlayer.PlayingState
                 and replacement.position() > 0
             )

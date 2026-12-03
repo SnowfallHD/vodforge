@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from yt_downloader.archive_paths import ArchivePath, RootMapping
 from yt_downloader.archive_relink import (
     RelinkPreview,
     commit_relink,
@@ -40,11 +39,8 @@ class QtRelinkSession:
         self.phase = "idle"
         self.status = ""
         self.owner = ""
-        self.source = ""
         self.destination = ""
         self.index = -1
-        self.mode = "file"
-        self.selected: tuple[int, ...] = ()
         self.preview: RelinkPreview | None = None
         # Closed cause of the last failure, for telemetry.
         self.failure_detail: FailureDiagnostic | None = None
@@ -98,48 +94,6 @@ class QtRelinkSession:
             snapshot, selected=[index], exact_files={index: str(destination)}
         )
 
-        return self._begin_proposal(
-            owner, str(destination), (index,), snapshot, proposal
-        )
-
-    def begin_folder(
-        self,
-        source: ArchivePath,
-        destination: ArchivePath,
-        owners: tuple[str, ...],
-        records: list[dict[str, Any]],
-    ) -> bool:
-        if self.active or not owners:
-            return False
-        by_owner: dict[str, list[int]] = {}
-        for index, row in enumerate(records):
-            by_owner.setdefault(history_archive_owner(row), []).append(index)
-        if len(set(owners)) != len(owners) or any(
-            len(by_owner.get(owner, ())) != 1 for owner in owners
-        ):
-            return False
-        selected = tuple(by_owner[owner][0] for owner in owners)
-        snapshot = [dict(row) for row in records]
-        proposal = preview_relink(
-            snapshot,
-            (RootMapping(source, destination),),
-            selected=selected,
-        )
-        return self._begin_proposal(
-            "", str(destination), selected, snapshot, proposal, source=str(source)
-        )
-
-    def _begin_proposal(
-        self,
-        owner: str,
-        destination: str,
-        selected: tuple[int, ...],
-        snapshot: list[dict[str, Any]],
-        proposal: RelinkPreview,
-        *,
-        source: str = "",
-    ) -> bool:
-
         def verify(cancelled: Any) -> tuple[RelinkPreview, bytes]:
             on_disk = load_history(self.history_path)
             if _content_fingerprints(on_disk) != _content_fingerprints(snapshot):
@@ -151,11 +105,8 @@ class QtRelinkSession:
         if generation is None:
             return False
         self.owner = owner
-        self.source = source
-        self.destination = destination
-        self.index = selected[0] if owner else -1
-        self.mode = "file" if owner else "folder"
-        self.selected = selected
+        self.destination = str(destination)
+        self.index = index
         self.records = snapshot
         self.preview = None
         self.updated_history = None
@@ -227,7 +178,7 @@ class QtRelinkSession:
             if self.ready_indices:
                 self.phase = "preview"
                 self.status = (
-                    f"Review {len(self.ready_indices)} verified location(s) before updating Library. "
+                    "Review the selected file before updating its saved location. "
                     "Other files will stay unchanged. Identical content is not confirmed."
                 )
             else:
@@ -241,14 +192,7 @@ class QtRelinkSession:
                     if self.preview.entries
                     else "unavailable"
                 )
-                self.status = (
-                    "No saved files matched in the chosen folder. Nothing changed. "
-                    "Choose the folder containing the moved files."
-                    if self.mode == "folder" and state == "missing"
-                    else f"No saved locations changed ({state})."
-                    if self.mode == "folder"
-                    else f"This file cannot be linked ({state})."
-                )
+                self.status = f"This file cannot be linked ({state})."
             return True
         if result.kind == "commit" and self.phase == "working":
             if result.error or not isinstance(result.value, list):

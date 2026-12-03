@@ -438,7 +438,6 @@ def test_clipboard_location_and_youtube_source_track_only_success_without_values
 
 @pytest.mark.parametrize("permitted", [True, False])
 def test_archive_observations_follow_admitted_changes(tmp_path, monkeypatch, permitted):
-    from yt_downloader.volume_storage import StorageSnapshot, StorageVolume
 
     bridge, telemetry = bridge_fixture(tmp_path, monkeypatch, permitted=permitted)
     try:
@@ -460,16 +459,8 @@ def test_archive_observations_follow_admitted_changes(tmp_path, monkeypatch, per
         bridge.loadMoreLibraryFolder()
         bridge.loadMoreLibraryFolder()
         assert bridge._folder_browser.page == 1
-        volumes = tuple(
-            StorageVolume(str(tmp_path / name), "PRIVATE volume")
-            for name in ("one", "two")
-        )
-        snapshot = StorageSnapshot(volumes[0].path, "ready", volumes)
-        bridge._storage._snapshot = bridge._storage_snapshot = snapshot
-        bridge._storage._selected = snapshot.selected
-        bridge.selectStorageVolume("invalid")
-        bridge.selectStorageVolume(volumes[1].path)
-        bridge.selectStorageVolume(volumes[1].path)
+        bridge.openLibraryStorage()
+        assert bridge.libraryFolders["mode"] == "folders"
         actual = rows(telemetry, tmp_path, "archive")
         actions = [row["action"] for row in actual]
         for action in (
@@ -477,7 +468,6 @@ def test_archive_observations_follow_admitted_changes(tmp_path, monkeypatch, per
             "version_selected",
             "scene_sorted",
             "scene_paged",
-            "volume_selected",
         ):
             assert actions.count(action) == (1 if permitted else 0)
     finally:

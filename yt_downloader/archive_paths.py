@@ -114,34 +114,3 @@ class ArchivePath:
         if len(self.parts) >= 4 and self.parts[1:3] == ("run", "media"):
             return "external", ArchivePath(self.style, self.parts[:4])
         return "local", ArchivePath(self.style, (anchor,))
-
-
-@dataclass(frozen=True, slots=True)
-class RootMapping:
-    source: ArchivePath
-    destination: ArchivePath
-
-    def map(self, path: ArchivePath) -> ArchivePath | None:
-        relative = path.relative_to(self.source)
-        return None if relative is None else self.destination.join(relative)
-
-
-def map_archive_path(
-    path: ArchivePath, mappings: tuple[RootMapping, ...]
-) -> tuple[ArchivePath | None, RootMapping | None, str]:
-    """Most specific component mapping wins; conflicting equal roots are unresolved."""
-    matches = [
-        mapping for mapping in mappings if path.relative_to(mapping.source) is not None
-    ]
-    if not matches:
-        return None, None, "outside_mapping"
-    depth = max(len(mapping.source.parts) for mapping in matches)
-    matches = [mapping for mapping in matches if len(mapping.source.parts) == depth]
-    try:
-        destinations = {str(mapping.map(path)): mapping for mapping in matches}
-    except ValueError:
-        return None, None, "invalid_destination"
-    if len({ArchivePath.parse(value).key for value in destinations}) != 1:
-        return None, None, "ambiguous_mapping"
-    value, mapping = next(iter(destinations.items()))
-    return ArchivePath.parse(value), mapping, "mapped"

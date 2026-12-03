@@ -3090,10 +3090,6 @@ def test_qt_saved_owner_actions_remain_in_library_after_work_deck_filter(
         assert len(owners) == 2
         assert bridge.openLibraryDetails(owners[0])
         assert bridge.libraryDetail["owner"] == owners[0]
-        assert bridge.copySavedYoutubeUrl(owners[1])
-        assert QGuiApplication.clipboard().text() == qt_main.canonical_youtube_url(
-            second
-        )
         bridge._playback_record = first
         assert bridge.copyPlayerSourceUrl(owners[0])
         assert QGuiApplication.clipboard().text() == first["webpage_url"]
@@ -3103,7 +3099,6 @@ def test_qt_saved_owner_actions_remain_in_library_after_work_deck_filter(
         bridge.cancelLibraryRemoval()
         bridge._runtime.history = [second]
         assert not bridge.openLibraryDetails(owners[0])
-        assert not bridge.copySavedYoutubeUrl(owners[0])
         assert owners[1] == history_archive_owner(second)
     finally:
         bridge.close()
@@ -8012,7 +8007,6 @@ def test_run_that_saved_nothing_can_be_removed_while_a_download_runs(
     feedback = []
     bridge.operationFeedback.connect(feedback.append)
     try:
-        assert bridge.runRemovable(job.run_id)
         assert bridge.requestRunRemoval(job.run_id), feedback
         assert "didn't save any files" in bridge.fileActionSummary
         assert bridge.confirmFileAction()
@@ -8125,7 +8119,6 @@ def test_remove_is_not_offered_while_recovery_protects_unfinished_files(
     feedback = []
     bridge.operationFeedback.connect(feedback.append)
     try:
-        assert not bridge.runRemovable(job.run_id)
         assert not bridge.requestRunRemoval(job.run_id)
         assert "Retry recovery" in feedback[-1]
         assert bridge._runtime.recovered

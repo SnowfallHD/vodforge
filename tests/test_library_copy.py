@@ -27,14 +27,13 @@ def copy_app(row, monkeypatch, telemetry=None):
         _folder_inspector_owner="",
         _playback_record=None,
         _projected_library=lambda: [row],
-        _saved_item_for_owner=lambda requested: row if requested == owner else None,
         statusChanged=SimpleNamespace(emit=lambda: None),
         _analytics=SimpleNamespace(telemetry=telemetry),
         copied=copied,
     )
     app._record_update_feature = MethodType(Bridge._record_update_feature, app)
     app.copyLibraryText = MethodType(Bridge.copyLibraryText, app)
-    app.copySavedYoutubeUrl = MethodType(Bridge.copySavedYoutubeUrl, app)
+    app.copyPlayerSourceUrl = MethodType(Bridge.copyPlayerSourceUrl, app)
     return app, owner
 
 
@@ -134,7 +133,8 @@ def test_actual_copy_controls_persist_only_bounded_telemetry(
             "thumbnail_url",
         ):
             assert app.copyLibraryText(owner, field)
-        assert app.copySavedYoutubeUrl(owner)
+        app._playback_record = app._projected_library()[0]
+        assert app.copyPlayerSourceUrl(owner)
     finally:
         telemetry.shutdown(2)
     events = [

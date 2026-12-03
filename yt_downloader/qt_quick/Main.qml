@@ -214,7 +214,6 @@ Window {
     }
     property string pendingRelinkOwner: ""
     property string missingAction: ""
-    property string pendingRelinkFolderPath: ""
     property var mediaPlayer: playerLoader.item
     property bool miniPlayerActive: false
     property int miniPlayerCorner: 3
@@ -423,10 +422,6 @@ Window {
         }
         function onSourcePrepared(url) { urlInput.text = url }
         function onMissingMediaRequested() { missingMediaPopup.open() }
-        function onFolderRelinkRequested(path) {
-            window.pendingRelinkFolderPath = path
-            relinkFolderDialog.open()
-        }
         function onFileRelinkRequested(owner) {
             window.pendingRelinkOwner = owner
             relinkFileDialog.open()
@@ -1350,16 +1345,6 @@ Window {
                 relinkPopup.open()
             }
         }
-    }
-    FolderDialog {
-        id: relinkFolderDialog
-        title: "Locate the folder containing the moved files"
-        onAccepted: {
-            if (bridge.beginFolderRelink(window.pendingRelinkFolderPath, selectedFolder))
-                relinkPopup.open()
-            window.pendingRelinkFolderPath = ""
-        }
-        onRejected: window.pendingRelinkFolderPath = ""
     }
     FolderDialog {
         id: missingFolderDialog
@@ -2768,18 +2753,15 @@ Window {
         }
         ColumnLayout {
             anchors.fill: parent; spacing: 12
-            Text { text: bridge.relinkInfo.mode === "folder" ? "Locate moved files" : "Update saved file location"; color: theme.text; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
-            Text { visible: bridge.relinkInfo.mode === "folder"; text: "Recorded folder: " + bridge.relinkInfo.source; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
+            Text { text: "Update saved file location"; color: theme.text; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
             Text { text: "Chosen location: " + bridge.relinkInfo.destination; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
-            Text { visible: bridge.relinkInfo.mode === "folder"; text: bridge.relinkInfo.readyCount + " of " + bridge.relinkInfo.selectedCount + " saved files found"; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true }
-            Text { visible: bridge.relinkInfo.mode === "folder"; text: "Files in subfolders keep the same relative path. This updates Library references only; no files are moved."; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             Text { text: bridge.relinkInfo.status; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             Item { Layout.fillHeight: true }
             RowLayout {
                 Layout.fillWidth: true
                 StoneButton {
                     visible: bridge.relinkInfo.eligible
-                    label: bridge.relinkInfo.readyCount > 1 ? "Update " + bridge.relinkInfo.readyCount + " locations" : "Update location"; emphasized: true
+                    label: "Update location"; emphasized: true
                     Layout.preferredWidth: 170; Layout.preferredHeight: 40
                     onActivated: bridge.acceptRelink()
                 }

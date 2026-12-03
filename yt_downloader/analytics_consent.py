@@ -169,6 +169,7 @@ class AnalyticsConsentOwner:
         return allowed, state.get("collection_epoch")
 
     def choose(self, enabled: bool) -> None:
+        """Set primary-collector permission for isolated single-sink diagnostic runs."""
         self.update(choice="granted" if enabled else "denied", prompted=True)
 
     def migrate_data_sharing_choice(self) -> None:
@@ -233,16 +234,6 @@ class AnalyticsConsentOwner:
                 and state.get("posthog_mode") == "default-on"
             )
         )
-
-    def choose_posthog(self, enabled: bool) -> None:
-        with _LOCK:
-            update_analytics_settings(
-                self.path,
-                {
-                    "posthog_choice": "granted" if enabled else "denied",
-                    "posthog_epoch": str(uuid.uuid4()),
-                },
-            )
 
     @property
     def saved_region_mode(self) -> str | None:

@@ -264,17 +264,6 @@ class ArchiveBrowserModel:
         self.mode, self.page = mode, 0
         self.reconcile()
 
-    def folder_relink_indices(self) -> tuple[int, ...]:
-        """All saved files whose recorded directory is under the current folder."""
-        if self.mode != "folders" or self.path is None:
-            return ()
-        return tuple(
-            index
-            for index in self.visible
-            if (directory := self._directories.get(index)) is not None
-            and directory.relative_to(self.path) is not None
-        )
-
     def reconcile(self) -> None:
         self.unavailable_indices = ()
         # All canonical records in this mode/scope, before search/category/type

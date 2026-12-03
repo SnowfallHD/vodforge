@@ -7,6 +7,21 @@ from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.settings_store import load_settings, save_settings
 
 
+def save_historical_provider_choice(owner, enabled):
+    """Persist the separate provider choice written by earlier desktop releases."""
+    import uuid
+
+    from yt_downloader.settings_store import update_analytics_settings
+
+    update_analytics_settings(
+        owner.path,
+        {
+            "posthog_choice": "granted" if enabled else "denied",
+            "posthog_epoch": str(uuid.uuid4()),
+        },
+    )
+
+
 def test_consent_migrates_into_config_and_survives_ui_saves(tmp_path):
     legacy = tmp_path / "analytics-consent.json"
     legacy.write_text(
@@ -193,7 +208,7 @@ def test_only_fresh_explicit_provider_policy_can_default_on(
         import uuid
 
         assert uuid.UUID(owner.snapshot()["posthog_epoch"]).version == 4
-    owner.choose_posthog(False)
+    save_historical_provider_choice(owner, False)
     owner.resolve(opener=lambda *args, **kwargs: Response())
     owner.update(region_checked=True)
     assert not AnalyticsConsentOwner(tmp_path).posthog_allowed
@@ -207,7 +222,7 @@ def test_old_generic_default_and_explicit_refusals_are_never_upgraded(
     owner = AnalyticsConsentOwner(tmp_path)
     owner.update(mode="default-on", region_checked=True)
     assert owner.allowed and not owner.posthog_allowed
-    owner.choose_posthog(True)
+    save_historical_provider_choice(owner, True)
     assert owner.posthog_allowed
     owner.choose(False)
     owner.update(

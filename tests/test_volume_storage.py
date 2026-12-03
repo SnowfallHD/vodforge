@@ -71,16 +71,14 @@ def test_volume_usage_does_not_depend_on_empty_library_and_unmounted_path_never_
         return SimpleNamespace(total=1000, free=350)
 
     monkeypatch.setattr(storage.shutil, "disk_usage", usage)
-    _, facts = storage.read_volume_capacity("/", threading.Event())
+    facts = storage.read_volume_capacity("/", threading.Event())
     assert (facts.total, facts.used, facts.free, facts.fraction_used) == (
         1000,
         650,
         350,
         0.65,
     )
-    _, missing = storage.read_volume_capacity(
-        "/Volumes/Disconnected", threading.Event()
-    )
+    missing = storage.read_volume_capacity("/Volumes/Disconnected", threading.Event())
     assert missing is None and calls == ["/"]
 
 
@@ -99,10 +97,10 @@ def test_unavailable_capacity_never_fabricates_zero_usage(monkeypatch, failure):
     monkeypatch.setattr(storage.shutil, "disk_usage", usage)
     if failure == "cancelled":
         event.set()
-    assert storage.read_volume_capacity("/", event)[1] is None
+    assert storage.read_volume_capacity("/", event) is None
 
 
-def test_blocked_drive_selection_keeps_one_worker_and_retires_old_result():
+def test_blocked_drive_refresh_keeps_one_worker_and_closes_cleanly():
     entered, release = threading.Event(), threading.Event()
     threads, reads = [], []
 
@@ -113,24 +111,23 @@ def test_blocked_drive_selection_keeps_one_worker_and_retires_old_result():
             entered.set()
             assert release.wait(3)
         volume = StorageVolume(path, path)
-        return (volume,), VolumeCapacity(volume, 100, 40, 60, 1)
+        return VolumeCapacity(volume, 100, 40, 60, 1)
 
     owner = StorageCapacityOwner("old", reader=reader)
     try:
         owner.poll()
         assert entered.wait(2)
-        for index in range(30):
-            owner.select(f"new-{index}")
+        for _ in range(30):
             assert owner.poll().capacity is None
         assert reads == ["old"]
         release.set()
         snapshot = wait(owner, lambda value: value.status == "ready")
-        assert snapshot.capacity.volume.path == "new-29"
-        assert reads == ["old", "new-29"]
-        assert len(set(threads)) == 1 and threads[0] != threading.get_ident()
-        owner.close()
-        owner.select("retired")
-        assert owner.poll().selected == "new-29"
+        assert snapshot.capacity.volume.path == "old"
+        assert (
+            reads == ["old"]
+            and len(set(threads)) == 1
+            and threads[0] != threading.get_ident()
+        )
     finally:
         release.set()
         owner.close()
@@ -257,10 +254,10 @@ def test_windows_discovered_drive_root_matches_default_capacity_owner(monkeypatc
         "disk_usage",
         lambda path: SimpleNamespace(total=1000, free=400),
     )
-    choices, capacity = storage.read_volume_capacity(
+    capacity = storage.read_volume_capacity(
         storage.default_volume("win32"), threading.Event()
     )
     assert calls == [f"{chr(65 + bit)}:\\" for bit in range(26)]
-    assert [volume.path for volume in choices] == ["C:\\"]
     assert capacity is not None
+    assert capacity.volume.path == storage.default_volume("win32")
     assert (capacity.total, capacity.used, capacity.free) == (1000, 600, 400)

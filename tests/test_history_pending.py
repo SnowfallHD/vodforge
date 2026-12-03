@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tests.test_archive_relink import mapping, record
+from tests.test_archive_relink import record
 from yt_downloader import history
 from yt_downloader.archive_relink import (
     preview_relink,
@@ -139,7 +139,7 @@ def test_pending_activity_follows_relinked_identity_and_future_saved_run(tmp_pat
     original = record(tmp_path / "old" / "clip.mp4", run="run-one")
     rows = [original]
     checked = verify_relink(
-        preview_relink(rows, [mapping(tmp_path / "old", destination)]), rows
+        preview_relink(rows, exact_files={0: str(destination / "clip.mp4")}), rows
     )
     moved = relocated_records(checked, rows, accepted=[0])
     history.save_history(ledger, moved)

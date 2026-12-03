@@ -709,8 +709,6 @@ def test_applicable_player_action_still_blocks_release(platform):
 
 QT_LEGACY_ACTIONS = (
     ("help_operation", "popup_returned"),
-    ("library", "source_tags_copied"),
-    ("library", "thumbnail_url_copied"),
     ("playback_operation", "focused"),
     ("player", "description_opened"),
     ("player", "description_closed"),
@@ -745,6 +743,8 @@ def test_reviewed_legacy_semantics_require_verified_qt_applicability(
 @pytest.mark.parametrize(
     "pair",
     [
+        ("library", "source_tags_copied"),
+        ("library", "thumbnail_url_copied"),
         ("download_operation", "reused"),
         ("help_operation", "replaced"),
         ("player", "hover_preview_shown"),

@@ -7,7 +7,7 @@ from threading import Event
 
 import pytest
 
-from yt_downloader.archive_paths import ArchivePath, RootMapping, map_archive_path
+from yt_downloader.archive_paths import ArchivePath
 from yt_downloader.archive_relink import (
     FileObservation,
     RelinkConflict,
@@ -24,12 +24,6 @@ from yt_downloader.history import (
 )
 from yt_downloader.library_annotations import LibraryAnnotation
 from yt_downloader.library_state import LibraryProjectionOwner
-
-
-def mapping(source, destination):
-    return RootMapping(
-        ArchivePath.parse(str(source)), ArchivePath.parse(str(destination))
-    )
 
 
 def record(path, *, identity="video", run=""):
@@ -89,19 +83,6 @@ def test_ambiguous_or_unsafe_paths_remain_unresolved(path):
         ArchivePath.parse(path)
 
 
-def test_nested_mapping_is_specific_and_equal_root_conflict_is_ambiguous():
-    path = ArchivePath.parse(r"C:\Archive\Series\season\clip.mp4")
-    broad = mapping(r"C:\Archive", r"\\NAS\Vault")
-    nested = mapping(r"C:\Archive\Series", "/Volumes/SSD/Series")
-    target, chosen, state = map_archive_path(path, (broad, nested))
-    assert str(target) == "/Volumes/SSD/Series/season/clip.mp4"
-    assert chosen == nested and state == "mapped"
-    assert (
-        map_archive_path(path, (nested, mapping(r"c:\archive\series", "/different")))[2]
-        == "ambiguous_mapping"
-    )
-
-
 def test_ancestry_keeps_every_parent_and_innermost_export_folder():
     path = ArchivePath.parse(r"\\NAS\Vault\Show\Season 01\Export")
     assert [str(parent) for parent in path.ancestry] == [
@@ -113,7 +94,7 @@ def test_ancestry_keeps_every_parent_and_innermost_export_folder():
     assert path.storage == ("network", path.ancestry[0])
 
 
-def test_mapping_preview_has_no_filesystem_effects_and_preserves_variant_names(
+def test_exact_file_preview_has_no_filesystem_effects_and_preserves_variant_names(
     monkeypatch,
 ):
     def forbidden(*args, **kwargs):
@@ -122,20 +103,18 @@ def test_mapping_preview_has_no_filesystem_effects_and_preserves_variant_names(
     monkeypatch.setattr(Path, "stat", forbidden)
     rows = [record(r"C:\Archive\Show\MP4 Everyday [1234567890abcdef]\clip.mp4")]
     before = copy.deepcopy(rows)
-    proposal = preview_relink(rows, [mapping(r"C:\Archive", r"\\NAS\Vault")])
-    assert (
-        str(proposal.entries[0].destination)
-        == r"\\NAS\Vault\Show\MP4 Everyday [1234567890abcdef]\clip.mp4"
-    )
+    destination = r"\\NAS\Vault\Show\MP4 Everyday [1234567890abcdef]\clip.mp4"
+    proposal = preview_relink(rows, exact_files={0: destination})
+    assert str(proposal.entries[0].destination) == destination
     assert rows == before and proposal.counts == {"pending": 1}
 
 
 def test_collisions_with_selected_or_unselected_history_never_displace_items():
     rows = [record("/old/a.mp4"), record("/dest/a.mp4", identity="other")]
-    result = preview_relink(rows, [mapping("/old", "/dest")], selected=[0])
+    result = preview_relink(rows, selected=[0], exact_files={0: "/dest/a.mp4"})
     assert result.counts == {"collision": 1}
     rows = [record("/one/a.mp4"), record("/two/a.mp4", identity="other")]
-    result = preview_relink(rows, [mapping("/one", "/dest"), mapping("/two", "/dest")])
+    result = preview_relink(rows, exact_files={0: "/dest/a.mp4", 1: "/dest/a.mp4"})
     assert result.counts == {"collision": 2}
 
 
@@ -145,7 +124,7 @@ def test_actual_destination_verification_detects_missing_empty_and_wrong_sidecar
     old, new = tmp_path / "old", tmp_path / "new"
     new.mkdir()
     rows = [record(old / "clip.mp4")]
-    preview = preview_relink(rows, [mapping(old, new)])
+    preview = preview_relink(rows, exact_files={0: str(new / "clip.mp4")})
     assert verify_relink(preview, rows).counts == {"missing": 1}
     (new / "clip.mp4").write_bytes(b"")
     assert verify_relink(preview, rows).counts == {"missing": 1}
@@ -178,14 +157,22 @@ def test_actual_alias_collision_is_not_treated_as_two_exports(tmp_path):
     rows = [
         record(tmp_path / "old" / name, identity=name) for name in ("a.mp4", "b.mp4")
     ]
-    preview = preview_relink(rows, [mapping(tmp_path / "old", new)])
+    preview = preview_relink(
+        rows, exact_files={0: str(new / "a.mp4"), 1: str(new / "b.mp4")}
+    )
     assert verify_relink(preview, rows).counts == {"collision": 2}
 
 
 @pytest.mark.parametrize("interruption", ["cancel", "deadline"])
 def test_interruption_invalidates_earlier_success_in_same_batch(interruption):
     rows = [record(f"/old/{index}.mp4") for index in range(3)]
-    preview = preview_relink(rows, [mapping("/old", "/new")])
+    preview = preview_relink(
+        rows,
+        exact_files={
+            i: row["vodforge_output_path"].replace("/old/", "/new/", 1)
+            for i, row in enumerate(rows)
+        },
+    )
     cancelled = Event()
     now = [0.0]
     calls = []
@@ -211,7 +198,13 @@ def test_interruption_invalidates_earlier_success_in_same_batch(interruption):
 
 def test_stale_history_and_changed_metadata_do_not_apply_even_if_paths_match():
     rows = [record("/old/a.mp4")]
-    preview = preview_relink(rows, [mapping("/old", "/new")])
+    preview = preview_relink(
+        rows,
+        exact_files={
+            i: row["vodforge_output_path"].replace("/old/", "/new/", 1)
+            for i, row in enumerate(rows)
+        },
+    )
     current = copy.deepcopy(rows)
     current[0]["title"] = "New title"
     result = verify_relink(
@@ -241,7 +234,9 @@ def test_relink_restart_preserves_identity_annotations_settings_and_companion_by
             note="Keep note", tags=("tag",), category="Collection"
         )
     }
-    verified = verify_relink(preview_relink(rows, [mapping(old, new)]), rows)
+    verified = verify_relink(
+        preview_relink(rows, exact_files={0: str(new / "clip.mp4")}), rows
+    )
     updated = relocated_records(verified, rows, accepted=[0])
     assert rows == before
     assert updated[0]["vodforge_retry_job"] == before[0]["vodforge_retry_job"]
@@ -271,7 +266,13 @@ def test_relink_restart_preserves_identity_annotations_settings_and_companion_by
 
 def test_partial_verification_applies_only_explicitly_accepted_ready_items():
     rows = [record(f"/old/{index}.mp4") for index in range(3)]
-    proposal = preview_relink(rows, [mapping("/old", "/new")])
+    proposal = preview_relink(
+        rows,
+        exact_files={
+            i: row["vodforge_output_path"].replace("/old/", "/new/", 1)
+            for i, row in enumerate(rows)
+        },
+    )
     responses = iter(
         [
             FileObservation("ready", (1, 2, 3, 4)),
@@ -287,7 +288,7 @@ def test_partial_verification_applies_only_explicitly_accepted_ready_items():
 
 def test_diagnostics_do_not_expose_paths_titles_identifiers_or_tokens():
     rows = [record("/PRIVATE_USERNAME/SECRET_TITLE/clip.mp4", identity="PRIVATE_ID")]
-    result = preview_relink(rows, [mapping("/PRIVATE_USERNAME", "/PRIVATE_NAS")])
+    result = preview_relink(rows, exact_files={0: "/PRIVATE_NAS/SECRET_TITLE/clip.mp4"})
     encoded = json.dumps(result.diagnostic("preview"))
     for private in ("PRIVATE", "SECRET", ".mp4", result.snapshot[0]):
         assert private not in encoded
@@ -298,10 +299,16 @@ def test_large_archive_preview_is_bounded_without_scanning():
         record(f"/old/group-{index // 100}/clip-{index}.mp4", identity=str(index))
         for index in range(5000)
     ]
-    result = preview_relink(rows, [mapping("/old", "/new")])
+    result = preview_relink(
+        rows,
+        exact_files={
+            i: row["vodforge_output_path"].replace("/old/", "/new/", 1)
+            for i, row in enumerate(rows)
+        },
+    )
     assert len(result.entries) == 5000 and result.counts == {"pending": 5000}
     with pytest.raises(ValueError):
-        preview_relink(rows + rows[:1], [mapping("/old", "/new")])
+        preview_relink(rows + rows[:1], exact_files={0: "/new/clip.mp4"})
 
 
 def test_unselected_hardlink_peer_prevents_identity_merger(tmp_path):
@@ -316,7 +323,9 @@ def test_unselected_hardlink_peer_prevents_identity_merger(tmp_path):
         record(tmp_path / "old" / "clip.mp4"),
         record(peer / "existing.mp4", identity="other"),
     ]
-    proposal = preview_relink(rows, [mapping(tmp_path / "old", new)], selected=[0])
+    proposal = preview_relink(
+        rows, selected=[0], exact_files={0: str(new / "clip.mp4")}
+    )
     assert verify_relink(proposal, rows).counts == {"collision": 1}
 
 
@@ -338,7 +347,7 @@ def test_commit_rechecks_and_failed_commit_preserves_durable_history(
     save_history(ledger, rows)
     before = ledger.read_bytes()
     preview = verify_relink(
-        preview_relink(rows, [mapping(tmp_path / "old", new)]), rows
+        preview_relink(rows, exact_files={0: str(new / "clip.mp4")}), rows
     )
     cancelled = Event()
     if fault == "cancel":
@@ -369,7 +378,7 @@ def test_commit_rechecks_and_failed_commit_preserves_durable_history(
 @pytest.mark.parametrize("interruption", ["cancel", "deadline"])
 def test_peer_alias_discovery_cannot_overwrite_terminal_interruption(interruption):
     rows = [record("/old/a.mp4"), record("/peer/a.mp4", identity="peer")]
-    proposal = preview_relink(rows, [mapping("/old", "/new")], selected=[0])
+    proposal = preview_relink(rows, selected=[0], exact_files={0: "/new/a.mp4"})
     cancelled = Event()
     now = [0.0]
 
@@ -466,7 +475,7 @@ def test_legacy_audio_or_unknown_format_does_not_invent_single_suffix(
         "vodforge_output_dir": str(tmp_path / "old"),
     }
     preview = preview_relink([row], exact_files={0: str(chosen)})
-    assert preview.entries[0].explicit_file
+    assert str(preview.entries[0].destination) == str(chosen)
     assert verify_relink(preview, [row]).counts == {"ready": 1}
     # An actual canonical filename supplies stronger evidence for any format.
     row["vodforge_output_path"] = str(tmp_path / "old" / "canonical.flac")
@@ -507,7 +516,7 @@ def test_preview_reuses_validated_sources_only_within_one_snapshot(monkeypatch):
     monkeypatch.setattr(owner, "recorded_artifact", observed)
     # The unresolved selected source still protects its occupied destination.
     result = preview_relink(rows, selected=[0, 1], exact_files={0: "/dest/a.mp4"})
-    assert result.counts == {"collision": 1, "outside_mapping": 1}
+    assert result.counts == {"collision": 1, "choose_file": 1}
     assert calls == ["video", "other"]
     calls.clear()
     rows[1]["vodforge_output_dir"] = "/wrong-folder"

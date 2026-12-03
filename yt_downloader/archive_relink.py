@@ -13,14 +13,12 @@ from pathlib import Path, PurePath
 from threading import Event
 from typing import Any, Literal
 
-from .archive_paths import ArchivePath, RootMapping, map_archive_path
+from .archive_paths import ArchivePath
 
 RelinkState = Literal[
     "pending",
     "ready",
     "unchanged",
-    "outside_mapping",
-    "ambiguous_mapping",
     "invalid_destination",
     "invalid_record",
     "choose_file",
@@ -34,7 +32,6 @@ RelinkState = Literal[
     "stale",
 ]
 MAX_RELINK_ITEMS = 5000
-MAX_ROOT_MAPPINGS = 64
 COMPANION_NAMES = (
     "metadata.json",
     "thumbnail.jpg",
@@ -71,15 +68,13 @@ def recorded_artifact(record: Mapping[str, Any]) -> ArchivePath | None:
     return path
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class RelinkEntry:
     index: int
     fingerprint: str
     source: ArchivePath | None
     destination: ArchivePath | None
-    mapping: RootMapping | None
     state: RelinkState
-    explicit_file: bool = False
     # Private, ephemeral OS evidence. Never serialized as product diagnostics.
     stamp: tuple[int, int, int, int] | None = None
     companions: tuple[str, ...] = ()
@@ -108,13 +103,12 @@ class RelinkPreview:
 
 def preview_relink(
     records: Sequence[Mapping[str, Any]],
-    mappings: Sequence[RootMapping] = (),
     *,
     selected: Sequence[int] | None = None,
     exact_files: Mapping[int, str] | None = None,
 ) -> RelinkPreview:
     """Build a metadata-only proposal. No filesystem calls and no side effects."""
-    if len(records) > MAX_RELINK_ITEMS or len(mappings) > MAX_ROOT_MAPPINGS:
+    if len(records) > MAX_RELINK_ITEMS:
         raise ValueError("Relink scope exceeds the supported archive limit")
     indices = (
         list(range(len(records))) if selected is None else list(dict.fromkeys(selected))
@@ -131,18 +125,15 @@ def preview_relink(
     entries: list[RelinkEntry] = []
     for index in indices:
         record = records[index]
-        source = destination = mapping = None
+        source = destination = None
         state: RelinkState = "invalid_record"
         try:
             source = recorded_artifact(record)
             if index in exact_files:
                 destination = ArchivePath.parse(exact_files[index])
                 state = "pending"
-            elif source is None:
-                state = "choose_file"
             else:
-                destination, mapping, mapped = map_archive_path(source, tuple(mappings))
-                state = "pending" if mapped == "mapped" else mapped  # type: ignore[assignment]
+                state = "choose_file"
             if (
                 destination is not None
                 and source is not None
@@ -153,13 +144,11 @@ def preview_relink(
             state = "invalid_record" if destination is None else "invalid_destination"
         entries.append(
             RelinkEntry(
-                index,
-                fingerprints[index],
-                source,
-                destination,
-                mapping,
-                state,
-                explicit_file=index in exact_files,
+                index=index,
+                fingerprint=fingerprints[index],
+                source=source,
+                destination=destination,
+                state=state,
             )
         )
     # Include unselected and unresolved records: a proposed destination must never
@@ -206,8 +195,6 @@ class FileObservation:
 def observe_destination(
     path: ArchivePath,
     record: Mapping[str, Any],
-    *,
-    explicit_file: bool = False,
 ) -> FileObservation:
     """Worker-only exact-path checks. No recursion, directory listing or hashing."""
     if (path.style == "windows") != (os.name == "nt"):
@@ -260,7 +247,7 @@ def observe_destination(
                         ):
                             return FileObservation("identity_mismatch")
         # Existence is evidence of the exact proposed file, not a content/hash
-        # identity claim. The UI must show the mapping before user acceptance.
+        # identity claim. The UI must show the selected file before user acceptance.
         return FileObservation(
             "ready",
             (observed.st_dev, observed.st_ino, observed.st_size, observed.st_mtime_ns),
@@ -330,7 +317,6 @@ def verify_relink(
             observation = observe(
                 entry.destination,
                 records[entry.index],
-                explicit_file=entry.explicit_file,
             )
             result.append(
                 replace(

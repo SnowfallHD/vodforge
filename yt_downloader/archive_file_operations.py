@@ -1502,12 +1502,11 @@ def _relocate_one(
     source = recorded_artifact(records[index])
     observed = (destination.parent if missing else destination).stat()
     entry = RelinkEntry(
-        index,
-        record_fingerprint(records[index]),
-        source,
-        ArchivePath.parse(str(destination)),
-        None,
-        "ready",
+        index=index,
+        fingerprint=record_fingerprint(records[index]),
+        source=source,
+        destination=ArchivePath.parse(str(destination)),
+        state="ready",
         stamp=(
             observed.st_dev,
             observed.st_ino,

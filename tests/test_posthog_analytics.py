@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.test_analytics_consent import save_historical_provider_choice
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.cloud_funnel import load_or_create_installation_state
 from yt_downloader.posthog_analytics import (
@@ -148,7 +149,7 @@ def owner(tmp_path, sink, d1):
 @pytest.mark.parametrize("result", [False, RuntimeError("PRIVATE")])
 def test_provider_failure_never_prevents_primary_ack(tmp_path, result, monkeypatch):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink(result)
     primary = []
     o = owner(tmp_path, sink, lambda e: primary.append(e.event_id) is None)
@@ -176,7 +177,7 @@ def test_provider_failure_never_prevents_primary_ack(tmp_path, result, monkeypat
 
 def test_primary_retry_respects_provider_backoff(tmp_path):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink(False)
     o = owner(tmp_path, sink, lambda e: False)
     assert o.record_app_opened() and o.shutdown(3)
@@ -198,12 +199,12 @@ def test_old_custom_consent_does_not_opt_into_new_provider(tmp_path):
 
 def test_reenrollment_invalidates_admitted_provider_epoch(tmp_path):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink()
     o = owner(tmp_path, sink, lambda e: False)
     e = replace(event(), posthog_epoch=consent.snapshot()["posthog_epoch"])
-    consent.choose_posthog(False)
-    consent.choose_posthog(True)
+    save_historical_provider_choice(consent, False)
+    consent.choose_data_sharing(True)
     assert o._mirror_posthog(e, 0)
     assert sink.events == []
 
@@ -228,7 +229,7 @@ def test_first_run_requires_new_ack_current_consent_and_open_owner(
     from yt_downloader.qt_quick import analytics
 
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink(True)
     sink.first_run_confirmed = lambda e: sink.events.append(e) is None
     monkeypatch.setattr(
@@ -254,8 +255,8 @@ def test_first_run_requires_new_ack_current_consent_and_open_owner(
             consent.choose(False)
             consent.choose(True)
         elif revoke:
-            consent.choose_posthog(False)
-            consent.choose_posthog(True)
+            save_historical_provider_choice(consent, False)
+            consent.choose_data_sharing(True)
         return SimpleNamespace(first_launch_confirmed=ack)
 
     session._first_launch.deliver = deliver
@@ -273,7 +274,7 @@ def test_first_run_requires_new_ack_current_consent_and_open_owner(
 
 def test_optional_first_run_admission_error_is_fail_closed(tmp_path, monkeypatch):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     o = owner(tmp_path, Sink(), lambda e: True)
     monkeypatch.setattr(
         o, "_consent_epoch", lambda: (_ for _ in ()).throw(ValueError("PRIVATE"))
@@ -283,13 +284,13 @@ def test_optional_first_run_admission_error_is_fail_closed(tmp_path, monkeypatch
 
 def test_revocation_discards_provider_retry_without_replaying_it(tmp_path):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink(False)
     primary = []
     o = owner(tmp_path, sink, lambda e: primary.append(e.event_id) is None)
     assert o.record_app_opened() and o.shutdown(3)
-    consent.choose_posthog(False)
-    consent.choose_posthog(True)
+    save_historical_provider_choice(consent, False)
+    consent.choose_data_sharing(True)
     o.flush_async()
     assert o.shutdown(3)
     assert len(primary) == len(sink.events) == 1
@@ -298,7 +299,7 @@ def test_revocation_discards_provider_retry_without_replaying_it(tmp_path):
 
 def test_provider_backlog_capacity_cannot_block_custom_admission(tmp_path, monkeypatch):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     monkeypatch.setattr("yt_downloader.product_telemetry.MAX_OUTBOX_EVENTS", 2)
     sink = Sink(False)
     primary = []
@@ -322,7 +323,7 @@ def test_first_run_provider_retry_is_durable_and_never_reposts_custom_first_laun
     tmp_path, monkeypatch
 ):
     consent = permitted(tmp_path)
-    consent.choose_posthog(True)
+    consent.choose_data_sharing(True)
     sink = Sink(False)
     sink.first_run_confirmed = sink
     primary = []

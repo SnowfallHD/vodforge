@@ -352,7 +352,7 @@ SCENE_REQUIRED_TESTS = {
         "tests/test_volume_storage.py::test_platform_defaults_and_shared_apfs_capacity_are_truthful",
         "tests/test_volume_storage.py::test_volume_usage_does_not_depend_on_empty_library_and_unmounted_path_never_falls_back",
         "tests/test_volume_storage.py::test_unavailable_capacity_never_fabricates_zero_usage",
-        "tests/test_volume_storage.py::test_blocked_drive_selection_keeps_one_worker_and_retires_old_result",
+        "tests/test_volume_storage.py::test_blocked_drive_refresh_keeps_one_worker_and_closes_cleanly",
         "tests/test_volume_storage.py::test_refresh_is_rate_limited_and_errors_are_unavailable",
         "tests/test_volume_storage.py::test_mac_discovery_uses_real_volume_names_and_network_filesystem",
         "tests/test_volume_storage.py::test_windows_bus_classification_is_evidence_based",

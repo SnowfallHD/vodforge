@@ -196,7 +196,7 @@ def _signed_volume_controls(journey, source) -> bool:
 # A changed runtime retains the full requirements until its producers are reviewed.
 REVIEWED_QT_RUNTIME_DIGESTS = {
     "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb",
-    "a1714db67ca77464e99d986de2b0287e051be38ac136f57f6d6bd9009b072edd",
+    "a6578faaa70d9f7c0433c38d91124375f30840e040f86b869c33003098de57a1",
 }
 QT_THEME_TRANSITIONS = {
     ("appearance", "transition_shown"),
@@ -491,15 +491,13 @@ def candidate_announcement_actions(candidate, data) -> set[str]:
 
 
 # These describe distinct Tk behavior, not names for vaguely similar Qt actions:
-# synchronous popup return, original tags/thumbnail URL copying, focusing an
-# existing player, description expand/collapse, and the dedicated lone-episode
+# synchronous popup return, focusing an existing player, description expand or
+# collapse, and the dedicated lone-episode
 # Watch presentation. Qt Help replacement and shared download reuse remain
 # required because their actual production owners support those semantics.
 QT_LEGACY_ACTIONS = frozenset(
     {
         ("help_operation", "popup_returned"),
-        ("library", "source_tags_copied"),
-        ("library", "thumbnail_url_copied"),
         ("playback_operation", "focused"),
         ("player", "description_opened"),
         ("player", "description_closed"),

@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from tests.test_archive_relink import mapping, record
+from tests.test_archive_relink import record
 from tests.test_archive_work import wait_until
 from yt_downloader.archive_relink import commit_relink, preview_relink, verify_relink
 from yt_downloader.archive_work import ArchiveWorkOwner
@@ -34,7 +34,7 @@ def test_only_current_verified_intent_can_change_durable_history(
     before = ledger.read_bytes()
     media_before = media.read_bytes()
     preview = verify_relink(
-        preview_relink(rows, [mapping(tmp_path / "old", new)]), rows
+        preview_relink(rows, exact_files={0: str(new / "clip.mp4")}), rows
     )
     owner = ArchiveWorkOwner()
     entered, release = threading.Event(), threading.Event()

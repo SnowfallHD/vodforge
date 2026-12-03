@@ -208,11 +208,12 @@ A helper directly posting events is a transport test, not packaged journey proof
 
 ## Renderer applicability
 
-A nonempty set of verified Qt
-launch attestations on macOS or Windows excludes seven distinct legacy Tk
-semantics: synchronous Help popup return; copying original source tags or a
-thumbnail URL; focusing an existing player; expanding/collapsing its description;
-and the dedicated lone-episode Watch presentation. The verifier also accounts for the embedded Mac controls fallback.
+Verified Qt launches on macOS and Windows exclude five actions from the retired
+widget interface. They cover synchronous Help popup return, focusing an existing
+player, expanding and collapsing its description, and the dedicated single-episode
+Watch view. The verifier also accounts for the embedded Mac controls fallback.
+Library details still offers Copy source tags and Copy thumbnail URL when source
+metadata is available. Both actions require signed observations on each platform.
 Unknown, unverified or mixed renderers retain the legacy requirements. Windows
 always excludes the embedded Mac fallback, including with an unknown renderer.
 

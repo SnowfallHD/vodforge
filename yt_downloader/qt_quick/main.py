@@ -527,7 +527,6 @@ class Bridge(QObject):
     missingMediaRequested = Signal()
     sourcePrepared = Signal(str)
     relinkChanged = Signal()
-    folderRelinkRequested = Signal(str)
     fileRelinkRequested = Signal(str)
     batchListChanged = Signal()
     sourceAccepted = Signal()
@@ -968,21 +967,6 @@ class Bridge(QObject):
     def analyticsAllowed(self) -> bool:
         return self._analytics.allowed
 
-    @Property(bool, notify=analyticsChanged)
-    def posthogAvailable(self) -> bool:
-        from yt_downloader.posthog_analytics import PosthogConfig
-
-        return self.analyticsAvailable and PosthogConfig.from_environment().enabled
-
-    @Property(bool, notify=analyticsChanged)
-    def posthogAllowed(self) -> bool:
-        owner = self._analytics.owner
-        return bool(
-            self.posthogAvailable
-            and owner is not None
-            and getattr(owner, "posthog_allowed", False)
-        )
-
     @Property(bool, notify=updateChanged)
     def automaticUpdates(self) -> bool:
         return self._automatic_updates
@@ -1178,12 +1162,8 @@ class Bridge(QObject):
             "phase": self._relink.phase,
             "status": self._relink.status,
             "owner": self._relink.owner,
-            "source": self._relink.source,
             "destination": self._relink.destination,
             "eligible": self._relink.eligible,
-            "mode": self._relink.mode,
-            "readyCount": len(self._relink.ready_indices),
-            "selectedCount": len(self._relink.selected),
         }
 
     def _can_begin_relink(self) -> bool:
@@ -1225,59 +1205,6 @@ class Bridge(QObject):
             )
             self.relinkChanged.emit()
         return started
-
-    @Slot(str, QUrl, result=bool)
-    def beginFolderRelink(self, captured_path: str, url: QUrl) -> bool:
-        if not url.isLocalFile() or not self._can_begin_relink():
-            return False
-        self._reconcile_folder_browser()
-        model = self._folder_browser
-        if (
-            model.mode != "folders"
-            or model.path is None
-            or str(model.path) != captured_path
-        ):
-            return False
-        try:
-            destination = ArchivePath.parse(url.toLocalFile())
-        except ValueError:
-            return False
-        owners = tuple(
-            history_archive_owner(dict(model.records[index]))
-            for index in model.folder_relink_indices()
-        )
-        try:
-            started = self._relink.begin_folder(
-                model.path, destination, owners, self._runtime.history
-            )
-        except ValueError:
-            return False
-        if started:
-            self._relink_operation = bind_operation(
-                self._analytics.telemetry,
-                "archive_relink_operation",
-                operation_key=str(uuid.uuid4()),
-            )
-            operation(
-                self._analytics.telemetry,
-                "archive_relink_operation",
-                "requested",
-                self._relink_operation,
-                {"relink_mode": "folder", "item_count": str(len(owners))},
-            )
-            self.relinkChanged.emit()
-        return started
-
-    @Slot(str)
-    def requestFolderRelink(self, path: str) -> None:
-        self._reconcile_folder_browser()
-        model = self._folder_browser
-        if (
-            self._selection == "Library"
-            and model.mode == "folders"
-            and (model.path is not None and str(model.path) == path)
-        ):
-            self.folderRelinkRequested.emit(path)
 
     @Slot(result=bool)
     def openLibraryCurrentFolder(self) -> bool:
@@ -1917,31 +1844,6 @@ class Bridge(QObject):
             QTimer.singleShot(6000, self._record_update_telemetry_receipt)
         return saved
 
-    @Slot(bool, bool, result=bool)
-    def chooseAnalyticsOptions(self, enabled: bool, extra: bool) -> bool:
-        owner = self._analytics.owner
-        if owner is None:
-            return False
-        try:
-            owner.choose_posthog(bool(enabled and extra and self.posthogAvailable))
-        except (OSError, ValueError, RuntimeError):
-            return False
-        return self.chooseAnalytics(enabled)
-
-    @Slot(bool, result=bool)
-    def choosePosthogAnalytics(self, enabled: bool) -> bool:
-        owner = self._analytics.owner
-        if owner is None or (
-            enabled and (not self.posthogAvailable or not owner.allowed)
-        ):
-            return False
-        try:
-            owner.choose_posthog(enabled)
-        except (OSError, ValueError, RuntimeError):
-            return False
-        self.analyticsChanged.emit()
-        return owner.posthog_allowed == enabled
-
     @Slot()
     def recordCloudCtaSeen(self) -> None:
         if not self._analytics.allowed or self._cloud_seen_attempted:
@@ -2382,7 +2284,6 @@ class Bridge(QObject):
             and not self._folder_listing_pending
             and not self._folder_listing_error
             else 0,
-            "relinkCount": len(model.folder_relink_indices()),
             "checkingAvailability": model.mode == "issues"
             and not self._availability_checked,
             "availabilityError": model.mode == "issues" and self._availability_error,
@@ -2978,28 +2879,6 @@ class Bridge(QObject):
             "free": f"{format_storage_bytes(capacity.free)} free",
             "fraction": capacity.fraction_used,
         }
-
-    @Property(_QVARIANT_LIST, notify=storageChanged)
-    def storageChoices(self) -> list[dict[str, str]]:
-        return [
-            {"path": volume.path, "label": volume.display_label}
-            for volume in self._storage_snapshot.choices
-        ]
-
-    @Slot(str)
-    def selectStorageVolume(self, path: str) -> None:
-        if path not in {volume.path for volume in self._storage_snapshot.choices}:
-            return
-        previous = self._storage_snapshot.selected
-        self._storage.select(path)
-        self._storage_snapshot = self._storage.snapshot
-        self.storageChanged.emit()
-        if self._storage_snapshot.selected != previous:
-            usage(self._analytics.telemetry, "archive", "volume_selected")
-
-    @Slot()
-    def refreshStorage(self) -> None:
-        self._storage.refresh()
 
     @Slot("QVariantList", result=bool)
     def importMedia(self, urls: list[QUrl]) -> bool:
@@ -6840,23 +6719,6 @@ class Bridge(QObject):
             self.statusChanged.emit()
 
     @Slot(str, result=bool)
-    def copySavedYoutubeUrl(self, owner: str) -> bool:
-        item = self._saved_item_for_owner(owner)
-        url = canonical_youtube_url(item) if item is not None else None
-        if not url:
-            self._status = "This item does not include a YouTube URL to copy."
-            self.statusChanged.emit()
-            return False
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is None:
-            return False
-        clipboard.setText(url)
-        self._status = "Copied YouTube URL to clipboard."
-        self.statusChanged.emit()
-        self._record_update_feature("library", "youtube_url_copied")
-        return True
-
-    @Slot(str, result=bool)
     def copyPlayerSourceUrl(self, owner: str) -> bool:
         record = self._playback_record
         if record is None or history_archive_owner(record) != owner:
@@ -7550,14 +7412,6 @@ class Bridge(QObject):
         return ""
 
     @Slot(str, result=bool)
-    def runRemovable(self, run_id: str) -> bool:
-        """Whether Remove can ever succeed for this run (recovery has settled)."""
-        return (
-            self._issue_job(run_id) is not None
-            and self._runtime.recovery.store.removal_state(run_id) != "protected"
-        )
-
-    @Slot(str, result=bool)
     def requestRunRemoval(self, run_id: str) -> bool:
         refusal = self._run_removal_refusal(run_id)
         if refusal:
@@ -7588,11 +7442,6 @@ class Bridge(QObject):
         self.fileActionChanged.emit()
         self.fileActionRequested.emit()
         return True
-
-    @Slot(str, result=bool)
-    def dismissTerminal(self, run_id: str) -> bool:
-        # Compatibility entry point: every UI path now requires confirmation.
-        return self.requestRunRemoval(run_id)
 
     def _finish_run_removal(self) -> None:
         request = self._remove_run_request

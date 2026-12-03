@@ -293,8 +293,8 @@ def test_issue_inspector_dismisses_terminal_only_and_keeps_saved_state(
     queued = replace(make_job(tmp_path), run_id="queued-fixture")
     bridge._runtime.active_job = active
     bridge._runtime.queued = [queued]
-    assert not bridge.dismissTerminal(active.run_id)
-    assert not bridge.dismissTerminal(queued.run_id)
+    assert not bridge.requestRunRemoval(active.run_id)
+    assert not bridge.requestRunRemoval(queued.run_id)
     window.findChild(QObject, "libraryInspectorDismissRun").activated.emit()
     app.processEvents()
     assert len(bridge._runtime.recovered) == 1
@@ -309,7 +309,7 @@ def test_issue_inspector_dismisses_terminal_only_and_keeps_saved_state(
     assert bridge.confirmFileAction()
     assert bridge._runtime.recovered == []
     assert bridge._runtime.recovery.store.load_terminal_jobs() == []
-    assert not bridge.dismissTerminal(failed.run_id)
+    assert not bridge.requestRunRemoval(failed.run_id)
     assert media.read_bytes() == b"retained media"
     assert bridge._runtime.history_path.read_bytes() == history
     bridge._runtime.active_job = None
