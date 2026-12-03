@@ -8,20 +8,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from yt_downloader.qt_quick.main import Bridge, create_engine
 from yt_downloader.qt_quick.presentation import QtPresentationProbe
 
-QT_PRESENTATION_CASES = (
-    "qt_artwork_ready",
-    "qt_control_fault",
-    "qt_artwork_fault",
-    "qt_surface_fault",
-    "qt_resize",
-)
+from .diagnostic_expectations import QT_COVERAGE_FEATURES, QT_PRESENTATION_CASES
 
 
 def _visual_children(item):
@@ -178,15 +172,7 @@ def qt_presentation_case(directory: Path, telemetry, case: str):
                 bridge.close()
 
 
-QT_COVERAGE_CASES = (
-    "qt_file_navigation",
-    "qt_metadata_failure",
-    "qt_player_resume",
-    "qt_player_resume_timeout",
-    "qt_update_choice",
-    "qt_update_failure",
-    "qt_player_native_error",
-)
+QT_COVERAGE_CASES = tuple(QT_COVERAGE_FEATURES)
 
 
 def qt_coverage_case(
@@ -286,6 +272,75 @@ def qt_coverage_case(
                         bridge.updateOfferShown()
                         bridge.updateOfferClosed(True)
                         outcome = "deferred"
+            elif case == "qt_relink_identity_refusal":
+                from yt_downloader.history import (
+                    history_archive_owner,
+                    load_history,
+                    save_history,
+                )
+
+                path.unlink()
+                wrong = directory / "PRIVATE-wrong.mp3"
+                wrong.write_bytes(b"private mismatched candidate")
+                history_path = bridge._runtime.history_path
+                save_history(history_path, [record])
+                bridge._runtime.history = load_history(history_path)
+                original_history = history_path.read_bytes()
+                owner = history_archive_owner(bridge._runtime.history[0])
+                assert bridge.beginRelink(owner, QUrl.fromLocalFile(str(wrong)))
+                deadline = time.monotonic() + 5
+                while bridge.relinkInfo["phase"] == "checking":
+                    bridge._pump()
+                    assert time.monotonic() < deadline, (
+                        "Relink verification did not finish"
+                    )
+                    time.sleep(0.005)
+                assert bridge.relinkInfo["phase"] == "error"
+                assert not bridge.relinkInfo["eligible"] and not bridge.acceptRelink()
+                assert history_path.read_bytes() == original_history
+                assert (
+                    not path.exists()
+                    and wrong.read_bytes() == b"private mismatched candidate"
+                )
+                outcome = "identity_mismatch"
+            elif case == "qt_watch_queue_ordered":
+                second = media / "PRIVATE-second.mp4"
+                second.write_bytes(b"second controlled provider input")
+                record.update(
+                    playlist_id="PRIVATE-list",
+                    playlist_title="PRIVATE list",
+                    playlist_index=1,
+                )
+                rows = [
+                    record,
+                    dict(
+                        record,
+                        id="PRIVATE-second",
+                        playlist_index=2,
+                        vodforge_output_path=str(second),
+                    ),
+                ]
+                bridge._runtime.history = rows
+                (group,) = bridge.watchScene["playlists"]
+                bridge.navigateWatchGroup("playlist", group["key"])
+                keys = bridge.watchScene["queueKeys"]
+                assert len(keys) == 2 and bridge.startWatchQueue(
+                    keys, "playlist", False
+                )
+                previous_generation = None
+                for expected_path in (path, second):
+                    assert bridge.playbackUrl.toLocalFile() == str(expected_path)
+                    generation = bridge._playback_generation
+                    if previous_generation is not None:
+                        assert generation != previous_generation
+                        bridge.observePlayback(5, 5, "Ended", previous_generation)
+                        assert bridge._watch_queue.token is not None
+                    bridge.observePlayback(1, 5, "Playing", generation)
+                    bridge.observePlayback(5, 5, "Ended", generation)
+                    QCoreApplication.processEvents()
+                    previous_generation = generation
+                assert bridge._watch_queue.token is None
+                outcome = "completed"
             elif case == "qt_player_native_error":
                 assert bridge.openLibraryItem(0)
                 generation = bridge._playback_generation

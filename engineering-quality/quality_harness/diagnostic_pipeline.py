@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from .diagnostic_expectations import verify_scenario_events
+from .diagnostic_expectations import QT_COVERAGE_FEATURES, verify_scenario_events
 from .qt_diagnostic_probes import (
     QT_COVERAGE_CASES,
     QT_PRESENTATION_CASES,
@@ -215,22 +215,7 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                         client / (case + "-outbox.json")
                     ), (case, "Undelivered producer events")
                     events = delivered[offset:]
-                    feature = (
-                        "archive"
-                        if case == "qt_file_navigation"
-                        else "updater_operation"
-                        if case in {"qt_update_choice", "qt_update_failure"}
-                        else "playback_operation"
-                        if case
-                        in {
-                            "qt_player_resume",
-                            "qt_player_resume_timeout",
-                            "qt_player_native_error",
-                        }
-                        else "presentation_operation"
-                        if case in QT_PRESENTATION_CASES
-                        else "library_action_operation"
-                    )
+                    feature = QT_COVERAGE_FEATURES.get(case, "presentation_operation")
                     diagnostic_events = [
                         e for e in events if e.get("feature") == feature
                     ]
@@ -587,9 +572,8 @@ def diagnostic_surface_contract(repo_root: Path, output_dir: Path, *, ui: str = 
         "--destination",
         str(output_dir),
     ]
-    if ui == "qt":
-        for case in (*QT_PRESENTATION_CASES, *QT_COVERAGE_CASES):
-            command.extend(("--case", case))
+    for case in (*QT_PRESENTATION_CASES, *QT_COVERAGE_CASES):
+        command.extend(("--case", case))
     result = run_command(
         command,
         cwd=repo_root,
@@ -614,11 +598,7 @@ def diagnostic_surface_contract(repo_root: Path, output_dir: Path, *, ui: str = 
         "unit_static.telemetry_presentation_contract",
         passed,
         [
-            (
-                "Actual Qt Quick presentation, navigation, preview and progress producers through loopback HTTP, real Worker, migrated local D1."
-                if ui == "qt"
-                else "Actual Tk presentation and source admission producers through loopback HTTP, real Worker, migrated local D1."
-            ),
+            "Qt presentation, navigation, preview, playback and relink through the loopback Worker and local D1.",
             "Hash-bound source only; synthetic fixtures; no packaged, preview or deployment authority.",
             f"Producer cases: {data.get('case_count', 0)}; stored events: {data.get('stored_events', 0)}",
         ],
@@ -628,7 +608,7 @@ def diagnostic_surface_contract(repo_root: Path, output_dir: Path, *, ui: str = 
     from .aggregate_interaction import AGGREGATE_CONTRACTS, SOURCE_SCOPE
     from .aggregate_observation import ref, save
 
-    if ui == "qt" and (output_dir / "aggregate-trace-after.json").is_file():
+    if (output_dir / "aggregate-trace-after.json").is_file():
         raw = {
             "scenario_id": "unit_static.telemetry_presentation_contract",
             "contract": AGGREGATE_CONTRACTS[

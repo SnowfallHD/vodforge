@@ -244,6 +244,18 @@ visible, current scene and a settled operation with all expected artwork
 painted. A decoded image awaiting paint or an empty scene cannot satisfy the
 older loaded-artwork check. Missing artwork requires its own evidence.
 
+A later checkout can evaluate an earlier signed package. Each producer file must
+match its SHA-256 in the verified source manifest. If the local file has
+changed, the checker reads the regular file at the candidate's full Git commit
+and verifies the same digest. Missing, substituted or unbound source fails
+qualification.
+
+The local diagnostic Worker suite exercises Qt playback failures, ordered
+two-item playback and refusal to relink an incompatible file. It checks the
+operation ID, ordered steps, failure details and recovery on the current
+producer. Its readback qualifies source behavior. Signed platform observations
+are recorded separately.
+
 The 0.3.1 feedback request-ID failure has one reviewed way to qualify across
 the source and the signed app. At the exact release source, fail only the
 feedback form's request-ID generator and then restore it. With analytics

@@ -2,73 +2,65 @@ import pytest
 from quality_harness.diagnostic_expectations import verify_scenario_events
 
 
-def test_late_fault_requires_an_actual_persisted_fault_after_sampling():
-    def event(action, **dimensions):
+def test_visual_fault_requires_recovery_in_order_on_the_same_operation():
+    def event(action, step, **dimensions):
         return {
             "feature": "presentation_operation",
             "action": action,
             "dimensions": {
-                "presentation_surface": "watch",
-                "presentation_sampling": "healthy_sampled",
+                "presentation_surface": "library",
+                "artwork_state": "ready",
                 "missing_image_role": "none",
+                "operation_id": "scene",
+                "operation_step": str(step),
                 **dimensions,
             },
         }
 
-    healthy = [event("observed"), event("sampled"), event("settled")]
-    with pytest.raises(AssertionError, match="No persisted late control fault"):
-        verify_scenario_events("late_fault_after_sampling", healthy)
-    fault = event(
-        "fault",
-        missing_image_role="control",
-        presentation_visibility="hidden",
-        presentation_scene="retained",
-    )
-    with pytest.raises(AssertionError):
-        verify_scenario_events("late_fault_after_sampling", [fault, *healthy])
-    verify_scenario_events("late_fault_after_sampling", [*healthy, fault])
+    settled = event("settled", 2)
+    fault = event("fault", 3, missing_image_role="control")
+    recovered = event("recovered", 4)
+    verify_scenario_events("qt_control_fault", [settled, fault, recovered])
+    for rows in (
+        [settled],
+        [settled, recovered, fault],
+        [settled, fault, event("recovered", 2)],
+        [settled, fault, event("recovered", 4, operation_id="other")],
+    ):
+        with pytest.raises(AssertionError):
+            verify_scenario_events("qt_control_fault", rows)
+    with pytest.raises(ValueError):
+        verify_scenario_events("qt_unknown", [settled])
 
 
 @pytest.mark.parametrize(
-    "mutation", ["missing_failure", "wrong_boundary", "wrong_operation", "wrong_step"]
+    "mutation", ["missing_failure", "wrong_error", "wrong_operation", "wrong_step"]
 )
-def test_opening_evidence_rejects_a_partial_or_unrelated_failure(mutation):
+def test_native_error_requires_one_correlated_failure_and_close(mutation):
     import copy
 
-    requested = {
-        "feature": "playback_operation",
-        "action": "requested",
-        "dimensions": {
-            "operation_id": "captured-opening",
-            "operation_step": "1",
-            "player_surface": "embedded",
-            "playback_origin": "watch",
-        },
-    }
-    failed = {
-        **requested,
-        "action": "failed",
-        "dimensions": {
-            **requested["dimensions"],
-            "operation_step": "2",
-            "playback_failure_boundary": "readiness",
-        },
-        "failure_reason": "unknown",
-        "failure_detail": {"stage": "playback", "failure_code": "timeout"},
-    }
-    complete = [requested, failed]
-    verify_scenario_events("opening_readiness", complete)
-    malformed = copy.deepcopy(complete)
+    events = [
+        {
+            "feature": "playback_operation",
+            "action": action,
+            "dimensions": {"operation_id": "player", "operation_step": str(index)},
+        }
+        for index, action in enumerate(["requested", "failed", "closed"], start=1)
+    ]
+    events[1]["dimensions"]["qt_media_error"] = "format"
+    events[1]["failure_detail"] = {"stage": "playback", "reason": "unsupported_format"}
+    verify_scenario_events("qt_player_native_error", events)
+    wrong = copy.deepcopy(events)
     if mutation == "missing_failure":
-        malformed.pop()
-    elif mutation == "wrong_boundary":
-        malformed[-1]["dimensions"]["playback_failure_boundary"] = "initialization"
+        wrong.pop(1)
+    elif mutation == "wrong_error":
+        wrong[1]["dimensions"]["qt_media_error"] = "network"
     elif mutation == "wrong_operation":
-        malformed[-1]["dimensions"]["operation_id"] = "unrelated-opening"
+        wrong[1]["dimensions"]["operation_id"] = "other"
     else:
-        malformed[-1]["dimensions"]["operation_step"] = "4"
+        wrong[1]["dimensions"]["operation_step"] = "4"
     with pytest.raises(AssertionError):
-        verify_scenario_events("opening_readiness", malformed)
+        verify_scenario_events("qt_player_native_error", wrong)
 
 
 @pytest.mark.parametrize(
@@ -80,6 +72,9 @@ def test_relink_evidence_requires_an_attributable_identity_refusal(mutation):
 
     dimensions = {
         "operation_id": "captured-relink",
+        "archive_result": "unavailable",
+        "item_count": "1",
+        "relink_mode": "file",
         "identity_mismatch_count": "1",
         "verified_count": "0",
         "unresolved_count": "1",
@@ -93,9 +88,10 @@ def test_relink_evidence_requires_an_attributable_identity_refusal(mutation):
             "action": action,
             "dimensions": {**dimensions, "operation_step": str(i + 1)},
         }
-        for i, action in enumerate(["requested", "verified", "cancelled"])
+        for i, action in enumerate(["requested", "failed"])
     ]
-    verify_scenario_events("relink_legacy_format", events)
+    events[1]["failure_detail"] = {"reason": "invalid_input"}
+    verify_scenario_events("qt_relink_identity_refusal", events)
     wrong = copy.deepcopy(events)
     if mutation == "missing_count":
         wrong[1]["dimensions"].pop("identity_mismatch_count")
@@ -108,7 +104,7 @@ def test_relink_evidence_requires_an_attributable_identity_refusal(mutation):
     else:
         wrong[-1]["action"] = "committed"
     with pytest.raises((AssertionError, KeyError)):
-        verify_scenario_events("relink_legacy_format", wrong)
+        verify_scenario_events("qt_relink_identity_refusal", wrong)
 
 
 @pytest.mark.parametrize(
@@ -134,7 +130,13 @@ def test_queue_readback_requires_complete_attributable_outcome(mutation):
         }
         for i, action in enumerate(["requested", "started", "advanced", "completed"])
     ]
-    verify_scenario_events("watch_queue_ordered", events)
+    for row, position, complete in zip(
+        events, ("1", "1", "2_5", "2_5"), ("0", "0", "1", "2_5"), strict=True
+    ):
+        row["dimensions"].update(
+            queue_position_bucket=position, queue_completed_bucket=complete
+        )
+    verify_scenario_events("qt_watch_queue_ordered", events)
     wrong = copy.deepcopy(events)
     if mutation == "missing_terminal":
         wrong.pop()
@@ -147,4 +149,4 @@ def test_queue_readback_requires_complete_attributable_outcome(mutation):
     else:
         wrong[-1]["dimensions"]["item_count_bucket"] = "1"
     with pytest.raises(AssertionError):
-        verify_scenario_events("watch_queue_ordered", wrong)
+        verify_scenario_events("qt_watch_queue_ordered", wrong)

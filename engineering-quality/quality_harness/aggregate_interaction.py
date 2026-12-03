@@ -456,7 +456,7 @@ def _presentation(raw, root, check):
         isinstance(mapping, list)
         and len(mapping) == len(expected)
         and {r.get("case") for r in mapping} == expected,
-        "All twelve explicit Qt producers, including timeout/failure cases",
+        f"All {len(expected)} Qt diagnostic cases, including timeout and failure",
     )
     by_id = {r.get("event_id"): r for r in stored} if isinstance(stored, list) else {}
     payloads = (

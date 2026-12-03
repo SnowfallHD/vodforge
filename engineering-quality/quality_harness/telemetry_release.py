@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 import subprocess
 import uuid
 from collections import Counter, defaultdict
@@ -78,15 +79,42 @@ DEFERRED_HISTORY_ACTIONS = {
 }
 
 
-def _bound_source_files(manifest, names):
+def _bound_source_files(manifest, names, revision=None):
     contents = {}
     for name in names:
         path = SOURCE_ROOT / name
         entry = manifest["files"].get(name, {})
-        if path.is_symlink() or entry.get("kind") != "file":
+        if (
+            Path(name).is_absolute()
+            or ".." in Path(name).parts
+            or path.is_symlink()
+            or not path.resolve().is_relative_to(SOURCE_ROOT)
+            or entry.get("kind") != "file"
+        ):
             raise ValueError(f"{name}: producer source is not a bound regular file")
-        raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
+        raw = path.read_bytes() if path.is_file() else None
+        if (
+            raw is None or hashlib.sha256(raw).hexdigest() != entry.get("sha256")
+        ) and re.fullmatch(r"[0-9a-f]{40}", revision or ""):
+            # A later checkout may be qualifying an earlier, intact signed package.
+            tree = subprocess.run(
+                ["git", "ls-tree", "-z", revision, "--", name],
+                cwd=SOURCE_ROOT,
+                capture_output=True,
+                check=False,
+            )
+            match = re.fullmatch(
+                rb"100(?:644|755) blob ([0-9a-f]{40})\t"
+                + re.escape(name.encode())
+                + rb"\x00",
+                tree.stdout,
+            )
+            if tree.returncode == 0 and match is not None:
+                raw = subprocess.check_output(
+                    ["git", "cat-file", "blob", match[1].decode("ascii")],
+                    cwd=SOURCE_ROOT,
+                )
+        if raw is None or hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
             raise ValueError(f"{name}: producer source differs from candidate")
         contents[name] = raw.decode("utf-8")
     return contents
@@ -166,9 +194,10 @@ def _signed_volume_controls(journey, source) -> bool:
 # The reviewed Qt runtime reports theme changes, conversion outcomes and painted
 # artwork through the producers below. Earlier clients can still deliver the old names.
 # A changed runtime retains the full requirements until its producers are reviewed.
-REVIEWED_QT_RUNTIME_SHA256 = (
-    "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb"
-)
+REVIEWED_QT_RUNTIME_DIGESTS = {
+    "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb",
+    "807686c4492475eaba0e2b01bac0639c1c0a0fc58cc3b7f88b03a9c00b48effb",
+}
 QT_THEME_TRANSITIONS = {
     ("appearance", "transition_shown"),
     ("appearance", "transition_skipped"),
@@ -331,7 +360,7 @@ def _feedback_request_id_qualified(data, source):
 def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
     if (
         _qt_runtime_digest(candidate["source"]["manifest"])
-        != REVIEWED_QT_RUNTIME_SHA256
+        not in REVIEWED_QT_RUNTIME_DIGESTS
     ):
         return False
     journey = data["packaged_e2e"]
@@ -420,7 +449,9 @@ def candidate_announcement_actions(candidate, data) -> set[str]:
         raise ValueError(
             "Announcement applicability requires verified candidate source and renderer"
         )
-    contents = _bound_source_files(manifest, ANNOUNCEMENT_SOURCE_FILES)
+    contents = _bound_source_files(
+        manifest, ANNOUNCEMENT_SOURCE_FILES, source["commit"]
+    )
     tree = ast.parse(contents[ANNOUNCEMENT_SOURCE_FILES[0]])
     values = {
         target.id: node.value
@@ -477,8 +508,8 @@ QT_LEGACY_ACTIONS = frozenset(
 )
 
 
-def _qt_publishes_history_immediately(manifest) -> bool:
-    sources = _bound_source_files(manifest, HISTORY_SOURCE_FILES)
+def _qt_publishes_history_immediately(manifest, revision=None) -> bool:
+    sources = _bound_source_files(manifest, HISTORY_SOURCE_FILES, revision)
     runtime = ast.parse(sources[HISTORY_SOURCE_FILES[0]])
     members = set()
     for parent in ast.walk(runtime):
@@ -823,7 +854,9 @@ def validate_journey(
                 errors.append(f"Invalid signed Qt observation: {error}")
             if "yt_downloader/media_player_ui.py" not in manifest["files"]:
                 try:
-                    _bound_source_files(manifest, QT_VOLUME_SOURCE_FILES)
+                    _bound_source_files(
+                        manifest, QT_VOLUME_SOURCE_FILES, candidate["source"]["commit"]
+                    )
                 except (OSError, UnicodeError, ValueError) as error:
                     errors.append(f"Invalid Qt volume qualification: {error}")
                 else:
@@ -842,7 +875,9 @@ def validate_journey(
                             "The fresh Qt playback journey sent volume analytics"
                         )
             try:
-                if _qt_publishes_history_immediately(candidate["source"]["manifest"]):
+                if _qt_publishes_history_immediately(
+                    candidate["source"]["manifest"], candidate["source"]["commit"]
+                ):
                     outcomes = _history_startup_outcomes(
                         complete, data["source_commit"], data["platform"]
                     )

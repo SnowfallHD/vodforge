@@ -1197,7 +1197,7 @@ def test_qt_theme_and_conversion_require_current_signed_behavior(
     data["snapshots"]["events_complete"]["events"] = events
     manifest = c["source"]["manifest"]
     monkeypatch.setattr(
-        module, "REVIEWED_QT_RUNTIME_SHA256", module._qt_runtime_digest(manifest)
+        module, "REVIEWED_QT_RUNTIME_DIGESTS", {module._qt_runtime_digest(manifest)}
     )
 
     if mutation == "new_runtime_producer":
@@ -1335,3 +1335,40 @@ def test_upgrade_only_proves_current_features_or_its_own_updater(
         data["update"]["before"]["events"].append(released_row)
     errors = validate_journey(data)
     assert (not any(repr(target) in error for error in errors)) == counts
+
+
+def test_bound_source_can_read_verified_earlier_git_blob_after_checkout_changes(
+    monkeypatch,
+):
+    import hashlib
+    import subprocess
+    from pathlib import Path
+
+    from quality_harness import telemetry_release as module
+
+    name = "yt_downloader/qt_quick/main.py"
+    path = module.SOURCE_ROOT / name
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=module.SOURCE_ROOT, text=True
+    ).strip()
+    expected = subprocess.check_output(
+        ["git", "show", f"{commit}:{name}"], cwd=module.SOURCE_ROOT
+    )
+    manifest = {
+        "files": {
+            name: {"kind": "file", "sha256": hashlib.sha256(expected).hexdigest()}
+        }
+    }
+    original = Path.read_bytes
+    monkeypatch.setattr(
+        Path, "read_bytes", lambda p: b"new checkout" if p == path else original(p)
+    )
+    assert (
+        module._bound_source_files(manifest, [name], commit)[name].encode() == expected
+    )
+    for unknown in ("0" * 40, "main", None):
+        with pytest.raises(ValueError, match="differs"):
+            module._bound_source_files(manifest, [name], unknown)
+    manifest["files"][name]["sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="differs"):
+        module._bound_source_files(manifest, [name], commit)
