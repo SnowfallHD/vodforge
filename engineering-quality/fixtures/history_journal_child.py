@@ -4,6 +4,7 @@ import sys
 import time
 from pathlib import Path
 
+from tests.history_fixtures import write_pending_history
 from yt_downloader import history
 
 fixture_root = Path(sys.argv[1])
@@ -29,7 +30,7 @@ second = history.sanitize_history_record(
     fixture_root,
 )
 history.save_history(ledger, [first])
-history.stage_history_mutation(ledger, {"kind": "record", "record": second})
+write_pending_history(ledger, {"kind": "record", "record": second})
 
 
 def pause():

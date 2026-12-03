@@ -4,50 +4,11 @@ Fault schedules exercise existing production owners, not a toy state machine.
 Qt player readiness, replacement and volume controls are covered in tests/test_qt_playback_retry.py.
 """
 
-from itertools import product
-
 import pytest
 
 from tests.conftest import production_telemetry_contract  # noqa: F401 - shared fixture
 from tests.test_product_telemetry import _permitted_installation
-from tests.test_settings_store import _Scheduler, _Variable
-from yt_downloader import settings_store
 from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
-
-
-@pytest.mark.parametrize("values", list(product(("MP4", "MP3"), repeat=3)))
-@pytest.mark.parametrize("fail_first", [False, True])
-def test_latest_intent_survives_debounce_and_failed_commit(
-    tmp_path, monkeypatch, values, fail_first
-):
-    path = tmp_path / "settings.json"
-    observations = []
-    variable = _Variable(values[0])
-    scheduler = _Scheduler()
-    owner = settings_store.SettingsPersistenceOwner(path, on_saved=observations.append)
-    owner.bind(scheduler, {"output_type": variable})
-    real_save = settings_store.save_settings
-
-    def fail(*_args):
-        raise settings_store.SettingsError("injected durable-write failure")
-
-    for value in values:
-        variable.value = value
-        variable.callback()
-    assert len(scheduler.pending) == 1, (
-        "Debounce must have one authoritative pending commit"
-    )
-    if fail_first:
-        monkeypatch.setattr(settings_store, "save_settings", fail)
-        owner.flush()
-        assert observations == [] and not path.exists(), (
-            "Failed write must not report success"
-        )
-        monkeypatch.setattr(settings_store, "save_settings", real_save)
-    owner.flush()
-    assert settings_store.load_settings(path) == {"output_type": values[-1]}
-    assert observations == [{"output_type": values[-1]}]
-    assert scheduler.pending == {}
 
 
 @pytest.mark.usefixtures("production_telemetry_contract")

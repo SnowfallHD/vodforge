@@ -18,7 +18,7 @@ class ArchiveWorkResult:
 
 
 class ArchiveWorkOwner:
-    """One bounded filesystem lane. Never calls Tk and never waits on UI shutdown.
+    """One bounded filesystem worker whose lifetime is independent of the UI.
 
     A blocked OS call keeps this sole worker occupied. Cancellation retires its
     result; repeated requests cannot create additional blocked threads.

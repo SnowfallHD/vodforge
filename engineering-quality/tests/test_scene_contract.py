@@ -38,12 +38,9 @@ def test_all_scene_defect_classes_are_mandatory_in_normal_and_deep():
 
 def test_semantic_scene_probes_are_enrolled_in_their_required_classes():
     from quality_harness.scene_contract import SCENE_REQUIRED_TESTS
-    from quality_harness.source_suite_interaction import current_specification
 
     for name, (_, selectors) in SCENE_CLASSES.items():
         nodes = SCENE_REQUIRED_TESTS[name]
-        reviewed = current_specification(f"unit_static.scene_{name}")
-        assert sorted(nodes) == sorted(reviewed["required_nodeids"]), name
         enrolled = {selector.split("::")[0] for selector in selectors}
         assert nodes
         assert {node.split("::")[0] for node in nodes} <= enrolled

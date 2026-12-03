@@ -42,7 +42,6 @@ from yt_downloader.download_service import (
     build_vod_ffmpeg_command,
     cached_thumbnail_path,
     canonical_youtube_url,
-    center_alpha_content,
     choose_audio_bitrate_kbps,
     choose_best_audio_format,
     choose_best_video_format,
@@ -436,19 +435,6 @@ def test_only_explicit_completed_metadata_is_a_preview():
             "vodforge_output_dir": "/tmp/saved-preview",
         }
     )
-
-
-def test_center_alpha_content_moves_visible_bounds_to_the_canvas_center():
-    source = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
-    for x in range(1, 10):
-        for y in range(3, 15):
-            source.putpixel((x, y), (255, 255, 255, 255))
-
-    rendered = center_alpha_content(source)
-    left, top, right, bottom = rendered.getchannel("A").getbbox() or (0, 0, 0, 0)
-
-    assert abs((left + right) - 24) <= 1
-    assert abs((top + bottom) - 24) <= 1
 
 
 def test_windows_output_picker_isolated_process_returns_network_path(

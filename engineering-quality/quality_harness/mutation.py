@@ -40,9 +40,9 @@ MUTANTS = (
         "if len(selected) < MAX_RUN_ACTIVITY_LINES or remaining <= 0:",
     ),
     (
-        "pending_history_staging_removed",
-        "        _stage_history_mutation(path, mutation)",
-        "        return  # injected missing durable acceptance",
+        "pending_history_retired_without_save",
+        "    save_history(path, result)\n    try:\n        pending_history_path(path).unlink()",
+        "    try:\n        pending_history_path(path).unlink()",
     ),
     (
         "pending_history_restart_replay_removed",
@@ -62,6 +62,7 @@ def _workspace(repo_root: Path, destination: Path) -> Path:
     tests.mkdir(parents=True)
     for name in (
         "__init__.py",
+        "history_fixtures.py",
         "test_history.py",
         "test_history_pending.py",
         "test_archive_relink.py",

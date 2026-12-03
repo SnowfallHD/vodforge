@@ -2697,8 +2697,6 @@ def lifecycle_soak(
             "active_children_after_emergency_cleanup": survivors_after_cleanup,
             "thumbnail_cache": final_storage.get("thumbnail_cache"),
             "history_file": final_storage.get("history_file"),
-            "headless_tk_image_count": None,
-            "headless_tk_visibility": "unavailable_headless_no_tk_initialization",
             "headless_in_memory_history_count": None,
             "headless_history_visibility": "unavailable_ui_event_queue_not_pumped",
             "observation_artifact": str(recorder.samples_path),
@@ -2711,7 +2709,7 @@ def lifecycle_soak(
             f"Post-warmup RSS description: {rss_growth}",
             f"Post-GC retained worker object deltas: {retained_worker_object_deltas}",
             f"Per-job child survivors: {per_job_survivors}; final survivors: {survivors_before_cleanup}",
-            "Tk images and in-memory UI history are unavailable in this headless worker tier, not observed as zero.",
+            "This worker run measures transfers and process lifetime. The packaged journey observes the Library window.",
             "RSS and allocation trends remain comparison-required evidence; this scenario has no universal leak threshold.",
         ],
         "artifacts": [str(result["artifact"]) for result in compact_results]

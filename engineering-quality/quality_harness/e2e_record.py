@@ -6,7 +6,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .e2e_provenance import verify_live_launch, verify_native_window_identity
+from .e2e_provenance import (
+    capture_windows_window,
+    verify_live_launch,
+    verify_native_window_identity,
+)
 from .packaged_e2e import (
     SCREENSHOT_OPTIONAL_EVENTS,
     _library_description_visibility_receipt,
@@ -220,19 +224,8 @@ def record_e2e_event(args: argparse.Namespace) -> int:
             source = session_dir / "captures" / f"{args.event}-{capture_id}.png"
             source.parent.mkdir(parents=True, exist_ok=True)
             if capture_identity.get("inspection_method") == "win32-window-identity":
-                from PIL import ImageGrab
-
-                bounds = capture_identity["bounds"]
-                ImageGrab.grab(
-                    bbox=(
-                        bounds["x"],
-                        bounds["y"],
-                        bounds["x"] + bounds["width"],
-                        bounds["y"] + bounds["height"],
-                    ),
-                    all_screens=True,
-                ).save(source)
-                capture_method = "win32-window-bounds"
+                capture_windows_window(capture_id, expected_pid, capture_title, source)
+                capture_method = "win32-print-window"
             else:
                 subprocess.run(
                     ["screencapture", "-x", "-o", "-l", str(capture_id), str(source)],

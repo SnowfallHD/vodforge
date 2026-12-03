@@ -169,26 +169,6 @@ def test_packaged_runtime_gate_rejects_missing_certificate_bundle(monkeypatch):
     assert app.runtime_smoke() == 1
 
 
-def test_settings_save_failure_does_not_report_successful_snapshot(
-    tmp_path, monkeypatch
-):
-    from tests.test_settings_store import _Scheduler, _Variable
-    from yt_downloader import settings_store
-
-    seen = []
-    owner = settings_store.SettingsPersistenceOwner(
-        tmp_path / "settings.json", on_saved=seen.append
-    )
-    owner.bind(_Scheduler(), {"output_type": _Variable("MP4")})
-
-    def fail(*_args):
-        raise settings_store.SettingsError("disk full")
-
-    monkeypatch.setattr(settings_store, "save_settings", fail)
-    owner.flush()
-    assert seen == []
-
-
 @pytest.mark.parametrize("targets", [[], [("Chrome", "other")]])
 def test_impersonation_smoke_rejects_missing_browser_backend(monkeypatch, targets):
     from types import SimpleNamespace

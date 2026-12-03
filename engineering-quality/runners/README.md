@@ -53,11 +53,12 @@ the Command Line Tools from the app, as on most people's Macs; on Windows it hol
 the helper's ready file open, as antivirus software can. Run it on each machine
 (`mac-remote-journey.sh` with `JOURNEY=update_journey.py`, or
 `windows-release-journey.ps1 -Journey update_journey.py`); the release gate needs
-all six results. Build the baseline from the candidate's source labelled as the
-previous version: on a Mac, the draft's `unsigned-review` app with its version
-files and Info.plist changed and an ad-hoc signature (download it before
-finalizing, which deletes it); on Windows, `windows-bootstrap.ps1 -PreviewTelemetry
--Version <previous>`. Job IDs for `windows-release-journey.ps1` allow letters,
+all six results. For update and repair fault checks, build a previous-version QA package from the
+candidate source. The release workflow's `artifacts_only` and `qa_windows_only`
+inputs build the signed Windows test package. On macOS, prepare the previous
+version from the verified unsigned archive before final signing. The separate
+public-upgrade check starts with the actual previous public release and verifies
+its saved files after the upgrade. Job IDs for `windows-release-journey.ps1` allow letters,
 digits and hyphens only, and `-Installer` needs an install folder that doesn't exist.
 
 `VODFORGE_NATIVE_TRASH_RECEIPTS=<file.jsonl> pytest tests/test_archive_trash_hierarchy.py`
@@ -82,19 +83,15 @@ Its Inno compiler download must pass Authenticode publisher verification.
 
 `windows-interactive-qa.ps1 -SourceCommit <40hex> -JobId <32hex> -Suite <suite>`
 creates a disposable task in the logged-in interactive session (never session
-0). Suites are `native`, `playback`, `portable-playback`, `installed-playback`,
-`browser`, and `app`. Read `runs/<JobId>/receipt.json`, the suite-specific
+0). Use `native` for source Qt consent and popup tests, `browser` for a loopback default-browser handoff, or `app` for a packaged close and relaunch. Read `runs/<JobId>/receipt.json`, the suite-specific
 receipt/log, and screenshots before concluding success. Dispatch success is
 not test success. After completion, unregister only that exact task. Preserve
 failed evidence and use a fresh JobId for retries. Do not stop unrelated apps.
 
-Browser matrix scripts need a freshly built site ZIP in
-`artifacts/site-client-current.zip`; they use a separate Brave process/profile,
-intercept external/API traffic, and exercise the built claim-page JavaScript.
-The default-browser probe is separately loopback-only and never reads cookies
-or changes browser configuration. These receipts are **not** interchangeable
-with the strict full-app E2E recorder below. See `../history/ANALYTICS_JOURNEY_QA.md` for
-executed coverage and remaining combined-journey gaps.
+For packaged playback, use `windows-release-journey.ps1` with a verified
+portable installation or signed installer. For packaged consent, use the
+telemetry journey and correlate its event IDs with the isolated receiver.
+[Telemetry release gate](../TELEMETRY_RELEASE_GATE.md)
 
 ## Canonical full-app recorder
 
@@ -127,9 +124,7 @@ are not asserted on Windows. The Windows driver owns normal process shutdown and
 relaunch. It must not invoke the Mac process-group cleanup routines. The driver
 must prepare the actual session from `attest_owned_launch` and never invent
 verified flags. Use the declared engineering-quality dependencies and an isolated
-QA temp directory. Separate Windows player/dialog captures use the verified window
-bounds with a second identity check after capture, recorded explicitly as
-`win32-window-bounds`; inspect them for occlusion before accepting the UI state.
+QA temp directory. Separate Windows player and dialog captures ask the verified window to paint its own pixels with PrintWindow. The recorder rechecks the window identity after capture.
 
 ```bash
 ./engineering-quality/run record-e2e-event \

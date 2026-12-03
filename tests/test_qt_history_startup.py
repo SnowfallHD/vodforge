@@ -120,9 +120,9 @@ def test_library_startup_observes_recovery_with_existing_consent(
 ):
     import json
 
+    from tests.history_fixtures import write_pending_history
     from tests.test_qt_scene_port import qt_app
     from yt_downloader.analytics_consent import AnalyticsConsentOwner
-    from yt_downloader.history import stage_history_mutation
     from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
     from yt_downloader.qt_quick import analytics, main
 
@@ -145,7 +145,7 @@ def test_library_startup_observes_recovery_with_existing_consent(
         history.parent.mkdir(parents=True, exist_ok=True)
         history.write_bytes(private)
     else:
-        stage_history_mutation(
+        write_pending_history(
             history, {"kind": "activity", "owners": [], "activity": []}
         )
 

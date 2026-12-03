@@ -415,6 +415,19 @@ def main(argv=None):
     def named(title):
         return [w for w in windows() if w["kCGWindowName"] == title]
 
+    def capture_window(window, path):
+        subprocess.run(  # nosec B603
+            [
+                "/usr/sbin/screencapture",
+                "-x",
+                "-o",
+                f"-l{window['kCGWindowNumber']}",
+                str(path),
+            ],
+            check=True,
+            timeout=10,
+        )
+
     matches = named(args.window_title)
     if len(matches) != 1:
         raise RuntimeError("Target window must be uniquely visible; observe first")
@@ -517,15 +530,8 @@ def main(argv=None):
                 if len(match) != 1:
                     raise RuntimeError("Trace window became ambiguous")
                 current = dict(match[0]["kCGWindowBounds"])
-                rectangle = ",".join(
-                    str(round(current[k])) for k in ("X", "Y", "Width", "Height")
-                )
                 path = frame_root / f"{index:03d}.png"
-                subprocess.run(
-                    ["/usr/sbin/screencapture", "-x", f"-R{rectangle}", str(path)],
-                    check=True,
-                    timeout=10,
-                )  # nosec B603
+                capture_window(match[0], path)
                 from .util import sha256_file, utc_now
 
                 receipt["in_flight_frames"].append(
@@ -586,19 +592,7 @@ def main(argv=None):
         if len(capture) == 1:
             image_path = args.output.with_suffix(".png")
             capture_bounds = dict(capture[0]["kCGWindowBounds"])
-            rectangle = ",".join(
-                str(round(capture_bounds[key])) for key in ("X", "Y", "Width", "Height")
-            )
-            subprocess.run(  # nosec B603
-                [
-                    "/usr/sbin/screencapture",
-                    "-x",
-                    f"-R{rectangle}",
-                    str(image_path),
-                ],
-                check=True,
-                timeout=10,
-            )
+            capture_window(capture[0], image_path)
             receipt["image_desktop_bounds"] = capture_bounds
             from PIL import Image
 
@@ -611,16 +605,6 @@ def main(argv=None):
         receipt["error"] = str(exc)
         raise
     finally:
-        # Window-only captures omit native alerts and other applications' overlays.
-        # Keep this local: desktop evidence may contain unrelated private content.
-        desktop = args.output.with_name(args.output.stem + "-desktop.png")
-        try:
-            subprocess.run(  # nosec B603
-                ["/usr/sbin/screencapture", "-x", str(desktop)], check=True, timeout=10
-            )
-            receipt["desktop_image_path"] = str(desktop)
-        except (OSError, subprocess.SubprocessError) as exc:
-            receipt["desktop_capture_error"] = str(exc)
         args.output.write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt))
 

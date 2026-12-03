@@ -123,8 +123,7 @@ class QtArtwork:
             ),
             media_path=history_output_path,
         )
-        # Tk and Qt share the filesystem lane: a blocked OS open cannot hold
-        # Python's non-daemon executor shutdown after the window closes.
+        # A blocked filesystem read must allow the window to close.
         self._owner = ArchiveWorkOwner()
         self._cancelled = threading.Event()
         self._pending: dict[str, tuple[dict[str, Any], tuple[int, int], str]] = {}

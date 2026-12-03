@@ -178,7 +178,8 @@ def test_preview_owner_is_explicit_and_removable() -> None:
     assert projection.rows[0]["vodforge_preview_run_id"] == "preview:request-7"
     assert is_metadata_preview(projection.rows[0])
     assert projection.rows[0][PROJECTION_OWNER_KIND_KEY] == "preview"
-    owner.remove_preview("preview:request-7")
+    subject = owner.preview_subject(projection.rows[0])
+    assert subject is not None and owner.consume_preview_subject(subject)
     assert _projection(owner).rows == ()
 
 

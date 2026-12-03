@@ -520,9 +520,10 @@
   "unit_static.scene_watch_queue": {
     "selectors": [
       "tests/test_watch_queue.py",
-      "tests/test_qt_scene_port.py::test_qt_watch_queue_advances_only_from_current_playback_generation"
+      "tests/test_qt_scene_port.py::test_qt_watch_queue_advances_only_from_current_playback_generation",
+      "tests/test_qt_scene_port.py::test_qt_stopping_watch_cancels_queue_and_rejects_late_completion"
     ],
-    "minimum": 53,
+    "minimum": 52,
     "required_nodeids": [
       "tests/test_watch_queue.py::test_queue_keys_match_watch_source_keys",
       "tests/test_watch_queue.py::test_playlist_order_deduplicates_variants_and_resolves_preferred_output",
@@ -540,8 +541,6 @@
       "tests/test_watch_queue.py::test_empty_start_cancels_old_intent_without_fake_request",
       "tests/test_watch_queue.py::test_advance_preserves_actual_volume_mute_memory_and_presentation",
       "tests/test_watch_queue.py::test_up_next_jump_preserves_remaining_order_and_ignores_nonmembers",
-      "tests/test_watch_queue.py::test_synchronous_handoff_does_not_cancel_but_user_close_does",
-      "tests/test_watch_queue.py::test_handoff_guard_is_released_even_if_old_player_close_raises",
       "tests/test_watch_queue.py::test_large_queue_observations_are_bounded_and_keep_terminal_outcome",
       "tests/test_watch_queue.py::test_telemetry_failure_cannot_interrupt_queue",
       "tests/test_watch_queue.py::test_up_next_projection_is_actual_queue_order_and_excludes_unrelated",
@@ -550,7 +549,8 @@
       "tests/test_watch_queue.py::test_jump_does_not_falsely_count_skipped_items_as_completed",
       "tests/test_watch_queue.py::test_ambiguous_failed_queue_event_is_rejected",
       "tests/test_watch_queue.py::test_accepted_end_is_counted_once_before_deferred_advance",
-      "tests/test_qt_scene_port.py::test_qt_watch_queue_advances_only_from_current_playback_generation"
+      "tests/test_qt_scene_port.py::test_qt_watch_queue_advances_only_from_current_playback_generation",
+      "tests/test_qt_scene_port.py::test_qt_stopping_watch_cancels_queue_and_rejects_late_completion"
     ],
     "executed_nodeids": [
       "tests/test_qt_scene_port.py::test_qt_watch_queue_advances_only_from_current_playback_generation",
@@ -577,7 +577,6 @@
       "tests/test_watch_queue.py::test_failures_preserve_distinct_bounded_reasons_and_actual_progress[removed]",
       "tests/test_watch_queue.py::test_failures_preserve_distinct_bounded_reasons_and_actual_progress[unexpected_end]",
       "tests/test_watch_queue.py::test_failures_preserve_distinct_bounded_reasons_and_actual_progress[unsaved]",
-      "tests/test_watch_queue.py::test_handoff_guard_is_released_even_if_old_player_close_raises",
       "tests/test_watch_queue.py::test_jump_does_not_falsely_count_skipped_items_as_completed",
       "tests/test_watch_queue.py::test_large_queue_observations_are_bounded_and_keep_terminal_outcome",
       "tests/test_watch_queue.py::test_missing_current_source_stops_truthfully[no_saved_output]",
@@ -599,13 +598,13 @@
       "tests/test_watch_queue.py::test_scheduled_end_cannot_override_newer_intent[new_queue]",
       "tests/test_watch_queue.py::test_shuffle_uses_one_complete_permutation_without_repeats",
       "tests/test_watch_queue.py::test_single_video_completes_without_another_open",
-      "tests/test_watch_queue.py::test_synchronous_handoff_does_not_cancel_but_user_close_does",
       "tests/test_watch_queue.py::test_telemetry_failure_cannot_interrupt_queue",
       "tests/test_watch_queue.py::test_up_next_jump_preserves_remaining_order_and_ignores_nonmembers",
       "tests/test_watch_queue.py::test_up_next_projection_is_actual_queue_order_and_excludes_unrelated",
       "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[removed-source_unavailable]",
       "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[unexpected_end-unsupported_format]",
-      "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[unsaved-filesystem]"
+      "tests/test_watch_queue.py::test_queue_failures_carry_a_reason_not_unknown[unsaved-filesystem]",
+      "tests/test_qt_scene_port.py::test_qt_stopping_watch_cancels_queue_and_rejects_late_completion"
     ]
   },
   "unit_static.scene_window_chrome": {
@@ -1067,7 +1066,7 @@
       "tests/test_history_publication.py::test_existing_row_update_failure_preserves_previous_row_and_annotations",
       "tests/test_history_publication.py::test_existing_row_successful_update_does_not_duplicate_the_owner",
       "tests/test_history_publication.py::test_history_recovery_block_still_prevents_admission",
-      "tests/test_history_publication.py::test_active_archive_commit_still_defers_through_existing_journal",
+      "tests/test_history_publication.py::test_recovered_history_is_visible_only_after_successful_publication",
       "tests/test_qt_history_startup.py::test_damaged_history_keeps_runtime_available_but_refuses_new_work",
       "tests/test_qt_history_startup.py::test_absent_or_valid_history_retains_normal_admission",
       "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent"
@@ -1078,7 +1077,7 @@
       "tests/test_history_publication.py::test_existing_row_update_failure_preserves_previous_row_and_annotations",
       "tests/test_history_publication.py::test_existing_row_successful_update_does_not_duplicate_the_owner",
       "tests/test_history_publication.py::test_history_recovery_block_still_prevents_admission",
-      "tests/test_history_publication.py::test_active_archive_commit_still_defers_through_existing_journal",
+      "tests/test_history_publication.py::test_recovered_history_is_visible_only_after_successful_publication",
       "tests/test_qt_history_startup.py::test_admission_guidance_uses_failure_owner_without_private_error_text[invalid_record]",
       "tests/test_qt_history_startup.py::test_admission_guidance_uses_failure_owner_without_private_error_text[journal_write_failed]",
       "tests/test_qt_history_startup.py::test_admission_guidance_uses_failure_owner_without_private_error_text[missing_retry_url]",

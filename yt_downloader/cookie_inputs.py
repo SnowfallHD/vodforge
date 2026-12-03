@@ -1,4 +1,4 @@
-"""Shared, session-only YouTube access selection for Tk and Qt."""
+"""Session-only YouTube access selection."""
 
 from __future__ import annotations
 

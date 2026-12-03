@@ -1297,8 +1297,8 @@ def record_update_telemetry_receipts(
 ) -> None:
     """Queue or discard verified helper outcomes under the existing consent gate.
 
-    Tk and Qt both call this after permission resolves. The helper receipt remains
-    authoritative and opaque; no installer path or error text enters telemetry.
+    After permission resolves, delivery reads only the verified outcome from
+    the helper receipt. Installer paths and error text stay on the device.
     """
     permitted = telemetry.permitted()
     receipts = list(pending_update_telemetry_receipts(update_root, executable))

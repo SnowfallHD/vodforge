@@ -127,62 +127,6 @@ class _FakeApp:
         return self._window_title
 
 
-class _FakeWidget:
-    def __init__(
-        self,
-        *,
-        x: int,
-        y: int,
-        width: int,
-        height: int,
-        mapped: bool = True,
-        viewable: bool = True,
-        configured_height: int | None = None,
-    ) -> None:
-        self.bounds = (x, y, width, height)
-        self.mapped = mapped
-        self.viewable = viewable
-        self.configured_height = (
-            height if configured_height is None else configured_height
-        )
-
-    def cget(self, key: str) -> object:
-        if key != "height":
-            raise KeyError(key)
-        return self.configured_height
-
-    def winfo_ismapped(self) -> bool:
-        return self.mapped
-
-    def winfo_viewable(self) -> bool:
-        return self.viewable
-
-    def winfo_rootx(self) -> int:
-        return self.bounds[0]
-
-    def winfo_rooty(self) -> int:
-        return self.bounds[1]
-
-    def winfo_width(self) -> int:
-        return self.bounds[2]
-
-    def winfo_height(self) -> int:
-        return self.bounds[3]
-
-
-class _FakeDescriptionWidget(_FakeWidget):
-    def __init__(self, *, text: str, first_line: tuple[int, ...] | None, **kwargs):
-        super().__init__(**kwargs)
-        self.text = text
-        self.first_line = first_line
-
-    def get(self, _start: str, _end: str) -> str:
-        return self.text
-
-    def dlineinfo(self, _index: str) -> tuple[int, ...] | None:
-        return self.first_line
-
-
 def _isolated_launch(
     tmp_path: Path,
 ) -> tuple[dict[str, str], _FakeApp, Path, Path, Path]:

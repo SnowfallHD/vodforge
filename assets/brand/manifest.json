@@ -33,7 +33,6 @@
   "font_sha256": "525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9",
   "exports": {
     "assets/VODForge.png": "c3efdaf695e116b8271c1eac23127e59b20a947ade6b840057eff3405062ec88",
-    "assets/VODForge-macos.png": "c3efdaf695e116b8271c1eac23127e59b20a947ade6b840057eff3405062ec88",
     "assets/VODForge.ico": "2c4123ad5d6507d7a7fd4e905e5391b0abea1c9c1322adeea1946b5383d4e1c8",
     "assets/VODForge.icns": "faf46d35db0f21d9549dd9f88e09b19fb4817580bc080740186949daf89b4427",
     "assets/brand/approved-app-tile-source.png": "055454f362ecb760475263e1c0ef84187d89ca7faad87c26a9fff870e79d690f",

@@ -3,7 +3,11 @@ import hashlib
 import json
 
 import pytest
-from quality_harness.receipt_composition import compose_profile, verify_composition
+from quality_harness.receipt_composition import (
+    QA_WORKFLOW_HASHES,
+    compose_profile,
+    verify_composition,
+)
 
 
 def manifest(files):
@@ -191,19 +195,21 @@ def test_missing_or_malformed_identity_refuses_composition(evidence, control):
 
 
 @pytest.mark.parametrize(
-    "owner",
+    ("owner", "reviewed_hash"),
     [
-        ".github/workflows/macos-candidate-startup.yml",
-        ".github/workflows/windows-remaining-checks.yml",
+        (name, digest)
+        for name, digests in QA_WORKFLOW_HASHES.items()
+        for digest in sorted(digests)
     ],
 )
 @pytest.mark.parametrize("control", ["reviewed", "changed", "symlink", "missing"])
-def test_dispatch_only_workflows_require_exact_reviewed_bytes(evidence, owner, control):
-    from quality_harness.receipt_composition import QA_WORKFLOW_HASHES
+def test_dispatch_only_workflows_require_exact_reviewed_bytes(
+    evidence, owner, reviewed_hash, control
+):
 
     candidate, original, save = evidence
     files = original["repository"]["source_manifest"]["files"]
-    entry = {"kind": "file", "sha256": QA_WORKFLOW_HASHES[owner]}
+    entry = {"kind": "file", "sha256": reviewed_hash}
     if control == "changed":
         entry["sha256"] = "c" * 64
     elif control == "symlink":

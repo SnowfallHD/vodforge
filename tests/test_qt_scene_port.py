@@ -3547,6 +3547,44 @@ def test_qt_watch_queue_advances_only_from_current_playback_generation(
         bridge.close()
 
 
+def test_qt_stopping_watch_cancels_queue_and_rejects_late_completion(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    app = qt_app()
+    bridge = qt_main.Bridge(None)
+    try:
+        records = [saved(tmp_path, title, "MP4") for title in ("First", "Second")]
+        for row in records:
+            Path(row["vodforge_output_path"]).write_bytes(b"media fixture")
+        bridge._runtime.history = records
+        bridge.navigateWatch("playlists")
+        group = bridge.watchScene["playlists"][0]
+        bridge.navigateWatchGroup("playlist", group["key"])
+        keys = bridge.watchScene["queueKeys"]
+        assert len(keys) == 2
+        assert bridge.startWatchQueue(keys, "playlist", False)
+        retired = bridge._playback_generation
+        bridge.closePlayback()
+        assert bridge._watch_queue.token is None
+        bridge.observePlayback(5, 5, "Ended", retired)
+        app.processEvents()
+        assert bridge.playbackUrl.isEmpty()
+        assert bridge.startWatchQueue(keys, "playlist", False)
+        active = bridge._watch_queue.token
+        assert active is not None and bridge._playback_generation != retired
+        bridge.observePlayback(5, 5, "Ended", retired)
+        app.processEvents()
+        assert bridge._watch_queue.token == active
+        assert Path(bridge.playbackUrl.toLocalFile()) == Path(
+            records[0]["vodforge_output_path"]
+        )
+    finally:
+        bridge.close()
+
+
 def test_qt_watch_navigation_telemetry_uses_only_closed_dimensions(
     tmp_path, monkeypatch
 ):
@@ -7180,8 +7218,8 @@ def test_qt_run_remove_requires_confirmation_and_keeps_unowned_files(
         assert bridge._issue_run_id == job.run_id
         assert bridge.requestRunRemoval(job.run_id)
         assert bridge._runtime.recovered
-        assert "didn't save any files" in bridge.fileActionStatus
-        assert "nothing on your computer changes" in bridge.fileActionStatus
+        assert "didn't save any files" in bridge.fileActionSummary
+        assert "nothing on your computer changes" in bridge.fileActionSummary
         assert "removed only after all selected entries" not in bridge.fileActionSummary
         bridge.cancelRunRemovalReview()
         assert not bridge.confirmFileAction()
@@ -7340,7 +7378,7 @@ def test_qt_run_remove_trashes_only_verified_owned_files(tmp_path, monkeypatch, 
         bridge._files.worker.join(timeout=10)
         bridge._pump()
         assert bridge.fileActionEligible
-        assert str(media) in bridge.fileActionStatus
+        assert str(media) in bridge.fileActionPaths
         assert bridge._runtime.recovered
         if fault == "changed":
             media.write_bytes(b"replacement")
@@ -7364,7 +7402,7 @@ def test_qt_run_remove_trashes_only_verified_owned_files(tmp_path, monkeypatch, 
             assert media.exists()
             assert bridge._runtime.recovered
             assert bridge._runtime.history
-            assert "kept" in bridge.fileActionStatus
+            assert "kept" in bridge.fileActionSummary
     finally:
         bridge.close()
 
@@ -8012,7 +8050,7 @@ def test_run_that_saved_nothing_can_be_removed_while_a_download_runs(
         assert bridge.confirmFileAction()
         assert not [j for j in bridge._runtime.recovered if j.run_id == job.run_id]
         assert bridge._runtime.active_job is other
-        assert "Nothing on your computer changed" in bridge.fileActionStatus
+        assert "Nothing on your computer changed" in bridge.fileActionSummary
     finally:
         monkeypatch.setattr(bridge._runtime, "active_job", None)
         bridge.close()
@@ -8103,7 +8141,7 @@ def test_removing_a_retry_accounts_for_its_inherited_partial(
         assert bridge.requestRunRemoval(retry.run_id)
         assert bridge.confirmFileAction()
         assert not stage.exists() and not store.load_terminal_jobs()
-        assert "unfinished download was deleted" in bridge.fileActionStatus
+        assert "unfinished download was deleted" in bridge.fileActionSummary
     finally:
         runtime.active_job = None
         bridge.close()

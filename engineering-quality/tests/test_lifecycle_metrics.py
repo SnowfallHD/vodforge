@@ -72,7 +72,6 @@ def test_normal_checkpoint_records_incrementally_and_marks_ui_unavailable(
         "scope": "disabled_in_normal_profile",
     }
     assert final["tracemalloc"]["available"] is False
-    assert final["headless_visibility"]["tk_image_count"] is None
     assert final["headless_visibility"]["in_memory_history_count"] is None
     assert final["storage"]["history_file"]["record_count"] is None
     assert not recorder.trace_baseline_path.exists()
@@ -234,7 +233,6 @@ def test_soak_releases_results_reuses_source_and_gates_worker_retention(
     assert (
         scenario["workload"]["full_pipeline_results_retained_during_sampling"] is False
     )
-    assert scenario["metrics"]["headless_tk_image_count"] is None
     assert scenario["metrics"]["headless_in_memory_history_count"] is None
     assert scenario["metrics"]["worker_object_count_deltas"] == {
         "yt_dlp.YoutubeDL.YoutubeDL": final_worker_count,

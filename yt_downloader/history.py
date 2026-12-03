@@ -1071,93 +1071,6 @@ def _read_pending_history(path: Path) -> list[dict[str, Any]]:
         ) from exc
 
 
-def _pending_operation_key(operation: dict[str, Any]) -> tuple[Any, ...]:
-    if operation["kind"] == "record":
-        return ("record", *history_identity(operation["record"]))
-    return ("activity", operation.get("run_id", ""), *operation["owners"])
-
-
-def _stage_history_mutation(path: Path, mutation: dict[str, Any]) -> None:
-    """Durably accept a bounded delta before delaying its in-memory callback.
-
-    Only the UI history coordinator writes this journal. The relink worker writes
-    the main history file, so the two cannot overwrite one another's snapshots.
-    """
-    if mutation.get("kind") == "record":
-        raw = mutation["record"]
-        clean = {
-            "kind": "record",
-            "record": sanitize_history_record(
-                raw,
-                raw["vodforge_output_dir"],
-                recorded_at=str(raw.get("vodforge_recorded_at") or "") or None,
-            ),
-        }
-    elif mutation.get("kind") == "activity":
-        owners = tuple(dict.fromkeys(mutation["owners"]))
-        if len(owners) > MAX_HISTORY_ITEMS or not all(
-            isinstance(owner, str) and len(owner) <= 16384 for owner in owners
-        ):
-            raise HistoryError(
-                "Pending history owner scope exceeds its limit.",
-                document="pending",
-                phase="validate",
-                cause="limit_exceeded",
-            )
-        clean = {
-            "kind": "activity",
-            "owners": list(owners),
-            "activity": sanitize_run_activity(mutation["activity"]),
-            "run_id": str(mutation.get("run_id") or "")[:512],
-        }
-    else:
-        raise HistoryError(
-            "Unsupported pending history operation.",
-            document="pending",
-            phase="validate",
-            cause="invalid_structure",
-        )
-    existing = _read_pending_history(path)
-    key = _pending_operation_key(clean)
-    operations = [item for item in existing if _pending_operation_key(item) != key]
-    operations.append(clean)
-    if len(operations) > MAX_HISTORY_ITEMS:
-        raise HistoryError(
-            "Pending history exceeds its supported operation count.",
-            document="pending",
-            phase="validate",
-            cause="limit_exceeded",
-        )
-    payload = json.dumps(
-        {"schema_version": 1, "operations": operations}, ensure_ascii=False
-    )
-    if len(payload.encode("utf-8")) > MAX_HISTORY_FILE_BYTES:
-        raise HistoryError(
-            "Pending history exceeds its supported size.",
-            document="pending",
-            phase="validate",
-            cause="limit_exceeded",
-        )
-    journal = pending_history_path(path)
-    temporary = journal.with_name(journal.name + ".tmp")
-    try:
-        journal.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(payload, encoding="utf-8")
-        if os.name != "nt":
-            temporary.chmod(0o600)
-        replace_file(temporary, journal)
-    except OSError as exc:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise HistoryError(
-            "VODForge could not save pending history updates.",
-            document="pending",
-            phase="write",
-        ) from exc
-
-
 def recover_pending_history(
     path: Path, current: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], int]:
@@ -1262,15 +1175,3 @@ def load_history(
         except Exception:  # noqa: BLE001, S110  # nosec B110 - optional observation cannot prevent durable recovery
             pass
     return records
-
-
-def stage_history_mutation(path: Path, mutation: dict[str, Any]) -> None:
-    try:
-        _stage_history_mutation(path, mutation)
-    except (OSError, TypeError, ValueError, KeyError) as exc:
-        raise HistoryError(
-            "VODForge could not save pending history updates.",
-            document="pending",
-            phase="unknown" if isinstance(exc, OSError) else "validate",
-            cause="unknown" if isinstance(exc, OSError) else "invalid_structure",
-        ) from exc

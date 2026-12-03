@@ -58,6 +58,10 @@ def test_tests_workflow_runs_fast_static_checks_on_every_push():
 def test_release_builds_wait_for_fast_static_checks():
     jobs = _workflow("release.yml")["jobs"]
     assert _runs_script(jobs["fast-static"])
+    assert any(
+        step.get("run") == "python -m pytest -q engineering-quality/tests"
+        for step in jobs["fast-static"]["steps"]
+    )
     for name in ("windows", "macos"):
         assert jobs[name]["needs"] == "fast-static"
         # A failed check stops the build; only QA artifact builds skip it.
@@ -80,3 +84,35 @@ def test_ci_static_checks_match_the_signing_mac():
             pins[name.strip().lower()] = version.strip()
     for tool in ("ruff", "mypy", "bandit", "vulture", "pip-audit"):
         assert tool in pins, f"{tool} must be pinned to an exact version"
+
+
+def test_ci_groups_collect_each_test_module_once():
+    from collections import Counter
+
+    path = ROOT / "engineering-quality/runners/ci_tests.py"
+    spec = importlib.util.spec_from_file_location("ci_tests", path)
+    assert spec and spec.loader
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    commands = [
+        step["run"].split()[-1]
+        for step in _workflow("tests.yml")["jobs"]["test"]["steps"]
+        if "engineering-quality/runners/ci_tests.py" in step.get("run", "")
+    ]
+    assert commands == ["core", "qt", "scene", "updater"]
+    all_modules = {
+        module.relative_to(ROOT).as_posix()
+        for suite in runner.SUITES
+        for pattern in ("test_*.py", "*_test.py")
+        for module in (ROOT / suite).rglob(pattern)
+    }
+    core = runner.selectors("core")
+    assert [item for item in core if not item.startswith("--")] == list(runner.SUITES)
+    excluded = {
+        item.removeprefix("--ignore=") for item in core if item.startswith("--ignore=")
+    }
+    groups = [runner.selectors(name) for name in commands if name != "core"]
+    selected = Counter(item for group in groups for item in group)
+    assert set(selected) == excluded <= all_modules
+    assert all(count == 1 for count in selected.values())
+    assert set(runner.selectors("scene")) == {"tests/test_qt_scene_port.py"}

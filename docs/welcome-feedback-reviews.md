@@ -141,5 +141,4 @@ retention.
 
 The site's `test/support.spec.ts` covers Worker/D1 writes, ownership races,
 consent, quotas and replay. Packaged macOS/Windows and live endpoint checks are
-separate release evidence. The removed remote preview journey is described in
-[history/support-preview-journey.md](history/support-preview-journey.md).
+separate release evidence.

@@ -49,22 +49,6 @@ class QualityE2EApp(Protocol):
     def title(self, value: str) -> None: ...
 
 
-class _GeometryWidget(Protocol):
-    def cget(self, key: str) -> object: ...
-
-    def winfo_ismapped(self) -> bool: ...
-
-    def winfo_viewable(self) -> bool: ...
-
-    def winfo_rootx(self) -> int: ...
-
-    def winfo_rooty(self) -> int: ...
-
-    def winfo_width(self) -> int: ...
-
-    def winfo_height(self) -> int: ...
-
-
 class _LibraryInvariantReceipt(Protocol):
     @property
     def row_count(self) -> int: ...
@@ -196,15 +180,6 @@ def _write_exclusive_private_json(path: Path, payload: dict[str, object]) -> Non
         raise QualityE2EAttestationError(
             "quality-E2E attestation is not a private regular file"
         )
-
-
-def _widget_bounds(widget: _GeometryWidget) -> dict[str, int]:
-    return {
-        "x": int(widget.winfo_rootx()),
-        "y": int(widget.winfo_rooty()),
-        "width": int(widget.winfo_width()),
-        "height": int(widget.winfo_height()),
-    }
 
 
 def _bounds_inside(child: Mapping[str, int], parent: Mapping[str, int]) -> bool:

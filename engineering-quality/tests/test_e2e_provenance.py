@@ -340,49 +340,42 @@ def test_native_window_identity_accepts_pyobjc_mapping_semantics(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="real Windows window required")
 def test_windows_native_identity_rejects_wrong_owner_title_and_hidden_window() -> None:
-    import ctypes
-    import tkinter as tk
-    from ctypes import wintypes
+    import win32api
+    import win32con
+    import win32gui
 
-    root = tk.Tk()
-    root.title("VODForge native provenance regression")
-    root.geometry("400x200+40+40")
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
-    user32.GetAncestor.restype = wintypes.HWND
+    title = "VODForge native provenance regression"
+    hwnd = win32gui.CreateWindowEx(
+        win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE,
+        "STATIC",
+        title,
+        win32con.WS_POPUP,
+        40,
+        40,
+        400,
+        200,
+        0,
+        0,
+        win32api.GetModuleHandle(None),
+        None,
+    )
     try:
-        root.update()
-        hwnd = user32.GetAncestor(root.winfo_id(), 2)
-        assert (
-            verify_native_window_identity(
-                window_id=hwnd, expected_pid=os.getpid(), expected_title=root.title()
-            )["verified"]
-            is True
-        )
-        assert (
-            verify_native_window_identity(
-                window_id=hwnd,
-                expected_pid=os.getpid() + 1,
-                expected_title=root.title(),
-            )["verified"]
-            is False
-        )
-        assert (
-            verify_native_window_identity(
-                window_id=hwnd, expected_pid=os.getpid(), expected_title="Wrong title"
-            )["verified"]
-            is False
-        )
-        root.withdraw()
-        root.update()
-        assert (
-            verify_native_window_identity(
-                window_id=hwnd, expected_pid=os.getpid(), expected_title=root.title()
-            )["verified"]
-            is False
-        )
+        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+        assert verify_native_window_identity(
+            window_id=hwnd, expected_pid=os.getpid(), expected_title=title
+        )["verified"]
+        assert not verify_native_window_identity(
+            window_id=hwnd, expected_pid=os.getpid() + 1, expected_title=title
+        )["verified"]
+        assert not verify_native_window_identity(
+            window_id=hwnd, expected_pid=os.getpid(), expected_title="Wrong title"
+        )["verified"]
+        win32gui.ShowWindow(hwnd, win32con.SW_HIDE)
+        assert not verify_native_window_identity(
+            window_id=hwnd, expected_pid=os.getpid(), expected_title=title
+        )["verified"]
     finally:
-        root.destroy()
+        win32gui.DestroyWindow(hwnd)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="real Windows process required")
@@ -456,3 +449,91 @@ def test_windows_live_process_binding_retains_parent_time_environment_and_hash(
     finally:
         process.terminate()
         process.wait(timeout=5)
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or os.environ.get("VODFORGE_NATIVE_UI_TESTS") != "1",
+    reason="Requires an interactive Windows desktop",
+)
+def test_capture_uses_owned_pixels_under_an_overlapping_window(tmp_path):
+    import os
+    import uuid
+
+    import win32api
+    import win32con
+    import win32gui
+    from PIL import Image
+    from quality_harness.e2e_provenance import capture_windows_window
+
+    name = f"VODForgeQACapture{uuid.uuid4().hex}"
+    colors = {}
+    instance = win32api.GetModuleHandle(None)
+
+    def draw(hwnd, dc):
+        win32gui.FillRect(dc, (0, 0, 120, 80), colors[hwnd])
+        win32gui.FillRect(
+            dc, (0, 0, 10, 10), win32gui.GetStockObject(win32con.WHITE_BRUSH)
+        )
+
+    def paint(hwnd, msg, wparam, lparam):
+        if hwnd in colors and msg == win32con.WM_PAINT:
+            dc, ps = win32gui.BeginPaint(hwnd)
+            try:
+                draw(hwnd, dc)
+            finally:
+                win32gui.EndPaint(hwnd, ps)
+            return 0
+        if hwnd in colors and msg in (win32con.WM_PRINT, win32con.WM_PRINTCLIENT):
+            draw(hwnd, wparam)
+            return 0
+        return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
+
+    cls = win32gui.WNDCLASS()
+    cls.hInstance = instance
+    cls.lpfnWndProc = paint
+    cls.lpszClassName = name
+    win32gui.RegisterClass(cls)
+    try:
+        for number, color in enumerate(((220, 30, 40), (20, 35, 210))):
+            hwnd = win32gui.CreateWindowEx(
+                win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW,
+                name,
+                f"VODForge capture {number}",
+                win32con.WS_POPUP,
+                50,
+                50,
+                120,
+                80,
+                0,
+                0,
+                instance,
+                None,
+            )
+            colors[hwnd] = win32gui.CreateSolidBrush(win32api.RGB(*color))
+            win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
+            win32gui.SetWindowPos(
+                hwnd, win32con.HWND_TOP, 50, 50, 120, 80, win32con.SWP_NOACTIVATE
+            )
+            win32gui.InvalidateRect(hwnd, None, False)
+            win32gui.UpdateWindow(hwnd)
+        below, above = colors
+        assert win32gui.WindowFromPoint((90, 90)) == above
+        for hwnd, number, expected in (
+            (below, 0, (220, 30, 40)),
+            (above, 1, (20, 35, 210)),
+        ):
+            path = tmp_path / f"owned-{number}.png"
+            capture_windows_window(
+                hwnd, os.getpid(), f"VODForge capture {number}", path
+            )
+            with Image.open(path) as picture:
+                assert picture.getpixel((40, 40)) == expected
+        rejected = tmp_path / "foreign.png"
+        with pytest.raises(RuntimeError, match="owned"):
+            capture_windows_window(below, 1, "VODForge capture 0", rejected)
+        assert not rejected.exists()
+    finally:
+        for hwnd, brush in reversed(colors.items()):
+            win32gui.DestroyWindow(hwnd)
+            win32gui.DeleteObject(brush)
+        win32gui.UnregisterClass(name, instance)

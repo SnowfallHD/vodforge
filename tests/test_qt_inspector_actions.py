@@ -172,7 +172,7 @@ def test_saved_inspector_remove_reviews_and_trashes_only_selected_file(
         bridge._pump()
         app.processEvents()
         assert popup.property("visible")
-        assert bridge.fileActionEligible, bridge.fileActionStatus
+        assert bridge.fileActionEligible, bridge.fileActionSummary
         assert bridge._runtime.history_path.read_bytes() == history
         assert {p: p.read_bytes() for p in before} == before
         if not confirm:
@@ -183,7 +183,7 @@ def test_saved_inspector_remove_reviews_and_trashes_only_selected_file(
             assert bridge.confirmFileAction()
             bridge._files.worker.join(timeout=10)
             bridge._pump()
-    assert bridge._files.phase == "done", bridge.fileActionStatus
+    assert bridge._files.phase == "done", bridge.fileActionSummary
     assert len(load_history(bridge._runtime.history_path)) == 1
     assert not selected.exists()
     assert (trash / selected.name).read_bytes() == before[selected]
@@ -468,12 +468,12 @@ def test_repeated_move_keeps_selected_media_and_annotations(
         bridge._files.worker.join(30)
         assert not bridge._files.worker.is_alive()
         bridge._pump()
-        assert bridge.confirmFileAction(), bridge.fileActionStatus
+        assert bridge.confirmFileAction(), bridge.fileActionSummary
         bridge._files.worker.join(30)
         assert not bridge._files.worker.is_alive()
         bridge._pump()
         app.processEvents()
-        assert bridge._files.phase == "done", bridge.fileActionStatus
+        assert bridge._files.phase == "done", bridge.fileActionSummary
         detail = (
             bridge.libraryDetail if route == "detail" else bridge.libraryFolderInspector
         )

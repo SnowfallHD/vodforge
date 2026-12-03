@@ -6,7 +6,6 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -16,17 +15,11 @@ from typing import Any
 from .history import application_data_dir
 from .private_files import replace_file, retry_while_file_is_busy
 from .telemetry_policy import telemetry_collection_allowed, telemetry_site_origin
-from .telemetry_transport import telemetry_urlopen
 
-CLOUD_ORIGIN = "https://getvodforge.com"
 CLOUD_PAGE_URL = f"{telemetry_site_origin()}/pro"
-CLOUD_LAUNCH_ENDPOINT = f"{CLOUD_ORIGIN}/api/funnel/launch"
-CLOUD_SEEN_ENDPOINT = f"{CLOUD_ORIGIN}/api/funnel/seen"
-CLOUD_CLICK_ENDPOINT = f"{CLOUD_ORIGIN}/api/funnel/click"
 INSTALLATION_STATE_SCHEMA_VERSION = 1
 INSTALLATION_STATE_FILENAME = "installation.json"
 MAX_STATE_FILE_BYTES = 4096
-NETWORK_TIMEOUT_SECONDS = 4.0
 _STATE_LOCK = threading.Lock()
 
 
@@ -267,17 +260,6 @@ def mark_first_launch_confirmed(path: Path, install_id: str) -> InstallationStat
     )
 
 
-def mark_heycatch_first_launch_confirmed(
-    path: Path,
-    install_id: str,
-) -> InstallationState:
-    return _update_state(
-        path,
-        install_id,
-        lambda state: replace(state, heycatch_first_launch_confirmed=True),
-    )
-
-
 def installation_platform(platform_name: str | None = None) -> str:
     value = sys.platform if platform_name is None else platform_name
     if value == "darwin":
@@ -295,96 +277,23 @@ def cloud_page_url(install_id: str | None) -> str:
     return f"{CLOUD_PAGE_URL}?{urllib.parse.urlencode({'iid': _parse_install_id(install_id)})}"
 
 
-def _post_json(
-    url: str,
-    payload: dict[str, str],
-    *,
-    opener: Callable[..., Any] = telemetry_urlopen,
-    timeout_seconds: float = NETWORK_TIMEOUT_SECONDS,
-) -> bool:
-    if not telemetry_collection_allowed() or not analytics_allowed():
-        return False
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": "VODForge-Cloud-Funnel/1",
-        },
-        method="POST",
-    )
-    try:
-        with opener(request, timeout=timeout_seconds) as response:
-            status = int(getattr(response, "status", 200))
-            body = response.read(4097)
-        if status < 200 or status >= 300 or len(body) > 4096:
-            return False
-        result = json.loads(body.decode("utf-8"))
-        return isinstance(result, dict) and result.get("ok") is True
-    except (OSError, UnicodeError, ValueError, json.JSONDecodeError):
-        return False
-
-
 def record_cloud_seen(
-    state: InstallationState,
-    *,
-    app_version: str,
-    platform_name: str | None = None,
-    opener: Callable[..., Any] = telemetry_urlopen,
+    state: InstallationState, *, app_version: str, platform_name: str | None = None
 ) -> bool:
-    if opener is telemetry_urlopen:
-        from .telemetry_credentials import TelemetryCredentialOwner
+    from .telemetry_credentials import TelemetryCredentialOwner
 
-        return TelemetryCredentialOwner(installation_state_path().parent).cloud_event(
-            "cloud_seen",
-            state.install_id,
-            app_version,
-            installation_platform(platform_name),
-        )
-    return _post_json(
-        CLOUD_SEEN_ENDPOINT,
-        {
-            "install_id": state.install_id,
-            "platform": installation_platform(platform_name),
-            "app_version": str(app_version),
-        },
-        opener=opener,
+    return TelemetryCredentialOwner(installation_state_path().parent).cloud_event(
+        "cloud_seen",
+        state.install_id,
+        app_version,
+        installation_platform(platform_name),
     )
 
 
-def record_first_launch(
-    state: InstallationState,
-    *,
-    app_version: str,
-    platform_name: str | None = None,
-    opener: Callable[..., Any] = telemetry_urlopen,
-) -> bool:
-    return _post_json(
-        CLOUD_LAUNCH_ENDPOINT,
-        {
-            "install_id": state.install_id,
-            "platform": installation_platform(platform_name),
-            "app_version": str(app_version),
-        },
-        opener=opener,
-    )
+def record_cloud_click(state: InstallationState) -> bool:
+    from .telemetry_credentials import TelemetryCredentialOwner
+    from .version import __version__
 
-
-def record_cloud_click(
-    state: InstallationState,
-    *,
-    opener: Callable[..., Any] = telemetry_urlopen,
-) -> bool:
-    if opener is telemetry_urlopen:
-        from .telemetry_credentials import TelemetryCredentialOwner
-        from .version import __version__
-
-        return TelemetryCredentialOwner(installation_state_path().parent).cloud_event(
-            "cloud_click", state.install_id, __version__, installation_platform()
-        )
-    return _post_json(
-        CLOUD_CLICK_ENDPOINT,
-        {"install_id": state.install_id},
-        opener=opener,
+    return TelemetryCredentialOwner(installation_state_path().parent).cloud_event(
+        "cloud_click", state.install_id, __version__, installation_platform()
     )

@@ -16,17 +16,13 @@ available in item details without occupying the browsing toolbar.
 
 This is the shared implementation catalog. Durable state ownership remains in
 [architecture.md](architecture.md); validation and release evidence belong in
-[the engineering guide](../engineering-quality/README.md). The active acceptance matrix
-must distinguish implementation from native and packaged verification. This catalog does
-not certify that every historical surface has finished migration.
+[the engineering guide](../engineering-quality/README.md). Record native and packaged verification separately for each affected control.
 
 ## Current design standard for every new UI feature
 
 This section is the normative design contract for the current Qt Quick application.
 Use it before laying out a new view or choosing a control. Later explicit user
 instructions override this standard; update the relevant rule when they do.
-Notes from the earlier Tk interface are kept in history (linked at the end); their
-examples, audit counts and screenshots do not define Qt controls.
 A reference image illustrates composition; it does not excuse a wrong control role.
 
 ### Design a task before a collection of controls
@@ -349,12 +345,3 @@ A cropped scene screenshot or a single polished button cannot establish parity.
 The header includes a quiet, accessible X link to `https://x.com/VODForge`, beside
 Settings. External social links open in the system browser without sending media
 or installation context. Keep utility width in the shared responsive budget.
-
-## Earlier interface notes
-
-Component notes, metrics and native qualification written for the Tk interface
-(through October 2026) are in [UI components: Tk era](history/ui-components-tk-era.md).
-Their product behavior rules (source/output facts layout, Back to the real origin,
-saved-version selection, selection and file actions) still describe intended
-behavior unless the Qt standard above says otherwise. Their class names and
-measurements describe code that no longer exists.

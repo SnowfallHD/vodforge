@@ -140,7 +140,6 @@ from yt_downloader.history import (
     history_media_file_state,
     history_output_path,
     sanitize_chapters,
-    sanitize_heatmap,
     sanitize_run_activity,
     save_history,
 )
@@ -723,7 +722,6 @@ class Bridge(QObject):
         self._playback_started_at = time.monotonic()
         self._playback_output_type = ""
         self._playback_chapters: list[dict[str, Any]] = []
-        self._playback_heatmap: list[dict[str, float]] = []
         self._presentation_retirement: Any = None
         self._playback_generation = 0
         self._playback_retained_frame = QVideoFrame()
@@ -1097,20 +1095,6 @@ class Bridge(QObject):
             if item.state == "ready"
             for artifact in item.artifacts
         ]
-
-    @Property(str, notify=fileActionChanged)
-    def fileActionStatus(self) -> str:
-        message = self._files.status
-        if self._files.phase == "preview" and self._files.plan is not None:
-            paths = [
-                str(artifact.path)
-                for item in self._files.plan.items
-                if item.state == "ready"
-                for artifact in item.artifacts
-            ]
-            if paths:
-                message += "\n\nFiles to move:\n" + "\n".join(paths)
-        return message
 
     @Property(str, notify=fileActionChanged)
     def fileActionName(self) -> str:
@@ -1986,10 +1970,6 @@ class Bridge(QObject):
     def playbackChapters(self) -> list[dict[str, Any]]:
         return list(self._playback_chapters)
 
-    @Property(_QVARIANT_LIST, notify=playbackUrlChanged)
-    def playbackHeatmap(self) -> list[dict[str, float]]:
-        return list(self._playback_heatmap)
-
     @Property(_QVARIANT_LIST, notify=playbackPreviewsChanged)
     def playbackPreviews(self) -> list[dict[str, Any]]:
         return self._previews.records
@@ -2276,7 +2256,7 @@ class Bridge(QObject):
                     ),
                     "count": len(component.indices),
                 }
-                for component in model.components[: (model.page + 1) * PAGE_SIZE]
+                for component in model.visible_components
             ],
             "count": len(model.components),
             "unavailableCount": len(model.unavailable_indices)
@@ -3240,10 +3220,6 @@ class Bridge(QObject):
         return bool(self._batch_urls)
 
     @Property(str, notify=batchListChanged)
-    def batchPath(self) -> str:
-        return self._batch_path
-
-    @Property(str, notify=batchListChanged)
     def batchSummary(self) -> str:
         if not self._batch_urls:
             return "No URL list loaded"
@@ -4188,9 +4164,7 @@ class Bridge(QObject):
             (
                 item
                 for item in (
-                    *self._folder_browser.components[
-                        : (self._folder_browser.page + 1) * PAGE_SIZE
-                    ],
+                    *self._folder_browser.visible_components,
                     *self._folder_browser.locations,
                 )
                 if item.key == key
@@ -6600,9 +6574,6 @@ class Bridge(QObject):
         )
         self._playback_chapters = sanitize_chapters(
             self._runtime.history[index].get("chapters")
-        )
-        self._playback_heatmap = sanitize_heatmap(
-            self._runtime.history[index].get("heatmap")
         )
         self._playback_binding = PlaybackProgressBinding(
             self._playback_progress,

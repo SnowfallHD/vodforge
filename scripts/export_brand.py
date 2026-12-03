@@ -57,8 +57,7 @@ def export(site: Path | None, font_path: Path) -> dict:
     # Platform padding is outside the extracted tile. No geometry/material edit.
     icon = Image.new("RGBA", (1024, 1024))
     icon.alpha_composite(tile.resize((872, 872), Image.Resampling.LANCZOS), (76, 76))
-    for filename in ["VODForge.png", "VODForge-macos.png"]:
-        icon.save(ROOT / "assets" / filename)
+    icon.save(ROOT / "assets" / "VODForge.png")
     icon.save(
         ROOT / "assets/VODForge.ico",
         sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)],
@@ -83,8 +82,7 @@ def export(site: Path | None, font_path: Path) -> dict:
     )
     social.convert("RGB").save(brand / "social-preview.png")
     outputs = [
-        ROOT / "assets" / n
-        for n in ["VODForge.png", "VODForge-macos.png", "VODForge.ico", "VODForge.icns"]
+        ROOT / "assets" / n for n in ["VODForge.png", "VODForge.ico", "VODForge.icns"]
     ]
     outputs += sorted(brand.glob("*.png"))
     manifest = {

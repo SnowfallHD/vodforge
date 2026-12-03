@@ -893,15 +893,17 @@ def test_case_alias_durable_peer_cannot_gain_duplicate_file_authority(item):
     assert plan(item, [item, peer]).counts == {"ambiguous": 1}
 
 
-def test_finished_receipt_retention_is_bounded_without_touching_media(item, tmp_path):
+def test_finished_receipt_retention_is_bounded_without_touching_media(
+    item, tmp_path, monkeypatch
+):
     folder = (tmp_path / "file-operations").resolve()
     for _ in range(42):
         receipt = ops.OperationJournal(folder, "move", ops.FileOperationPlan((), ()))
         receipt.document["state"] = "completed"
         receipt.write()
-    assert len(list(folder.glob("*.json"))) == 42
-    ops._retire_finished_receipts(folder)
-    assert len(list(folder.glob("*.json"))) == 32
+    monkeypatch.setattr(ops, "MAX_HISTORY_ITEMS", 42)
+    current = ops.OperationJournal(folder, "move", ops.FileOperationPlan((), ()))
+    assert list(folder.glob("*.json")) == [current.path]
     assert ops.Path(item["vodforge_output_path"]).read_bytes() == b"fixture media"
 
 
@@ -909,13 +911,14 @@ def test_finished_receipt_retention_is_bounded_without_touching_media(item, tmp_
 def test_staged_same_run_record_does_not_restore_old_path_or_deleted_entry(
     item, move_context, fake_trash, action
 ):
-    from yt_downloader.history import load_history, stage_history_mutation
+    from tests.history_fixtures import write_pending_history
+    from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
 
     def stage(boundary):
         if boundary == "before_history":
-            stage_history_mutation(
+            write_pending_history(
                 move_context[1],
                 {
                     "kind": "record",
@@ -942,7 +945,8 @@ def test_staged_same_run_record_does_not_restore_old_path_or_deleted_entry(
 def test_new_run_is_not_suppressed_by_a_prior_delete_receipt(
     item, move_context, fake_trash
 ):
-    from yt_downloader.history import load_history, stage_history_mutation
+    from tests.history_fixtures import write_pending_history
+    from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "old-run"
     delete(item, move_context, trash=fake_trash[1])
@@ -955,7 +959,7 @@ def test_new_run_is_not_suppressed_by_a_prior_delete_receipt(
         vodforge_run_id="new-run",
         vodforge_recorded_at="2026-09-18T00:00:00+00:00",
     )
-    stage_history_mutation(move_context[1], {"kind": "record", "record": new})
+    write_pending_history(move_context[1], {"kind": "record", "record": new})
     settled = load_history(move_context[1])
     assert len(settled) == 1 and settled[0]["vodforge_run_id"] == "new-run"
     assert source.read_bytes() == b"fresh new download"
@@ -1049,9 +1053,10 @@ def test_late_delta_reconciliation_rejects_unreadable_receipts(
 
 @pytest.mark.parametrize("last_action", ["move", "delete"])
 def test_original_run_delta_follows_repeated_move_and_delete(
-    item, move_context, fake_trash, tmp_path, last_action
+    item, move_context, fake_trash, tmp_path, last_action, monkeypatch
 ):
-    from yt_downloader.history import load_history, stage_history_mutation
+    from tests.history_fixtures import write_pending_history
+    from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
     first = move(item, move_context)
@@ -1062,7 +1067,22 @@ def test_original_run_delta_follows_repeated_move_and_delete(
         second = move(current, (destination, move_context[1], move_context[2]))
     else:
         second = delete(current, move_context, trash=fake_trash[1])
-    stage_history_mutation(
+    guards = {path: path.stat() for path in (first.journal, second.journal)}
+    monkeypatch.setattr(
+        ops,
+        "MAX_RECEIPT_TOTAL_BYTES",
+        ops.MAX_RECEIPT_BYTES + sum(stat.st_size for stat in guards.values()) - 1,
+    )
+    admitted = ops.OperationJournal(
+        move_context[2], "move", ops.FileOperationPlan((), ())
+    )
+    admitted.document["state"] = "completed"
+    admitted.write()
+    for path, original in guards.items():
+        compact = path.stat()
+        assert compact.st_size < original.st_size
+        assert compact.st_mtime_ns == original.st_mtime_ns
+    write_pending_history(
         move_context[1],
         {"kind": "record", "record": dict(item, vodforge_run_activity=["late"])},
     )
@@ -1076,12 +1096,16 @@ def test_original_run_delta_follows_repeated_move_and_delete(
             == second.records[0]["vodforge_output_path"]
         )
         assert actual[0]["vodforge_run_activity"] == ["late"]
+        assert (
+            ops.Path(actual[0]["vodforge_output_path"]).read_bytes() == b"fixture media"
+        )
 
 
 def test_same_session_delta_remains_protected_after_many_operations(
     item, move_context, fake_trash
 ):
-    from yt_downloader.history import load_history, stage_history_mutation
+    from tests.history_fixtures import write_pending_history
+    from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
     delete(item, move_context, trash=fake_trash[1])
@@ -1091,7 +1115,7 @@ def test_same_session_delta_remains_protected_after_many_operations(
         )
         receipt.document["state"] = "completed"
         receipt.write()
-    stage_history_mutation(move_context[1], {"kind": "record", "record": item})
+    write_pending_history(move_context[1], {"kind": "record", "record": item})
     assert load_history(move_context[1]) == []
 
 
@@ -1140,9 +1164,10 @@ def test_stable_archive_owner_delta_keeps_latest_move_path(
 
 
 def test_startup_replays_pending_delta_before_retiring_prior_session_receipts(
-    item, move_context, fake_trash
+    item, move_context, fake_trash, monkeypatch
 ):
-    from yt_downloader.history import load_history, stage_history_mutation
+    from tests.history_fixtures import write_pending_history
+    from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "prior-process"
     delete(item, move_context, trash=fake_trash[1])
@@ -1152,10 +1177,17 @@ def test_startup_replays_pending_delta_before_retiring_prior_session_receipts(
         )
         receipt.document["state"] = "completed"
         receipt.write()
-    stage_history_mutation(move_context[1], {"kind": "record", "record": item})
+    write_pending_history(move_context[1], {"kind": "record", "record": item})
     assert load_history(move_context[1]) == []
-    ops._retire_finished_receipts(move_context[2])
-    assert len(list(move_context[2].glob("*.json"))) == 32
+    monkeypatch.setattr(ops, "MAX_HISTORY_ITEMS", 41)
+    current = ops.OperationJournal(
+        move_context[2], "move", ops.FileOperationPlan((), ())
+    )
+    current.document["state"] = "completed"
+    current.write()
+    assert len(list(move_context[2].glob("*.json"))) == 2
+    # A second running app can still deliver the same event after this cleanup.
+    write_pending_history(move_context[1], {"kind": "record", "record": item})
     assert load_history(move_context[1]) == []
 
 
@@ -1210,19 +1242,31 @@ def test_journal_admission_reserves_recovery_growth_before_effect(
         move_context[2], "move", ops.FileOperationPlan((), ())
     )
     receipt.document["state"] = "completed"
+    receipt.document["items"] = [
+        {
+            "owner": "original",
+            "updated_owner": "moved",
+            "record_run_id": "still-protected",
+            "fingerprint": "original-record",
+            "state": "completed",
+        }
+    ]
     receipt.write()
+    previous = receipt.path.read_bytes()
     monkeypatch.setattr(ops, "MAX_RECEIPT_TOTAL_BYTES", ops.MAX_RECEIPT_BYTES)
     with pytest.raises(ValueError, match="storage is full"):
         move(item, move_context)
     assert ops.Path(item["vodforge_output_path"]).exists()
     assert list(move_context[0].iterdir()) == []
     assert ops.pending_file_operations(move_context[2]) == ()
+    assert receipt.path.read_bytes() == previous
 
 
 def test_kept_uncertain_delete_preserves_committed_absence_against_late_delta(
     item, move_context, fake_trash, monkeypatch
 ):
-    from yt_downloader.history import load_history, stage_history_mutation
+    from tests.history_fixtures import write_pending_history
+    from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
     original = ops.OperationJournal.update
@@ -1238,7 +1282,17 @@ def test_kept_uncertain_delete_preserves_committed_absence_against_late_delta(
     actual = load_history(move_context[1])
     assert actual == []
     ops.keep_current_file_state(result.journal, actual, move_context[1])
-    stage_history_mutation(move_context[1], {"kind": "record", "record": item})
+    monkeypatch.setattr(
+        ops,
+        "MAX_RECEIPT_TOTAL_BYTES",
+        ops.MAX_RECEIPT_BYTES + result.journal.stat().st_size - 1,
+    )
+    admitted = ops.OperationJournal(
+        move_context[2], "delete", ops.FileOperationPlan((), ())
+    )
+    admitted.document["state"] = "completed"
+    admitted.write()
+    write_pending_history(move_context[1], {"kind": "record", "record": item})
     assert load_history(move_context[1]) == []
     receipt = json.loads(result.journal.read_text())
     assert receipt["state"] == "kept_files"

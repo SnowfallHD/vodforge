@@ -15,6 +15,9 @@ from .pipeline_interaction import _contained, _number, load_observation
 from .transaction_interaction import _file, _trace
 
 CATALOG = json.loads(Path(__file__).with_name("source_suite_catalog.json").read_text())
+CURRENT_CATALOG = json.loads(
+    Path(__file__).with_name("source_suite_catalog_qt.json").read_text()
+)
 SOURCE_SUITE_CONTRACTS = {name: "bound-source-regression-suite-v2" for name in CATALOG}
 LEGACY_CONTRACT = "bound-source-regression-suite-v1"
 
@@ -247,9 +250,7 @@ def _evaluate(raw, root, specification, check):
 
 
 def current_specification(scenario_id):
-    return json.loads(
-        Path(__file__).with_name("source_suite_catalog_qt.json").read_text()
-    )[scenario_id]
+    return CURRENT_CATALOG[scenario_id]
 
 
 def evaluate_source_suite(scenario):

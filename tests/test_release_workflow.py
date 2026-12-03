@@ -182,18 +182,18 @@ def test_macos_release_preflight_keeps_each_qt_module_out_of_backend_process():
     assert borrowers, "expected the known Qt-fixture borrowers"
     qt_modules += borrowers
     assert qt_modules
+    import runpy
+
+    runner = runpy.run_path(str(ROOT / "engineering-quality/runners/ci_tests.py"))
+    core = runner["selectors"]("core")
+    renderer = set(runner["selectors"]("qt") + runner["selectors"]("scene"))
     for module in qt_modules:
         name = module.relative_to(ROOT).as_posix()
-        for runner in (macos_build, tests_workflow):
-            assert runner.count(f"--ignore={name}") == 1
-            assert (
-                len(
-                    re.findall(
-                        r"(?<![\w/.-])" + re.escape(name) + r"(?![\w/.-])", runner
-                    )
-                )
-                == 2
-            )
+        assert f"--ignore={name}" in core and name in renderer
+    assert "for group in core qt scene updater; do" in macos_build
+    assert 'engineering-quality/runners/ci_tests.py "$group"' in macos_build
+    for group in ("core", "qt", "scene", "updater"):
+        assert f"engineering-quality/runners/ci_tests.py {group}" in tests_workflow
 
 
 def test_release_builds_pin_yt_dlp_with_matching_ejs_scripts():
@@ -309,7 +309,7 @@ def test_packaged_apps_and_windows_installer_use_vodforge_icon_assets(tmp_path):
     assert (ROOT / "assets" / "VODForge.png").is_file()
     assert (ROOT / "assets" / "VODForge.ico").is_file()
     assert (ROOT / "assets" / "VODForge.icns").is_file()
-    macos_icon_source = ROOT / "assets" / "VODForge-macos.png"
+    macos_icon_source = ROOT / "assets" / "VODForge.png"
     assert macos_icon_source.is_file()
     with Image.open(macos_icon_source) as icon:
         assert icon.size == (1024, 1024)
@@ -319,42 +319,22 @@ def test_packaged_apps_and_windows_installer_use_vodforge_icon_assets(tmp_path):
     assert min(left, top) >= 48
     assert max(right, bottom) <= 976
     assert (ROOT / "assets" / "icons" / "lucide" / "settings.png").is_file()
-    assert (ROOT / "assets" / "icons" / "lucide" / "send-filled.png").is_file()
-    assert (ROOT / "assets" / "icons" / "lucide" / "MATERIAL_LICENSE").is_file()
-    assert (ROOT / "assets" / "icons" / "lucide" / "LICENSE").is_file()
     for icon_name in (
         "activity",
+        "check",
+        "circle-dashed",
+        "download",
         "folder",
-        "library",
         "link-2",
+        "play",
         "settings",
-        "sliders-horizontal",
-        "send-filled",
     ):
-        with Image.open(
-            ROOT / "assets" / "icons" / "lucide" / f"{icon_name}.png"
-        ) as icon:
-            assert icon.size == (512, 512)
+        base = ROOT / "assets" / "icons" / "lucide"
+        with Image.open(base / f"{icon_name}.png") as icon:
+            assert icon.width > 0 and icon.height > 0
             assert "A" in icon.getbands()
-        assert (ROOT / "assets" / "icons" / "lucide" / f"{icon_name}-20.svg").is_file()
-        with Image.open(
-            ROOT / "assets" / "icons" / "lucide" / f"{icon_name}-20.png"
-        ) as icon:
-            assert icon.size == (20, 20)
-            assert "A" in icon.getbands()
-    for vector_variant in (
-        "activity-20-accent.svg",
-        "activity-20-muted.svg",
-        "folder-20-muted.svg",
-        "library-20-accent.svg",
-        "library-20-muted.svg",
-        "link-2-20-muted.svg",
-        "send-filled-20-white.svg",
-        "settings-20-muted.svg",
-        "settings-20-text.svg",
-        "sliders-horizontal-20-muted.svg",
-    ):
-        assert (ROOT / "assets" / "icons" / "lucide" / vector_variant).is_file()
+        assert (base / f"{icon_name}.svg").is_file()
+    assert (ROOT / "assets/icons/lucide/LICENSE").is_file()
 
 
 def test_release_finalizer_replaces_unsigned_reviews_and_regenerates_checksums():

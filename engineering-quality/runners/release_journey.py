@@ -307,7 +307,9 @@ class WindowsDriver:
         except Exception:  # noqa: BLE001 - window not there yet
             return False
 
-    def window(self):
+    def windows(self):
+        from win32gui import GetClassName
+
         try:
             windows = self.app.windows()
             if not windows and self.process is not None:
@@ -316,9 +318,27 @@ class WindowsDriver:
                 from pywinauto import Desktop
 
                 windows = Desktop(backend="uia").windows(process=self.process.pid)
-            return windows[0] if windows else None
+            # Qt's native top-level windows have a QWindow class. The common
+            # file picker has the app's PID too, but can expose unrelated files.
+            return [
+                window
+                for window in windows
+                if window.process_id() == self.process.pid
+                and window.is_visible()
+                and "QWindow" in GetClassName(window.handle)
+            ]
         except Exception:  # noqa: BLE001 - process exiting
-            return None
+            return []
+
+    def window(self):
+        from win32gui import GetForegroundWindow
+
+        windows = self.windows()
+        foreground = GetForegroundWindow()
+        return next(
+            (w for w in windows if w.handle == foreground),
+            next((w for w in windows if w.window_text() == "VODForge"), None),
+        )
 
     def find(self, role: str, names: tuple[str, ...]):
         window = self.window()
@@ -357,7 +377,7 @@ class WindowsDriver:
 
     def describe(self) -> list[dict[str, str]]:
         rows = []
-        for window in self.app.windows():
+        for window in self.windows():
             rows.append({"window": window.window_text(), "class": window.class_name()})
             for e in window.descendants():
                 info = e.element_info
@@ -371,7 +391,7 @@ class WindowsDriver:
         return rows
 
     def press(self, element) -> None:
-        from pywinauto import mouse
+        from pywinauto import Desktop, mouse
         from win32gui import GetAncestor, GetForegroundWindow, WindowFromPoint
 
         window = self.window()
@@ -388,15 +408,54 @@ class WindowsDriver:
             5,
             "the owned QA window to come to the foreground",
         )
-        point = element.rectangle().mid_point()
-        target = (point.x, point.y)
-        if GetAncestor(WindowFromPoint(target), 2) != window.handle:
-            raise JourneyError("The QA control is outside its window or obscured")
+        desktop = Desktop(backend="uia")
+
+        def owned_point():
+            if GetForegroundWindow() != window.handle:
+                return None
+            rect = element.rectangle()
+            point = rect.mid_point()
+            target = (point.x, point.y)
+            if GetAncestor(WindowFromPoint(target), 2) != window.handle:
+                return None
+            # A modal, animation or DPI transition can leave the old rectangle
+            # over a different control in the same HWND.
+            hit = desktop.from_point(*target)
+            for _ in range(12):
+                if hit is None or hit.process_id() != self.process.pid:
+                    return None
+                if hit.element_info == element.element_info:
+                    return target
+                hit = hit.parent()
+            return None
+
+        target = wait_for(owned_point, 5, "the visible control to own its click point")
         mouse.click(coords=target)
 
     def set_text(self, element, text: str) -> None:
-        self.press(element)
+        from win32gui import GetForegroundWindow
+
+        window = self.window()
+        if (
+            window is None
+            or element.process_id() != self.process.pid
+            or not window.is_enabled()
+        ):
+            raise JourneyError("The edit control is unavailable in the tested app")
+        window.set_focus()
+        wait_for(
+            lambda: GetForegroundWindow() == window.handle,
+            5,
+            "the active QA edit window",
+        )
+        # Use the edit field's UI Automation ValuePattern. The next button and
+        # actual metadata preview independently verify the app received the URL.
         element.set_edit_text(text)
+        wait_for(
+            lambda: self.text_of(element) == text,
+            5,
+            "the edit control to accept the text",
+        )
 
     def text_of(self, element) -> str:
         return element.get_value() or ""
@@ -405,7 +464,11 @@ class WindowsDriver:
         window = self.window()
         if window is None:
             return False
-        window.capture_as_image().save(path)
+        from quality_harness.e2e_provenance import capture_windows_window
+
+        capture_windows_window(
+            window.handle, self.process.pid, window.window_text(), path
+        )
         return True
 
     def close(self) -> None:

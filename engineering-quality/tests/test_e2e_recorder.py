@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -53,29 +52,24 @@ def test_separate_window_capture_checks_owner_and_captures_actual_id(
 
     monkeypatch.setattr(e2e_record, "verify_native_window_identity", verify)
     monkeypatch.setattr(e2e_record.subprocess, "run", capture)
-    captured_bounds = []
-    if windows_capture:
-        from PIL import ImageGrab
+    captured_windows = []
 
-        def grab(*, bbox, all_screens):
-            assert all_screens is True
-            captured_bounds.append(bbox)
-            return SimpleNamespace(
-                save=lambda path: path.write_bytes(b"windows-capture")
-            )
+    def capture_windows(window_id, pid, title, path):
+        captured_windows.append((window_id, pid, title))
+        path.write_bytes(b"windows-capture")
 
-        monkeypatch.setattr(ImageGrab, "grab", grab)
+    monkeypatch.setattr(e2e_record, "capture_windows_window", capture_windows)
     if foreign:
         with pytest.raises(RuntimeError, match="does not belong"):
             record_e2e_event(args)
         assert not commands
-        assert not captured_bounds
+        assert not captured_windows
         assert json.loads(trace.read_text())["events"] == []
     else:
         assert record_e2e_event(args) == 0
         assert inspected == [TEST_WINDOW_ID, 12345, 12345]
         if windows_capture:
-            assert captured_bounds == [(10, 20, 310, 220)]
+            assert captured_windows == [(12345, TEST_PID, args.capture_window_title)]
             assert not commands
         else:
             assert commands[0][0:5] == ["screencapture", "-x", "-o", "-l", "12345"]
@@ -83,7 +77,7 @@ def test_separate_window_capture_checks_owner_and_captures_actual_id(
         assert event["native_window_identity"]["window_id"] == TEST_WINDOW_ID
         assert event["capture_window_identity"]["window_id"] == 12345
         assert event["capture_method"] == (
-            "win32-window-bounds" if windows_capture else "screencapture-window-id"
+            "win32-print-window" if windows_capture else "screencapture-window-id"
         )
 
 

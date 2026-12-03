@@ -195,15 +195,12 @@ runtime_version_command = _platform_services.runtime_version_command
 
 try:
     from PIL import Image as _PILImage
-    from PIL import ImageDraw as _PILImageDraw
     from PIL import ImageOps as _PILImageOps
 
     Image: Any = _PILImage
-    ImageDraw: Any = _PILImageDraw
     ImageOps: Any = _PILImageOps
 except Exception:  # noqa: BLE001  # pragma: no cover - optional rendering boundary
     Image = None
-    ImageDraw = None
     ImageOps = None
 
 yt_dlp: Any | None = None
@@ -305,42 +302,6 @@ AUTO_UPDATE_BUSY_RETRY_MS = 10 * 60 * 1_000
 THUMBNAIL_CACHE_MAX_ITEMS = 1000
 
 CUSTOM_COVER_MAX_OUTPUT_BYTES = 2 * 1024 * 1024
-
-
-def rounded_alpha_mask(size: tuple[int, int], radius: int, *, scale: int = 4) -> Any:
-    """Return a supersampled rounded mask with smooth corners at display size."""
-    if Image is None or ImageDraw is None:
-        raise RuntimeError("Pillow is required for rounded image rendering")
-    safe_scale = max(1, int(scale))
-    render_size = (max(1, size[0] * safe_scale), max(1, size[1] * safe_scale))
-    mask = Image.new("L", render_size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        (0, 0, render_size[0] - 1, render_size[1] - 1),
-        radius=max(0, radius) * safe_scale,
-        fill=255,
-    )
-    if safe_scale == 1:
-        return mask
-    resampling = getattr(Image, "Resampling", Image)
-    return mask.resize(size, resampling.LANCZOS)
-
-
-def center_alpha_content(source: Any) -> Any:
-    """Center visible RGBA content while preserving the source canvas and scale."""
-    if Image is None:
-        raise RuntimeError("Pillow is required for icon rendering")
-    image = source.convert("RGBA")
-    bounds = image.getchannel("A").getbbox()
-    if bounds is None:
-        return image.copy()
-    left, top, right, bottom = bounds
-    offset_x = round((image.width - (left + right)) / 2)
-    offset_y = round((image.height - (top + bottom)) / 2)
-    if offset_x == 0 and offset_y == 0:
-        return image.copy()
-    centered = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    centered.alpha_composite(image, (offset_x, offset_y))
-    return centered
 
 
 def ytdlp_ffmpeg_location(ffmpeg: str) -> str:
@@ -960,18 +921,6 @@ def _clean_list(values: Any) -> list[str]:
 def _dict_or_empty(value: Any) -> dict[str, Any]:
     """Normalize untrusted persisted/provider sections to a plain mapping."""
     return value if isinstance(value, dict) else {}
-
-
-def _encoding_summary_sections(
-    info: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any], list[Any]]:
-    """Read each optional encoding-summary section once and normalize its shape."""
-    summary = _dict_or_empty(info.get("vodforge_encoding_summary"))
-    source = _dict_or_empty(summary.get("source"))
-    output = _dict_or_empty(summary.get("output"))
-    raw_warnings = summary.get("warnings")
-    warnings = raw_warnings if isinstance(raw_warnings, list) else []
-    return source, output, warnings
 
 
 def build_description_display_text(info: dict[str, Any]) -> str:
@@ -5167,16 +5116,6 @@ def _download_item_plan_log_lines(
         )
     lines.extend(f"WARNING: {label}: {warning}" for warning in plan.warnings)
     return lines
-
-
-@dataclass(frozen=True)
-class _RunFinishDecision:
-    """Stable finished-run authority across a possible successor handoff."""
-
-    finished_job: DownloadJob | None
-    suppressed: bool
-    stopped_without_item_terminal: bool
-    archive_completed: bool
 
 
 class DownloadWorkerCore:

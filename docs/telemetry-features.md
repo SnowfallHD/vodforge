@@ -83,9 +83,6 @@ below). A provider error is reported as failure, never as completion. Release
 evidence must show advancing playback after retry and normal replay; an `Ended`
 label at zero seconds is not successful recovery.
 
-Historical: the retired widget player used libVLC, which could report `Ended`
-after an error. libVLC is now used only by the packaged runtime smoke check.
-
 Updater actions are individual observations. Download, handoff, failure stage,
 relaunch and repair are distinct. A successful relaunch requires a helper receipt
 and matching executing bytes. Failed Windows handoffs retained after Later can be

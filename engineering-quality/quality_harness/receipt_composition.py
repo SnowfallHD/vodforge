@@ -20,9 +20,16 @@ FORMAT = "vodforge-profile-composition-v1"
 
 # Reviewed dispatch-only receipts: download existing candidates and observe them.
 # A name match alone must never exempt a changed build or publication workflow.
+# Original signed reports may reference either the prior Intel inputs or the
+# completed Windows-only dispatch. Only their original bytes qualify.
 QA_WORKFLOW_HASHES = {
-    ".github/workflows/macos-candidate-startup.yml": "d78d8d8214936605e6f1804a9b88a10058c77724aea3e442d4ef65d466cbcad9",
-    ".github/workflows/windows-remaining-checks.yml": "41c7d3120c0835d154a6f09cf3ec5daf5fde876a8ce8ad8c8ccf7e22a8bf4b43",
+    ".github/workflows/macos-candidate-startup.yml": {
+        "c74a06aa91202b0fa5b9678cedd8621800327ce338003b076564fc099fcf23a4",
+        "d78d8d8214936605e6f1804a9b88a10058c77724aea3e442d4ef65d466cbcad9",
+    },
+    ".github/workflows/windows-remaining-checks.yml": {
+        "41c7d3120c0835d154a6f09cf3ec5daf5fde876a8ce8ad8c8ccf7e22a8bf4b43"
+    },
 }
 
 
@@ -33,7 +40,9 @@ def _qualification_only(name, entry):
         or path.suffix == ".md"
         or (
             name in QA_WORKFLOW_HASHES
-            and entry == {"kind": "file", "sha256": QA_WORKFLOW_HASHES[name]}
+            and set(entry) == {"kind", "sha256"}
+            and entry["kind"] == "file"
+            and entry["sha256"] in QA_WORKFLOW_HASHES[name]
         )
     )
 

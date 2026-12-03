@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.history_fixtures import write_pending_history
 from tests.test_product_telemetry import _permitted_installation
 from yt_downloader.history import (
     HistoryError,
     load_history,
     pending_history_path,
-    stage_history_mutation,
 )
 from yt_downloader.library_history import LibraryHistory
 from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
@@ -47,7 +47,6 @@ def payloads(app):
     ]
 
 
-@pytest.mark.parametrize("boundary", ["startup", "settlement"])
 @pytest.mark.parametrize(
     "document,cause",
     [
@@ -57,7 +56,7 @@ def payloads(app):
     ],
 )
 def test_real_document_failures_have_distinct_durable_diagnostics(
-    tmp_path, monkeypatch, boundary, document, cause
+    tmp_path, monkeypatch, document, cause
 ):
     app = make_app(tmp_path, monkeypatch)
     path = (
@@ -72,10 +71,7 @@ def test_real_document_failures_have_distinct_durable_diagnostics(
     )
     path.write_text(raw)
     for _ in range(2):
-        if boundary == "startup":
-            app.load()
-        else:
-            assert not app.flush()
+        assert not app.load()
     events = payloads(app)
     failures = [event for event in events if event.get("action") == "failed"]
     assert len(failures) == 2
@@ -83,7 +79,7 @@ def test_real_document_failures_have_distinct_durable_diagnostics(
     for event in failures:
         assert event["feature"] == "archive_history_operation"
         dimensions = event["dimensions"]
-        assert dimensions["history_boundary"] == boundary
+        assert dimensions["history_boundary"] == "startup"
         assert dimensions["history_document"] == document
         assert dimensions["history_phase"] == (
             "parse" if cause == "malformed_json" else "validate"
@@ -135,13 +131,12 @@ def test_document_validation_is_explicit_and_non_destructive(
 
 
 @pytest.mark.parametrize(
-    "boundary,document,phase",
+    "document,phase",
     [
-        ("startup", "main", "read"),
-        ("startup", "pending", "read"),
-        ("settlement", "main", "write"),
-        ("settlement", "pending", "retire"),
-        ("defer", "pending", "write"),
+        ("main", "read"),
+        ("pending", "read"),
+        ("main", "write"),
+        ("pending", "retire"),
     ],
 )
 @pytest.mark.parametrize(
@@ -153,13 +148,13 @@ def test_document_validation_is_explicit_and_non_destructive(
     ],
 )
 def test_typed_io_failures_reach_durable_outbox_without_losing_history(
-    tmp_path, monkeypatch, boundary, document, phase, number, reason
+    tmp_path, monkeypatch, document, phase, number, reason
 ):
     app = make_app(tmp_path, monkeypatch)
     mutation = {"kind": "activity", "owners": [], "activity": []}
     journal = pending_history_path(app.history_path)
-    if boundary == "settlement":
-        stage_history_mutation(app.history_path, mutation)
+    if phase in {"write", "retire"}:
+        write_pending_history(app.history_path, mutation)
     target = app.history_path if document == "main" else journal
     if phase == "read":
         method = "stat"
@@ -181,18 +176,11 @@ def test_typed_io_failures_reach_durable_outbox_without_losing_history(
 
     with monkeypatch.context() as scoped:
         scoped.setattr(Path, method, fault)
-        if boundary == "startup":
-            app.load()
-        elif boundary == "settlement":
-            assert not app.flush()
-        else:
-            with pytest.raises(HistoryError):
-                app.defer("test", lambda: None, mutation=mutation)
-            assert not app.__dict__.get("_deferred")
+        assert not app.load()
     events = payloads(app)
     event = events[-1]
     assert event["action"] == "failed"
-    assert event["dimensions"]["history_boundary"] == boundary
+    assert event["dimensions"]["history_boundary"] == "startup"
     assert event["dimensions"]["history_document"] == document
     assert event["dimensions"]["history_phase"] == phase
     detail = event["failure_detail"]
@@ -203,7 +191,7 @@ def test_typed_io_failures_reach_durable_outbox_without_losing_history(
     )
     assert detail["source_module"] == "history"
     assert "PRIVATE" not in json.dumps(events)
-    if boundary == "settlement":
+    if phase in {"write", "retire"}:
         assert journal.exists()
         assert load_history(app.history_path) == []
         assert not journal.exists()
@@ -238,21 +226,14 @@ def test_recovery_sequence_and_real_build_artifact(tmp_path, monkeypatch):
     revision = "b" * 40
     (bundle / "VODFORGE_BUILD_REVISION").write_text(revision)
     monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    called = []
-    app.defer(
-        "key",
-        lambda: called.append(True),
-        mutation={"kind": "activity", "owners": [], "activity": []},
+    write_pending_history(
+        app.history_path, {"kind": "activity", "owners": [], "activity": []}
     )
-    assert pending_history_path(app.history_path).exists()
-    assert app.flush()
-    assert called == [True]
+    assert app.load()
     assert not pending_history_path(app.history_path).exists()
     assert load_history(app.history_path) == []
     events = payloads(app)
     assert [event["action"] for event in events] == [
-        "started",
-        "deferred",
         "started",
         "recovered",
         "completed",
@@ -260,13 +241,11 @@ def test_recovery_sequence_and_real_build_artifact(tmp_path, monkeypatch):
     assert [event["dimensions"]["operation_step"] for event in events] == [
         "1",
         "2",
-        "1",
-        "2",
         "3",
     ]
-    assert len({event["dimensions"]["operation_id"] for event in events}) == 2
+    assert len({event["dimensions"]["operation_id"] for event in events}) == 1
     assert all(event["dimensions"]["build_revision"] == revision for event in events)
-    assert events[3]["dimensions"]["item_count"] == "1"
+    assert events[1]["dimensions"]["item_count"] == "1"
     assert all("failure_detail" not in event for event in events)
 
 
@@ -276,9 +255,8 @@ def test_unknown_failure_does_not_classify_private_message(tmp_path, monkeypatch
     def unknown(*args, **kwargs):
         raise HistoryError("PRIVATE login required no space left timeout")
 
-    monkeypatch.setattr("yt_downloader.library_history.stage_history_mutation", unknown)
-    with pytest.raises(HistoryError):
-        app.defer("key", lambda: None, mutation={})
+    monkeypatch.setattr("yt_downloader.library_history.load_history", unknown)
+    assert not app.load()
     event = payloads(app)[-1]
     assert event["failure_detail"]["reason"] == "unknown"
     assert "failure_code" not in event["failure_detail"]
@@ -321,12 +299,11 @@ def test_unlocated_os_error_keeps_phase_unknown_and_typed_cause(tmp_path, monkey
     def fault(*args, **kwargs):
         raise OSError(errno.EACCES, "PRIVATE no space left")
 
-    monkeypatch.setattr("yt_downloader.history._stage_history_mutation", fault)
-    with pytest.raises(HistoryError):
-        app.defer("key", lambda: None, mutation={})
+    monkeypatch.setattr("yt_downloader.library_history.load_history", fault)
+    assert not app.load()
     event = payloads(app)[-1]
     assert event["dimensions"]["history_phase"] == "unknown"
-    assert event["dimensions"]["history_document"] == "pending"
+    assert event["dimensions"]["history_document"] == "unknown"
     assert event["failure_detail"]["reason"] == "permission_denied"
     assert "failure_code" not in event["failure_detail"]
     assert "PRIVATE" not in json.dumps(event)

@@ -59,4 +59,5 @@ def test_repeated_playlist_media_requires_canonical_subject_identity():
     assert owner.preview_subject(rows[0]) == "preview:batch:0"
     assert owner.consume_preview_subject("preview:batch:0")
     assert owner.preview_subject(rows[1]) == "preview:batch:1"
-    assert owner.claim_preview("batch") == [source]
+    assert owner.consume_preview_subject("preview:batch:1")
+    assert not owner.consume_preview_subject("preview:batch:1")

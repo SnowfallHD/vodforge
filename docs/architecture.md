@@ -3,8 +3,7 @@
 How the desktop app is put together: who owns which state, how work flows from a
 pasted link to a saved file, and where the security boundaries are. For screens see
 [current design](current-design.md); for UI rules see the
-[component contract](ui-components.md). The Tk-era version of this document is kept
-in [history](history/architecture-tk-era.md).
+[component contract](ui-components.md).
 
 ## Entry point and composition
 
@@ -25,7 +24,7 @@ a second download pipeline, history writer or settings store.
 | --- | --- |
 | Download execution, queue, cancel/skip | `download_service.py`, adapted for Qt by `qt_quick/runtime.py` (`DownloadRuntime`) |
 | Interrupted-run recovery journal, including Paused runs and their Resume | `run_state.py`; Qt run controls in `qt_quick/run_controls.py` |
-| Completed-output history (the only writer) | `history.py`, with recovery and deferred publication in `library_history.py` |
+| Completed-output history (the only writer) | `history.py`, with startup recovery and durable publication in `library_history.py` |
 | Library rows | `library_state.py` derives them from history, active/queued runs and annotations; `qt_quick/scene_projection.py` and `library_window_model.py` present them |
 | Notes, tags, categories | `library_annotations.py` |
 | File move, delete and relink | `archive_file_operations.py`, `archive_relink.py`, `archive_work.py`; Qt handoff in `qt_quick/library_files.py` and `relink.py` |
@@ -86,8 +85,8 @@ is the dispatch boundary (folders, pickers, runtime discovery, subprocess policy
 - **macOS:** `qt_quick/mac_windowing.py` owns the window. The header is native AppKit
   toolbar items (`platforms/macos/header_items.m`, bridged by
   `qt_quick/mac_toolbar_header.py`); full-screen lifecycle is in
-  `fullscreen_lifecycle.m`. Both compile into one helper dylib; see
-  [the header history](history/macos-header.md) for why.
+  `fullscreen_lifecycle.m`. Both compile into the same helper dylib so AppKit
+  installs the toolbar and observes full-screen transitions in the same window.
 - **Windows:** `qt_quick/windows_windowing.py` and `WindowsFrame.qml` draw the frame
   while Windows keeps resize, snap and system-menu behavior. Native helpers live in
   `platforms/windows/`.

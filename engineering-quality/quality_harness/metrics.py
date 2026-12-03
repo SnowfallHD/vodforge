@@ -16,7 +16,7 @@ _OBJECT_MODULE_PREFIXES = (
     "yt_downloader",
     "yt_dlp",
     "PIL",
-    "tkinter",
+    "PySide6",
     "quality_harness",
 )
 _SELECTED_OBJECT_TYPES = {
@@ -25,7 +25,6 @@ _SELECTED_OBJECT_TYPES = {
     "_io.FileIO",
     "_io.TextIOWrapper",
     "PIL.Image.Image",
-    "PIL.ImageTk.PhotoImage",
     "subprocess.Popen",
     "threading.Thread",
     "yt_downloader.models.DownloadJob",
@@ -228,11 +227,9 @@ class LifecycleCheckpointRecorder:
             },
             "storage": self._storage_state(),
             "headless_visibility": {
-                "tk_interpreter": "unavailable_headless_no_tk_initialization",
-                "tk_image_count": None,
                 "in_memory_history_count": None,
                 "in_memory_completed_job_count": None,
-                "reason": "worker adapter does not construct Tk or pump UI history events",
+                "reason": "the transfer worker runs without a Library window",
             },
         }
         sample["gc_tracked_objects"] = (

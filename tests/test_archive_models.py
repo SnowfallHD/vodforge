@@ -49,7 +49,7 @@ def test_watch_downloaded_counts_are_videos_not_variants_or_remote_total():
     rows[2]["playlist_index"] = 1
     before = copy.deepcopy(rows)
     (rail,) = watch_rails(rows)
-    assert rail.downloaded_count == 2
+    assert len(rail.videos) == 2
     assert [video.title for video in rail.videos] == ["two", "one"]
     assert rail.videos[1].indices == (0, 1)
     assert rows == before
@@ -78,8 +78,8 @@ def test_watch_collections_preserve_single_membership_and_provider_identity():
     rows[2]["vodforge_user_category"] = "Elsewhere"
     rails = watch_rails(rows, collection_mode=True)
     shared = next(rail for rail in rails if rail.title.casefold() == "favorites")
-    assert shared.downloaded_count == 2, "Different providers can reuse a source ID"
-    assert sum(rail.downloaded_count for rail in rails) == 3
+    assert len(shared.videos) == 2, "Different providers can reuse a source ID"
+    assert sum(len(rail.videos) for rail in rails) == 3
 
 
 def test_archive_and_watch_projection_never_probe_offline_storage(monkeypatch):
@@ -92,26 +92,23 @@ def test_archive_and_watch_projection_never_probe_offline_storage(monkeypatch):
     model.replace(rows, [0])
     assert model.locations[0].path.style == "windows"
     model.navigate(None, mode="all")
-    assert len(model.page_components) == 1
-    assert watch_rails(rows)[0].downloaded_count == 1
+    assert len(model.visible_components) == 1
+    assert len(watch_rails(rows)[0].videos) == 1
 
 
-def test_archive_selection_survives_reorder_and_reveal_respects_page_bound():
+def test_archive_load_more_exposes_contiguous_pages_and_clamps_after_reorder():
     rows = [saved(f"/a/{index}/clip.mp4", video=str(index)) for index in range(101)]
     model = ArchiveBrowserModel()
     model.replace(rows, range(len(rows)))
     model.navigate(None, mode="all")
-    model.select(60)
-    owner = model.selected_owner
-    reordered = list(reversed(rows))
-    model.replace(reordered, range(len(reordered)))
-    assert model.selected_owner == owner
-    assert model.selected_index() == 40
-    assert len(model.page_components) == PAGE_SIZE
-    model.reveal(40)
-    assert model.selected_index() == 40
-    assert any(40 in component.indices for component in model.page_components)
-    assert len(model.page_components) <= PAGE_SIZE
+    first = model.visible_components
+    assert first == model.components[:PAGE_SIZE]
+    model.page += 1
+    assert model.visible_components == model.components[: 2 * PAGE_SIZE]
+    assert model.visible_components[:PAGE_SIZE] == first
+    model.replace(list(reversed(rows[:2])), range(2))
+    assert model.page == 0
+    assert model.visible_components == model.components
 
 
 def test_runs_and_previews_retain_authoritative_order_and_distinct_owners():
@@ -185,7 +182,7 @@ def test_archive_folder_mapping_uses_components_and_keeps_innermost_export():
     model.replace(rows, [0, 1])
     model.navigate(ArchivePath.parse("/archive/Series"))
     assert [component.indices for component in model.components] == [(0,)]
-    model.reveal(0)
+    model.navigate(model.components[0].path)
     assert str(model.path) == "/archive/Series/Export"
 
 

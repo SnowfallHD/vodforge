@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 
+from tests.history_fixtures import write_pending_history
 from tests.test_archive_relink import record
 from yt_downloader import history
 from yt_downloader.archive_relink import (
@@ -13,8 +12,8 @@ from yt_downloader.archive_relink import (
 )
 
 
-def stage(path, item):
-    history.stage_history_mutation(path, {"kind": "record", "record": item})
+def saved_records(path, *items):
+    write_pending_history(path, *({"kind": "record", "record": item} for item in items))
 
 
 def test_pending_records_coalesce_by_exact_identity_and_replay_without_media_probes(
@@ -24,12 +23,7 @@ def test_pending_records_coalesce_by_exact_identity_and_replay_without_media_pro
     first = record(tmp_path / "first.mp4", identity="first")
     next_item = record(tmp_path / "next.mp4", identity="next")
     history.save_history(ledger, [first])
-    stage(ledger, next_item)
-    stage(ledger, {**next_item, "title": "Latest accepted title"})
-    assert (
-        len(json.loads(history.pending_history_path(ledger).read_text())["operations"])
-        == 1
-    )
+    saved_records(ledger, next_item, {**next_item, "title": "Latest accepted title"})
     monkeypatch.setattr(
         history,
         "history_media_file_state",
@@ -37,7 +31,7 @@ def test_pending_records_coalesce_by_exact_identity_and_replay_without_media_pro
     )
     observed = []
     restored = history.load_history(ledger, on_recovered=observed.append)
-    assert observed == [1] and len(restored) == 2
+    assert observed == [2] and len(restored) == 2
     assert restored[0]["title"] == "Latest accepted title"
     assert restored[1]["id"] == "first"
     assert not history.pending_history_path(ledger).exists()
@@ -53,7 +47,7 @@ def test_interrupted_replay_retains_journal_and_retries_idempotently(
     original = record(tmp_path / "first.mp4", identity="first")
     pending = record(tmp_path / "second.mp4", identity="second")
     history.save_history(ledger, [original])
-    stage(ledger, pending)
+    saved_records(ledger, pending)
     before = ledger.read_bytes()
     journal_before = history.pending_history_path(ledger).read_bytes()
     with monkeypatch.context() as injected:
@@ -109,13 +103,17 @@ def test_pending_read_failure_and_limit_rejection_preserve_accepted_updates(
     tmp_path, monkeypatch
 ):
     ledger = tmp_path / "history.json"
-    monkeypatch.setattr(history, "MAX_HISTORY_ITEMS", 2)
-    stage(ledger, record(tmp_path / "a.mp4", identity="a"))
-    stage(ledger, record(tmp_path / "b.mp4", identity="b"))
+    saved_records(
+        ledger,
+        record(tmp_path / "a.mp4", identity="a"),
+        record(tmp_path / "b.mp4", identity="b"),
+    )
     journal = history.pending_history_path(ledger)
     accepted = journal.read_bytes()
-    with pytest.raises(history.HistoryError):
-        stage(ledger, record(tmp_path / "c.mp4", identity="c"))
+    with monkeypatch.context() as limited:
+        limited.setattr(history, "MAX_HISTORY_ITEMS", 1)
+        with pytest.raises(history.HistoryError):
+            history.load_history(ledger)
     assert journal.read_bytes() == accepted
     original_read = history.Path.read_text
 
@@ -144,9 +142,9 @@ def test_pending_activity_follows_relinked_identity_and_future_saved_run(tmp_pat
     moved = relocated_records(checked, rows, accepted=[0])
     history.save_history(ledger, moved)
     future = record(tmp_path / "future.mp4", identity="future", run="run-one")
-    stage(ledger, future)
-    history.stage_history_mutation(
+    write_pending_history(
         ledger,
+        {"kind": "record", "record": future},
         {
             "kind": "activity",
             "owners": [history.history_archive_owner(original)],
@@ -171,14 +169,12 @@ def test_failed_startup_recovery_blocks_destructive_empty_history_fallback(tmp_p
     assert not app.load()
     assert app.blocked
     with pytest.raises(history.HistoryError):
-        app.record(record(tmp_path / "new.mp4"), tmp_path)
+        app.publish([record(tmp_path / "new.mp4")])
     assert ledger.read_bytes() == before
 
 
 @pytest.mark.parametrize("kind", ["record", "activity"])
-def test_settled_callbacks_cannot_be_overwritten_by_earlier_journal_snapshot(
-    tmp_path, kind
-):
+def test_fresh_publication_after_recovery_keeps_latest_record(tmp_path, kind):
     from yt_downloader.library_history import LibraryHistory
 
     ledger = tmp_path / "history.json"
@@ -201,16 +197,17 @@ def test_settled_callbacks_cannot_be_overwritten_by_earlier_journal_snapshot(
         }
     )
 
-    def latest_callback():
-        app.download_history[0] = {
-            **app.download_history[0],
-            "title": "Settled title",
-            "vodforge_run_activity": ["Accepted", "Settled"],
-        }
-        history.save_history(ledger, app.download_history)
-
-    app.defer(kind, latest_callback, mutation=mutation)
-    assert app.flush()
+    write_pending_history(ledger, mutation)
+    assert app.load()
+    app.publish(
+        [
+            {
+                **app.download_history[0],
+                "title": "Settled title",
+                "vodforge_run_activity": ["Accepted", "Settled"],
+            }
+        ]
+    )
     restored = history.load_history(ledger)
     assert restored[0]["title"] == "Settled title"
     assert restored[0]["vodforge_run_activity"] == ["Accepted", "Settled"]
@@ -219,7 +216,7 @@ def test_settled_callbacks_cannot_be_overwritten_by_earlier_journal_snapshot(
 def test_unreadable_journal_stat_does_not_masquerade_as_absence(tmp_path, monkeypatch):
     ledger = tmp_path / "history.json"
     item = record(tmp_path / "clip.mp4")
-    stage(ledger, item)
+    saved_records(ledger, item)
     journal = history.pending_history_path(ledger)
     accepted = journal.read_bytes()
     original = history.Path.stat
@@ -232,7 +229,7 @@ def test_unreadable_journal_stat_does_not_masquerade_as_absence(tmp_path, monkey
     with monkeypatch.context() as injected:
         injected.setattr(history.Path, "stat", denied)
         with pytest.raises(history.HistoryError):
-            stage(ledger, {**item, "title": "Do not overwrite"})
+            history.load_history(ledger)
     assert journal.read_bytes() == accepted
 
 
@@ -243,14 +240,17 @@ def test_unreadable_journal_stat_does_not_masquerade_as_absence(tmp_path, monkey
         {"kind": "activity", "owners": [{}], "activity": []},
     ],
 )
-def test_invalid_staged_delta_preserves_previously_accepted_history(tmp_path, mutation):
+def test_invalid_pending_delta_preserves_entire_journal_and_ledger(tmp_path, mutation):
     ledger = tmp_path / "history.json"
-    stage(ledger, record(tmp_path / "clip.mp4"))
+    item = record(tmp_path / "clip.mp4")
+    history.save_history(ledger, [item])
+    before = ledger.read_bytes()
+    write_pending_history(ledger, {"kind": "record", "record": item}, mutation)
     journal = history.pending_history_path(ledger)
     accepted = journal.read_bytes()
     with pytest.raises(history.HistoryError):
-        history.stage_history_mutation(ledger, mutation)
-    assert journal.read_bytes() == accepted
+        history.load_history(ledger)
+    assert journal.read_bytes() == accepted and ledger.read_bytes() == before
 
 
 @pytest.mark.parametrize("document", ["main", "pending"])

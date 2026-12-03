@@ -35,10 +35,6 @@ def bridge(tmp_path: Path, monkeypatch: Any) -> qt_main.Bridge:
             {"start_time": 3, "end_time": 6, "title": "Opening"},
             {"start_time": -1, "end_time": 4, "title": "Invalid"},
         ],
-        "heatmap": [
-            {"start_time": 0, "end_time": 3, "value": 0.5},
-            {"start_time": 3, "end_time": 6, "value": float("nan")},
-        ],
     }
 
     class Runtime:
@@ -144,9 +140,6 @@ def test_watch_uses_bounded_saved_chapters_and_shared_seek(
     bridge.openLibraryItem(0)
     assert bridge.playbackChapters == [
         {"start_time": 3.0, "end_time": 6.0, "title": "Opening"}
-    ]
-    assert bridge.playbackHeatmap == [
-        {"start_time": 0.0, "end_time": 3.0, "value": 0.5}
     ]
     assert not bridge.seekPlaybackChapter(1)
     assert bridge.seekPlaybackChapter(0)

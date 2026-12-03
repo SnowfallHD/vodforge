@@ -419,6 +419,61 @@ def verify_live_launch(launch: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def capture_windows_window(
+    window_id: int, expected_pid: int, expected_title: str, path: Path
+) -> None:
+    """Ask the verified window to paint its own pixels, including when occluded."""
+    import ctypes
+    from ctypes import wintypes
+
+    import win32gui
+    import win32ui
+    from PIL import Image
+
+    def identity():
+        result = verify_native_window_identity(
+            window_id=window_id,
+            expected_pid=expected_pid,
+            expected_title=expected_title,
+        )
+        if not result.get("verified"):
+            raise RuntimeError("Capture window is no longer owned by the tested app")
+        return result["bounds"]
+
+    bounds = identity()
+    width, height = bounds["width"], bounds["height"]
+    if width * height > 32_000_000:
+        raise ValueError("Unexpected capture dimensions")
+    paint = ctypes.WinDLL("user32", use_last_error=True).PrintWindow
+    paint.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    paint.restype = wintypes.BOOL
+    handle = win32gui.GetWindowDC(window_id)
+    try:
+        display = win32ui.CreateDCFromHandle(handle)
+        memory = display.CreateCompatibleDC()
+        try:
+            bitmap = win32ui.CreateBitmap()
+            bitmap.CreateCompatibleBitmap(display, width, height)
+            previous = memory.SelectObject(bitmap)
+            try:
+                memory.FillSolidRect((0, 0, width, height), 0)
+                if not paint(window_id, memory.GetSafeHdc(), 2):  # PW_RENDERFULLCONTENT
+                    raise RuntimeError("The tested window could not be captured")
+                pixels = Image.frombytes(
+                    "RGB", (width, height), bitmap.GetBitmapBits(True), "raw", "BGRX"
+                )
+            finally:
+                memory.SelectObject(previous)
+                win32gui.DeleteObject(bitmap.GetHandle())
+        finally:
+            memory.DeleteDC()
+    finally:
+        win32gui.ReleaseDC(window_id, handle)
+    if identity() != bounds or all(low == high for low, high in pixels.getextrema()):
+        raise RuntimeError("The tested window changed or returned an empty image")
+    pixels.save(path)
+
+
 def verify_native_window_identity(
     *, window_id: int, expected_pid: int, expected_title: str, allow_modal: bool = False
 ) -> dict[str, Any]:

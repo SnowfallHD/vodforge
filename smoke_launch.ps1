@@ -1,11 +1,16 @@
-$ErrorActionPreference = "Stop"
-$exe = Join-Path $PSScriptRoot "dist\VODForge\VODForge.exe"
-$p = Start-Process -FilePath $exe -PassThru
-Start-Sleep -Seconds 5
-if ($p.HasExited) {
-  Write-Host "EXITED $($p.ExitCode)"
-  exit 1
+param([string]$Executable = (Join-Path $PSScriptRoot 'dist\VODForge\VODForge.exe'))
+
+$ErrorActionPreference = 'Stop'
+$process = Start-Process -FilePath $Executable -ArgumentList '--runtime-smoke' -PassThru
+try {
+    if (-not $process.WaitForExit(120000)) {
+        $process.Kill()
+        throw 'The packaged runtime smoke check timed out.'
+    }
+    if ($process.ExitCode -ne 0) {
+        throw "The packaged runtime smoke check failed with exit code $($process.ExitCode)."
+    }
+    Write-Output 'Packaged runtime smoke check passed.'
+} finally {
+    $process.Dispose()
 }
-Write-Host "RUNNING pid=$($p.Id)"
-Stop-Process -Id $p.Id -Force
-Write-Host "STOPPED"

@@ -2,8 +2,8 @@
 
 CI runs this on every push and the release draft workflow runs it before
 building, so a formatting, type, security or dependency failure shows up on the
-commit that caused it instead of during release testing. The pytest groups are
-not repeated here: the Tests workflow already runs them on every platform.
+commit that caused it. The Tests workflow runs the pytest groups on each
+platform. Release builds also run the harness tests before packaging.
 
     python scripts/fast_static_checks.py
 """
@@ -22,7 +22,7 @@ from quality_harness.release_gate import FAST_REQUIRED_COMMANDS
 from quality_harness.static_analysis import tool_commands
 
 # Run by the Tests workflow's pytest steps on all six jobs.
-PYTEST_GROUPS = ("pytest", "pytest_qt_components", "pytest_qt_scene")
+PYTEST_GROUPS = ("pytest", "pytest_qt_components", "pytest_qt_scene", "pytest_harness")
 
 
 def selected_commands(python: str = sys.executable) -> list[tuple[str, list[str]]]:

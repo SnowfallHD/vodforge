@@ -39,7 +39,6 @@ from yt_downloader.history import (
     file_operations_pending,
     history_file_path,
     sanitize_run_activity,
-    save_history,
     upsert_history,
 )
 from yt_downloader.library_annotations import LibraryAnnotation
@@ -744,8 +743,6 @@ class DownloadRuntime:
         ][:100]
 
     def _make_worker(self, job: DownloadJob) -> None:
-        # The production worker is now a UI-independent owner shared by Tk,
-        # Qt, and the engineering harness.
         worker_app = DownloadWorkerCore()
         worker_app.events = _WorkerEventQueue(self.events, job)
         worker_app.cancel_requested = False
@@ -1097,8 +1094,11 @@ class DownloadRuntime:
         if reconciled is None:
             return
         target = Path(reconciled.get("vodforge_output_dir") or target)
+        self._publish_record(reconciled, target)
+
+    def _publish_record(self, info: dict[str, Any], directory: Path) -> None:
         updated = upsert_history(
-            self.history, reconciled, target, replace_missing_media=True
+            self.history, info, directory, replace_missing_media=True
         )
         self._history_store.publish(updated)
         self.history = self._history_store.download_history
@@ -1113,14 +1113,7 @@ class DownloadRuntime:
         except (OSError, RuntimeError, ValueError):
             # The media and Library record remain valid without cached artwork.
             pass
-        updated = upsert_history(
-            self.history,
-            metadata,
-            result.output_path.parent,
-            replace_missing_media=True,
-        )
-        save_history(self.history_path, updated)
-        self.history = updated
+        self._publish_record(metadata, result.output_path.parent)
 
     def _finish(self, kind: str, message: str) -> None:
         job = self.active_job

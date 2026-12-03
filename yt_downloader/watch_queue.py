@@ -9,8 +9,7 @@ from __future__ import annotations
 import logging
 import random
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -98,7 +97,6 @@ class WatchQueueOwner:
         self._ended = False
         self._played = False
         self._started = self._advanced = False
-        self._retiring = 0
         self._observer_failures = 0
         self._operation = ""
         self._kind = "playlist"
@@ -254,19 +252,6 @@ class WatchQueueOwner:
         if not self._advanced:
             self._advanced = True
             self._emit("advanced")
-
-    @contextmanager
-    def retiring_player(self) -> Iterator[None]:
-        """Only the synchronous old-player shutdown is a queue handoff."""
-        self._retiring += 1
-        try:
-            yield
-        finally:
-            self._retiring -= 1
-
-    def player_closed(self) -> None:
-        if not self._retiring:
-            self.cancel("cancelled")
 
     def cancel(
         self,

@@ -55,7 +55,7 @@ def test_social_preview_is_monochromatic():
 
 
 def test_icns_representations_preserve_export_pixels():
-    with Image.open(ROOT / "assets/VODForge-macos.png") as raw:
+    with Image.open(ROOT / "assets/VODForge.png") as raw:
         master = raw.convert("RGBA")
     with Image.open(ROOT / "assets/VODForge.icns") as container:
         representations = list(container.info["sizes"])

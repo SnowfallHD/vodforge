@@ -1,4 +1,4 @@
-"""Exact-file operation planning, independent of Tk and Library projections.
+"""Exact-file operation planning, independent of Library projections.
 
 Plans are private, short-lived evidence. The completed-output history remains the
 only record authority. Every commit must repeat this preflight against that
@@ -64,7 +64,7 @@ _RECEIPT_CACHE_LOCK = Lock()
 
 
 class FileOperationCapacityError(ValueError):
-    """No additional receipt capacity; UI offers smaller selection or restart."""
+    """An operation exceeds its private recovery storage budget."""
 
 
 def _receipt_inventory(directory: Path) -> list[ArtifactEvidence]:
@@ -1269,27 +1269,93 @@ def pending_file_operations(directory: Path) -> tuple[PendingFileOperation, ...]
     return tuple(pending)
 
 
-def _retire_finished_receipts(directory: Path) -> None:
-    """Startup-only retirement after prior producers died and pending deltas merged.
+def _reclaim_receipt_space(directory: Path) -> None:
+    """Drop finished recovery detail while preserving every late-record guard.
 
-    Never call during a live producer session: even completed receipts can still
-    protect an event already queued by a finished download.
+    Other app instances can still hold a download event. Age and an app restart
+    cannot establish that a completed move or deletion has no remaining effect.
     """
-    finished = []
+    proof = directory_evidence(directory)
     for path, stamp, document in _read_operation_receipts(directory):
+        if document.get("state") not in {"completed", "kept_files"}:
+            continue
         try:
-            if len(path.stem) != 32 or uuid.UUID(path.stem).version != 4:
-                continue
+            identifier = uuid.UUID(path.stem)
         except ValueError:
             continue
-        if document.get("state") in {"completed", "kept_files"}:
-            finished.append(ArtifactEvidence(path, stamp))
-    finished.sort(key=lambda item: item.stamp[3], reverse=True)
-    for evidence in finished[32:]:
-        proof = directory_evidence(directory)
-        _unlink_retired(evidence.path, evidence.stamp, proof)
-    if len(finished) > 32:
-        _sync_directory(directory)
+        if identifier.version != 4 or identifier.hex != path.stem:
+            continue
+        action = document["action"]
+        guards = []
+        for entry in document["items"]:
+            if action == "move":
+                applicable = bool(entry.get("updated_owner"))
+            else:
+                applicable = (
+                    entry.get("state") == "completed"
+                    or entry.get("history_disposition") == "removed"
+                )
+            if applicable:
+                guards.append(
+                    {
+                        key: entry[key]
+                        for key in (
+                            "owner",
+                            "fingerprint",
+                            "record_run_id",
+                            "updated_owner",
+                            "state",
+                            "history_disposition",
+                        )
+                        if key in entry
+                    }
+                )
+        if not guards:
+            _unlink_retired(path, stamp, proof)
+        elif guards != document["items"]:
+            compact = dict(document, items=guards)
+            content = (
+                json.dumps(compact, ensure_ascii=False, separators=(",", ":")) + "\n"
+            ).encode()
+            _write_receipt(path, content, stamp, ordered_at_ns=stamp[3])
+    _sync_directory(directory)
+
+
+def _write_receipt(
+    path: Path,
+    content: bytes,
+    expected: Stamp | None,
+    *,
+    ordered_at_ns: int | None = None,
+) -> Stamp:
+    temporary = path.with_name("." + path.name + "." + uuid.uuid4().hex)
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(temporary, flags, 0o600), "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if ordered_at_ns is not None:
+            # Existing clients replay chained moves in the original time order.
+            os.utime(temporary, ns=(ordered_at_ns, ordered_at_ns))
+            if temporary.stat().st_mtime_ns != ordered_at_ns:
+                raise ValueError("Cannot preserve file-operation receipt ordering")
+        directory_evidence(path.parent)
+        if expected is None:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError("File-operation receipt already exists")
+        elif _regular_evidence(path).stamp != expected:
+            raise ValueError("File-operation receipt changed")
+        replace_file(temporary, path)
+        stamp = _regular_evidence(path).stamp
+        _sync_directory(path.parent)
+        return stamp
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class OperationJournal:
@@ -1297,7 +1363,7 @@ class OperationJournal:
 
     Each item records intent before a filesystem effect, and the observed outcome
     after it. An uncertain effect is retained for reconciliation, never blindly
-    repeated. Completed receipts may be removed only by the lifecycle owner.
+    repeated. Finished receipts retain the guards needed for late download events.
     """
 
     def __init__(
@@ -1374,37 +1440,32 @@ class OperationJournal:
                 "This selection is too large. Try fewer items at once."
             )
         inventory = _receipt_inventory(self.path.parent)
+        if self._stamp is None:
+
+            def needs_space(files: list[ArtifactEvidence]) -> bool:
+                # Reserve the complete per-operation allowance before a media effect.
+                return (
+                    len(files) >= MAX_HISTORY_ITEMS
+                    or sum(item.stamp[2] for item in files) + MAX_RECEIPT_BYTES
+                    > MAX_RECEIPT_TOTAL_BYTES
+                )
+
+            if needs_space(inventory):
+                _reclaim_receipt_space(self.path.parent)
+                inventory = _receipt_inventory(self.path.parent)
+                if needs_space(inventory):
+                    raise FileOperationCapacityError(
+                        "File-operation storage is full. Existing recovery records are still needed. No files were changed."
+                    )
         if (
             sum(item.stamp[2] for item in inventory if item.path != self.path)
             + len(content)
             > MAX_RECEIPT_TOTAL_BYTES
         ):
             raise FileOperationCapacityError(
-                "File-operation storage is full. Finish any pending change and restart VODForge."
+                "File-operation storage is full. Finish any pending file change before trying again."
             )
-        if self._stamp is None and (
-            len(inventory) >= MAX_HISTORY_ITEMS
-            or sum(item.stamp[2] for item in inventory) + MAX_RECEIPT_BYTES
-            > MAX_RECEIPT_TOTAL_BYTES
-        ):
-            # Reserve the full per-operation allowance before any media effect.
-            # Recovery can always grow this receipt within its admitted budget.
-            raise FileOperationCapacityError(
-                "File-operation storage is full. Restart VODForge before another change."
-            )
-        temporary = self.path.with_name("." + self.path.name + "." + uuid.uuid4().hex)
-        try:
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-            with os.fdopen(os.open(temporary, flags, 0o600), "wb") as stream:
-                stream.write(content)
-                stream.flush()
-                os.fsync(stream.fileno())
-            self.assert_current()
-            replace_file(temporary, self.path)
-            self._stamp = _regular_evidence(self.path).stamp
-            _sync_directory(self.path.parent)
-        finally:
-            temporary.unlink(missing_ok=True)
+        self._stamp = _write_receipt(self.path, content, self._stamp)
 
     def update(self, index: int, state: str, **facts: Any) -> None:
         self.document["items"][index].update(state=state, **facts)

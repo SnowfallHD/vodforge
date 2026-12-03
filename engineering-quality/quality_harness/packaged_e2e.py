@@ -652,10 +652,11 @@ def _validate_driver_trace(
                 or capture.get("window_id", 0) <= 0
                 or not capture.get("title")
                 or event.get("capture_method")
-                != (
-                    "win32-window-bounds"
+                not in (
+                    # The bounds method identifies previously recorded Windows evidence.
+                    {"win32-print-window", "win32-window-bounds"}
                     if capture.get("inspection_method") == "win32-window-identity"
-                    else "screencapture-window-id"
+                    else {"screencapture-window-id"}
                 )
             ):
                 errors.append("capture_window_identity is missing or invalid")
@@ -1359,7 +1360,7 @@ def _finding(evidence: list[str], *, evidence_gap_only: bool) -> dict[str, Any]:
                 "Inspect the missing UI events and saved accessibility/screenshot receipts.",
             ],
             "evidence": evidence,
-            "suggested_fix": "Expose stable semantic/accessibility identities and keyboard actions for the custom Tk navigation and run controls, then keep the screenshot-backed packaged journey as a release gate.",
+            "suggested_fix": "Check accessible names and keyboard activation for the navigation and run controls. Repeat the signed journey with the corrected input.",
             "scenario_id": "packaged_app_e2e.full_journey",
         }
     return {
@@ -1951,7 +1952,7 @@ def run_packaged_e2e_session(
             "Use Command+2 to open Library, observe the completed item, then record library_observed.",
             "For Qt, open Library → Folders, select the canonical export, and open the Description tab; All Media details alone do not create the Folder Inspector geometry receipt. Verify the DESCRIPTION heading and exact fixture description, then record library_description_observed.",
             "Request normal app shutdown, set control action to relaunch, and record shutdown_requested plus restart_requested.",
-            "After restart, reopen Qt Library → Folders → canonical export → Description (or the Tk selected item) so this launch writes its own visibility receipt. Verify history/output, then record restart_observed with --observed-text set to the exact visible fixture description.",
+            "After restart, reopen Library → Folders → saved export → Description so this launch writes its own visibility receipt. Verify history/output, then record restart_observed with --observed-text set to the exact visible fixture description.",
             "Quit normally again and set control action to finish.",
         ]
         if args.profile in {"deep", "telemetry"}:

@@ -34,15 +34,18 @@ def test_source_checkout_cannot_enable_production(monkeypatch):
     assert not telemetry_policy.production_telemetry_allowed()
 
 
-def test_disabled_transports_never_call_network(monkeypatch):
-    from yt_downloader import cloud_funnel, product_telemetry
+def test_disabled_transports_never_call_network(tmp_path, monkeypatch):
+    from yt_downloader import product_telemetry, telemetry_credentials
 
     def forbidden(*args, **kwargs):
         pytest.fail("disabled telemetry attempted network access")
 
-    for module in (cloud_funnel, product_telemetry):
+    for module in (telemetry_credentials, product_telemetry):
         monkeypatch.setattr(module, "telemetry_collection_allowed", lambda: False)
-    assert not cloud_funnel._post_json("https://getvodforge.com", {}, opener=forbidden)
+    owner = telemetry_credentials.TelemetryCredentialOwner(tmp_path, opener=forbidden)
+    for action in ("cloud_seen", "cloud_click"):
+        assert not owner.cloud_event(action, "unused", "0.3.0", "windows")
+    assert not owner.path.exists()
     assert not product_telemetry._post_d1_event(None, opener=forbidden)
 
 

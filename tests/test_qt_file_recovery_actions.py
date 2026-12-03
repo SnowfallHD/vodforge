@@ -39,13 +39,13 @@ def test_unreachable_saved_path_can_forget_card_without_deleting_files(
                 if bridge._files.phase == "preview":
                     break
                 time.sleep(0.01)
-            assert "could not be accessed" in bridge.fileActionStatus
+            assert "could not be accessed" in bridge.fileActionSummary
             assert bridge.fileActionReviewOwner == owner
         else:
             assert not started
-            assert "is unavailable" in bridge.fileActionStatus
+            assert "is unavailable" in bridge.fileActionSummary
             assert ("Recycle Bin" if sys.platform == "win32" else "Trash") in (
-                bridge.fileActionStatus
+                bridge.fileActionSummary
             )
             assert bridge.fileActionReviewOwner == ""
         assert not bridge.fileActionEligible

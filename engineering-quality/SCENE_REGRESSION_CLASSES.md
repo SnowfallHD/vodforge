@@ -29,9 +29,9 @@ unrelated cases cannot replace a required invariant.
 | import_integrity | Valid local media, preserved metadata, durable publication and failures |
 | detail_geometry | Actual text allocation, compact/wide headers, source/output facts and inline controls |
 | annotation_ownership | Current item/version, description provenance, tags and return context |
-| history_publication | Durable save before adoption, write-failure retention and deferred deltas |
+| history_publication | Durable save before adoption, write-failure retention and startup recovery of saved deltas |
 | player_related | Playlist order, saved variants, current-item exclusion, sparse states and retired callbacks |
-| player_presentation | Fit/Fill/captions, transport, preview, native/Tk separation and lifecycle |
+| player_presentation | Fit/Fill/captions, transport, preview and native player window lifecycle |
 
 ## Native interaction and rendered playback
 

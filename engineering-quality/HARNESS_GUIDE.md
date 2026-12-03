@@ -1,8 +1,7 @@
 # Using and maintaining the engineering-quality harness
 
 This is the operating and extension guide for the engineering-quality harness.
-[README](README.md) owns setup, command reference, evidence tiers, and historical
-defect-class records. [RELEASE_GATE](RELEASE_GATE.md) owns immutable candidates and
+[README](README.md) covers setup, commands and evidence tiers. [RELEASE_GATE](RELEASE_GATE.md) owns immutable candidates and
 release receipts. This guide owns the cross-cutting acceptance standard and the
 workflow for changing checks. Keep these guides linked rather than duplicating
 architecture or command specifications.
@@ -393,8 +392,3 @@ privacy, bounded retention and sampling; do not collect raw keystrokes, media
 content, screenshots, filenames, paths, URLs or secrets. This pass remains open:
 it cannot promise diagnosis of every future bug or replace unknown evidence with
 a generic failure count. Local verification and production deployment are separate.
-
-## Earlier qualification notes
-
-The evidence standard above also applies to work done while the app had its Tk
-interface (through October 2026).

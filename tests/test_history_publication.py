@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.history_fixtures import write_pending_history
 from yt_downloader import library_history as app_module
 from yt_downloader.history import HistoryError, upsert_history
 from yt_downloader.library_annotations import LibraryAnnotation, LibraryAnnotationsOwner
@@ -25,6 +26,14 @@ def record(tmp_path, title="Completed media"):
     }
 
 
+def publish_record(view, info, directory):
+    view.publish(
+        upsert_history(
+            view.download_history, info, directory, replace_missing_media=True
+        )
+    )
+
+
 def test_new_history_failure_keeps_saved_media_and_does_not_publish_row(
     tmp_path, monkeypatch
 ):
@@ -37,7 +46,7 @@ def test_new_history_failure_keeps_saved_media_and_does_not_publish_row(
         Mock(side_effect=HistoryError("Controlled full disk")),
     )
     with pytest.raises(HistoryError):
-        view.record(record(tmp_path), tmp_path)
+        publish_record(view, record(tmp_path), tmp_path)
     assert view.download_history == [] and not view.history_path.exists()
     assert media.read_bytes() == b"completed media"
 
@@ -51,9 +60,9 @@ def test_retry_after_failed_history_write_publishes_one_durable_row(
         app_module, "save_history", Mock(side_effect=HistoryError("Controlled failure"))
     )
     with pytest.raises(HistoryError):
-        view.record(record(tmp_path), tmp_path)
+        publish_record(view, record(tmp_path), tmp_path)
     monkeypatch.setattr(app_module, "save_history", save)
-    view.record(record(tmp_path), tmp_path)
+    publish_record(view, record(tmp_path), tmp_path)
     assert len(view.download_history) == 1 and view.history_path.is_file()
     assert view.download_history[0]["title"] == "Completed media"
 
@@ -75,15 +84,15 @@ def test_existing_row_update_failure_preserves_previous_row_and_annotations(
         app_module, "save_history", Mock(side_effect=HistoryError("Controlled failure"))
     )
     with pytest.raises(HistoryError):
-        view.record(record(tmp_path, "Updated title"), tmp_path)
+        publish_record(view, record(tmp_path, "Updated title"), tmp_path)
     assert view.download_history == before and view.history_path.read_bytes() == disk
     assert annotations.path.read_bytes() == personal
 
 
 def test_existing_row_successful_update_does_not_duplicate_the_owner(tmp_path):
     view = state(tmp_path)
-    view.record(record(tmp_path, "Old title"), tmp_path)
-    view.record(record(tmp_path, "Updated title"), tmp_path)
+    publish_record(view, record(tmp_path, "Old title"), tmp_path)
+    publish_record(view, record(tmp_path, "Updated title"), tmp_path)
     assert (
         len(view.download_history) == 1
         and view.download_history[0]["title"] == "Updated title"
@@ -96,22 +105,19 @@ def test_history_recovery_block_still_prevents_admission(tmp_path, monkeypatch):
     save = Mock()
     monkeypatch.setattr(app_module, "save_history", save)
     with pytest.raises(HistoryError):
-        view.record(record(tmp_path), tmp_path)
+        publish_record(view, record(tmp_path), tmp_path)
     save.assert_not_called()
     assert view.download_history == []
 
 
-def test_active_archive_commit_still_defers_through_existing_journal(tmp_path):
+def test_recovered_history_is_visible_only_after_successful_publication(tmp_path):
     from yt_downloader.history import pending_history_path, sanitize_history_record
 
     view = state(tmp_path)
-    item = record(tmp_path)
-    view.defer(
-        "record",
-        lambda: view.record(item, tmp_path),
-        mutation={"kind": "record", "record": sanitize_history_record(item, tmp_path)},
-    )
+    item = sanitize_history_record(record(tmp_path), tmp_path)
+    write_pending_history(view.history_path, {"kind": "record", "record": item})
     assert view.download_history == []
-    assert pending_history_path(view.history_path).is_file()
-    assert view.flush()
+    assert view.load()
+    assert not pending_history_path(view.history_path).exists()
     assert len(view.download_history) == 1
+    assert view.download_history[0]["id"] == item["id"]

@@ -1,4 +1,4 @@
-"""Qt data adapter for the current Tk Library and Watch scene owners.
+"""Qt data adapter for the Library and Watch.
 
 Grouping and identity stay with watch_library and history. This module only
 serializes those existing projections for QML.
@@ -171,7 +171,7 @@ def library_scene(
     defer_group_artwork: bool = False,
     media_type: str = "All",
 ) -> dict[str, Any]:
-    """Use the Tk scene's saved-item, channel, playlist and collection definitions."""
+    """Group saved items by channel, playlist and collection."""
     saved = [
         (index, record)
         for index, record in enumerate(records)

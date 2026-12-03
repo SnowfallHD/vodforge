@@ -36,21 +36,6 @@ def archive_row_owner(record: Mapping[str, Any]) -> str:
     return str(record.get(PROJECTION_OWNER_KEY) or history_archive_owner(dict(record)))
 
 
-def resolve_archive_subject(
-    records: Sequence[Mapping[str, Any]], captured: Mapping[str, Any]
-) -> tuple[int, Mapping[str, Any]] | None:
-    """Resolve a menu's original owner against the latest projection."""
-    owner = archive_row_owner(captured)
-    return next(
-        (
-            (index, record)
-            for index, record in enumerate(records)
-            if archive_row_owner(record) == owner
-        ),
-        None,
-    )
-
-
 def archive_directory(record: Mapping[str, Any]) -> ArchivePath | None:
     try:
         return ArchivePath.parse(str(record.get("vodforge_output_dir") or ""))
@@ -116,7 +101,6 @@ class ArchiveBrowserModel:
         self.path: ArchivePath | None = None
         self.mode: Literal["folders", "all", "activity", "issues"] = "folders"
         self.page = 0
-        self.selected_owner = ""
         self._directories: dict[int, ArchivePath] = {}
         self._all_directories: dict[int, ArchivePath | None] = {}
         self.mode_eligible_count = 0
@@ -513,33 +497,6 @@ class ArchiveBrowserModel:
         )
 
     @property
-    def page_components(self) -> tuple[ArchiveComponent, ...]:
-        start = self.page * PAGE_SIZE
-        return self.components[start : start + PAGE_SIZE]
-
-    def selected_index(self) -> int | None:
-        return next(
-            (
-                index
-                for index in self.visible
-                if archive_row_owner(self.records[index]) == self.selected_owner
-            ),
-            None,
-        )
-
-    def select(self, index: int) -> None:
-        if index in self.visible:
-            self.selected_owner = archive_row_owner(self.records[index])
-
-    def reveal(self, index: int) -> None:
-        if index not in self.visible:
-            return
-        directory = self._directories.get(index)
-        self.navigate(
-            _media_folder(self.records[index], directory), mode="folders"
-        ) if directory else self.navigate(None, mode="activity")
-        self.select(index)
-        for position, component in enumerate(self.components):
-            if index in component.indices:
-                self.page = position // PAGE_SIZE
-                break
+    def visible_components(self) -> tuple[ArchiveComponent, ...]:
+        """The Qt folder list reveals results one additional page at a time."""
+        return self.components[: (self.page + 1) * PAGE_SIZE]

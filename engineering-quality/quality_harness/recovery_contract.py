@@ -16,73 +16,17 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from .source_suite_interaction import CURRENT_CATALOG
 from .transaction_observation import file_observation
 from .util import run_command, sha256_file
 
-_BASE = "tests/test_library_media_recovery.py::"
-_NEW = "tests/test_library_recovery_regressions.py::"
 REGRESSION_CLASSES = {
-    "durable_roundtrip": (
-        39,
-        (
-            "tests/test_recovery_writer_contract.py::test_new_executable_write_rejects_undurable_source_atomically",
-            "tests/test_recovery_writer_contract.py::test_generated_queue_writer_restart_preserves_order_and_all_or_nothing",
-            "tests/test_recovery_writer_contract.py::test_serialized_source_reason_is_bounded_and_private_input_not_restored",
-            "tests/test_qt_scene_port.py::test_issue_without_saved_source_requires_new_source_in_same_retry_path",
-            "tests/test_recovery_missing_retry_url.py",
-            "tests/test_run_recovery_observations.py::test_runtime_journal_refusal_is_observed_without_poisoning_recovery",
-            "tests/test_run_recovery_observations.py::test_runtime_journal_observation_cannot_change_refusal_or_consent",
-            "tests/test_run_recovery_observations.py::test_repeated_runtime_refusals_have_distinct_operations_and_stable_attempt",
-        ),
-    ),
-    "canonical_facts": (
-        1,
-        (
-            "tests/test_qt_scene_port.py::test_qt_folder_browser_uses_shared_model_and_preserves_version_context",
-        ),
-    ),
-    "selected_item": (
-        19,
-        (
-            _BASE + "test_missing_item_recovery_downloads_only_captured_video",
-            _BASE + "test_missing_identity_never_replays_original_playlist",
-            "tests/test_qt_relink.py::test_qt_missing_media_redownload_keeps_card_until_replacement_commits",
-        ),
-    ),
-    "retired_presets": (
-        27,
-        (
-            _BASE
-            + "test_redownload_migrates_only_retired_presets_after_authority_validation",
-            _BASE + "test_audio_recovery_ignores_retired_inactive_mp4_preset",
-            _NEW
-            + "test_incomplete_profile_only_recognized_legacy_presets_start_everyday",
-        ),
-    ),
-    "bounded_expansion": (
-        11,
-        (
-            _NEW
-            + "test_actual_recovery_expansion_uses_one_saved_item_without_playlist_provider_work",
-            _NEW
-            + "test_recovery_fast_path_cannot_bypass_ordinary_or_mismatched_playlist_lookup",
-        ),
-    ),
-    "draft_coherence": (
-        2,
-        (
-            "tests/test_qt_recovery_draft_retirement.py::test_actual_qml_source_edit_retires_draft_without_reviving_or_saving_defaults",
-            "tests/test_qt_recovery_draft_retirement.py::test_qt_send_retires_only_an_accepted_draft",
-        ),
-    ),
-}
-# Exact current collection count; historical widget totals are not reused.
-_CURRENT_ROSTER = json.loads(
-    Path(__file__).with_name("source_suite_catalog_qt.json").read_text()
-)
-REGRESSION_CLASSES = {
-    name: (_CURRENT_ROSTER["unit_static.recovery_" + name]["minimum"], selectors)
-    for name, (_minimum, selectors) in REGRESSION_CLASSES.items()
+    scenario.removeprefix("unit_static.recovery_"): (
+        spec["minimum"],
+        tuple(spec["selectors"]),
+    )
+    for scenario, spec in CURRENT_CATALOG.items()
+    if scenario.startswith("unit_static.recovery_")
 }
 REQUIRED_SCENARIOS = frozenset(
     "unit_static.recovery_" + name for name in REGRESSION_CLASSES

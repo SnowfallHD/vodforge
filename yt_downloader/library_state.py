@@ -144,16 +144,6 @@ class LibraryRemovalPlan:
             return self.queued_run_ids
         return self.queued_run_ids | {self.active_run_id}
 
-    @property
-    def execution_notice(self) -> str:
-        if self.active_run_id is not None:
-            return (
-                " Its active run will be stopped and will not return to Forge recents."
-            )
-        if self.queued_run_ids:
-            return " Its queued run will be removed before it starts."
-        return ""
-
 
 @dataclass(frozen=True)
 class LibraryInvariantViolation:
@@ -331,12 +321,6 @@ class LibraryProjectionOwner:
             index: dict(item) for index, item in enumerate(items)
         }
 
-    def remove_preview(self, preview_run_id: str) -> None:
-        self._preview_items.pop(str(preview_run_id).strip(), None)
-
-    def claim_preview(self, preview_run_id: str) -> list[dict[str, Any]]:
-        return list(self._preview_items.pop(str(preview_run_id).strip(), {}).values())
-
     def preview_subject(self, info: dict[str, Any]) -> str | None:
         """Resolve one canonical preview without consuming it during validation."""
         batch = str(info.get("vodforge_preview_run_id") or "").strip()
@@ -376,9 +360,6 @@ class LibraryProjectionOwner:
             return False
         self._run_phases[owner] = phase
         return True
-
-    def forget_run(self, run_id: str) -> None:
-        self._run_phases.pop(str(run_id).strip(), None)
 
     def reconcile(
         self,

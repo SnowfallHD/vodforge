@@ -24,10 +24,6 @@ class WatchRail:
     videos: tuple[WatchVideo, ...]
     channel_key: str = ""
 
-    @property
-    def downloaded_count(self) -> int:
-        return len(self.videos)
-
 
 def watch_variant_indices(
     records: Sequence[Mapping[str, Any]], indices: Sequence[int]
@@ -100,16 +96,6 @@ class WatchMediaSummary:
             else "All Videos"
             if self.kind == "video"
             else "All Media"
-        )
-
-    @property
-    def fallback_description(self) -> str:
-        return (
-            "Your saved audio, ready to play."
-            if self.kind == "audio"
-            else "Your saved video, ready to watch."
-            if self.kind == "video"
-            else "Your saved media, ready to play."
         )
 
 

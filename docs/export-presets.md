@@ -99,15 +99,3 @@ Existing owners remain authoritative: export_planning selects policy and sources
 Qt tests cover the six Output mode choices and their labels (`test_qt_output_mode_menu_uses_tk_shared_display_contract` in `tests/test_qt_scene_port.py`), Custom controls (`tests/test_qt_composer_custom_options.py`) and legacy preference migration (`tests/test_qt_legacy_preset_preferences.py`); `tests/test_export_presets.py` covers planner and encoder contracts. Real AAC tests span all six presets with float-PCM silence, quiet tone and ordinary tone, checking both export contracts and decoded signal energy. The new offline-provider worker test exercises real transcode, validation, atomic commit and successful reuse for all six plus Custom quality. Planner tests cover every preset across 360p through 4K, legacy preferences, CRF versus CBR validation, source bitrate independence, HDR rejection, and Custom restart/duplicate identity. Tests are included in the existing repository and harness discovery paths.
 
 The original evidence (`build/task-presets/`, `build/task-presets-*.log`) was local build output and is not kept in the repository. Source/native/media evidence is distinct from a new installed or publicly released package.
-
-## Final verification — 2026-09-10 (historical checkpoint)
-
-These numbers were recorded on 2026-09-10, before the Tk interface was removed. They are not current suite counts, and the evidence files they name are not kept.
-
-- Full repository and harness suite: **1,131 passed, 100 skipped** in the permitted environment. The first sandboxed pass had one local-loopback PermissionError; the full permitted run resolved it. Skips are not claimed as execution proof.
-- Required native gate: **92 passed**, no skips, `build/task-presets-native-final.xml`.
-- Eight real worker/semantic tests pass, including all six tasks, Custom quality, valid-file reuse, and independently measured Sharing < Everyday < Editing size/SSIM ordering.
-- Eighteen real encoder AAC cases pass using float PCM references and decoded RMS checks.
-- Ruff/check-format, compileall, canonical mypy (76 files) and Bandit (zero findings) pass.
-- Actual Settings rendering inspected in `build/task-presets/custom-settings.png`; all six native menu choices exercised by the required gate.
-- No installed-app replacement, production release, push, device certification or network ingest test performed for this checkpoint.

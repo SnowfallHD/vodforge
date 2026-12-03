@@ -241,25 +241,6 @@ def test_up_next_jump_preserves_remaining_order_and_ignores_nonmembers():
     assert len(q.opens) == 2
 
 
-def test_synchronous_handoff_does_not_cancel_but_user_close_does():
-    q = Queue()
-    q.start()
-    with q.owner.retiring_player():
-        q.owner.player_closed()
-    assert q.owner.token is not None
-    q.owner.player_closed()
-    assert q.owner.token is None and q.actions[-1] == "cancelled"
-
-
-def test_handoff_guard_is_released_even_if_old_player_close_raises():
-    q = Queue()
-    q.start()
-    with pytest.raises(RuntimeError), q.owner.retiring_player():
-        raise RuntimeError("close")
-    q.owner.player_closed()
-    assert q.owner.token is None
-
-
 def test_large_queue_observations_are_bounded_and_keep_terminal_outcome():
     q = Queue([record(i) for i in range(105)])
     q.start()
@@ -405,7 +386,7 @@ def test_accepted_end_is_counted_once_before_deferred_advance(interruption):
     q.owner.present(player, "Ended")  # duplicated provider notification
     pending = q.scheduled.pop(0)
     if interruption == "cancel":
-        q.owner.player_closed()
+        q.owner.cancel("cancelled")
     elif interruption == "replace":
         q.start()
     else:

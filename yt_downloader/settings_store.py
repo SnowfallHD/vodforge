@@ -4,7 +4,7 @@ import json
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from .history import application_data_dir
 from .private_files import read_text, write_private_bytes
@@ -16,18 +16,6 @@ _FILE_LOCK = threading.RLock()
 
 class SettingsError(RuntimeError):
     """Raised when persisted preferences cannot be read or written safely."""
-
-
-class _TkVariable(Protocol):
-    def get(self) -> Any: ...
-
-    def trace_add(self, mode: str, callback: Any) -> Any: ...
-
-
-class _TkScheduler(Protocol):
-    def after(self, _milliseconds: int, callback: Any) -> str: ...
-
-    def after_cancel(self, _identifier: str) -> None: ...
 
 
 def settings_file_path(**kwargs: Any) -> Path:
@@ -121,80 +109,3 @@ def _write_settings(path: Path, values: Mapping[str, Any]) -> None:
         if isinstance(exc, SettingsError):
             raise
         raise SettingsError(f"VODForge settings could not be saved: {exc}") from exc
-
-
-class SettingsPersistenceOwner:
-    """Own preference loading, debounced Tk observation, and private writes."""
-
-    def __init__(
-        self, path: Path, *, diagnostic: Any = None, on_saved: Any = None
-    ) -> None:
-        self._on_saved = on_saved
-        self.path = path
-        self._diagnostic = diagnostic or (lambda _message: None)
-        self._scheduler: _TkScheduler | None = None
-        self._variables: dict[str, _TkVariable] = {}
-        self._save_after_id: str | None = None
-        self._lock = threading.RLock()
-
-    def load(self) -> dict[str, Any]:
-        try:
-            return load_settings(self.path)
-        except SettingsError as exc:
-            self._diagnostic(str(exc))
-            return {}
-
-    def bind(
-        self,
-        scheduler: _TkScheduler,
-        variables: Mapping[str, _TkVariable],
-    ) -> None:
-        self._scheduler = scheduler
-        self._variables = dict(variables)
-        for variable in self._variables.values():
-            variable.trace_add("write", self._schedule)
-
-    def _schedule(self, *_args: Any) -> None:
-        scheduler = self._scheduler
-        if scheduler is None:
-            return
-        with self._lock:
-            if self._save_after_id is not None:
-                try:
-                    scheduler.after_cancel(self._save_after_id)
-                except Exception as exc:  # noqa: BLE001 - Tk teardown makes IDs transient
-                    self._diagnostic(
-                        f"settings save timer could not be replaced: {type(exc).__name__}"
-                    )
-            self._save_after_id = scheduler.after(250, self.flush)
-
-    def values(self) -> dict[str, Any]:
-        values = {key: variable.get() for key, variable in self._variables.items()}
-        if values.get("mp3_cover_art_mode") == "Custom art":
-            values["mp3_cover_art_mode"] = "No Art"
-        return values
-
-    def flush(self) -> None:
-        scheduler = self._scheduler
-        with self._lock:
-            pending = self._save_after_id
-            self._save_after_id = None
-        if pending is not None and scheduler is not None:
-            try:
-                scheduler.after_cancel(pending)
-            except Exception as exc:  # noqa: BLE001 - Tk teardown makes IDs transient
-                self._diagnostic(
-                    f"settings save timer could not be cancelled: {type(exc).__name__}"
-                )
-        try:
-            values = self.values()
-            save_settings(self.path, values)
-            if self._on_saved is not None:
-                try:
-                    self._on_saved(values)
-                except Exception as exc:  # noqa: BLE001 - telemetry must not affect persistence
-                    self._diagnostic(
-                        f"Settings observation failed: {type(exc).__name__}"
-                    )
-        except SettingsError as exc:
-            self._diagnostic(str(exc))

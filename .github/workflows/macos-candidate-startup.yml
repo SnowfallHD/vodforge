@@ -6,7 +6,6 @@ on:
       release_tag:
         description: Existing private draft containing the candidate
         required: true
-        default: v0.2.6
       asset_name:
         description: Unique draft QA asset, never a published release replacement
         required: true

@@ -10,7 +10,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from PIL import ImageGrab
+from quality_harness.e2e_provenance import capture_windows_window
 
 
 def configure_window_api(user32):
@@ -22,8 +22,6 @@ def configure_window_api(user32):
     ]
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
-    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
     user32.PostMessageW.argtypes = [
         wintypes.HWND,
         wintypes.UINT,
@@ -65,7 +63,7 @@ def main():
                         and user32.IsWindowVisible(hwnd)
                         and title.value.startswith("VODForge")
                     ):
-                        owned.append(hwnd)
+                        owned.append((hwnd, title.value))
                     return True
 
                 user32.EnumWindows(collect, 0)
@@ -77,14 +75,9 @@ def main():
                 raise RuntimeError("No visible owned VODForge window")
             visible_seconds = time.monotonic() - started
             time.sleep(4)
-            rect = wintypes.RECT()
-            user32.GetWindowRect(window, ctypes.byref(rect))
-            user32.SetForegroundWindow(window)
-            time.sleep(0.3)
-            ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom)).save(
-                run / f"app-{launch}.png"
-            )
-            user32.PostMessageW(window, 0x0010, 0, 0)
+            hwnd, title = window
+            capture_windows_window(hwnd, process.pid, title, run / f"app-{launch}.png")
+            user32.PostMessageW(hwnd, 0x0010, 0, 0)
             process.wait(timeout=15)
             if process.returncode != 0:
                 raise RuntimeError(f"App exit {process.returncode}")
