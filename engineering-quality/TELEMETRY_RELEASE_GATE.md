@@ -225,6 +225,19 @@ evidence. The fresh installation must produce zero volume analytics events.
 The receiver continues to accept the four playback volume actions from older
 widget clients and their queued events.
 
+For the reviewed Qt desktop, test theme changes and local conversion in the
+fresh, consenting installation. Change the theme in Settings. Create an MP4
+from audio and a still image, trigger a conversion failure and stop a separate
+conversion. Each observation must come from the signed window and match a
+preview event between the captures for that action. Require the theme value
+and three distinct conversion attempts, each with its start and terminal event.
+
+The verifier uses those observations for two historical theme-transition
+actions and five local-conversion operation actions. It checks the candidate's
+source manifest against the reviewed desktop and packaging inputs. Changes to
+those inputs require another producer review before applying the replacement.
+Older clients can still deliver their queued events under the original names.
+
 The current Qt desktop saves Library edits synchronously. Older clients could
 stage writes and leave a pending Library operation for the next launch. For a
 verified candidate with the synchronous writer, the preview must show two

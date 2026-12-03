@@ -112,14 +112,14 @@ def valid_volume_readback(levels, playback_ms) -> bool:
     )
 
 
-def _signed_volume_controls(journey, source) -> bool:
+def _signed_qt_record(journey, source, event):
     records = [
         row
         for row in journey.get("driver_trace", {}).get("events", [])
-        if row.get("event") == "player_features_observed"
+        if row.get("event") == event
     ]
     if len(records) != 1:
-        return False
+        return None
     record = records[0]
     keys = (
         "launch_id",
@@ -134,12 +134,11 @@ def _signed_volume_controls(journey, source) -> bool:
         if all(record.get(k) and launch.get(k) == record[k] for k in keys)
     ]
     if len(launches) != 1:
-        return False
+        return None
     launch = launches[0]
     attestation = launch.get("attestation", {})
-    readback = record.get("volume_controls")
     binding = journey.get("candidate_binding", {})
-    return (
+    if (
         launch.get("verified") is True
         and record.get("recorder") == "quality_harness.e2e_record/1"
         and record.get("window_owner_pid") == launch["pid"]
@@ -151,9 +150,144 @@ def _signed_volume_controls(journey, source) -> bool:
         and record["bundle_tree_sha256"] == binding.get("bundle_tree_sha256")
         and binding.get("source_commit") == source["commit"]
         and binding.get("source_manifest_sha256") == source["manifest_sha256"]
-        and isinstance(readback, dict)
-        and valid_volume_readback(readback.get("levels"), readback.get("playback_ms"))
+    ):
+        return record
+    return None
+
+
+def _signed_volume_controls(journey, source) -> bool:
+    record = _signed_qt_record(journey, source, "player_features_observed")
+    readback = (record or {}).get("volume_controls")
+    return isinstance(readback, dict) and valid_volume_readback(
+        readback.get("levels"), readback.get("playback_ms")
     )
+
+
+# The reviewed Qt runtime has one theme-change producer and distinct local
+# conversion lifecycle events. Earlier clients can still deliver the old names.
+# A changed runtime retains the full requirements until its producers are reviewed.
+REVIEWED_QT_RUNTIME_SHA256 = (
+    "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb"
+)
+QT_THEME_TRANSITIONS = {
+    ("appearance", "transition_shown"),
+    ("appearance", "transition_skipped"),
+}
+QT_CONVERSION_OPERATIONS = {
+    ("local_conversion_operation", action)
+    for action in ("started", "committed", "completed", "failed", "cancelled")
+}
+
+
+def _qt_runtime_digest(manifest):
+    files = {
+        path: entry
+        for path, entry in manifest["files"].items()
+        if not path.startswith(
+            ("docs/", "engineering-quality/", "tests/", "fine-tuning/")
+        )
+        and not path.endswith(".md")
+    }
+    return hashlib.sha256(
+        json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _events_between_captures(data, candidate, first, last):
+    journey = data["packaged_e2e"]
+    start, end = (
+        _signed_qt_record(journey, candidate["source"], name) for name in (first, last)
+    )
+    if not start or not end or start["launch_id"] != end["launch_id"]:
+        return []
+    result = []
+    begin = datetime.fromisoformat(start["observed_at"])
+    finish = datetime.fromisoformat(end["observed_at"])
+    for row in data["snapshots"]["events_complete"]["events"]:
+        if (
+            row.get("platform") == data["platform"]
+            and row.get("schema_version") == 2
+            and row.get("app_version") == candidate["candidate_version"]
+            and begin <= datetime.fromisoformat(row["occurred_at"]) <= finish
+        ):
+            result.append(row)
+    return result
+
+
+def _qt_conversion_outcomes(rows):
+    attempts = defaultdict(list)
+    for row in rows:
+        name = row["event_name"]
+        if (
+            name.startswith("local_conversion_")
+            and row.get("run_kind") == "local_audio_video"
+            and row.get("output_type") == "mp4"
+        ):
+            attempt = str(uuid.UUID(str(row["attempt_id"])))
+            attempts[attempt].append(name.removeprefix("local_conversion_"))
+    if any(
+        len(sequence) != 2 or sequence[0] != "started" for sequence in attempts.values()
+    ):
+        return {}
+    return {attempt: sequence[1] for attempt, sequence in attempts.items()}
+
+
+def _qualify_qt_theme_and_conversion(data, candidate, required, errors):
+    if (
+        _qt_runtime_digest(candidate["source"]["manifest"])
+        != REVIEWED_QT_RUNTIME_SHA256
+    ):
+        return
+    journey = data["packaged_e2e"]
+    if (
+        journey.get("scenario", {}).get("status") != "passed"
+        or journey.get("driver_trace_validation", {}).get("valid") is not True
+        or journey.get("artifact_integrity", {}).get("verified") is not True
+        or journey.get("process_provenance", {}).get("verified") is not True
+    ):
+        return
+    events = data["snapshots"]["events_complete"]["events"]
+    if any(
+        (r.get("feature"), r.get("action"))
+        in (QT_THEME_TRANSITIONS | QT_CONVERSION_OPERATIONS)
+        for r in events
+    ):
+        errors.append(
+            "Fresh Qt journey emitted an action unreachable in its reviewed source"
+        )
+    theme = _events_between_captures(
+        data,
+        candidate,
+        "missing_media_recovery_observed",
+        "announcement_guidance_appearance_observed",
+    )
+    if any(
+        r["event_name"] == "feature_used"
+        and r.get("feature") == "appearance"
+        and r.get("action") == "changed"
+        and validate_dimensions(json.loads(r["dimensions"])).get("theme")
+        for r in theme
+    ):
+        required.difference_update(QT_THEME_TRANSITIONS)
+    conversion = _qt_conversion_outcomes(
+        _events_between_captures(
+            data, candidate, "original_playback_observed", "local_conversion_observed"
+        )
+    )
+    interrupted = _qt_conversion_outcomes(
+        _events_between_captures(
+            data,
+            candidate,
+            "queue_removal_and_skip_observed",
+            "local_conversion_failure_stop_observed",
+        )
+    )
+    if (
+        list(conversion.values()) == ["completed"]
+        and sorted(interrupted.values()) == ["failed", "stopped"]
+        and conversion.keys().isdisjoint(interrupted)
+    ):
+        required.difference_update(QT_CONVERSION_OPERATIONS)
 
 
 def candidate_announcement_actions(candidate, data) -> set[str]:
@@ -522,6 +656,14 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         required_actions.difference_update(QT_LEGACY_ACTIONS)
         if source_verified:
             manifest = candidate["source"]["manifest"]
+            try:
+                _qualify_qt_theme_and_conversion(
+                    data, candidate, required_actions, errors
+                )
+            except (KeyError, TypeError, ValueError) as error:
+                errors.append(
+                    f"Invalid signed Qt theme or conversion observation: {error}"
+                )
             if "yt_downloader/media_player_ui.py" not in manifest["files"]:
                 try:
                     _bound_source_files(manifest, QT_VOLUME_SOURCE_FILES)

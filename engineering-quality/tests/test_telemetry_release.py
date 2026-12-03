@@ -1008,3 +1008,119 @@ def test_qt_volume_cannot_qualify_against_changed_provider_source(
     errors = module.validate_journey(data, candidate=bound)
     assert any("Invalid Qt volume qualification" in e for e in errors)
     assert any("volume_applied" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "mutation,theme_covered,conversion_covered",
+    [
+        ("none", True, True),
+        ("new_runtime_producer", False, False),
+        ("different_source", False, False),
+        ("another_window", False, True),
+        ("unverified_recording", False, False),
+        ("theme_outside_recording", False, True),
+        ("two_starts_one_attempt", True, False),
+        ("other_platform", True, False),
+        ("old_version", True, False),
+        ("download_instead_of_conversion", True, False),
+        ("missing_stop", True, False),
+        ("reused_attempt", True, False),
+        ("reversed_terminal", True, False),
+    ],
+)
+def test_qt_theme_and_conversion_require_current_signed_behavior(
+    monkeypatch, mutation, theme_covered, conversion_covered
+):
+    import uuid
+
+    from quality_harness import telemetry_release as module
+
+    c = candidate()
+    c["candidate_version"] = "0.2.2"
+    data = telemetry_fixture(c, "windows")
+    journey = data["packaged_e2e"]
+    trace = {r["event"]: r for r in journey["driver_trace"]["events"]}
+    reference = trace["player_features_observed"]
+    times = {
+        "original_playback_observed": 0,
+        "local_conversion_observed": 4,
+        "queue_removal_and_skip_observed": 5,
+        "local_conversion_failure_stop_observed": 12,
+        "missing_media_recovery_observed": 14,
+        "announcement_guidance_appearance_observed": 16,
+    }
+
+    def stamp(second):
+        return f"2026-01-01T12:00:{second:02d}Z"
+
+    for name, second in times.items():
+        trace[name].update(reference, event=name, observed_at=stamp(second))
+    events = []
+    for start, terminal in [(1, "completed"), (6, "failed"), (9, "stopped")]:
+        attempt = str(uuid.uuid4())
+        for when, name in ((start, "started"), (start + 1, terminal)):
+            events.append(
+                {
+                    "event_name": "local_conversion_" + name,
+                    "occurred_at": stamp(when),
+                    "attempt_id": attempt,
+                    "run_kind": "local_audio_video",
+                    "output_type": "mp4",
+                }
+            )
+    events.append(
+        {
+            "event_name": "feature_used",
+            "feature": "appearance",
+            "action": "changed",
+            "dimensions": '{"theme":"jade"}',
+            "occurred_at": stamp(15),
+        }
+    )
+    for row in events:
+        row.update(platform="windows", app_version="0.2.2", schema_version=2)
+    data["snapshots"]["events_complete"]["events"] = events
+    manifest = c["source"]["manifest"]
+    monkeypatch.setattr(
+        module, "REVIEWED_QT_RUNTIME_SHA256", module._qt_runtime_digest(manifest)
+    )
+
+    if mutation == "new_runtime_producer":
+        manifest["files"]["yt_downloader/new_producer.py"] = {
+            "kind": "file",
+            "sha256": "0" * 64,
+        }
+    elif mutation == "different_source":
+        journey["candidate_binding"]["source_manifest_sha256"] = "1" * 64
+    elif mutation == "another_window":
+        trace["announcement_guidance_appearance_observed"]["window_owner_pid"] += 1
+    elif mutation == "unverified_recording":
+        journey["artifact_integrity"]["verified"] = False
+    elif mutation == "theme_outside_recording":
+        events[-1]["occurred_at"] = stamp(13)
+    elif mutation == "two_starts_one_attempt":
+        events.insert(0, deepcopy(events[0]))
+    elif mutation == "other_platform":
+        events[1]["platform"] = "macos"
+    elif mutation == "old_version":
+        events[1]["app_version"] = "0.2.1"
+    elif mutation == "download_instead_of_conversion":
+        events[1]["run_kind"] = "youtube"
+    elif mutation == "missing_stop":
+        events.pop(5)
+    elif mutation == "reused_attempt":
+        for row in events[2:4]:
+            row["attempt_id"] = events[0]["attempt_id"]
+    elif mutation == "reversed_terminal":
+        events[0], events[1] = events[1], events[0]
+    required = (
+        module.QT_THEME_TRANSITIONS
+        | module.QT_CONVERSION_OPERATIONS
+        | {("player", "fullscreen")}
+    )
+    errors = []
+    module._qualify_qt_theme_and_conversion(data, c, required, errors)
+    assert not errors
+    assert required.isdisjoint(module.QT_THEME_TRANSITIONS) == theme_covered
+    assert required.isdisjoint(module.QT_CONVERSION_OPERATIONS) == conversion_covered
+    assert ("player", "fullscreen") in required
