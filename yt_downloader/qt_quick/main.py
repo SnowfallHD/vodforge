@@ -7308,7 +7308,6 @@ class Bridge(QObject):
                 "fullscreen",
                 "floating",
                 "returned",
-                "captions_selected",
                 "caption_fit_applied",
                 "caption_fill_restored",
                 "caption_fill_unavailable",

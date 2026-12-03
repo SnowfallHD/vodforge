@@ -109,7 +109,7 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
     from yt_downloader import analytics_consent, product_telemetry
     from yt_downloader import telemetry_credentials as transport
     from yt_downloader.cloud_funnel import load_or_create_installation_state
-    from yt_downloader.library_diagnostics import begin_library_action
+    from yt_downloader.library_diagnostics import begin_metadata_preview
 
     runtime_repo = Path(__file__).resolve().parents[2]
     if runtime_repo != repo.resolve():
@@ -386,10 +386,10 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                 )
                 # Original consent context cannot adopt a later grant.
                 usage = create_usage("consent")
-                granted = begin_library_action(usage, "preview_start", "preview")
+                granted = begin_metadata_preview(usage)
                 consent.choose(False)
                 granted.emit("admitted", "queue")
-                denied = begin_library_action(usage, "preview_start", "preview")
+                denied = begin_metadata_preview(usage)
                 consent.choose(True)
                 granted.emit("completed", "queue")
                 denied.emit("completed", "queue")
@@ -399,9 +399,7 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                 consent_before = snapshot()
                 consent.choose(False)
                 denied_usage = create_usage("denied")
-                observation = begin_library_action(
-                    denied_usage, "preview_start", "preview"
-                )
+                observation = begin_metadata_preview(denied_usage)
                 observation.emit("admitted", "queue")
                 observation.emit("completed", "queue")
                 denied_usage.flush_async()

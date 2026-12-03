@@ -323,66 +323,20 @@ and authenticated stored replay tests cover the signal. It establishes presence
 of this stale-subject outcome, not its frequency, all menu abandonment, or a
 successful navigation denominator.
 
-## Resize burst origin and query limits
+## Window resize measurements
 
-The existing resize observer records the view and library-size bucket when the
-first changed window geometry starts a consented burst. That context stays with
-the operation through delayed pump settlement, even if navigation or history
-changes meanwhile. Watch is an explicit supported view. Unknown view names
-become the bounded unknown value; content and arbitrary labels are never sent.
+In the Qt desktop, resizing a visible Library or Watch scene can produce a
+`presentation_operation` with `presentation_trigger=resize`. Its observed and
+settled steps share an operation ID. The elapsed time measures a scheduled
+scene sample. The sample also records how many expected images were painted.
+The consent, resize and artwork checks in
+`tests/test_qt_presentation_diagnostics.py` exercise this producer.
 
-The old producer read context at settlement and omitted Watch from its local
-allowlist. Six original-view/replacement regressions failed before correction.
-The maintained tests/test_resize_observation_owner.py now exercises the actual
-geometry and pump producers through the real consent owner and offline outbox,
-plus denied/withdrawn consent, closing, unchanged geometry and repeated pumping.
-Its six exported payloads feed authenticated local backend ingestion, exact
-stored readback, duplicate delivery and this distinct-operation query:
-
-~~~sql
-SELECT json_extract(dimensions, '$.view') AS origin_view,
-       json_extract(dimensions, '$.lag_bucket') AS pump_delay,
-       COUNT(DISTINCT json_extract(dimensions, '$.operation_id')) AS settled_bursts
-FROM product_events
-WHERE feature = 'resize_operation' AND action = 'settled'
-  AND json_extract(dimensions, '$.lag_measurement') = 'ui_pump_delay'
-GROUP BY origin_view, pump_delay;
-~~~
-
-This counts delivered, consenting, settled geometry bursts by their starting
-view. One burst may span navigation and multiple geometry changes. It does not
-measure physical gesture count, frame rate, compositor latency, pointer release,
-or all attempted resizes. Denied consent, shutdown before settlement and
-undelivered events are absent, not zero-delay observations. Existing historical
-events retain their older semantics; do not retroactively relabel unknown rows
-as Watch. Use exact qualified build identity when comparing producer versions.
-
-The producer regression is discovered by the existing whole-tests static suite;
-backend readback is in enrolled-telemetry.spec.ts under the existing backend
-suite. These controlled-clock source tests do not certify native resizing or
-complete temporal evaluator enrollment.
-
-### Player callbacks after close
-
-Seek, chapter, preview, timeline and volume callbacks are admitted only while
-their player owner is open. In the Qt app that owner is the `Bridge` playback
-binding for the loaded media. Retired callbacks must not emit successful
-feature usage or send provider commands. Closing remains on the existing closed
-operation path; this repair adds no passive-focus or late-input event.
-
-The native retirement matrix asserts the feature callback boundary remains
-unchanged after close and verifies valid live provider admission first. This is
-local suppression evidence, not additional producer-to-backend readback coverage.
-Physical gesture timing, all playback adapters and full telemetry qualification
-remain separate. No new event schema or denominator is inferred from this check.
-
-Media-bound callback retirement also prevents old chapter, preview, heatmap and
-seek success receipts after a backend or load-generation replacement. Relative
-keyboard transport may still control the current media, but must not update the
-original media's progress/feature owner. The local load generation is not sent as
-an event dimension. The normal app launch creates a new player owner per media;
-the replacement matrix exercises additional stale-input boundaries. Stored
-readback coverage is unchanged and no broader telemetry completion is claimed.
+The former widget desktop used `resize_operation` to measure the largest UI
+pump delay during a resize burst on each of its four screens. Historical
+reports and reports queued before an upgrade retain that meaning. Filter by
+feature and measurement when comparing versions. A Forge or Activity resize
+has no corresponding Qt scene sample.
 
 ## Import lifecycle consent and stored outcomes
 

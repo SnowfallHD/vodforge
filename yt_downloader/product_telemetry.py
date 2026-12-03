@@ -443,7 +443,7 @@ class ProductTelemetryOwner:
         self._attempt_queued: dict[str, float] = {}
         self._last_settings_snapshot: dict[str, str] | None = None
         self._hardware_dimensions: dict[str, str] = {}
-        self._feature_observed: set[tuple[str, str, str]] = set()
+        self._feature_observed: set[tuple[str, str]] = set()
         self._operation_steps: dict[tuple[str, str], tuple[str, int]] = {}
         self._observation_drops = 0
         self._lock = threading.RLock()
@@ -1100,16 +1100,7 @@ class ProductTelemetryOwner:
         """Record engagement once per session/action; avoid text-entry event floods."""
         if not self._permitted()[0]:
             return False
-        target = ""
-        if feature == "player" and action == "detail_viewed":
-            try:
-                bounded = validate_dimensions(dimensions)
-            except (TypeError, ValueError):
-                return False
-            target = bounded.get("detail_target", "")
-        # Only the closed semantic panel enum extends legacy session dedupe.
-        # Neither widget identity nor user content may become a dedupe key.
-        key = (feature, action, target)
+        key = (feature, action)
         with self._lock:
             if (
                 feature == "settings"

@@ -1,19 +1,17 @@
-"""Admission/removal facts at canonical boundaries, without user content."""
+"""Record metadata preview admissions and outcomes under their original consent."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Any
 
-from .failure_diagnostics import FailureDiagnostic, capture_failure
+from .failure_diagnostics import FailureDiagnostic
 from .product_telemetry import BoundProductOperation
 
 
-class LibraryActionObservation:
-    def __init__(self, bound: BoundProductOperation | None, intent: str, subject: str):
+class MetadataPreviewObservation:
+    def __init__(self, bound: BoundProductOperation | None):
         self.bound = bound
-        self.intent = intent
-        self.subject = subject
         self.closed = False
         self.attempts = 0
 
@@ -22,44 +20,30 @@ class LibraryActionObservation:
         action: str,
         boundary: str,
         *,
-        error: BaseException | None = None,
         failure_detail: FailureDiagnostic | None = None,
     ) -> bool:
         if self.closed:
             return False
-        if action in {"completed", "rejected", "duplicate_focused", "cancelled"}:
+        if action in {"completed", "rejected", "cancelled"}:
             self.closed = True
         self.attempts += 1
         if self.attempts > 4 or self.bound is None:
             return False
         try:
-            detail = failure_detail or (
-                capture_failure(
-                    error,
-                    stage="history"
-                    if boundary in {"history", "annotation"}
-                    else "dispatch",
-                    inspect_text=False,
-                )
-                if error is not None
-                else None
-            )
             return self.bound.record(
                 action,
                 {
-                    "library_intent": self.intent,
-                    "library_subject": self.subject,
+                    "library_intent": "preview_start",
+                    "library_subject": "preview",
                     "library_boundary": boundary,
                 },
-                **({"failure_detail": detail} if detail is not None else {}),
+                failure_detail=failure_detail,
             )
         except Exception:  # noqa: BLE001 - optional evidence cannot change admission
             return False
 
 
-def begin_library_action(
-    telemetry: Any, intent: str, subject: str, boundary: str = "validation"
-) -> LibraryActionObservation:
+def begin_metadata_preview(telemetry: Any) -> MetadataPreviewObservation:
     bound = None
     try:
         bound = telemetry.bind_operation(
@@ -69,6 +53,6 @@ def begin_library_action(
         bound = None
     # Even a denied operation keeps its original no-consent context. A later
     # queue/launch boundary cannot silently rebind it after consent is granted.
-    observation = LibraryActionObservation(bound, intent, subject)
-    observation.emit("requested", boundary)
+    observation = MetadataPreviewObservation(bound)
+    observation.emit("requested", "validation")
     return observation

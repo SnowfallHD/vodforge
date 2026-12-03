@@ -19,7 +19,7 @@ from yt_downloader.download_service import (
 )
 from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
 from yt_downloader.history import sanitize_durable_text
-from yt_downloader.library_diagnostics import begin_library_action
+from yt_downloader.library_diagnostics import begin_metadata_preview
 from yt_downloader.models import CookieSource, OutputType
 from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
 
@@ -57,9 +57,7 @@ class QtMetadataPreview:
         if self._work.busy:
             self.message = "A metadata preview is already running."
             return False
-        observation = begin_library_action(
-            self.product_telemetry, "preview_start", "preview"
-        )
+        observation = begin_metadata_preview(self.product_telemetry)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             self.message = "Paste a complete video URL first."
             observation.emit("rejected", "validation", failure_detail=_INPUT_REFUSED)

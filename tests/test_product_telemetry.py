@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -420,6 +421,107 @@ def test_old_local_failure_replay_does_not_acquire_invented_diagnostic(tmp_path)
         "output_type": "mp4",
     }
     assert _parse_event(legacy).public_payload() == legacy
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+def test_upgrade_drains_retired_widget_reports_under_their_original_consent(
+    tmp_path, withdrawn
+):
+    from yt_downloader.analytics_consent import AnalyticsConsentOwner
+
+    installation = tmp_path / "installation.json"
+    install_id = _permitted_installation(installation)
+    consent = AnalyticsConsentOwner(tmp_path)
+    common = {
+        "install_id": install_id,
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "app_version": "0.2.5",
+        "platform": "macos",
+        "release_channel": "production",
+        "schema_version": 2,
+        "event_name": "feature_used",
+        "attempt_id": None,
+        "retry_of": None,
+        "run_kind": None,
+        "output_type": None,
+    }
+    # Wire rows use the field names and closed values shipped by the widget app.
+    rows = [
+        dict(
+            common,
+            event_id=str(uuid4()),
+            feature="player",
+            action="detail_viewed",
+            dimensions={"detail_target": panel},
+        )
+        for panel in ("info", "chapters")
+    ]
+    for action, boundary in (
+        ("duplicate_focused", "duplicate"),
+        ("annotation_retained", "annotation"),
+    ):
+        rows.append(
+            dict(
+                common,
+                event_id=str(uuid4()),
+                feature="library_action_operation",
+                action=action,
+                dimensions={
+                    "operation_id": str(uuid4()),
+                    "operation_step": "2",
+                    "instrumentation": "diagnostics_v1",
+                    "build_revision": "850e19e6699c7bbd047d6be43851309bfe7d53fb",
+                    "library_intent": "source_start",
+                    "library_subject": "source",
+                    "library_boundary": boundary,
+                },
+            )
+        )
+    rows.append(
+        dict(
+            common,
+            event_id=str(uuid4()),
+            feature="player",
+            action="failed",
+            dimensions={},
+            failure_reason="unknown",
+            failure_detail={
+                "reason": "unknown",
+                "stage": "playback",
+                "source_module": "player_overlay_macos",
+                "source_line": 2,
+                "source_scope": "first_party_frame",
+                "source_trace": "player_overlay_macos:2",
+            },
+        )
+    )
+    path = tmp_path / "product-telemetry.json"
+    epoch = consent.snapshot().get("collection_epoch")
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": product_telemetry.PRODUCT_TELEMETRY_STATE_VERSION,
+                "events": [dict(row, consent_epoch=epoch) for row in rows],
+            }
+        )
+    )
+    if withdrawn:
+        consent.choose(False)
+    delivered = []
+    successor = ProductTelemetryOwner(
+        state_path=path,
+        installation_state_path=installation,
+        app_version="0.3.1",
+        d1_recorder=lambda event: delivered.append(event.public_payload()) is None,
+    )
+    assert [
+        row.public_payload() for row in product_telemetry._load_outbox(path)
+    ] == rows
+    successor.set_enabled(consent.allowed)
+    successor.flush_async()
+    assert successor.shutdown(2)
+    assert delivered == ([] if withdrawn else rows)
+    assert not path.exists()
 
 
 @pytest.mark.parametrize(

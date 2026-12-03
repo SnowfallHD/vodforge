@@ -136,11 +136,6 @@ def _first_party_location(error: BaseException) -> dict[str, str | int]:
         name = frame.tb_frame.f_globals.get("__name__", "")
         if isinstance(name, str) and name.startswith("yt_downloader."):
             module = name.removeprefix("yt_downloader.")
-            # Preserve the existing closed telemetry label across source organization.
-            # Never accept arbitrary nested module names or widen the wire contract.
-            module = {
-                "platforms.macos.player_overlay": "player_overlay_macos",
-            }.get(module, module)
             if module in FIRST_PARTY_MODULES and 1 <= frame.tb_lineno <= 100000:
                 trace.append(f"{module}:{frame.tb_lineno}")
                 location = {

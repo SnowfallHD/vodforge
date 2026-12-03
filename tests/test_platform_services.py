@@ -51,36 +51,6 @@ for name in sys.argv[1:]:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_relocated_native_failure_keeps_closed_diagnostic_label():
-    from yt_downloader.failure_diagnostics import _first_party_location
-
-    namespace = {"__name__": "yt_downloader.platforms.macos.player_overlay"}
-    exec(  # noqa: S102 - fixed synthetic traceback fixture
-        compile(
-            "def fail():\n    raise RuntimeError('private-path-sentinel')\n",
-            "private-file-sentinel",
-            "exec",
-        ),
-        namespace,
-    )
-    try:
-        namespace["fail"]()
-    except RuntimeError as error:
-        detail = _first_party_location(error)
-    assert detail == {
-        "source_module": "player_overlay_macos",
-        "source_trace": "player_overlay_macos:2",
-        "source_line": 2,
-        "source_scope": "first_party_frame",
-    }
-    assert "sentinel" not in str(detail)
-    namespace["__name__"] = "yt_downloader.platforms.macos.private_user_module"
-    try:
-        namespace["fail"]()
-    except RuntimeError as error:
-        assert _first_party_location(error) == {}
-
-
 def test_qt_failure_location_keeps_closed_module_without_private_context():
     from yt_downloader.failure_diagnostics import _first_party_location
 
