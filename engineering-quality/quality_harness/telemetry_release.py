@@ -196,7 +196,7 @@ def _signed_volume_controls(journey, source) -> bool:
 # A changed runtime retains the full requirements until its producers are reviewed.
 REVIEWED_QT_RUNTIME_DIGESTS = {
     "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb",
-    "807686c4492475eaba0e2b01bac0639c1c0a0fc58cc3b7f88b03a9c00b48effb",
+    "a1714db67ca77464e99d986de2b0287e051be38ac136f57f6d6bd9009b072edd",
 }
 QT_THEME_TRANSITIONS = {
     ("appearance", "transition_shown"),

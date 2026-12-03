@@ -211,7 +211,7 @@ def test_player_resume_is_correlated_and_stale_generation_cannot_complete(
         from yt_downloader.playback_backend import PlaybackSnapshot
 
         bridge._playback_progress.observe(
-            previous, PlaybackSnapshot(path, "Playing", 40, 100, 80)
+            previous, PlaybackSnapshot(path, "Playing", 40, 100)
         )
         bridge._playback_progress.retire(previous)
         assert bridge.openLibraryItem(0)
@@ -996,5 +996,62 @@ def test_playback_request_reports_where_this_playback_started(tmp_path, monkeypa
             if row["action"] == "requested"
         ]
         assert requested == ["library"]
+    finally:
+        bridge.close()
+
+
+@pytest.mark.parametrize("permitted", [True, False])
+def test_queue_missing_next_file_stops_with_a_consent_bound_failure(
+    tmp_path, monkeypatch, permitted
+):
+    from pathlib import Path
+
+    from yt_downloader.history import history_archive_owner
+
+    bridge, telemetry = bridge_fixture(tmp_path, monkeypatch, permitted=permitted)
+    try:
+        first, second = [
+            saved(tmp_path, name, "MP4") for name in ("Private first", "Private second")
+        ]
+        first_path = Path(first["vodforge_output_path"])
+        second_path = Path(second["vodforge_output_path"])
+        first_path.write_bytes(b"first fixture")
+        second_path.write_bytes(b"second fixture")
+        bridge._runtime.history = [first, second]
+        (playlist,) = bridge.watchScene["playlists"]
+        bridge.navigateWatchGroup("playlist", playlist["key"])
+        assert bridge.startWatchQueue(bridge.watchScene["queueKeys"], "playlist", False)
+        generation = bridge._playback_generation
+        bridge.observePlayback(1, 5, "Playing", generation)
+        second_path.unlink()
+        bridge.observePlayback(5, 5, "Ended", generation)
+        qt_app().processEvents()
+        assert bridge._watch_queue.token is None
+        assert bridge.missingMedia["owner"] == history_archive_owner(second)
+        assert bridge.missingMedia["heading"]
+        assert first_path.read_bytes() == b"first fixture"
+        events = rows(telemetry, tmp_path, "watch_queue_operation")
+        if permitted:
+            assert [e["action"] for e in events] == [
+                "requested",
+                "started",
+                "advanced",
+                "failed",
+            ]
+            assert len({e["dimensions"]["operation_id"] for e in events}) == 1
+            assert [e["dimensions"]["operation_step"] for e in events] == [
+                "1",
+                "2",
+                "3",
+                "4",
+            ]
+            failed = events[-1]
+            assert failed["dimensions"]["queue_failure_boundary"] == "resolve"
+            assert (
+                failed["dimensions"]["queue_failure_reason"] == "saved_output_missing"
+            )
+            assert failed["failure_detail"]["reason"] == "filesystem"
+        else:
+            assert events == []
     finally:
         bridge.close()

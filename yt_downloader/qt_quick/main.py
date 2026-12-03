@@ -4103,8 +4103,10 @@ class Bridge(QObject):
         if index is None or not self.openLibraryItem(index, token):
             self._watch_queue.cancel(
                 "failed",
-                failure_boundary="media",
-                failure_reason="saved_output_missing",
+                failure_boundary="metadata" if index is None else "resolve",
+                failure_reason="source_removed"
+                if index is None
+                else "saved_output_missing",
             )
             self._set_status("Queued media is unavailable.")
 
@@ -6998,7 +7000,6 @@ class Bridge(QObject):
             status=self._playback_status,
             position=self._playback_position,
             duration=self._playback_duration,
-            volume=80,
         )
 
     def _request_playback_seek(self, position: float) -> PlaybackSnapshot:
@@ -8930,7 +8931,7 @@ def main() -> int:
         os.environ["LOCALAPPDATA"] = smoke_home.name
         os.environ["VODFORGE_DISABLE_TELEMETRY"] = "1"
         smoke_phase("dependency_probe_begin")
-        if runtime_smoke(require_libvlc=False) != 0:
+        if runtime_smoke() != 0:
             smoke_home.cleanup()
             return 1
         smoke_phase("dependency_probe_complete")

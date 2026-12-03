@@ -1758,7 +1758,7 @@ def test_closing_mini_player_refreshes_visible_watch_home_projection(
     bridge._runtime.history = [first, playing]
     progress = bridge._playback_progress
     session = progress.begin(playing)
-    assert progress.observe(session, PlaybackSnapshot(None, "Playing", 2, 255, 50))
+    assert progress.observe(session, PlaybackSnapshot(None, "Playing", 2, 255))
     assert progress.retire(session)
     bridge.selectHome("Watch")
     engine = qt_main.create_engine(bridge)
@@ -1780,7 +1780,7 @@ def test_closing_mini_player_refreshes_visible_watch_home_projection(
             app.processEvents()
         assert window.findChild(QObject, "miniPlayer").property("visible")
         session = progress.begin(playing)
-        assert progress.observe(session, PlaybackSnapshot(None, "Ended", 255, 255, 50))
+        assert progress.observe(session, PlaybackSnapshot(None, "Ended", 255, 255))
         assert progress.retire(session)
         assert bridge.watchScene["hero"]["title"] == "A First"
         assert scene.property("projection")["hero"]["title"] == "Z Played"
@@ -2322,7 +2322,7 @@ def test_retained_watch_hero_tracks_observed_replay_without_rebuilding_rails(
     bridge._runtime.history = [first, record]
     progress = bridge._playback_progress
     session = progress.begin(record)
-    assert progress.observe(session, PlaybackSnapshot(None, "Paused", 246, 255, 80))
+    assert progress.observe(session, PlaybackSnapshot(None, "Paused", 246, 255))
     assert progress.retire(session)
     bridge.selectHome("Watch")
     engine = qt_main.create_engine(bridge)

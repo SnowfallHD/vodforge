@@ -120,7 +120,6 @@ if (Test-Path $ffmpeg) {
   throw "vendor\ffmpeg\bin must contain ffmpeg.exe and ffprobe.exe for a self-contained build."
 }
 
-$vlcArgs = @()
 
 
 $deno = Join-Path $PSScriptRoot "vendor\deno\deno.exe"
@@ -147,7 +146,6 @@ python -m PyInstaller `
   @addData `
   @addBinary `
   @qtArgs `
-  @vlcArgs `
   $entrypoint
 $buildExitCode = $LASTEXITCODE
 $ErrorActionPreference = "Stop"

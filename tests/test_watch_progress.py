@@ -16,7 +16,7 @@ def row(video="one", provider="youtube.com", playlist="a", output="MP4"):
 
 
 def snap(position=30, status="Playing", duration=100):
-    return PlaybackSnapshot(Path("/fixture.mp4"), status, position, duration, 0)
+    return PlaybackSnapshot(Path("/fixture.mp4"), status, position, duration)
 
 
 def test_watched_progress_survives_restart_and_shared_video_variants(tmp_path):

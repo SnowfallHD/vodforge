@@ -200,6 +200,32 @@ def test_volume_slider_mute_and_restore_reach_the_playing_audio_output(
         assert until(lambda: abs(output.volume() - selected) < 0.001)
         assert signals.count() >= 3 and player.audioOutput() is output
         assert until(lambda: player.position() > start)
+        player.pause()
+        assert until(lambda: player.playbackState() == QMediaPlayer.PausedState)
+        assert abs(output.volume() - selected) < 0.001
+        player.play()
+        assert until(lambda: player.playbackState() == QMediaPlayer.PlayingState)
+
+        next_row = saved(tmp_path, "Next volume", "MP4")
+        shutil.copyfile(row["vodforge_output_path"], next_row["vodforge_output_path"])
+        bridge._runtime.history.append(next_row)
+        assert bridge.openLibraryItem(1)
+
+        def replacement_playing():
+            replacement = window.property("mediaPlayer")
+            return (
+                replacement is not None
+                and replacement.source().toLocalFile()
+                == next_row["vodforge_output_path"]
+                and replacement.playbackState() == QMediaPlayer.PlayingState
+                and replacement.position() > 0
+            )
+
+        assert until(replacement_playing)
+        assert (
+            abs(window.property("mediaPlayer").audioOutput().volume() - selected)
+            < 0.001
+        )
     finally:
         window.close()
         engine.deleteLater()

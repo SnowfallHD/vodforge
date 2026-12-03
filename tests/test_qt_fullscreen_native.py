@@ -333,7 +333,7 @@ def test_native_replay_back_keeps_watch_hero_progress_current(
     bridge._runtime.history = [record]
     progress = bridge._playback_progress
     session = progress.begin(record)
-    assert progress.observe(session, PlaybackSnapshot(None, "Paused", 4, 8, 80))
+    assert progress.observe(session, PlaybackSnapshot(None, "Paused", 4, 8))
     assert progress.retire(session)
     bridge._engagement.presented_welcome()
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID

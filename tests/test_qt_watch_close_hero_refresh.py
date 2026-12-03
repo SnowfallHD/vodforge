@@ -45,7 +45,7 @@ def test_close_refreshes_latest_hero_and_preserves_resume_and_route(
     session = ledger.begin(first)
     ledger.observe(
         session,
-        PlaybackSnapshot(Path(first["vodforge_output_path"]), "Playing", 15, 100, 80),
+        PlaybackSnapshot(Path(first["vodforge_output_path"]), "Playing", 15, 100),
     )
     ledger.retire(session)
     bridge.select("Watch")
@@ -68,7 +68,7 @@ def test_close_refreshes_latest_hero_and_preserves_resume_and_route(
     assert ledger.resume_position(second) == 37
     bridge.observePlayback(99, 100, "Ended", generation)
     binding.present(
-        PlaybackSnapshot(Path(second["vodforge_output_path"]), "Playing", 99, 100, 80)
+        PlaybackSnapshot(Path(second["vodforge_output_path"]), "Playing", 99, 100)
     )
     assert ledger.resume_position(second) == 37
     bridge.closePlayback(True)
@@ -93,7 +93,7 @@ def test_rapid_new_playback_rejects_old_provider_and_binding_updates(library):
     bridge.observePlayback(99, 100, "Ended", old_generation)
     old_binding.close()
     old_binding.present(
-        PlaybackSnapshot(Path(first["vodforge_output_path"]), "Playing", 99, 100, 80)
+        PlaybackSnapshot(Path(first["vodforge_output_path"]), "Playing", 99, 100)
     )
     assert bridge._playback_progress.resume_position(first) == 20
     assert bridge._playback_progress.resume_position(second) == 45

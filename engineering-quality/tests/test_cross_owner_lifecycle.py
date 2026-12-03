@@ -1,7 +1,7 @@
 """Cross-subsystem lifecycle invariants: delayed effects are not completed effects.
 
 Fault schedules exercise existing production owners, not a toy state machine.
-Player readiness/replace/close cases live in test_playback_control_lifecycle.
+Qt player readiness, replacement and volume controls are covered in tests/test_qt_playback_retry.py.
 """
 
 from itertools import product

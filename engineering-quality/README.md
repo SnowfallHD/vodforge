@@ -555,8 +555,7 @@ explicit, both build scripts collect its native payload, and `--runtime-smoke`
 requires the pinned yt-dlp handler to expose actual targets. Tests reject missing
 or wrong handlers and verify the probe never forces impersonation on requests.
 Existing smoke gates cover FFmpeg, ffprobe, Deno, TLS roots, pinned extractor/EJS
-versions and readable solver resources. Hardware NVENC is optional on Mac; libVLC
-is required only by the legacy Tk player, not the Qt Multimedia build.
+versions and readable solver resources. The Mac runtime treats hardware NVENC as optional. Qt Multimedia owns playback.
 
 
 ## Popup gesture and focus restoration — 2026-10-06
@@ -1336,7 +1335,7 @@ its existing exact-artifact release requirements. Previously passed evidence doe
 not prove newly changed behavior.
 
 Current cross-owner sequencing coverage is in
-`tests/test_cross_owner_lifecycle.py` and `tests/test_playback_control_lifecycle.py`
+`tests/test_cross_owner_lifecycle.py` and `../tests/test_qt_playback_retry.py`
 (relative to this directory). The required repository suite runs these through
 `pytest_harness`. They vary debounce/write failures, delivery retries/withdrawal,
 readiness delays, replacement/replay, latest intent, and callback lock ordering.
@@ -2283,7 +2282,7 @@ popup destruction without asserting absence of committed selection.
 Representative cross-owner checks are the existing settings durable-commit and
 telemetry retry/permission-withdrawal matrix in
 tests/test_cross_owner_lifecycle.py and player replacement/closed-callback matrix
-in tests/test_playback_control_lifecycle.py (paths relative to this directory).
+in ../tests/test_qt_playback_retry.py (paths relative to this directory).
 These retain independent durable files, delivery attempts and provider outcomes.
 They did not exercise the native menu's event admission boundary. The new native
 cases extend that broader class rather than substituting one local regression.
@@ -3067,8 +3066,7 @@ made both Qt cases fail; the unmodified implementation passes them. The Tk
 write-failure UI case independently checks the same guidance boundary.
 The source checks do not replace a signed-package interrupted-run journey.
 The Qt package smoke now invokes the existing dependency probe for FFmpeg,
-FFprobe, Deno, pinned extractor/solver data, and TLS roots while exempting
-libVLC, which Qt intentionally does not package. The earlier Qt smoke only
+FFprobe, Deno, pinned extractor/solver data, and TLS roots using the same media helpers as the installed Qt app. The earlier Qt smoke only
 opened and closed QML, so a missing Deno could pass packaging. These are
 source and local-native checks; rebuilt Mac/Windows packages, an affected
 public user's site response, and signed release journeys remain separate.

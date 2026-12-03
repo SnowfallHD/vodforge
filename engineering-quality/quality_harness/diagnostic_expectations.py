@@ -19,6 +19,7 @@ QT_COVERAGE_FEATURES = {
     "qt_player_native_error": "playback_operation",
     "qt_relink_identity_refusal": "archive_relink_operation",
     "qt_watch_queue_ordered": "watch_queue_operation",
+    "qt_watch_queue_missing": "watch_queue_operation",
 }
 
 
@@ -123,11 +124,12 @@ def verify_scenario_events(case: str, events: list[dict]) -> None:
             }.items()
         )
         return
-    if case == "qt_watch_queue_ordered":
+    if case in {"qt_watch_queue_ordered", "qt_watch_queue_missing"}:
+        missing = case == "qt_watch_queue_missing"
         rows = _operation(
             events,
             "watch_queue_operation",
-            ["requested", "started", "advanced", "completed"],
+            ["requested", "started", "advanced", "failed" if missing else "completed"],
         )
         dims = [row["dimensions"] for row in rows]
         assert all(
@@ -136,8 +138,17 @@ def verify_scenario_events(case: str, events: list[dict]) -> None:
             and d["item_count_bucket"] == "2_5"
             for d in dims
         )
-        assert [d["queue_completed_bucket"] for d in dims] == ["0", "0", "1", "2_5"]
+        assert [d["queue_completed_bucket"] for d in dims] == [
+            "0",
+            "0",
+            "1",
+            "1" if missing else "2_5",
+        ]
         assert [d["queue_position_bucket"] for d in dims] == ["1", "1", "2_5", "2_5"]
+        if missing:
+            assert dims[-1]["queue_failure_boundary"] == "resolve"
+            assert dims[-1]["queue_failure_reason"] == "saved_output_missing"
+            assert rows[-1]["failure_detail"]["reason"] == "filesystem"
         return
     if case in QT_PRESENTATION_CASES:
         qt_events = [

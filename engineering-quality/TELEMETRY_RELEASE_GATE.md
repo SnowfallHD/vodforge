@@ -251,7 +251,7 @@ and verifies the same digest. Missing, substituted or unbound source fails
 qualification.
 
 The local diagnostic Worker suite exercises Qt playback failures, ordered
-two-item playback and refusal to relink an incompatible file. It checks the
+two-item playback, disappearance of its next file and refusal to relink an incompatible file. It checks the
 operation ID, ordered steps, failure details and recovery on the current
 producer. Its readback qualifies source behavior. Signed platform observations
 are recorded separately.
@@ -511,7 +511,7 @@ Follow the mandatory bug-to-invariant workflow in [README.md](README.md#when-and
 
 ### Qt update and completeness controls — 2026-09-29
 
-The Qt renderer gate runs twelve real-producer cases, including repeated core
+The Qt renderer gate runs the current diagnostic scenarios, including repeated core
 navigation, update offer/explicit Later, typed asynchronous check failure and
 current-generation native playback enum. `telemetry_feature_probe --qt` exercises
 the seven Qt coverage cases through the fixed authenticated preview service and

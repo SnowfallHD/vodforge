@@ -82,10 +82,6 @@ from .library_state import (
     metadata_output_type,
     metadata_run_key,
 )
-from .libvlc_backend import (
-    find_libvlc_runtime,
-    probe_libvlc_runtime,
-)
 from .models import (
     AUDIO_CHANNELS,
     AUDIO_SAMPLE_RATE,
@@ -7956,7 +7952,7 @@ def _smoke_impersonation_targets() -> tuple[str, ...]:
     return targets
 
 
-def runtime_smoke(*, require_libvlc: bool = False) -> int:
+def runtime_smoke() -> int:
     """Verify packaged dependencies without opening the GUI or fetching media."""
     try:
         context = update_ssl_context()
@@ -8000,23 +7996,6 @@ def runtime_smoke(*, require_libvlc: bool = False) -> int:
             failures.append(name)
         else:
             _runtime_smoke_output(f"{name}={path} version={version}")
-    if require_libvlc:
-        libvlc_runtime = find_libvlc_runtime()
-        if libvlc_runtime is None:
-            _runtime_smoke_output("libvlc=missing")
-            failures.append("libvlc")
-        else:
-            try:
-                libvlc_version = probe_libvlc_runtime(libvlc_runtime)
-            except Exception as exc:  # noqa: BLE001 - smoke probe must receipt native failure
-                _runtime_smoke_output(
-                    f"libvlc={libvlc_runtime.root} execution_failed={type(exc).__name__}: {exc}"
-                )
-                failures.append("libvlc")
-            else:
-                _runtime_smoke_output(
-                    f"libvlc={libvlc_runtime.root} version={libvlc_version}"
-                )
     try:
         ytdlp_version, ejs_version, solver_resources = _smoke_ytdlp_stack()
     except Exception as exc:  # noqa: BLE001 - smoke probe must receipt any provider-stack failure

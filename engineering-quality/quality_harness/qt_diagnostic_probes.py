@@ -303,7 +303,7 @@ def qt_coverage_case(
                     and wrong.read_bytes() == b"private mismatched candidate"
                 )
                 outcome = "identity_mismatch"
-            elif case == "qt_watch_queue_ordered":
+            elif case in {"qt_watch_queue_ordered", "qt_watch_queue_missing"}:
                 second = media / "PRIVATE-second.mp4"
                 second.write_bytes(b"second controlled provider input")
                 record.update(
@@ -336,11 +336,25 @@ def qt_coverage_case(
                         bridge.observePlayback(5, 5, "Ended", previous_generation)
                         assert bridge._watch_queue.token is not None
                     bridge.observePlayback(1, 5, "Playing", generation)
+                    if case == "qt_watch_queue_missing":
+                        second.unlink()
                     bridge.observePlayback(5, 5, "Ended", generation)
                     QCoreApplication.processEvents()
+                    if case == "qt_watch_queue_missing":
+                        from yt_downloader.history import history_archive_owner
+
+                        assert bridge.missingMedia["owner"] == history_archive_owner(
+                            rows[1]
+                        )
+                        assert path.is_file() and not second.exists()
+                        break
                     previous_generation = generation
                 assert bridge._watch_queue.token is None
-                outcome = "completed"
+                outcome = (
+                    "saved_output_missing"
+                    if case == "qt_watch_queue_missing"
+                    else "completed"
+                )
             elif case == "qt_player_native_error":
                 assert bridge.openLibraryItem(0)
                 generation = bridge._playback_generation
@@ -375,7 +389,7 @@ def qt_coverage_case(
             else:
                 token = bridge._playback_progress.begin(record)
                 bridge._playback_progress.observe(
-                    token, PlaybackSnapshot(path, "Playing", 40, 100, 80)
+                    token, PlaybackSnapshot(path, "Playing", 40, 100)
                 )
                 bridge._playback_progress.retire(token)
                 assert bridge.openLibraryItem(0)
