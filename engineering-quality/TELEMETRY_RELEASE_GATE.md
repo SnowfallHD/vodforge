@@ -244,6 +244,31 @@ visible, current scene and a settled operation with all expected artwork
 painted. A decoded image awaiting paint or an empty scene cannot satisfy the
 older loaded-artwork check. Missing artwork requires its own evidence.
 
+The 0.3.1 feedback request-ID failure has one reviewed way to qualify across
+the source and the signed app. At the exact release source, fail only the
+feedback form's request-ID generator and then restore it. With analytics
+enabled, verify one redacted dispatch failure, its closure, and a successful
+second attempt. With analytics disabled, verify the same recovery and an
+empty outbox. On each signed platform, open the feedback form and cancel it.
+Match its request, dispatch, display and closure to one operation in the
+isolated preview, inside the native observation interval.
+
+Pass that platform's reviewed record to `telemetry-verify` with
+`--feedback-request-id-evidence`. The verifier checks its digest, source,
+package, executable, installation and four original preview events. The
+release receipt identifies this combination of evidence separately from a
+failure delivered by a signed app. The ordinary signed observation remains a
+valid qualification. Other Help actions retain their own requirements.
+
+The release receipt groups pending actions across platforms and shows which
+platforms still need each observation. The JSON field
+`metrics.missing_feature_actions` groups them by feature for each platform.
+An absent field means the verifier could not evaluate coverage. An empty
+object means it evaluated coverage and found every required action. The event
+vocabulary also supports older installations and queued reports. Trace the
+producer in the release candidate and check its current user-visible behavior
+before replacing a historical requirement.
+
 An upgrade profile can supply feature observations from the candidate on the
 tested platform. The previous version also supplies the updater actions it
 performs between the baseline readback and the recorded version transition.

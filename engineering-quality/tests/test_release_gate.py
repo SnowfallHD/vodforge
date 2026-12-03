@@ -531,6 +531,39 @@ def test_legacy_success_receipt_keeps_debt_visible_but_blocks_temporal_gaps() ->
     assert "packaged_e2e.candidate_binding" in blocked["summary"]["blocking_check_ids"]
 
 
+def test_receipt_groups_shared_telemetry_observations_and_keeps_other_errors():
+    checks = [
+        {
+            "id": "telemetry.preview_d1." + platform,
+            "status": "failed",
+            "required": True,
+            "evidence": [
+                "Missing feature/action preview-D1 observations: raw",
+                "Consent changed",
+            ],
+            "metrics": {
+                "missing_feature_actions": {"player": actions},
+                "missing_observation_count": 2,
+            },
+        }
+        for platform, actions in (
+            ("windows", ["shared", "windows_item"]),
+            ("macos", ["shared", "mac_item"]),
+        )
+    ]
+    rendered = markdown_release_receipt({"checks": checks})
+    assert "3 distinct actions" in rendered
+    assert "| `player` | shared | windows_item | mac_item |" in rendered
+    assert (
+        rendered.count("2 observations outstanding") == 2
+        and "Consent changed" in rendered
+    )
+    assert "observations: raw" not in rendered
+    del checks[0]["metrics"]
+    partial = markdown_release_receipt({"checks": checks})
+    assert "distinct actions" not in partial and "observations: raw" in partial
+
+
 def test_markdown_and_json_keep_skipped_unproven_and_failed_distinct(
     tmp_path: Path,
 ) -> None:

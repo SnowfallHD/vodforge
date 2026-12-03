@@ -182,6 +182,12 @@ QT_ARTWORK_CAPTURES = {
     "watch": ("library_organization_observed", "player_features_observed"),
 }
 QT_LOADED_ARTWORK = {("archive", "artwork_loaded"), ("watch", "artwork_loaded")}
+# Digests of the two reviewed records for the 0.3.1 feedback request-ID fault.
+# Each contains both source trials and the native observation for one package.
+FEEDBACK_REQUEST_ID_EVIDENCE = {
+    "macos": "ca219bc797820f9a23859c933aa5354aec301d666460c9701b20198e1f928b1c",
+    "windows": "ef53fad4637d52b24bfc6361e30c9216ff3105124f9104c2fb8e7379fb869139",
+}
 
 
 def _qt_runtime_digest(manifest):
@@ -275,12 +281,59 @@ def _qt_painted_artwork(rows, surface, revision):
     )
 
 
-def _qualify_reviewed_qt_actions(data, candidate, required, errors):
+def _feedback_request_id_qualified(data, source):
+    proof = data.get("feedback_request_id_evidence")
+    if not isinstance(proof, dict):
+        return False
+    platform = data["platform"]
+    digest = hashlib.sha256(
+        json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    if digest != FEEDBACK_REQUEST_ID_EVIDENCE.get(platform):
+        return False
+
+    journey = data["packaged_e2e"]
+    binding = journey["candidate_binding"]
+    after = data["update"]["after"]
+    form = proof["native_form"]
+    launches = journey["launches"]
+    if not (
+        proof["platform"] == platform
+        and proof["source_commit"] == source["commit"] == binding["source_commit"]
+        and binding["source_manifest_sha256"] == source["manifest_sha256"]
+        and binding["verified"] is True
+        and binding["artifact_policy"] == "release"
+        and binding["candidate_version"] == proof["preview_events"][0]["app_version"]
+        and proof["archive_sha256"] == binding["archive_sha256"]
+        and after["install_id"] == form["install_id"]
+        and after["database_id"] == PREVIEW_DATABASE_ID
+        and after["worker"] == PREVIEW_WORKER
+        and after["rows_written"] == 0
+        and launches
+        and all(
+            launch["verified"]
+            and launch["executable_sha256"] == form["executable_sha256"]
+            for launch in launches
+        )
+    ):
+        return False
+
+    # The reviewed records include every field of the four original, correlated
+    # events. Later, unrelated activity in this installation may also be present.
+    expected = {row["event_id"]: row for row in proof["preview_events"]}
+    events = [row for row in after["events"] if row.get("event_id") in expected]
+    return (
+        len(events) == len(expected)
+        and {row["event_id"]: row for row in events} == expected
+    )
+
+
+def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
     if (
         _qt_runtime_digest(candidate["source"]["manifest"])
         != REVIEWED_QT_RUNTIME_SHA256
     ):
-        return
+        return False
     journey = data["packaged_e2e"]
     if (
         journey.get("scenario", {}).get("status") != "passed"
@@ -288,7 +341,7 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors):
         or journey.get("artifact_integrity", {}).get("verified") is not True
         or journey.get("process_provenance", {}).get("verified") is not True
     ):
-        return
+        return False
     events = data["snapshots"]["events_complete"]["events"]
     if any(
         (r.get("feature"), r.get("action"))
@@ -337,6 +390,10 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors):
             required.discard(
                 ("archive" if surface == "library" else surface, "artwork_loaded")
             )
+    if _feedback_request_id_qualified(data, candidate["source"]):
+        required.discard(("help_operation", "failed"))
+        return True
+    return False
 
 
 def candidate_announcement_actions(candidate, data) -> set[str]:
@@ -606,7 +663,9 @@ def _predecessor_updater_actions(before, after, platform, version):
     return actions
 
 
-def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
+def validate_journey(
+    data: dict[str, Any], *, candidate=None, coverage=None
+) -> list[str]:
     """Recompute assertions from readbacks; never trust a supplied passed flag."""
     errors: list[str] = []
     snapshots = data.get("snapshots", {})
@@ -708,6 +767,7 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
     }
     announcement_disabled = candidate is None and SHOWCASE_MODE == "none"
     source_verified = False
+    feedback_fault_qualified = False
     if candidate is not None:
         try:
             announcement_actions = candidate_announcement_actions(candidate, data)
@@ -756,7 +816,9 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         if source_verified:
             manifest = candidate["source"]["manifest"]
             try:
-                _qualify_reviewed_qt_actions(data, candidate, required_actions, errors)
+                feedback_fault_qualified = _qualify_reviewed_qt_actions(
+                    data, candidate, required_actions, errors
+                )
             except (KeyError, TypeError, ValueError) as error:
                 errors.append(f"Invalid signed Qt observation: {error}")
             if "yt_downloader/media_player_ui.py" not in manifest["files"]:
@@ -803,11 +865,20 @@ def validate_journey(data: dict[str, Any], *, candidate=None) -> list[str]:
         feature == "announcement" for feature, _ in observed_actions
     ):
         errors.append("Disabled release announcement emitted telemetry")
-    if not required_actions <= observed_actions:
-        errors.append(
-            "Missing feature/action preview-D1 observations: "
-            + str(sorted(required_actions - observed_actions))
-        )
+    missing = sorted(required_actions - observed_actions)
+    if coverage is not None:
+        pending: dict[str, list[str]] = {}
+        for feature, action in missing:
+            pending.setdefault(feature, []).append(action)
+        coverage["missing_feature_actions"] = pending
+        coverage["missing_observation_count"] = len(missing)
+        if (
+            feedback_fault_qualified
+            and ("help_operation", "failed") not in observed_actions
+        ):
+            coverage["feedback_request_id_evidence"] = "source fault and signed form"
+    if missing:
+        errors.append("Missing feature/action preview-D1 observations: " + str(missing))
     attempts: dict[str, set[str]] = {}
     presets: set[str] = set()
     encoders: set[str] = set()
@@ -946,11 +1017,14 @@ def release_checks(receipts, candidate):
     for platform in ("macos", "windows"):
         matching = [r for r in receipts if r.get("platform") == platform]
         errors = []
+        coverage = {}
         if len(matching) != 1:
             errors.append("Exactly one preview journey receipt required")
         else:
             data = matching[0]
-            errors.extend(validate_journey(data, candidate=candidate))
+            errors.extend(
+                validate_journey(data, candidate=candidate, coverage=coverage)
+            )
             if data.get("source_commit") != candidate.get("source", {}).get("commit"):
                 errors.append("Telemetry source does not match release candidate")
             journey = data.get("packaged_e2e", {})
@@ -1037,6 +1111,7 @@ def release_checks(receipts, candidate):
                 or [
                     "All product events, same-version reopen, update, funnel and privacy readbacks agree"
                 ],
+                metrics=coverage,
             )
         )
     return checks
@@ -1087,9 +1162,14 @@ def verify_command(args) -> int:
             for name in ("before", "after")
         },
     }
+    if args.feedback_request_id_evidence:
+        data["feedback_request_id_evidence"] = json.loads(
+            args.feedback_request_id_evidence.read_text()
+        )
     checks = release_checks([data], candidate)
     check = next(check for check in checks if check["id"].endswith(args.platform))
     data["status"] = check["status"]
+    data["feature_coverage"] = check["metrics"]
     data["errors"] = check["evidence"] if check["status"] != "passed" else []
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(data, indent=2) + "\n")

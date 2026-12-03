@@ -1109,6 +1109,42 @@ def build_release_receipt(
     }
 
 
+def _pending_telemetry_table(checks) -> list[str]:
+    platforms = {}
+    for item in checks:
+        if not isinstance(item, Mapping):
+            continue
+        check_id = item.get("id")
+        if check_id in {"telemetry.preview_d1.macos", "telemetry.preview_d1.windows"}:
+            pending = item.get("metrics", {}).get("missing_feature_actions")
+            if isinstance(pending, dict):
+                platforms[check_id] = pending
+    if len(platforms) != 2:
+        return []
+    mac = platforms["telemetry.preview_d1.macos"]
+    windows = platforms["telemetry.preview_d1.windows"]
+    features = sorted(mac.keys() | windows.keys())
+    if not features:
+        return []
+    table = []
+    distinct = 0
+    for feature in features:
+        m, w = set(mac.get(feature, [])), set(windows.get(feature, []))
+        distinct += len(m | w)
+        cells = [", ".join(sorted(group)) or "—" for group in (m & w, w - m, m - w)]
+        table.append(f"| `{feature}` | " + " | ".join(cells) + " |")
+    return [
+        "## Outstanding telemetry observations",
+        "",
+        f"{distinct} distinct actions across {len(features)} feature groups still need evidence.",
+        "",
+        "| Feature | Both platforms | Windows only | macOS only |",
+        "|---|---|---|---|",
+        *table,
+        "",
+    ]
+
+
 def markdown_release_receipt(receipt: Mapping[str, Any]) -> str:
     candidate = receipt.get("candidate")
     candidate = candidate if isinstance(candidate, Mapping) else {}
@@ -1127,16 +1163,37 @@ def markdown_release_receipt(receipt: Mapping[str, Any]) -> str:
         "",
         "A required failed, skipped, or unproven check blocks publication. Nonblocking debt remains visible below.",
         "",
-        "## Gate checks",
-        "",
-        "| Status | Required | Check | Evidence |",
-        "|---|---:|---|---|",
     ]
     checks = receipt.get("checks")
-    for item in checks if isinstance(checks, list) else []:
+    checks = checks if isinstance(checks, list) else []
+    telemetry_table = _pending_telemetry_table(checks)
+    lines.extend(telemetry_table)
+    lines.extend(
+        [
+            "## Gate checks",
+            "",
+            "| Status | Required | Check | Evidence |",
+            "|---|---:|---|---|",
+        ]
+    )
+    for item in checks:
         if not isinstance(item, Mapping):
             continue
         evidence = item.get("evidence")
+        if (
+            telemetry_table
+            and item.get("id")
+            in {"telemetry.preview_d1.macos", "telemetry.preview_d1.windows"}
+            and isinstance(evidence, list)
+        ):
+            evidence = [
+                f"{item['metrics']['missing_observation_count']} observations outstanding"
+                if str(value).startswith(
+                    "Missing feature/action preview-D1 observations: "
+                )
+                else value
+                for value in evidence
+            ]
         evidence_text = (
             "; ".join(str(value).replace("|", "\\|") for value in evidence[:2])
             if isinstance(evidence, list)

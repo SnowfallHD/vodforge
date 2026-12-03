@@ -316,6 +316,115 @@ def test_valid_preview_readbacks():
     assert validate_journey(telemetry_fixture(candidate())) == []
 
 
+def test_missing_observations_are_reported_by_action_without_trusting_old_totals():
+    bound = candidate()
+    data = telemetry_fixture(bound)
+    data["feature_coverage"] = {"missing_observation_count": 0}
+    complete = data["snapshots"]["events_complete"]
+    complete["events"] = [
+        row
+        for row in complete["events"]
+        if (row.get("feature"), row.get("action"))
+        not in {("help_operation", "blocked"), ("help_operation", "failed")}
+    ]
+    mac, absent_windows = release_checks([data], bound)
+    assert mac["metrics"] == {
+        "missing_observation_count": 2,
+        "missing_feature_actions": {"help_operation": ["blocked", "failed"]},
+    }
+    assert absent_windows["status"] == "failed" and not absent_windows["metrics"]
+
+
+def test_feedback_fault_requires_matching_source_trials_signed_form_and_preview(
+    monkeypatch,
+):
+    import hashlib
+    import json
+    import uuid
+
+    from quality_harness import telemetry_release as module
+
+    bound = candidate()
+    data = telemetry_fixture(bound)
+    journey = data["packaged_e2e"]
+    binding = journey["candidate_binding"]
+    binding["candidate_version"] = "0.2.2"
+    for launch in journey["launches"]:
+        launch["executable_sha256"] = "c" * 64
+    after = data["update"]["after"]
+    operation = str(uuid.uuid4())
+    for step, action in enumerate(("requested", "dispatched", "shown", "closed"), 1):
+        event_id = str(uuid.uuid4())
+        dims = {
+            "build_revision": bound["source"]["commit"],
+            "instrumentation": "diagnostics_v1",
+            "operation_id": operation,
+            "operation_step": str(step),
+            "help_target": "feedback",
+        }
+        after["events"].append(
+            {
+                "event_id": event_id,
+                "event_name": "feature_used",
+                "platform": "macos",
+                "app_version": "0.2.2",
+                "feature": "help_operation",
+                "action": action,
+                "dimensions": json.dumps(dims),
+                "occurred_at": f"2026-09-10T12:00:0{step}Z",
+            }
+        )
+    proof = {
+        "platform": "macos",
+        "source_commit": bound["source"]["commit"],
+        "archive_sha256": binding["archive_sha256"],
+        "source_tests": ["granted case", "declined case"],
+        "preview_events": deepcopy(after["events"][-4:]),
+        "native_form": {
+            "install_id": after["install_id"],
+            "executable_sha256": "c" * 64,
+            "started_at": "2026-09-10T12:00:00Z",
+            "ended_at": "2026-09-10T12:00:05Z",
+        },
+    }
+    data["feedback_request_id_evidence"] = proof
+
+    def qualifies():
+        return module._feedback_request_id_qualified(data, bound["source"])
+
+    assert not qualifies()
+    digest = hashlib.sha256(
+        json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    monkeypatch.setitem(module.FEEDBACK_REQUEST_ID_EVIDENCE, "macos", digest)
+    assert qualifies()
+    last = after["events"][-1]
+    for record, field, wrong in (
+        (proof, "source_tests", ["granted case"]),
+        (data, "platform", "windows"),
+        (bound["source"], "commit", "d" * 40),
+        (binding, "source_manifest_sha256", "f" * 64),
+        (binding, "candidate_version", "another version"),
+        (binding, "archive_sha256", "e" * 64),
+        (journey["launches"][0], "executable_sha256", "a" * 64),
+        (after, "install_id", "other"),
+        (after, "worker", "other"),
+        (after, "rows_written", 1),
+        (after, "events", after["events"][:-1]),
+        (after, "events", [*after["events"], last]),
+        (last, "action", "failed"),
+        (last, "app_version", "0.2.1"),
+        (last, "platform", "windows"),
+        (last, "occurred_at", "2026-09-10T12:00:06Z"),
+        (last, "dimensions", json.dumps({**dims, "help_target": "review"})),
+        (last, "dimensions", json.dumps({**dims, "operation_id": str(uuid.uuid4())})),
+        (last, "dimensions", json.dumps({**dims, "operation_step": "1"})),
+    ):
+        with monkeypatch.context() as altered:
+            altered.setitem(record, field, wrong)
+            assert not qualifies(), field
+
+
 @pytest.mark.parametrize(
     "checkpoint, count",
     [

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from yt_downloader.download_service import ProviderNetworkCoordinator
 from yt_downloader.product_telemetry import _load_outbox
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick import metadata_preview as preview_module
+from yt_downloader.qt_quick import support
 
 pytestmark = pytest.mark.usefixtures("production_telemetry_contract")
 
@@ -317,7 +319,6 @@ def test_automatic_check_starts_during_active_work_and_retries_only_updater_busy
     monkeypatch.setattr(
         qt_main.QTimer, "singleShot", lambda delay, callback: scheduled.append(delay)
     )
-    from types import SimpleNamespace
 
     runtime = bridge._runtime
     bridge._runtime = SimpleNamespace(busy=True, active_job=object())
@@ -500,7 +501,7 @@ def test_retired_watch_detail_intent_is_observed_without_private_owner(
 
 
 @pytest.mark.parametrize(
-    "context", ["granted", "denied", "regranted", "blocked", "failed", "replacement"]
+    "context", ["granted", "denied", "regranted", "blocked", "replacement"]
 )
 def test_help_dispatch_retains_original_consent_and_actual_panel_lifecycle(
     tmp_path, monkeypatch, context
@@ -523,14 +524,6 @@ def test_help_dispatch_retains_original_consent_and_actual_panel_lifecycle(
             bridge._support.busy = True
             assert not bridge.openSupport("feedback")
             bridge._support.busy = False
-        elif context == "failed":
-
-            def broken(*_args):
-                raise OSError("PRIVATE message and folder")
-
-            monkeypatch.setattr(bridge._support, "open", broken)
-            with pytest.raises(OSError):
-                bridge.openSupport("feedback")
         else:
             assert bridge.openSupport("feedback")
             bridge.helpPanelShown("review")  # wrong or retired panel cannot settle
@@ -546,11 +539,7 @@ def test_help_dispatch_retains_original_consent_and_actual_panel_lifecycle(
             assert not actual
         else:
             terminal = (
-                ["blocked", "closed"]
-                if context == "blocked"
-                else ["failed", "closed"]
-                if context == "failed"
-                else ["shown", "closed"]
+                ["blocked", "closed"] if context == "blocked" else ["shown", "closed"]
             )
             if context == "replacement":
                 assert actions == [
@@ -578,8 +567,61 @@ def test_help_dispatch_retains_original_consent_and_actual_panel_lifecycle(
                 assert [row["dimensions"]["operation_step"] for row in actual] == [
                     str(i + 1) for i in range(len(actual))
                 ]
-            if context == "failed":
-                assert actual[-2]["failure_detail"]["stage"] == "dispatch"
+    finally:
+        bridge.close()
+
+
+@pytest.mark.parametrize("permitted", [True, False])
+def test_feedback_request_id_failure_and_retry_respect_consent(
+    tmp_path, monkeypatch, permitted
+):
+    bridge, telemetry = bridge_fixture(tmp_path, monkeypatch, permitted=permitted)
+
+    def unavailable():
+        raise OSError("PRIVATE request ID error")
+
+    try:
+        bridge.helpMenuShown()
+        bridge.prepareHelpAction("feedback")
+        bridge.helpMenuClosed()
+        with monkeypatch.context() as fault:
+            fault.setattr(support, "uuid", SimpleNamespace(uuid4=unavailable))
+            with pytest.raises(OSError, match="PRIVATE"):
+                bridge.openSupport("feedback")
+        assert bridge.openSupport("feedback")
+        bridge.helpPanelShown("feedback")
+        assert bridge.closeSupport()
+
+        actual = rows(telemetry, tmp_path, "help_operation")
+        if not permitted:
+            assert actual == []
+            assert _load_outbox(tmp_path / "telemetry/events.json") == []
+            return
+        failed, retry = actual[:6], actual[6:]
+        assert [row["action"] for row in failed] == [
+            "requested",
+            "shown",
+            "selected",
+            "dispatched",
+            "failed",
+            "closed",
+        ]
+        assert failed[-2]["failure_detail"]["stage"] == "dispatch"
+        assert [row["action"] for row in retry] == [
+            "requested",
+            "dispatched",
+            "shown",
+            "closed",
+        ]
+        for attempt in (failed, retry):
+            assert len({row["dimensions"]["operation_id"] for row in attempt}) == 1
+            assert [
+                int(row["dimensions"]["operation_step"]) for row in attempt
+            ] == list(range(1, len(attempt) + 1))
+        assert (
+            failed[0]["dimensions"]["operation_id"]
+            != retry[0]["dimensions"]["operation_id"]
+        )
     finally:
         bridge.close()
 

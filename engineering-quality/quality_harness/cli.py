@@ -198,6 +198,11 @@ def _parser() -> argparse.ArgumentParser:
     telemetry.add_argument("--e2e-result", type=Path, required=True)
     telemetry.add_argument("--snapshots", type=Path, required=True)
     telemetry.add_argument("--expected-counts", type=Path, required=True)
+    telemetry.add_argument(
+        "--feedback-request-id-evidence",
+        type=Path,
+        help="Reviewed source and signed form record for the 0.3.1 request-ID fault",
+    )
     telemetry.add_argument("--platform", choices=("macos", "windows"), required=True)
     telemetry.add_argument("--output", type=Path, required=True)
     private = subparsers.add_parser(
