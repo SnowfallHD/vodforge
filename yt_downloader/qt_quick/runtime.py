@@ -1097,7 +1097,7 @@ class DownloadRuntime:
         updated = upsert_history(
             self.history, info, directory, replace_missing_media=True
         )
-        self._history_store.publish(updated)
+        self._history_store.publish(updated, previous=self.history)
         self.history = self._history_store.download_history
 
     def record_local_conversion(self, result: LocalAudioVideoResult) -> None:

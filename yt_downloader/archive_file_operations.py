@@ -33,7 +33,12 @@ from .archive_relink import (
     recorded_artifact,
     relocated_records,
 )
-from .history import MAX_HISTORY_ITEMS, HistoryError, history_archive_owner
+from .history import (
+    MAX_HISTORY_ITEMS,
+    HistoryError,
+    claim_file_operation_history,
+    history_archive_owner,
+)
 from .platform_services import file_change_time_ns
 from .private_files import replace_file
 from .safe_output import (
@@ -1816,7 +1821,8 @@ def move_files(
     if fresh_plan != plan:
         raise ValueError("Files or destination changed. Review the move again.")
     destination_proof = directory_evidence(destination)
-    journal = OperationJournal(journal_directory, "move", plan, records)
+    with claim_file_operation_history(history_path, records):
+        journal = OperationJournal(journal_directory, "move", plan, records)
     current = [dict(record) for record in records]
     outcomes: list[tuple[str, str]] = []
     for index, item in enumerate(plan.items):
@@ -1972,7 +1978,7 @@ def move_files(
             boundary("before_history")
             from .history import file_operation_history_write
 
-            with file_operation_history_write(journal.path, prospective):
+            with file_operation_history_write(journal.path, prospective, current):
                 _save_durable_history(history_path, prospective)
             current = prospective
             published = True
@@ -2075,9 +2081,13 @@ def delete_files(
     if journal_directory != history_path.parent / "file-operations":
         raise ValueError("Use the Library file-operation recovery directory")
     recheck_file_operation(plan, records, cancelled=cancelled)
-    journal = OperationJournal(
-        journal_directory, "delete_permanent" if permanent else "delete", plan, records
-    )
+    with claim_file_operation_history(history_path, records):
+        journal = OperationJournal(
+            journal_directory,
+            "delete_permanent" if permanent else "delete",
+            plan,
+            records,
+        )
     current = [dict(record) for record in records]
     outcomes: list[tuple[str, str]] = []
     for index, item in enumerate(plan.items):
@@ -2157,7 +2167,7 @@ def delete_files(
                     raise ValueError("A file appeared before history removal")
             from .history import file_operation_history_write
 
-            with file_operation_history_write(journal.path, prospective):
+            with file_operation_history_write(journal.path, prospective, current):
                 _save_durable_history(history_path, prospective)
             current, published = prospective, True
             journal.update(index, "completed")

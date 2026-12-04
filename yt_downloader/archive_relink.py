@@ -470,5 +470,9 @@ def commit_relink(
     if cancelled is not None and cancelled.is_set():
         raise RelinkCancelled("Relink cancelled")
     prospective = relocated_records(fresh, current, accepted=accepted)
-    save_history(history_path, prospective)
-    return prospective
+    return save_history(
+        history_path,
+        prospective,
+        [dict(row) for row in current],
+        require_unchanged=True,
+    )

@@ -90,3 +90,37 @@ def test_history_admission_counts_exact_utf8_bytes(tmp_path, monkeypatch):
             save_history(path, [{**rows[0], "title": changed}])
         assert failure.value.cause == "limit_exceeded"
         assert path.read_bytes() == original
+
+
+def test_stale_library_sessions_commit_only_their_own_updates(tmp_path):
+    path = tmp_path / "history.json"
+    seed = upsert_history([], {"id": "seed", "title": "original"}, tmp_path)
+    save_history(path, seed)
+    first = upsert_history(seed, {"id": "first"}, tmp_path)
+    second = upsert_history(seed, {"id": "second"}, tmp_path)
+    save_history(path, first, seed)
+    actual = save_history(path, second, seed)
+    assert [row["id"] for row in actual] == ["second", "first", "seed"]
+    assert load_history(path) == actual
+
+    changed = upsert_history(
+        actual, {"id": "seed", "title": "from first window"}, tmp_path
+    )
+    save_history(path, changed, actual)
+    before = path.read_bytes()
+    with pytest.raises(HistoryError, match="another window"):
+        save_history(
+            path,
+            upsert_history(actual, {"id": "seed", "title": "conflict"}, tmp_path),
+            actual,
+        )
+    assert path.read_bytes() == before
+    remaining = [row for row in changed if row["id"] != "seed"]
+    save_history(path, remaining, changed)
+    with pytest.raises(HistoryError):
+        save_history(
+            path,
+            upsert_history(changed, {"id": "seed", "title": "late"}, tmp_path),
+            changed,
+        )
+    assert load_history(path) == remaining

@@ -147,6 +147,7 @@ from yt_downloader.library_annotations import (
     MAX_NOTE_CHARS,
     MAX_TAG_CHARS,
     MAX_TAGS,
+    LibraryAnnotation,
     LibraryAnnotationsError,
     LibraryAnnotationsOwner,
     referenced_annotation_owners,
@@ -681,6 +682,7 @@ class Bridge(QObject):
         self._metadata_pending_run_id = ""
         self._preview_download_info: dict[str, Any] | None = None
         self._annotation_owner = ""
+        self._annotation_edit_base = LibraryAnnotation()
         self._library_detail_owner = ""
         self._folder_inspector_owner = ""
         self._folder_inspector_key = ""
@@ -5842,10 +5844,18 @@ class Bridge(QObject):
         rows = self._projected_library()
         if not 0 <= index < len(rows):
             return False
+        self._annotations.load()
+        if not self._annotations_writable:
+            self._status = (
+                "Library annotations need attention before changes can be saved."
+            )
+            self.statusChanged.emit()
+            return False
         self._annotation_owner = str(rows[index].get(ANNOTATION_OWNER_KEY) or "")
         if not self._annotation_owner:
             return False
         annotation = self._annotations.annotation_for(self._annotation_owner)
+        self._annotation_edit_base = annotation
         self._annotation_values = {
             "note": annotation.note,
             "tags": ", ".join(annotation.tags),
@@ -5863,7 +5873,7 @@ class Bridge(QObject):
             )
             self.statusChanged.emit()
             return False
-        previous = self._annotations.annotation_for(self._annotation_owner)
+        previous = self._annotation_edit_base
         annotation = replace(
             previous,
             note=note,
@@ -5871,7 +5881,9 @@ class Bridge(QObject):
             category=category,
         )
         try:
-            self._annotations.replace(self._annotation_owner, annotation)
+            self._annotations.replace(
+                self._annotation_owner, annotation, expected=previous
+            )
         except LibraryAnnotationsError as exc:
             self._status = str(exc)
             self.statusChanged.emit()
@@ -5887,6 +5899,9 @@ class Bridge(QObject):
             self._library_category = LIBRARY_ALL_CATEGORIES
             self.libraryCategoryChanged.emit()
         self._status = "Library notes and organization saved."
+        self._annotation_edit_base = self._annotations.annotation_for(
+            self._annotation_owner
+        )
         self.statusChanged.emit()
         self.historyChanged.emit()
         return True
@@ -6801,7 +6816,12 @@ class Bridge(QObject):
             return False
         updated = [row for row in self._runtime.history if row is not item]
         try:
-            save_history(self._runtime.history_path, updated)
+            updated = save_history(
+                self._runtime.history_path,
+                updated,
+                self._runtime.history,
+                require_unchanged=True,
+            )
         except HistoryError:
             self._status = "The Library card could not be removed safely."
             self.statusChanged.emit()

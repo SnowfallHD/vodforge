@@ -53,7 +53,9 @@ def import_failure(
     elif isinstance(error, MediaInspectionUnavailable):
         message = "The media inspection component is unavailable. Repair or reinstall VODForge before importing."
     elif isinstance(error, HistoryError) and error.cause == "limit_exceeded":
-        message = "The Library is full. Remove items from the Library, then import again."
+        message = (
+            "The Library is full. Remove items from the Library, then import again."
+        )
     elif isinstance(error, MediaImportError):
         message = str(error)[:240]
     elif publication:
@@ -211,5 +213,7 @@ def commit_imports(history, records, path, *, save=None):
             raise MediaImportError(
                 "The file changed after inspection. Try importing it again."
             )
-    (save or save_history)(path, prospective)
-    return prospective
+    if save is not None:
+        save(path, prospective)
+        return prospective
+    return save_history(path, prospective, history)

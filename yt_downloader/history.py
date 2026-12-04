@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
 from .archive_paths import ArchivePath
-from .private_files import read_text, replace_file
+from .private_files import private_document_lock, read_text, replace_file
 
 APP_NAME = "VODForge"
 HISTORY_SCHEMA_VERSION = 1
@@ -708,7 +708,11 @@ def file_operations_pending(path: Path) -> bool:
 
 
 @contextmanager
-def file_operation_history_write(journal: Path, records: Sequence[Mapping[str, Any]]):
+def file_operation_history_write(
+    journal: Path,
+    records: Sequence[Mapping[str, Any]],
+    previous_records: Sequence[Mapping[str, Any]] | None = None,
+):
     """Permit only the active operation worker to cross its history boundary."""
     previous = getattr(_FILE_OPERATION_WRITE, "journal", None)
     from .archive_relink import record_fingerprint
@@ -716,6 +720,7 @@ def file_operation_history_write(journal: Path, records: Sequence[Mapping[str, A
     _FILE_OPERATION_WRITE.journal = (
         journal,
         tuple(record_fingerprint(record) for record in records),
+        list(previous_records if previous_records is not None else records),
     )
     try:
         yield
@@ -750,12 +755,106 @@ def _guard_file_operation_history(path: Path, records: list[dict[str, Any]]) -> 
         )
 
 
-def save_history(path: Path, records: list[dict[str, Any]]) -> None:
-    # A cached projection is not permission to replace a ledger that has become
-    # unreadable or corrupt since startup. Validate only the main document here;
-    # replaying pending mutations would recurse into this persistence boundary.
-    # An actually absent ledger still permits its first normal write.
-    _load_history_records(path)
+def _as_loaded_record(item: dict[str, Any]) -> dict[str, Any] | None:
+    output_dir = history_output_dir(item)
+    if output_dir is None:
+        return None
+    recorded_at = str(item.get("vodforge_recorded_at") or "").strip() or None
+    record = sanitize_history_record(item, output_dir, recorded_at=recorded_at)
+    if recorded_at is None:
+        record.pop("vodforge_recorded_at", None)
+    return record
+
+
+def _merge_history_changes(
+    current: list[dict[str, Any]],
+    previous: list[dict[str, Any]],
+    proposed: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Apply just this window's changes and retain newer unrelated records."""
+    if current == previous:
+        return proposed
+    before = {history_identity(row): row for row in previous}
+    after = {history_identity(row): row for row in proposed}
+    present = {history_identity(row): row for row in current}
+    changed = {
+        key for key in before.keys() | after.keys() if before.get(key) != after.get(key)
+    }
+    for key in changed:
+        saved = present.get(key)
+        old, new = before.get(key), after.get(key)
+        if saved == old or saved == new:
+            continue
+        if old is not None and saved == _as_loaded_record(old):
+            continue
+        raise HistoryError(
+            "This Library item changed in another window. Reopen the Library and try again.",
+            document="main",
+            phase="write",
+        )
+    # Upserts normally place newly saved items first. Keep the current order
+    # of all unaffected rows, including entries added by another window.
+    return [row for key, row in after.items() if key in changed] + [
+        row for key, row in present.items() if key not in changed
+    ]
+
+
+@contextmanager
+def _locked_history(path: Path):
+    try:
+        with private_document_lock(path):
+            yield
+    except OSError as exc:
+        raise HistoryError(
+            "The Library change could not be saved. Try again.",
+            document="main",
+            phase="write",
+        ) from exc
+
+
+def _require_history_snapshot(
+    current: list[dict[str, Any]], reviewed: Sequence[Mapping[str, Any]]
+) -> None:
+    if current != list(reviewed) and current != [
+        _as_loaded_record(dict(row)) for row in reviewed
+    ]:
+        raise HistoryError(
+            "The Library changed in another window. Review the file operation again.",
+            document="main",
+            phase="write",
+        )
+
+
+@contextmanager
+def claim_file_operation_history(path: Path, reviewed: Sequence[Mapping[str, Any]]):
+    """Verify the reviewed Library and publish its journal under the same lock."""
+    with _locked_history(path):
+        _require_history_snapshot(_load_history_records(path), reviewed)
+        yield
+
+
+def save_history(
+    path: Path,
+    records: list[dict[str, Any]],
+    previous: list[dict[str, Any]] | None = None,
+    *,
+    require_unchanged: bool = False,
+) -> list[dict[str, Any]]:
+    with _locked_history(path):
+        current = _load_history_records(path)
+        lease = getattr(_FILE_OPERATION_WRITE, "journal", None)
+        expected = (
+            lease[2] if lease is not None else previous if require_unchanged else None
+        )
+        if expected is not None:
+            _require_history_snapshot(current, expected)
+        if previous is not None and expected is None:
+            records = _merge_history_changes(current, previous, records)
+        _write_history(path, records)
+        return records
+
+
+def _write_history(path: Path, records: list[dict[str, Any]]) -> None:
     _guard_file_operation_history(path, records)
     _check_history_count(len(records))
     payload = {"schema_version": HISTORY_SCHEMA_VERSION, "items": records}
@@ -861,18 +960,9 @@ def _load_history_records(path: Path) -> list[dict[str, Any]]:
     for item in raw_items:
         if not isinstance(item, dict):
             continue
-        output_dir = history_output_dir(item)
-        if output_dir is None:
+        record = _as_loaded_record(item)
+        if record is None:
             continue
-        record = sanitize_history_record(
-            item,
-            output_dir,
-            recorded_at=str(item.get("vodforge_recorded_at") or "").strip() or None,
-        )
-        # Loading legacy entries is read-only: an unknown saved timestamp must
-        # stay unknown, otherwise every read changes transaction fingerprints.
-        if not str(item.get("vodforge_recorded_at") or "").strip():
-            record.pop("vodforge_recorded_at", None)
         identity = history_identity(record)
         if identity in seen:
             continue
@@ -1182,7 +1272,21 @@ def load_history(
     # pending. Durable incoming deltas remain staged until file work is settled.
     if pending_file_work:
         return records
-    records, count = recover_pending_history(path, records)
+    try:
+        pending_history_path(path).stat()
+    except FileNotFoundError:
+        return records
+    except OSError as exc:
+        raise HistoryError(
+            "VODForge could not read pending history.", document="pending", phase="read"
+        ) from exc
+    with _locked_history(path):
+        # Another window may have updated the Library or replayed this journal
+        # between the initial read and acquiring the document lock.
+        records = _load_history_records(path)
+        if file_operations_pending(path):
+            return records
+        records, count = recover_pending_history(path, records)
     if count and on_recovered is not None:
         try:
             on_recovered(count)

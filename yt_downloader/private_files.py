@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import errno
 import os
 import stat
+import sys
 import threading
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, TextIO, TypeVar
 
@@ -31,6 +34,7 @@ BUSY_RETRY_STATS: dict[str, float] = {
 }
 BUSY_RETRY_GAVE_UP: Counter[str] = Counter()
 BUSY_RETRY_FILES: Counter[str] = Counter()
+_DOCUMENT_LOCKS = threading.local()
 
 
 def retry_while_file_is_busy(
@@ -150,6 +154,54 @@ def open_private_text_file(path: Path, *, truncate: bool = False) -> TextIO:
     except Exception:
         os.close(descriptor)
         raise
+
+
+@contextmanager
+def private_document_lock(path: Path) -> Iterator[None]:
+    """Serialize a short read/modify/write, including same-thread recovery.
+
+    Lock a stable, empty sibling. Replacing the document must not replace its
+    lock. The OS releases the handle if the writer exits, including on a crash.
+    """
+    lock_path = path.with_name(f".{path.name}.lock").absolute()
+    held = getattr(_DOCUMENT_LOCKS, "held", None)
+    if held is None:
+        held = _DOCUMENT_LOCKS.held = set()
+    if lock_path in held:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    descriptor = open_private_file_descriptor(lock_path, append=False)
+    try:
+        deadline = time.monotonic() + (
+            0.25 if threading.current_thread() is threading.main_thread() else 5.0
+        )
+        while True:
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise BlockingIOError(
+                        errno.EBUSY, "Another Library change is in progress."
+                    ) from exc
+                time.sleep(0.01)
+        held.add(lock_path)
+        try:
+            yield
+        finally:
+            held.remove(lock_path)
+    finally:
+        os.close(descriptor)
 
 
 def open_private_binary_file(path: Path, *, truncate: bool = False) -> BinaryIO:

@@ -54,8 +54,16 @@ class LibraryHistory:
         self._observe("completed", operation, "startup")
         return True
 
-    def publish(self, records: list[dict[str, Any]]) -> None:
+    def publish(
+        self,
+        records: list[dict[str, Any]],
+        *,
+        previous: list[dict[str, Any]] | None = None,
+    ) -> None:
         if self.blocked:
             raise HistoryError("History recovery must finish before new work.")
-        save_history(self.history_path, records)
-        self.download_history = records
+        self.download_history = save_history(
+            self.history_path,
+            records,
+            self.download_history if previous is None else previous,
+        )

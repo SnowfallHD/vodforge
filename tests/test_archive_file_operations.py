@@ -10,7 +10,7 @@ from threading import Event
 import pytest
 
 from yt_downloader import archive_file_operations as ops
-from yt_downloader.history import history_archive_owner
+from yt_downloader.history import history_archive_owner, save_history
 
 
 @pytest.fixture
@@ -172,6 +172,31 @@ def move(item, context, **kwargs):
         *context,
         **kwargs,
     )
+
+
+@pytest.mark.parametrize("action", ["move", "delete"])
+def test_changed_library_refuses_file_action_before_any_file_effect(
+    item, move_context, action
+):
+    from yt_downloader.history import HistoryError, load_history
+
+    destination, history, journals = move_context
+    other = dict(item, title="Saved in a second window")
+    save_history(history, [other])
+    source = ops.Path(item["vodforge_output_path"])
+    before = source.read_bytes()
+    with pytest.raises(HistoryError, match="another window"):
+        if action == "move":
+            move(item, move_context)
+        else:
+            delete(
+                item,
+                move_context,
+                trash=lambda _: pytest.fail("Stale delete reached the Trash"),
+            )
+    assert load_history(history)[0]["title"] == other["title"]
+    assert source.read_bytes() == before and not list(destination.iterdir())
+    assert not journals.exists()
 
 
 def test_move_copies_verifies_publishes_then_retires_owned_files(item, move_context):
@@ -547,6 +572,7 @@ def test_delete_mixed_existing_and_missing_preserves_partial_failure(
         vodforge_output_path=str(missing_folder / "missing.mp4"),
     )
     records = [item, missing]
+    save_history(move_context[1], records)
     confirmed = ops.plan_file_operation(
         records, [history_archive_owner(row) for row in records]
     )
@@ -623,6 +649,7 @@ def test_move_preserves_local_progress_key_across_history_reload(item, move_cont
     from yt_downloader.playback_progress import progress_key
 
     item.pop("id")
+    save_history(move_context[1], [item])
     before = progress_key(item)
     result = move(item, move_context)
     assert result.outcomes[0][1] == "completed"
@@ -915,6 +942,7 @@ def test_staged_same_run_record_does_not_restore_old_path_or_deleted_entry(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
+    save_history(move_context[1], [item])
 
     def stage(boundary):
         if boundary == "before_history":
@@ -949,6 +977,7 @@ def test_new_run_is_not_suppressed_by_a_prior_delete_receipt(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "old-run"
+    save_history(move_context[1], [item])
     delete(item, move_context, trash=fake_trash[1])
     source = ops.Path(item["vodforge_output_path"])
     # A fresh download recreates the owned folder pruned after the old Trash.
@@ -1059,6 +1088,7 @@ def test_original_run_delta_follows_repeated_move_and_delete(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
+    save_history(move_context[1], [item])
     first = move(item, move_context)
     current = dict(first.records[0])
     if last_action == "move":
@@ -1108,6 +1138,7 @@ def test_same_session_delta_remains_protected_after_many_operations(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
+    save_history(move_context[1], [item])
     delete(item, move_context, trash=fake_trash[1])
     for _ in range(40):
         receipt = ops.OperationJournal(
@@ -1153,6 +1184,7 @@ def test_stable_archive_owner_delta_keeps_latest_move_path(
     item, move_context, tmp_path
 ):
     item["vodforge_run_id"] = "same-run"
+    save_history(move_context[1], [item])
     first = move(item, move_context)
     previous = dict(first.records[0])
     destination = (tmp_path / "latest").resolve()
@@ -1170,6 +1202,7 @@ def test_startup_replays_pending_delta_before_retiring_prior_session_receipts(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "prior-process"
+    save_history(move_context[1], [item])
     delete(item, move_context, trash=fake_trash[1])
     for _ in range(40):
         receipt = ops.OperationJournal(
@@ -1269,6 +1302,7 @@ def test_kept_uncertain_delete_preserves_committed_absence_against_late_delta(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
+    save_history(move_context[1], [item])
     original = ops.OperationJournal.update
 
     def fail_completion(journal, index, state, **facts):
@@ -1305,6 +1339,7 @@ def test_reviewed_move_cannot_be_reopened_after_later_delete(
     from yt_downloader.history import load_history
 
     item["vodforge_run_id"] = "original-run"
+    save_history(move_context[1], [item])
     event = Event()
 
     def stop(boundary):

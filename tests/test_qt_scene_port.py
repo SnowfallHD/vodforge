@@ -2933,7 +2933,9 @@ def test_qt_organization_records_only_durable_changed_fields(tmp_path, monkeypat
         monkeypatch.setattr(
             bridge._annotations,
             "replace",
-            lambda *_: (_ for _ in ()).throw(LibraryAnnotationsError("disk failed")),
+            lambda *_, **_kwargs: (_ for _ in ()).throw(
+                LibraryAnnotationsError("disk failed")
+            ),
         )
         assert not bridge.saveAnnotation("Changed", "private-tag", "Private category")
         assert events == []
@@ -3691,6 +3693,7 @@ def test_qt_missing_media_offer_and_durable_library_removal_are_observed(
     bridge._analytics.telemetry = observer
     try:
         record = saved(tmp_path, "Private title", "MP4")
+        qt_main.save_history(bridge._runtime.history_path, [record])
         bridge._runtime.history = [record]
         assert not bridge.openLibraryItem(0)
         assert observer.events == [

@@ -102,18 +102,42 @@ def test_owner_snapshot_is_immutable_and_detached(tmp_path: Path) -> None:
     assert owner.annotation_for("run:two").empty
 
 
-def test_owner_transfers_annotations_across_canonical_run_replacement(
-    tmp_path: Path,
-) -> None:
-    owner = LibraryAnnotationsOwner(tmp_path / "annotations.json")
-    annotation = LibraryAnnotation(note="Keep this context", category="Research")
-    owner.replace("run:old", annotation)
+def test_concurrent_annotation_editors_keep_distinct_items_and_fields(tmp_path):
+    path = tmp_path / "annotations.json"
+    first, second = LibraryAnnotationsOwner(path), LibraryAnnotationsOwner(path)
+    first.replace("a", LibraryAnnotation(note="saved in first window"))
+    second.replace("b", LibraryAnnotation(note="saved in second window"))
+    first.load()
+    second.load()
+    first.replace("a", LibraryAnnotation(note="new note"))
+    second.replace(
+        "a", LibraryAnnotation(note="saved in first window", category="Films")
+    )
+    rows = load_library_annotations(path)
+    assert rows["a"] == LibraryAnnotation(note="new note", category="Films")
+    assert rows["b"].note == "saved in second window"
 
-    owner.transfer("run:old", "run:new")
 
-    assert owner.annotation_for("run:old").empty
-    assert owner.annotation_for("run:new") == annotation
-    assert load_library_annotations(owner.path) == {"run:new": annotation}
+def test_conflicting_note_or_removal_preserves_the_other_windows_edit(tmp_path):
+    path = tmp_path / "annotations.json"
+    first, second = LibraryAnnotationsOwner(path), LibraryAnnotationsOwner(path)
+    first.replace("a", LibraryAnnotation(note="original"))
+    second.load()
+    first.replace("a", LibraryAnnotation(note="first window"))
+    original = path.read_bytes()
+    with pytest.raises(LibraryAnnotationsError, match="another window"):
+        second.replace_many(
+            {
+                "b": LibraryAnnotation(note="batch"),
+                "a": LibraryAnnotation(note="second window"),
+            }
+        )
+    with pytest.raises(LibraryAnnotationsError, match="another window"):
+        second.remove("a")
+    assert path.read_bytes() == original
+    second.load()
+    second.replace("a", LibraryAnnotation(note="reviewed"))
+    assert load_library_annotations(path)["a"].note == "reviewed"
 
 
 def test_malformed_annotation_ledger_fails_closed_without_rewriting(
@@ -126,4 +150,8 @@ def test_malformed_annotation_ledger_fails_closed_without_rewriting(
     with pytest.raises(LibraryAnnotationsError):
         load_library_annotations(path)
 
+    owner = LibraryAnnotationsOwner(path)
+    owner.load()
+    with pytest.raises(LibraryAnnotationsError):
+        owner.replace("a", LibraryAnnotation(note="keep the original ledger"))
     assert path.read_bytes() == original

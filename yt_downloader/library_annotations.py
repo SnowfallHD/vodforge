@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 from .history import history_annotation_owner
 from .models import DownloadJob
-from .private_files import write_private_bytes
+from .private_files import private_document_lock, write_private_bytes
 
 ANNOTATIONS_SCHEMA_VERSION = 1
 MAX_ANNOTATIONS_FILE_BYTES = 4 * 1024 * 1024
@@ -108,9 +108,11 @@ def load_library_annotations(path: Path) -> dict[str, LibraryAnnotation]:
     """Load a bounded annotation ledger without rewriting malformed input."""
 
     try:
-        if not path.exists():
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
             return {}
-        if path.stat().st_size > MAX_ANNOTATIONS_FILE_BYTES:
+        if size > MAX_ANNOTATIONS_FILE_BYTES:
             raise LibraryAnnotationsError(
                 "VODForge Library annotations are unexpectedly large."
             )
@@ -199,60 +201,70 @@ class LibraryAnnotationsOwner:
     def annotation_for(self, owner: str) -> LibraryAnnotation:
         return self._annotations.get(str(owner), LibraryAnnotation())
 
-    def replace(self, owner: str, annotation: LibraryAnnotation) -> None:
-        canonical_owner = _bounded_text(owner, 512)
-        if not canonical_owner:
-            raise LibraryAnnotationsError(
-                "This Library item has no stable annotation owner."
-            )
-        prospective = dict(self._annotations)
-        clean = sanitize_library_annotation(asdict(annotation))
-        if clean.empty:
-            prospective.pop(canonical_owner, None)
-        else:
-            prospective[canonical_owner] = clean
-        save_library_annotations(self.path, prospective)
-        self._annotations = prospective
+    def replace(
+        self,
+        owner: str,
+        annotation: LibraryAnnotation,
+        *,
+        expected: LibraryAnnotation | None = None,
+    ) -> None:
+        self.replace_many(
+            {owner: annotation},
+            expected={owner: expected} if expected is not None else None,
+        )
 
-    def replace_many(self, changes: Mapping[str, LibraryAnnotation]) -> None:
-        prospective = dict(self._annotations)
-        for owner, annotation in changes.items():
-            canonical = _bounded_text(owner, 512)
-            if not canonical:
-                raise LibraryAnnotationsError(
-                    "A selected item has no stable Library owner."
-                )
-            clean = sanitize_library_annotation(asdict(annotation))
-            if clean.empty:
-                prospective.pop(canonical, None)
-            else:
-                prospective[canonical] = clean
-        save_library_annotations(self.path, prospective)
-        self._annotations = prospective
+    def replace_many(
+        self,
+        changes: Mapping[str, LibraryAnnotation],
+        *,
+        expected: Mapping[str, LibraryAnnotation] | None = None,
+    ) -> None:
+        seen = self._annotations if expected is None else expected
+        try:
+            with private_document_lock(self.path):
+                current = load_library_annotations(self.path)
+                for owner, annotation in changes.items():
+                    key = _bounded_text(owner, 512)
+                    if not key:
+                        raise LibraryAnnotationsError(
+                            "This Library item has no stable annotation owner."
+                        )
+                    proposed = sanitize_library_annotation(asdict(annotation))
+                    merged = _merge_annotation(
+                        seen.get(key, LibraryAnnotation()),
+                        current.get(key, LibraryAnnotation()),
+                        proposed,
+                    )
+                    if merged.empty:
+                        current.pop(key, None)
+                    else:
+                        current[key] = merged
+                save_library_annotations(self.path, current)
+                self._annotations = current
+        except OSError as exc:
+            raise LibraryAnnotationsError(
+                "The Library notes could not be saved. Try again."
+            ) from exc
 
     def remove(self, owner: str) -> None:
-        canonical_owner = _bounded_text(owner, 512)
-        if not canonical_owner or canonical_owner not in self._annotations:
-            return
-        prospective = dict(self._annotations)
-        prospective.pop(canonical_owner, None)
-        save_library_annotations(self.path, prospective)
-        self._annotations = prospective
+        if owner in self._annotations:
+            self.replace(owner, LibraryAnnotation())
 
-    def transfer(self, previous_owner: str, replacement_owner: str) -> None:
-        """Atomically preserve one annotation when canonical run ownership changes."""
 
-        previous = _bounded_text(previous_owner, 512)
-        replacement = _bounded_text(replacement_owner, 512)
-        if (
-            not previous
-            or not replacement
-            or previous == replacement
-            or previous not in self._annotations
-        ):
-            return
-        prospective = dict(self._annotations)
-        annotation = prospective.pop(previous)
-        prospective.setdefault(replacement, annotation)
-        save_library_annotations(self.path, prospective)
-        self._annotations = prospective
+def _merge_annotation(
+    seen: LibraryAnnotation, current: LibraryAnnotation, proposed: LibraryAnnotation
+) -> LibraryAnnotation:
+    if current == seen or current == proposed:
+        return proposed
+    conflict = "These Library notes changed in another window. Reopen the editor to review them."
+    if proposed.empty or (current.empty and not seen.empty):
+        raise LibraryAnnotationsError(conflict)
+    edits = {}
+    for field in fields(LibraryAnnotation):
+        old = getattr(seen, field.name)
+        new = getattr(proposed, field.name)
+        if new != old:
+            if getattr(current, field.name) not in (old, new):
+                raise LibraryAnnotationsError(conflict)
+            edits[field.name] = new
+    return replace(current, **edits)

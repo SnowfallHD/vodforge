@@ -3,11 +3,36 @@
 import errno
 import os
 import stat
+import subprocess
+import sys
 from contextlib import contextmanager
 
 import pytest
 
 from yt_downloader import private_files
+
+
+def test_document_lock_excludes_other_process_and_releases_on_exit(tmp_path):
+    path = tmp_path / "library.json"
+    child = """
+import os, sys
+from pathlib import Path
+from yt_downloader.private_files import private_document_lock
+try:
+    with private_document_lock(Path(sys.argv[1])):
+        os._exit(37)
+except BlockingIOError:
+    sys.exit(23)
+"""
+    command = [sys.executable, "-B", "-c", child, str(path)]
+    with (
+        private_files.private_document_lock(path),
+        private_files.private_document_lock(path),
+    ):
+        assert subprocess.run(command, timeout=10, check=False).returncode == 23
+    assert subprocess.run(command, timeout=10, check=False).returncode == 37
+    with private_files.private_document_lock(path):
+        assert not path.exists()
 
 
 @pytest.mark.parametrize("fault", ["partial", "short", "flush", "fsync", "replace"])
