@@ -30,6 +30,58 @@ def accessible_descendants(root):
         yield from accessible_descendants(child)
 
 
+def test_missing_media_explains_the_preset_change_before_redownloading(
+    tmp_path, monkeypatch
+) -> None:
+    from tests.test_library_media_recovery import _job, _missing_record
+    from tests.test_qt_scene_port import qt_app
+    from yt_downloader.history import load_history, save_history
+    from yt_downloader.models import ExportMode, OutputType
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    application = qt_app()
+    bridge = Bridge(None)
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = SHOWCASE_ID
+    job = _job(tmp_path)
+    job.output_type = OutputType.MP4
+    job.export_mode = ExportMode.STRICT_COMPLIANCE
+    row = _missing_record(job)
+    row["vodforge_output_path"] = str(job.output_dir / "Missing video.mp4")
+    save_history(bridge._runtime.history_path, [row])
+    bridge._runtime.history = load_history(bridge._runtime.history_path)
+    engine = create_engine(bridge)
+    try:
+        assert not bridge.openLibraryItem(0)
+        application.processEvents()
+        message = bridge.missingMedia["message"]
+        assert (
+            "using Everyday" in message and "saved preset has been retired" in message
+        )
+        window = QAccessible.queryAccessibleInterface(engine.rootObjects()[0])
+        visible = [c for c in accessible_descendants(window) if not c.state().invisible]
+        action = next(
+            c
+            for c in visible
+            if c.role() == QAccessible.Button
+            and c.text(QAccessible.Name) == "Redownload"
+        )
+        assert action.text(QAccessible.Description) == message
+        assert any(
+            c.role() == QAccessible.StaticText and c.text(QAccessible.Name) == message
+            for c in visible
+        )
+        assert bridge._runtime.active_job is None
+        assert load_history(bridge._runtime.history_path) == bridge._runtime.history
+    finally:
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        application.processEvents()
+        bridge.close()
+
+
 def hover_embedded_video(window_object) -> None:
     """Use real offscreen hit geometry to reveal the intentionally hover-only AX controls."""
     QTest.qWait(100)

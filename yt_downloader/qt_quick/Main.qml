@@ -2714,9 +2714,29 @@ Window {
         modal: true
         ColumnLayout {
             anchors.fill: parent; spacing: 12
-            Text { text: bridge.missingMedia.heading || ""; color: theme.text; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            Text { text: bridge.missingMedia.message || ""; color: theme.muted; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            Text { text: bridge.missingMedia.detail || ""; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
+            Text {
+                text: bridge.missingMedia.heading || ""
+                color: theme.text; font.pixelSize: 22; font.bold: true
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Text {
+                id: missingMediaExplanation
+                text: bridge.missingMedia.message || ""
+                color: theme.muted; font.pixelSize: 14
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            Text {
+                text: bridge.missingMedia.detail || ""
+                textFormat: Text.PlainText
+                color: theme.muted; font.pixelSize: 13
+                Layout.fillWidth: true; elide: Text.ElideMiddle
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
             Item { Layout.fillHeight: true }
             RowLayout {
                 Layout.fillWidth: true
@@ -2731,6 +2751,7 @@ Window {
                 StoneButton {
                     visible: bridge.missingMedia.primaryAction === "redownload" || bridge.missingMedia.primaryAction === "open_forge"
                     label: bridge.missingMedia.primaryLabel || "Review in Forge"
+                    Accessible.description: missingMediaExplanation.text
                     Layout.preferredWidth: Math.min(250, implicitWidth + 12)
                     Layout.preferredHeight: 40
                     onActivated: {
