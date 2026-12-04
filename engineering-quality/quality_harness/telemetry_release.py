@@ -26,6 +26,7 @@ from yt_downloader.telemetry_features import (
 )
 from yt_downloader.whats_new import SHOWCASE_MODE
 
+from .telemetry_folder import signed_folder_handoff
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 
 CHECKPOINTS = (
@@ -224,6 +225,10 @@ FEEDBACK_REQUEST_ID_EVIDENCE = {
     "88e9cdbdf1a1ff38fa7bf4aecd6c80e685e0fe48": {
         "macos": "e7afd957a95a80c3f1de082a4cfb852c41243c0fcf3f493535234c9c9d1deed7",
         "windows": "996aa993d8817456b56ab2473d7890359d4073ef2af965267838112bd2c9db77",
+    },
+    "fd27f2c6c209211218f02337f1c94edc691a33b1": {
+        "macos": "0a084b5a118de24309312224a34678617ebbc06b5cb4a5b7d290b84586018763",
+        "windows": "a62cadefce00544a20bc893fc53b31428992a092273915f2afdbe3c268ae768e",
     },
 }
 
@@ -429,6 +434,11 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
             required.discard(
                 ("archive" if surface == "library" else surface, "artwork_loaded")
             )
+    if signed_folder_handoff(data, candidate):
+        required.difference_update(
+            ("archive_location_operation", action)
+            for action in ("requested", "completed", "failed", "cancelled", "timed_out")
+        )
     if _feedback_request_id_qualified(data, candidate["source"]):
         required.discard(("help_operation", "failed"))
         return True
@@ -874,7 +884,7 @@ def validate_journey(
                 feedback_fault_qualified = _qualify_reviewed_qt_actions(
                     data, candidate, required_actions, errors
                 )
-            except (KeyError, TypeError, ValueError) as error:
+            except (KeyError, OSError, TypeError, ValueError) as error:
                 errors.append(f"Invalid signed Qt observation: {error}")
             if "yt_downloader/media_player_ui.py" not in manifest["files"]:
                 try:
@@ -1224,6 +1234,10 @@ def verify_command(args) -> int:
     if args.feedback_request_id_evidence:
         data["feedback_request_id_evidence"] = json.loads(
             args.feedback_request_id_evidence.read_text()
+        )
+    if getattr(args, "folder_handoff_evidence", None):
+        data["folder_handoff_evidence"] = json.loads(
+            args.folder_handoff_evidence.read_text(encoding="utf-8")
         )
     if getattr(args, "repair_completion", None):
         from .util import sha256_file

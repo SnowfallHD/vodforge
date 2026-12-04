@@ -274,6 +274,16 @@ release receipt identifies this combination of evidence separately from a
 failure delivered by a signed app. The ordinary signed observation remains a
 valid qualification. Other Help actions retain their own requirements.
 
+On the reviewed Qt desktop, Show in Folder opens Finder or File Explorer
+directly. To qualify the replacement for the former folder operation, open a
+saved video's folder from the signed Library. Verify the file manager opened
+that video's parent. With the parent missing, verify that the detail view
+offers Relink and disables Show in Folder. Pass the two native observations,
+their launch records, the recovery screenshot, the upgrade record and the
+platform's candidate receipt through `--folder-handoff-evidence`. The checker
+matches them to the tested executable, the saved file and the same
+installation's preview events.
+
 The release receipt groups pending actions across platforms and shows which
 platforms still need each observation. The JSON field
 `metrics.missing_feature_actions` groups them by feature for each platform.

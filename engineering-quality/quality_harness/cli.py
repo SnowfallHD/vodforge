@@ -219,6 +219,11 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="Reviewed source and signed form record for the 0.3.1 request-ID fault",
     )
+    telemetry.add_argument(
+        "--folder-handoff-evidence",
+        type=Path,
+        help="Verify the signed Library's native folder action and missing-folder recovery",
+    )
     telemetry.add_argument("--platform", choices=("macos", "windows"), required=True)
     telemetry.add_argument("--output", type=Path, required=True)
     private = subparsers.add_parser(
