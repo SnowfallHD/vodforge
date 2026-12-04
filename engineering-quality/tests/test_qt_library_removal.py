@@ -15,7 +15,12 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QSignalSpy
 
-from yt_downloader.history import HistoryError, history_archive_owner, load_history
+from yt_downloader.history import (
+    HistoryError,
+    history_archive_owner,
+    load_history,
+    save_history,
+)
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.run_state import RunRecoveryOwner
 
@@ -42,7 +47,7 @@ def bridge(tmp_path: Path, monkeypatch: Any) -> qt_main.Bridge:
             self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
             self.history_path = tmp_path / "history.json"
-            self.history = [record]
+            self.history = save_history(self.history_path, [record])
             self.active_job = None
             self.queued: list[Any] = []
             self.recovered: list[Any] = []
@@ -113,11 +118,15 @@ def test_removal_refuses_changed_owner_and_failed_durable_commit(
 
     assert bridge.prepareLibraryRemoval(owner)
 
-    def fail_save(_path: Path, _rows: list[dict[str, Any]]) -> None:
-        raise HistoryError("durable write failed")
-
+    fail_save = Mock(side_effect=HistoryError("durable write failed"))
     monkeypatch.setattr(qt_main, "save_history", fail_save)
     assert not bridge.confirmLibraryRemoval()
+    fail_save.assert_called_once_with(
+        bridge._runtime.history_path,
+        [],
+        bridge._runtime.history,
+        require_unchanged=True,
+    )
     assert len(bridge._runtime.history) == 1
 
 

@@ -197,6 +197,7 @@ def _signed_volume_controls(journey, source) -> bool:
 # artwork through the producers below. Earlier clients can still deliver the old names.
 # A changed runtime retains the full requirements until its producers are reviewed.
 REVIEWED_QT_RUNTIME_DIGESTS = {
+    "71c7a89eb59ca02d18d7c4cacf0015d2ba99cd922e08832de2c9268e5166e30a",
     "e6cdc93ac552c70e66efc4e68aac72ce04db0156d67657d614c7b5cfc461744c",
     "bc61d987683274041e20be44ca64e944f8dac129f13d0e0e5012d29126aa1664",
     "6faa353363a02165d3f41aa0bc5bb23590afb3b2f22094a3fcd814f037ad8a14",

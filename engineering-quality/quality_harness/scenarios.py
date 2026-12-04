@@ -2280,61 +2280,60 @@ def lifecycle_staging_transitions(
     )
     library_stage = create_staging_dir(output_dir)
     (library_stage / "active-owner-sentinel").write_bytes(b"active transaction")
-    if ui == "qt":
-        from PySide6.QtGui import QGuiApplication
+    from PySide6.QtGui import QGuiApplication
 
-        from yt_downloader.history import history_archive_owner
-        from yt_downloader.qt_quick.main import Bridge
+    from yt_downloader.history import history_archive_owner, load_history, save_history
+    from yt_downloader.qt_quick.main import Bridge
 
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        qt_app = QGuiApplication.instance() or QGuiApplication([])
-        media = output_dir / "saved-library-item.mp4"
-        media.write_bytes(b"saved media remains")
-        saved_info = {
-            "id": "saved-staging-fixture",
-            "title": "Saved staging lifecycle fixture",
-            "vodforge_output_type": "MP4",
-            "vodforge_output_dir": str(output_dir),
-            "vodforge_output_path": str(media),
-        }
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    qt_app = QGuiApplication.instance() or QGuiApplication([])
+    media = output_dir / "saved-library-item.mp4"
+    media.write_bytes(b"saved media remains")
+    saved_info = {
+        "id": "saved-staging-fixture",
+        "title": "Saved staging lifecycle fixture",
+        "vodforge_output_type": "MP4",
+        "vodforge_output_dir": str(output_dir),
+        "vodforge_output_path": str(media),
+    }
+    history_path = case_root / "library-history.json"
+    save_history(history_path, [saved_info])
+    with patch(
+        "yt_downloader.qt_quick.runtime.history_file_path", return_value=history_path
+    ):
         bridge = Bridge(None)
-        try:
-            bridge._runtime.history_path = case_root / "library-history.json"
-            bridge._runtime.history = [saved_info]
-            owner = history_archive_owner(saved_info)
-            transaction_trace.append(
-                {
-                    "phase": "before_library_removal",
-                    "elapsed_seconds": time.monotonic() - transaction_clock,
-                    "stage": file_observation(library_stage),
-                    "sentinel": file_observation(
-                        library_stage / "active-owner-sentinel"
-                    ),
-                    "media": file_observation(media),
-                    "history": list(bridge._runtime.history),
-                }
-            )
-            removal_completed = (
-                bridge.prepareLibraryRemoval(owner)
-                and bridge.confirmLibraryRemoval()
-                and not bridge._runtime.history
-                and media.read_bytes() == b"saved media remains"
-            )
-            transaction_trace.append(
-                {
-                    "phase": "after_library_removal",
-                    "elapsed_seconds": time.monotonic() - transaction_clock,
-                    "stage": file_observation(library_stage),
-                    "sentinel": file_observation(
-                        library_stage / "active-owner-sentinel"
-                    ),
-                    "media": file_observation(media),
-                    "history": list(bridge._runtime.history),
-                }
-            )
-        finally:
-            bridge.close()
-            qt_app.processEvents()
+    try:
+        owner = history_archive_owner(saved_info)
+        transaction_trace.append(
+            {
+                "phase": "before_library_removal",
+                "elapsed_seconds": time.monotonic() - transaction_clock,
+                "stage": file_observation(library_stage),
+                "sentinel": file_observation(library_stage / "active-owner-sentinel"),
+                "media": file_observation(media),
+                "history": load_history(history_path),
+            }
+        )
+        removal_completed = (
+            bridge.prepareLibraryRemoval(owner)
+            and bridge.confirmLibraryRemoval()
+            and not bridge._runtime.history
+            and not load_history(history_path)
+            and media.read_bytes() == b"saved media remains"
+        )
+        transaction_trace.append(
+            {
+                "phase": "after_library_removal",
+                "elapsed_seconds": time.monotonic() - transaction_clock,
+                "stage": file_observation(library_stage),
+                "sentinel": file_observation(library_stage / "active-owner-sentinel"),
+                "media": file_observation(media),
+                "history": load_history(history_path),
+            }
+        )
+    finally:
+        bridge.close()
+        qt_app.processEvents()
     active_stage_preserved_by_library_removal = (
         library_stage / "active-owner-sentinel"
     ).is_file()

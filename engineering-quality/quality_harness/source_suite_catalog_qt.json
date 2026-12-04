@@ -194,7 +194,7 @@
       "tests/test_archive_file_operations.py",
       "tests/test_qt_inspector_actions.py"
     ],
-    "minimum": 139,
+    "minimum": 141,
     "required_nodeids": [
       "tests/test_archive_file_operations.py::test_exact_media_and_proven_companions_only",
       "tests/test_archive_file_operations.py::test_thumbnail_without_matching_metadata_is_not_claimed",
@@ -280,9 +280,12 @@
       "tests/test_qt_inspector_actions.py::test_issue_inspector_dismisses_terminal_only_and_keeps_saved_state",
       "tests/test_qt_inspector_actions.py::test_inspector_full_path_is_preserved_in_bounded_panel",
       "tests/test_qt_inspector_actions.py::test_denied_location_preserves_exact_owner_recovery_actions",
-      "tests/test_qt_inspector_actions.py::test_repeated_move_keeps_selected_media_and_annotations"
+      "tests/test_qt_inspector_actions.py::test_repeated_move_keeps_selected_media_and_annotations",
+      "tests/test_archive_file_operations.py::test_changed_library_refuses_file_action_before_any_file_effect"
     ],
     "executed_nodeids": [
+      "tests/test_archive_file_operations.py::test_changed_library_refuses_file_action_before_any_file_effect[delete]",
+      "tests/test_archive_file_operations.py::test_changed_library_refuses_file_action_before_any_file_effect[move]",
       "tests/test_archive_file_operations.py::test_exact_media_and_proven_companions_only",
       "tests/test_archive_file_operations.py::test_thumbnail_without_matching_metadata_is_not_claimed",
       "tests/test_archive_file_operations.py::test_confirmation_rechecks_identity_and_content[removed]",
@@ -983,7 +986,7 @@
     "selectors": [
       "tests/test_library_import.py"
     ],
-    "minimum": 16,
+    "minimum": 19,
     "required_nodeids": [
       "tests/test_library_import.py::test_audio_with_album_cover_stays_audio_and_original_file_is_unchanged",
       "tests/test_library_import.py::test_mp4_motion_video_after_cover_is_the_output_video",
@@ -993,7 +996,10 @@
       "tests/test_library_import.py::test_file_changed_during_probe_cannot_be_committed",
       "tests/test_library_import.py::test_cancelled_import_does_not_inspect_or_touch_file",
       "tests/test_library_import.py::test_failed_batch_persistence_does_not_publish_partial_history",
-      "tests/test_library_import.py::test_batch_history_is_written_once_before_returning_new_snapshot"
+      "tests/test_library_import.py::test_batch_history_is_written_once_before_returning_new_snapshot",
+      "tests/test_library_import.py::test_batch_that_exceeds_capacity_preserves_the_saved_and_visible_library",
+      "tests/test_library_import.py::test_disjoint_batch_prepends_once_and_preserves_replacement_semantics",
+      "tests/test_library_import.py::test_full_library_offers_actionable_import_guidance"
     ],
     "executed_nodeids": [
       "tests/test_library_import.py::test_audio_with_album_cover_stays_audio_and_original_file_is_unchanged[.flac-Original audio]",
@@ -1002,10 +1008,13 @@
       "tests/test_library_import.py::test_audio_with_album_cover_stays_audio_and_original_file_is_unchanged[.ogg-Original audio]",
       "tests/test_library_import.py::test_audio_with_album_cover_stays_audio_and_original_file_is_unchanged[.opus-Original audio]",
       "tests/test_library_import.py::test_batch_history_is_written_once_before_returning_new_snapshot",
+      "tests/test_library_import.py::test_batch_that_exceeds_capacity_preserves_the_saved_and_visible_library",
       "tests/test_library_import.py::test_cancelled_import_does_not_inspect_or_touch_file",
       "tests/test_library_import.py::test_cover_without_audio_does_not_become_a_playable_video",
+      "tests/test_library_import.py::test_disjoint_batch_prepends_once_and_preserves_replacement_semantics",
       "tests/test_library_import.py::test_failed_batch_persistence_does_not_publish_partial_history",
       "tests/test_library_import.py::test_file_changed_during_probe_cannot_be_committed",
+      "tests/test_library_import.py::test_full_library_offers_actionable_import_guidance",
       "tests/test_library_import.py::test_invalid_duration_never_creates_an_import_record[-4]",
       "tests/test_library_import.py::test_invalid_duration_never_creates_an_import_record[0]",
       "tests/test_library_import.py::test_invalid_duration_never_creates_an_import_record[inf]",
