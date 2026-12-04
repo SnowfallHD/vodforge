@@ -441,8 +441,11 @@ def history_output_type(record: dict[str, Any]) -> str:
     return "MP3" if output_path.endswith(".mp3") or container == "mp3" else "MP4"
 
 
+def _history_source_key(record: dict[str, Any]) -> str:
+    return str(record.get("id") or "").strip() or str(record.get("title") or "").strip()
+
+
 def history_identity(record: dict[str, Any]) -> tuple[str, str, str]:
-    video_id = str(record.get("id") or "").strip()
     location = _stored_artifact_path(record)
     if location is None:
         try:
@@ -453,7 +456,7 @@ def history_identity(record: dict[str, Any]) -> tuple[str, str, str]:
     if location is not None and location.style == "windows":
         normalized = normalized.casefold()
     return (
-        video_id or str(record.get("title") or "").strip(),
+        _history_source_key(record),
         normalized,
         history_output_type(record),
     )
@@ -490,10 +493,8 @@ def history_annotation_owner(record: dict[str, Any]) -> str:
 
 def history_media_identity(record: dict[str, Any]) -> tuple[str, str, str]:
     """Identify the provider item and playlist context independently of location."""
-    video_id = str(record.get("id") or "").strip()
-    source = video_id or str(record.get("title") or "").strip()
     playlist_id = str(record.get("playlist_id") or "").strip()
-    return source, playlist_id, history_output_type(record)
+    return _history_source_key(record), playlist_id, history_output_type(record)
 
 
 def _external_storage_root(
@@ -677,20 +678,44 @@ def upsert_history(
     replace_missing_media: bool = False,
 ) -> list[dict[str, Any]]:
     record = sanitize_history_record(info, output_dir, recorded_at=recorded_at)
-    identity = history_identity(record)
-    media_identity = history_media_identity(record)
-    remaining = [
-        item
-        for item in existing
-        if history_identity(item) != identity
-        and not (
-            replace_missing_media
-            and history_media_identity(item) == media_identity
-            and history_media_file_state(item) == HISTORY_MEDIA_MISSING
-        )
-    ]
-    _check_history_count(len(remaining) + 1)
-    return [record, *remaining]
+    return upsert_history_records(
+        existing, [record], replace_missing_media=replace_missing_media
+    )
+
+
+def upsert_history_records(
+    existing: list[dict[str, Any]],
+    records: list[dict[str, Any]],
+    *,
+    replace_missing_media: bool,
+) -> list[dict[str, Any]]:
+    """Insert sanitized records in arrival order, with the newest visible first."""
+    if len(records) > 1:
+        # Both kinds of replacement require the same source key. A batch of
+        # unrelated new imports can be prepended after a single Library scan.
+        sources = {_history_source_key(record) for record in records}
+        if len(sources) == len(records) and not any(
+            _history_source_key(item) in sources for item in existing
+        ):
+            _check_history_count(len(existing) + len(records))
+            return [*reversed(records), *existing]
+    result = list(existing)
+    for record in records:
+        identity = history_identity(record)
+        media_identity = history_media_identity(record)
+        remaining = [
+            item
+            for item in result
+            if history_identity(item) != identity
+            and not (
+                replace_missing_media
+                and history_media_identity(item) == media_identity
+                and history_media_file_state(item) == HISTORY_MEDIA_MISSING
+            )
+        ]
+        _check_history_count(len(remaining) + 1)
+        result = [record, *remaining]
+    return result
 
 
 def _check_history_count(count: int) -> None:

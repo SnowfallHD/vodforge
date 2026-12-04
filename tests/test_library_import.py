@@ -207,3 +207,81 @@ def test_batch_history_is_written_once_before_returning_new_snapshot(tmp_path):
     )
     assert history == [] and len(writes) == 1
     assert len(result) == 3 and result == writes[0][1]
+
+
+def test_disjoint_batch_prepends_once_and_preserves_replacement_semantics(
+    tmp_path, monkeypatch
+):
+    from yt_downloader import history
+
+    def row(source, name):
+        return history.sanitize_history_record(
+            {
+                "id": source,
+                "title": name,
+                "vodforge_output_path": str(tmp_path / name),
+                "vodforge_output_type": "MP3",
+            },
+            tmp_path,
+            recorded_at="2026-01-01T00:00:00Z",
+        )
+
+    seeds = [row(f"seed-{i}", f"seed-{i}.mp3") for i in range(50)]
+    added = [row(f"new-{i}", f"new-{i}.mp3") for i in range(20)]
+    with monkeypatch.context() as bulk:
+
+        def unexpected_comparison(_record):
+            pytest.fail("A disjoint import rescanned individual Library locations")
+
+        bulk.setattr(history, "history_identity", unexpected_comparison)
+        assert history.upsert_history_records(
+            seeds, added, replace_missing_media=True
+        ) == [*reversed(added), *seeds]
+
+    # Same source in two folders, a genuinely missing old file, a repeated
+    # input, and a subsequent disjoint input must agree with individual saves.
+    (tmp_path / "seed-1.mp3").write_bytes(b"present")
+    replacements = [
+        row("seed-0", "relinked.mp3"),
+        row("seed-1", "other-folder.mp3"),
+        added[0],
+        added[0],
+        added[1],
+    ]
+    sequential = seeds
+    for record in replacements:
+        sequential = history.upsert_history(
+            sequential,
+            record,
+            tmp_path,
+            replace_missing_media=True,
+            recorded_at="2026-01-01T00:00:00Z",
+        )
+    combined = history.upsert_history_records(
+        seeds, replacements, replace_missing_media=True
+    )
+    assert combined == sequential
+    assert (
+        len(combined) == len(seeds) + 3
+        and seeds[0] not in combined
+        and seeds[1] in combined
+    )
+
+
+def test_batch_that_exceeds_capacity_preserves_the_saved_and_visible_library(
+    tmp_path, monkeypatch
+):
+    from yt_downloader import history
+
+    monkeypatch.setattr(history, "MAX_HISTORY_ITEMS", 2)
+    path = tmp_path / "history.json"
+    original = history.upsert_history([], {"id": "first", "title": "first"}, tmp_path)
+    history.save_history(path, original)
+    before = path.read_bytes()
+    incoming = [
+        {"id": name, "title": name, "vodforge_output_path": str(tmp_path / name)}
+        for name in ("second.mp3", "third.mp3")
+    ]
+    with pytest.raises(history.HistoryError, match="can hold"):
+        library_import.commit_imports(original, incoming, path)
+    assert path.read_bytes() == before and history.load_history(path) == original

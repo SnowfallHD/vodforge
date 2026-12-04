@@ -189,22 +189,15 @@ def inspect_local_media(path: Path, cancelled: threading.Event) -> dict[str, Any
 
 def commit_imports(history, records, path, *, save=None):
     """Publish a prospective history only after the complete batch is durable."""
-    from .history import save_history, upsert_history
+    from .history import sanitize_history_record, save_history, upsert_history_records
 
-    prospective = list(history)
     records = list(records)
-    for record in records:
-        # A worker result may wait in the UI queue before publication. This
-        # internal token is checked again there and never becomes Library data.
-        metadata = {
-            key: value for key, value in record.items() if key != "_import_fingerprint"
-        }
-        prospective = upsert_history(
-            prospective,
-            metadata,
-            Path(record["vodforge_output_path"]).parent,
-            replace_missing_media=True,
-        )
+    # The private inspection fingerprint is outside the saved metadata allowlist.
+    prepared = [
+        sanitize_history_record(record, Path(record["vodforge_output_path"]).parent)
+        for record in records
+    ]
+    prospective = upsert_history_records(history, prepared, replace_missing_media=True)
     for record in records:
         expected = record.get("_import_fingerprint")
         if expected is not None and tuple(expected) != _file_fingerprint(
