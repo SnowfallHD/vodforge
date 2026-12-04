@@ -52,7 +52,7 @@ def test_only_current_verified_intent_can_change_durable_history(
     real_save = save_history
     if schedule == "failed_then_retry":
 
-        def fail(*_args):
+        def fail(*_args, **_options):
             raise OSError("injected durable write failure")
 
         monkeypatch.setattr("yt_downloader.history.save_history", fail)

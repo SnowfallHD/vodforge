@@ -528,6 +528,54 @@ QT_LEGACY_ACTIONS = frozenset(
 )
 
 
+def _immediate_history_write(method: ast.FunctionDef) -> bool:
+    """Require a synchronous write before publishing the successfully saved rows."""
+    body = method.body[1:] if ast.get_docstring(method) is not None else method.body
+    if not body or not isinstance(body[0], ast.If):
+        return False
+    guard = body[0]
+    if (
+        ast.unparse(guard.test) != "self.blocked"
+        or guard.orelse
+        or len(guard.body) != 1
+        or not isinstance(guard.body[0], ast.Raise)
+    ):
+        return False
+    saved_names = set()
+    wrote = published = False
+    for statement in body[1:]:
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target = statement.targets[0]
+        elif isinstance(statement, ast.Expr):
+            target = None
+        else:
+            return False
+        value = statement.value
+        if isinstance(value, ast.Call):
+            args = [ast.unparse(arg) for arg in value.args]
+            if (
+                wrote
+                or ast.unparse(value.func) != "save_history"
+                or value.keywords
+                or args[:2] != ["self.history_path", "records"]
+                or args[2:]
+                not in ([], ["self.download_history if previous is None else previous"])
+            ):
+                return False
+            wrote = True
+            if len(args) == 2:
+                saved_names.add("records")
+        elif not isinstance(value, ast.Name) or value.id not in saved_names:
+            return False
+        if isinstance(target, ast.Name):
+            saved_names.add(target.id)
+        elif target is not None:
+            if ast.unparse(target) != "self.download_history" or published:
+                return False
+            published = True
+    return wrote and published
+
+
 def _qt_publishes_history_immediately(manifest, revision=None) -> bool:
     sources = _bound_source_files(manifest, HISTORY_SOURCE_FILES, revision)
     runtime = ast.parse(sources[HISTORY_SOURCE_FILES[0]])
@@ -550,12 +598,7 @@ def _qt_publishes_history_immediately(manifest, revision=None) -> bool:
         if isinstance(cls, ast.ClassDef) and cls.name == "LibraryHistory":
             for method in cls.body:
                 if isinstance(method, ast.FunctionDef) and method.name == "publish":
-                    statements = [
-                        ast.unparse(stmt.value)
-                        for stmt in method.body
-                        if isinstance(stmt, ast.Expr)
-                    ]
-                    return statements == ["save_history(self.history_path, records)"]
+                    return _immediate_history_write(method)
     return False
 
 

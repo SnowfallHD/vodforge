@@ -56,14 +56,25 @@ Rules that keep this working:
 2. The worker expands playlists, analyzes each item and builds an `ExportPlan` or
    `AudioExportPlan` from real source formats (`export_planning.py`,
    `original_audio.py`, `source_selection.py`).
-3. An existing output is reused only if it passes the same checks as a fresh one.
+3. Forge checks a saved file against the requested export settings. If the
+   Library has a verified size and SHA-256 for that output, Forge reads the
+   file and compares both. An older file receives a full stream check on its
+   first reuse. A failed check preserves the original file and allows a fresh
+   download under a distinct name.
 4. yt-dlp downloads into a private per-attempt staging folder (`0700`).
 5. FFmpeg transcodes or packages as the plan requires.
-6. ffprobe validates the staged media against the plan (`output_validation.py`).
+6. FFprobe reports the staged file's settings. FFmpeg decodes the audio and
+   video through their recorded ends. VODForge records the verified size and
+   SHA-256 in the private Library. The still-image converter applies the same
+   stream checks and also verifies picture and audio timing.
 7. `safe_output.py` commits validated files under the chosen folder atomically. It
    rechecks containment just before writing and refuses redirecting descendants.
 8. Optional sidecars are written from committed paths, then history is updated.
 9. A terminal event distinguishes success, partial success, cancel, skip and failure.
+
+Open windows serialize Library writes and preserve unrelated changes. A
+conflicting edit requires reopening the item. The Library checks both its
+entry limit and its encoded size before replacing the saved file.
 
 yt-dlp and FFmpeg child processes are tracked and must be stopped and reaped before
 shutdown counts as clean (`process_lifecycle.py`). A hard crash is recovered on the

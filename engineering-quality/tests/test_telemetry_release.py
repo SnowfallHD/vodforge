@@ -1037,6 +1037,59 @@ def test_reintroduced_deferral_or_unbound_source_retains_original_requirements(
     )
 
 
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        (
+            [
+                "committed = save_history(self.history_path, records, self.download_history if previous is None else previous)",
+                "self.download_history = committed",
+            ],
+            True,
+        ),
+        (
+            [
+                "self.download_history = records",
+                "save_history(self.history_path, records)",
+            ],
+            False,
+        ),
+        (
+            [
+                "if previous: save_history(self.history_path, records)",
+                "self.download_history = records",
+            ],
+            False,
+        ),
+        (
+            [
+                "save_history(self.history_path, records, self.download_history if previous is None else previous)",
+                "self.download_history = records",
+            ],
+            False,
+        ),
+        (
+            [
+                "committed = save_history(self.history_path, records)",
+                "self.defer(committed)",
+            ],
+            False,
+        ),
+    ],
+)
+def test_immediate_history_write_checks_the_save_and_its_result(steps, expected):
+    import ast
+
+    from quality_harness.telemetry_release import _immediate_history_write
+
+    method = ast.parse(
+        "def publish(self, records, previous=None):\n"
+        "    if self.blocked: raise HistoryError('blocked')\n"
+        + "".join("    " + step + "\n" for step in steps)
+    ).body[0]
+    assert _immediate_history_write(method) is expected
+
+
 @pytest.mark.parametrize("platform", ["macos", "windows"])
 def test_signed_qt_volume_controls_are_local_and_legacy_clients_keep_their_contract(
     platform,

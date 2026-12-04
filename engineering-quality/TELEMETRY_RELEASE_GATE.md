@@ -324,6 +324,9 @@ stage writes and leave a pending Library operation for the next launch. For a
 verified candidate with the synchronous writer, the preview must show two
 startup outcomes from the signed desktop before its four historical usage
 names and the deferred-write operation qualify through their replacements.
+The source check follows the result of the synchronous save into the visible
+Library. A separate local variable may hold that result. A skipped write,
+deferred work, or publishing stale rows keeps the original requirements in force.
 
 - Stage a compatible, nonempty pending journal in the isolated QA profile before reopening.
   Verify the saved Library and media hashes. Preview must show one operation progressing

@@ -375,8 +375,9 @@ def fresh_output_contract_probe(
         ExportMode,
         ExportPlan,
         OutputType,
-        validate_output_artifact,
+        run_ffprobe_json,
     )
+    from yt_downloader.output_validation import validate_output_artifact
 
     case_dir.mkdir(parents=True, exist_ok=True)
     weak_mp3 = case_dir / "wrong-64k.mp3"
@@ -473,7 +474,9 @@ def fresh_output_contract_probe(
             },
         }
         try:
-            result = validate_output_artifact(path, output_type, binary, **kwargs)
+            result = validate_output_artifact(
+                path, output_type, binary, probe_reader=run_ffprobe_json, **kwargs
+            )
         except Exception as exc:
             row.update(
                 returned_seconds=time.monotonic() - started,
@@ -817,10 +820,10 @@ def fresh_output_contract_probe(
         "Fresh-output validation does not enforce the requested export plan",
         "correctness defect",
         "medium",
-        "yt_downloader/app.py validate_output_artifact and _download_worker_single",
+        "yt_downloader/output_validation.py validate_output_artifact",
         [
             "Provide nonempty ffprobe data with the correct container/codec/duration but materially wrong bitrate, resolution, pixel format, profile, sample rate, channel count, metadata, artwork, or keyword tags.",
-            "Call the same validate_output_artifact function used before a fresh atomic commit.",
+            "Call the export-plan validator used before the independent media decode and atomic commit.",
             "Observe whether any single plan invariant is accepted despite the resolved plan being passed.",
         ],
         accepted + valid_rejections,
