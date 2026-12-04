@@ -178,14 +178,13 @@ installation-scoped attempt identity. The original failure carries bounded machi
 facts; blocked-start carries the retained cause/stage and does not invent another
 exception. Raw exception text, journal content, URLs and paths stay local.
 
-Cause fixtures exercise malformed JSON, schema mismatch, live owner refusal,
-staging validation, read/write access, cleanup failure and queue loading. Python
-producer payloads are replayed through authenticated v2 ingestion and asserted
-against exact D1 cause/context rows, with duplicate retries and privacy rejection.
-These tests are local verification, not evidence of deployed backend or released
-desktop support. Existing users may still need local diagnostics. The September
-18 missing-safe-retry-URL report was diagnosed from the user's startup log;
-the first later YouTube request did not cause that earlier startup failure.
+The Qt startup and Forge submission checks exercise malformed recovery data and
+a historical item without a usable source link, with analytics granted and
+declined. A blocked download shows guidance for the recorded failure. The
+startup journal tests also cover unsupported schemas, live owners, staging
+validation, read and write failures, and damaged queue entries. The receiver
+continues to accept bounded events already queued by supported older releases,
+including failures from their staging cleanup.
 
 Recovery-only deserialization now allows retained attempts with no retry URL,
 while executable queue jobs remain strict. A non-retryable historical attempt

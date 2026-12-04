@@ -326,7 +326,7 @@ def test_resume_all_restarts_every_paused_run_in_order(
         for n in range(3)
     ]
     runtime.recovery.queue_changed(waiting)
-    restored, queued = RunRecoveryOwner(runtime.recovery.store.path).startup_recovery()
+    restored, queued = RunRecoveryOwner(runtime.recovery.store.path).prepare_startup()
     assert queued == [] and [j.terminal_status for j in restored] == ["Paused"] * 3
     runtime.recovered = restored
     bridge.runDeckChanged.emit()

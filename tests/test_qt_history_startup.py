@@ -190,3 +190,153 @@ def test_library_startup_observes_recovery_with_existing_consent(
             assert dimensions[1]["item_count"] == "1"
     finally:
         bridge.close()
+
+
+@pytest.mark.usefixtures("production_telemetry_contract")
+@pytest.mark.parametrize("granted", [True, False])
+@pytest.mark.parametrize("damaged", [True, False])
+def test_forge_submission_reports_the_actual_run_recovery_outcome(
+    tmp_path, monkeypatch, granted, damaged
+):
+    import json
+
+    from tests.test_qt_scene_port import qt_app
+    from tests.test_run_state import _job
+    from yt_downloader.analytics_consent import AnalyticsConsentOwner
+    from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
+    from yt_downloader.qt_quick import analytics, main
+    from yt_downloader.run_state import ActiveRunStore
+
+    for variable in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME"):
+        monkeypatch.setenv(variable, str(tmp_path))
+    monkeypatch.setattr(analytics, "telemetry_collection_allowed", lambda: True)
+    monkeypatch.setattr(
+        analytics,
+        "ProductTelemetryOwner",
+        lambda **kw: ProductTelemetryOwner(**kw, d1_recorder=lambda _event: False),
+    )
+    directory = main.application_data_dir()
+    consent = AnalyticsConsentOwner(directory)
+    consent.update(mode="opt-in", region_checked=True)
+    consent.choose_data_sharing(granted)
+    journal = module.run_state_file_path()
+    if damaged:
+        journal.write_bytes(b'{"PRIVATE_JOURNAL":')
+    else:
+        old = _job(tmp_path)
+        old.url, old.urls = "", []
+        ActiveRunStore(journal).record_terminal_attempt(old, "Failed", "PRIVATE_ITEM")
+    original = journal.read_bytes()
+    qt_app()
+    bridge = main.Bridge(None)
+    try:
+        if damaged:
+            assert not bridge.submit("https://example.invalid/PRIVATE_LINK", "MP4")
+            assert "previous download" in bridge.status and "Support" in bridge.status
+            assert (
+                "No download was started" in bridge.status
+                and "disk space" not in bridge.status
+            )
+            assert "PRIVATE" not in bridge.status and journal.read_bytes() == original
+        else:
+            assert bridge._runtime.recovery_notice is None
+            (retained,) = bridge._runtime.recovered
+            assert (
+                retained.run_id == old.run_id and retained.terminal_status == "Failed"
+            )
+            assert not retained.url and not bridge._runtime.queued
+        assert bridge._runtime.worker is None
+        assert bridge._analytics.telemetry.shutdown(2)
+        rows = [
+            e.public_payload()
+            for e in _load_outbox(directory / "product-telemetry.json")
+        ]
+        assert "PRIVATE" not in json.dumps(rows) and str(tmp_path) not in json.dumps(
+            rows
+        )
+        events = [e for e in rows if e.get("feature") == "run_recovery_operation"]
+        expected = (
+            ["failed", "start_blocked"] if damaged else ["restored_without_retry"]
+        )
+        assert [e["action"] for e in events] == (expected if granted else [])
+        if events:
+            dims = [e["dimensions"] for e in events]
+            assert len({d["operation_id"] for d in dims}) == 1
+            assert [d["operation_step"] for d in dims] == [
+                str(i + 1) for i in range(len(events))
+            ]
+            assert {d["recovery_cause"] for d in dims} == {
+                "malformed_json" if damaged else "missing_retry_url"
+            }
+            assert all(e.get("attempt_id") is None for e in events)
+    finally:
+        bridge.close()
+
+
+@pytest.mark.parametrize("width,height", [(740, 620), (1100, 740)])
+def test_recovery_warning_is_visible_alongside_a_previous_download(
+    tmp_path, monkeypatch, width, height
+):
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF
+    from PySide6.QtTest import QTest
+
+    from tests.test_qt_scene_port import (
+        polish_scene,
+        qt_app,
+        saved,
+        wait_for_scene_frame,
+    )
+    from yt_downloader.qt_quick import main
+
+    for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    save_history(
+        module.history_file_path(), [saved(tmp_path, "Previous download", "MP4")]
+    )
+    journal = module.run_state_file_path()
+    journal.write_bytes(b'{"PRIVATE_DAMAGE":')
+    app = qt_app()
+    bridge = main.Bridge(None)
+    engine = main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    try:
+        window.resize(width, height)
+        window.show()
+        QTest.qWaitForWindowExposed(window)
+        warning = window.findChild(QObject, "forgeStartupRecoveryNotice")
+        composer = window.findChild(QObject, "forgeLocalRow")
+        hero = window.findChild(QObject, "forgeHeroArtwork")
+        title = window.findChild(QObject, "forgeSelectedTitle")
+
+        def in_place():
+            at = warning.mapToItem(window.contentItem(), QPointF(0, 0))
+            above = composer.mapToItem(
+                window.contentItem(), QPointF(0, composer.height())
+            )
+            below = hero.mapToItem(window.contentItem(), QPointF(0, 0))
+            return (
+                warning.isVisible()
+                and warning.height() >= warning.property("contentHeight") > 0
+                and 0
+                <= above.y()
+                <= at.y()
+                < at.y() + warning.height()
+                <= below.y()
+                < window.height()
+            )
+
+        wait_for_scene_frame(window)
+        polish_scene(window.contentItem())
+        assert in_place()
+        assert "Support" in warning.property(
+            "text"
+        ) and "PRIVATE" not in warning.property("text")
+        assert title.isVisible() and "Previous download" in title.property("text")
+        assert journal.read_bytes() == b'{"PRIVATE_DAMAGE":'
+    finally:
+        window.close()
+        app.processEvents()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        bridge.close()

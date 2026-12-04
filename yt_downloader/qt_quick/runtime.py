@@ -324,14 +324,7 @@ class DownloadRuntime:
         nvenc_applicable: bool | None = None,
         translated_subtitle_language: str | None = None,
     ) -> DownloadJob:
-        if self._closing:
-            raise RuntimeError("VODForge is closing.")
-        if self.recovery_notice:
-            raise RunStateError(self.recovery_notice)
-        if self.active_job is None and self.busy:
-            raise RuntimeError("The previous download is finishing.")
-        if self.active_job is None and self.queued:
-            self._launch_next_queued()
+        self._check_download_admission()
         job = self.prepare_job(
             url,
             output_dir,
@@ -354,16 +347,20 @@ class DownloadRuntime:
         )
         return self.start_job(job)
 
-    def start_job(self, job: DownloadJob) -> DownloadJob:
-        """Admit a validated saved-profile recovery through the same queue owner."""
+    def _check_download_admission(self, attempt_key: str | None = None) -> None:
         if self._closing:
             raise RuntimeError("VODForge is closing.")
         if self.recovery_notice:
+            self.recovery.require_available(attempt_key)
             raise RunStateError(self.recovery_notice)
         if self.active_job is None and self.busy:
             raise RuntimeError("The previous download is finishing.")
         if self.active_job is None and self.queued:
             self._launch_next_queued()
+
+    def start_job(self, job: DownloadJob) -> DownloadJob:
+        """Admit a validated saved-profile recovery through the same queue owner."""
+        self._check_download_admission(job.run_id)
         validate_output_directory_access(job.output_dir)
         active_and_queued = [
             *([self.active_job] if self.active_job is not None else []),

@@ -83,10 +83,17 @@ def test_missing_retry_source_preserves_attempt_and_allows_new_run(
         payload["state"] = "failed"
     path.write_text(json.dumps(payload))
     owner = RunRecoveryOwner(path)
-    recovered = owner.recover_at_startup()
+    recovered, _ = owner.prepare_startup()
     assert len(recovered) == 1 and recovered[0].run_id == job.run_id
     assert recovered[0].url == "" and not recovered[0].urls
     assert owner.recovery_notice is None
+    if state == "active":
+        (pending,) = owner.store.pending_recovery_jobs()
+        assert pending.run_id == job.run_id
+        token = owner.store.claim_recovery(pending.run_id)
+        assert token
+        owner.attempt_resources(pending, token, lambda: False)
+        assert owner.store.recovery_records()[0]["recovery_state"] == "ready"
     next_job = _job(tmp_path)
     next_job.run_id = "fresh-url-run"
     owner.begin(next_job)
@@ -114,18 +121,64 @@ def test_missing_queue_source_is_retained_without_losing_valid_queue(tmp_path):
     ActiveRunStore(path)
     _legacy_queue(path, [bad, good])
     owner = RunRecoveryOwner(path)
-    terminal, queued = owner.startup_recovery()
+    terminal, queued = owner.prepare_startup()
     assert [job.run_id for job in terminal] == [bad.run_id, good.run_id]
     assert [job.run_id for job in queued] == []
     payload = json.loads(path.read_text())
     assert payload["recovered_failures"][0]["job"] == _legacy_job(bad)
     assert payload["queued_jobs"] == []
+    assert terminal[0].terminal_status == "Failed"
     assert terminal[1].terminal_status == "Paused"
     assert terminal[1].url == deserialize_download_job(_legacy_job(good)).url
     # Cold restart retains the same history and no executable missing-source job.
-    terminal2, queued2 = RunRecoveryOwner(path).startup_recovery()
+    terminal2, queued2 = RunRecoveryOwner(path).prepare_startup()
     assert [job.run_id for job in terminal2] == [bad.run_id, good.run_id]
     assert [job.run_id for job in queued2] == []
+
+
+@pytest.mark.parametrize("waiting", [False, True])
+def test_startup_validates_the_whole_queue_before_changing_its_journal(
+    tmp_path, waiting
+):
+    path = tmp_path / "active-run.json"
+    good = _job(tmp_path)
+    bad = _job(tmp_path)
+    bad.run_id = "older-run"
+    _legacy_queue(path, [good, bad])
+    payload = json.loads(path.read_bytes())
+    payload["queue_waiting_for_recovery"] = waiting
+    payload["queued_jobs"][1].update(url="", manual_settings="PRIVATE")
+    path.write_text(json.dumps(payload))
+    original = path.read_bytes()
+    owner = RunRecoveryOwner(path)
+    assert owner.prepare_startup() == ([], [])
+    assert owner.recovery_notice and path.read_bytes() == original
+    with pytest.raises(RunStateError) as blocked:
+        owner.begin(good)
+    assert blocked.value.stage == "queue_loading"
+    assert path.read_bytes() == original
+
+
+def test_missing_source_while_waiting_for_recovery_retains_the_valid_queue(tmp_path):
+    path = tmp_path / "active-run.json"
+    good = _job(tmp_path)
+    bad = _job(tmp_path)
+    bad.url, bad.urls, bad.run_id = "", [], "no-source"
+    _legacy_queue(path, [bad, good])
+    payload = json.loads(path.read_bytes())
+    payload["queue_waiting_for_recovery"] = True
+    path.write_text(json.dumps(payload))
+    owner = RunRecoveryOwner(path)
+    terminal, queued = owner.prepare_startup()
+    assert [(j.run_id, j.terminal_status) for j in terminal] == [(bad.run_id, "Failed")]
+    assert [j.run_id for j in queued] == [good.run_id]
+    assert owner.recovery_notice is None
+    before = path.read_bytes()
+    again, waiting = RunRecoveryOwner(path).prepare_startup()
+    assert [j.run_id for j in again] == [bad.run_id] and [
+        j.run_id for j in waiting
+    ] == [good.run_id]
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("prior_missing_source", [False, True])
@@ -166,11 +219,11 @@ def test_many_local_commits_then_first_url_keep_recovery_owners_separate(
         assert result.output_path.is_file()
         assert (path.read_bytes() if path.exists() else None) == initial
     download = RunRecoveryOwner(path)
-    terminal, queued = download.startup_recovery()
+    terminal, queued = download.prepare_startup()
     assert len(terminal) == int(prior_missing_source) and not queued
     # Cold restart cannot turn the retained non-retryable entry back into lockout.
     download = RunRecoveryOwner(path)
-    download.startup_recovery()
+    download.prepare_startup()
     first = _job(tmp_path)
     first.run_id = "first-url-after-local"
     download.begin(first)

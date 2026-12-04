@@ -58,7 +58,6 @@ def telemetry(tmp_path, *, enabled=True, sink=lambda event: False):
         ("staging", "invalid_staging", "staging_validation"),
         ("read", "read_failed", "journal_read"),
         ("write", "write_failed", "journal_write"),
-        ("cleanup", "cleanup_failed", "staging_cleanup"),
         ("queue", "invalid_record", "queue_loading"),
     ],
 )
@@ -79,6 +78,8 @@ def test_real_failure_retains_exact_cause_and_blocks_start(
         path.write_text(json.dumps(payload))
     elif case == "live":
         payload["owner_pid"] = live_owner_process.pid
+        payload["owner_birth"] = state.process_birth_time(live_owner_process.pid)
+        assert payload["owner_birth"] is not None
         path.write_text(json.dumps(payload))
     elif case == "staging":
         payload["staging_dirs"] = ["/PRIVATE/outside"]
@@ -104,21 +105,8 @@ def test_real_failure_retains_exact_cause_and_blocks_start(
             "write_private_bytes",
             lambda *_: (_ for _ in ()).throw(PermissionError(13, "PRIVATE /path")),
         )
-    if case == "cleanup":
-        recover = state.recover_interrupted_run
-        monkeypatch.setattr(
-            state,
-            "recover_interrupted_run",
-            lambda store: recover(
-                store,
-                cleanup_staging=lambda _: (_ for _ in ()).throw(
-                    OSError(5, "PRIVATE /path")
-                ),
-            ),
-        )
     owner = state.RunRecoveryOwner(path)
-    owner.recover_at_startup()
-    owner.queued_at_startup()
+    owner.prepare_startup()
     # Unpatch filesystem injection before exercising independent telemetry storage.
     monkeypatch.undo()
     out = telemetry(tmp_path)
@@ -157,7 +145,7 @@ def test_offline_retry_and_restart_keep_event_identity(tmp_path):
     path = tmp_path / "active-run.json"
     path.write_text("{")
     owner = state.RunRecoveryOwner(path)
-    owner.recover_at_startup()
+    owner.prepare_startup()
     out = telemetry(tmp_path)
     owner.bind_observer(out.record_operation, report_startup=True)
     assert out.shutdown(2)
@@ -180,7 +168,7 @@ def test_no_consent_backfill_and_withdrawal_discards_queue(tmp_path):
     path = tmp_path / "active-run.json"
     path.write_text("{")
     owner = state.RunRecoveryOwner(path)
-    owner.recover_at_startup()
+    owner.prepare_startup()
     out = telemetry(tmp_path, enabled=False)
     owner.bind_observer(out.record_operation, report_startup=False)
     out.set_enabled(True)
@@ -203,7 +191,7 @@ def test_restored_missing_source_reports_outcome_not_generic_failure(tmp_path):
     path = tmp_path / "active-run.json"
     state.ActiveRunStore(path).record_terminal_attempt(job, "Failed", "old attempt")
     owner = state.RunRecoveryOwner(path)
-    terminal, queued = owner.startup_recovery()
+    terminal, queued = owner.prepare_startup()
     assert len(terminal) == 1 and queued == [] and owner.recovery_notice is None
     out = telemetry(tmp_path)
     owner.bind_observer(out.record_operation, report_startup=True)

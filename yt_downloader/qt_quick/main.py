@@ -952,6 +952,10 @@ class Bridge(QObject):
     def status(self) -> str:
         return self._status
 
+    @Property(str, constant=True)
+    def startupRunRecoveryNotice(self) -> str:
+        return self._runtime.recovery.recovery_notice or ""
+
     @Property(str, notify=libraryViewChanged)
     def issueOperationStatus(self) -> str:
         owner, message = self._sidecar_feedback

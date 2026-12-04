@@ -77,6 +77,7 @@ def recovery_class_contract(
 ):
     minimum, selectors = specification or REGRESSION_CLASSES[regression_class]
     source = (source_root or repo_root).resolve()
+    output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "isolated-home").mkdir(exist_ok=True)
     report = output_dir / "cases.xml"
@@ -166,8 +167,10 @@ def recovery_class_contract(
             "probes": fixtures_after,
         }
     )
-    if regression_class == "durable_roundtrip" and not required_nodes:
-        required_nodes = tuple(selector for selector in selectors if "::" in selector)
+    if specification is None:
+        required_nodes = tuple(
+            CURRENT_CATALOG[scenario_prefix + regression_class]["required_nodeids"]
+        )
     complete, count = complete_report(report, minimum, required_nodes)
     raw = output_dir / "command.json"
     raw.write_text(json.dumps(result.as_dict(), indent=2) + "\n")

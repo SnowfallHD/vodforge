@@ -239,10 +239,18 @@ def test_restart_pauses_active_and_queued_without_starting_workers(runtime, tmp_
     runtime.recovery.begin(job, [queued])
     job.completed_batch_items = 1
     runtime.recovery.store.checkpoint_batch(job)
-    restored, waiting = RunRecoveryOwner(runtime.recovery.store.path).startup_recovery()
+    reopened = RunRecoveryOwner(runtime.recovery.store.path)
+    restored, waiting = reopened.prepare_startup()
     assert waiting == []
     assert [entry.terminal_status for entry in restored] == ["Paused", "Paused"]
     assert restored[0].completed_batch_items == 1
+    assert runtime.worker is None
+    (pending,) = reopened.store.pending_recovery_jobs()
+    assert pending.run_id == job.run_id
+    reopened.attempt_resources(
+        pending, reopened.store.claim_recovery(job.run_id), lambda: False
+    )
+    assert reopened.store.recovery_records()[0]["recovery_state"] == "ready"
     runtime.recovered = restored
     resumed = runtime.retry_terminal(job.run_id)
     assert resumed.urls == job.urls
@@ -347,7 +355,7 @@ def test_pause_keeps_batch_artwork_only_for_the_same_item(runtime, tmp_path, nex
         {"id": "one", "title": "First", "thumbnail": "https://example.com/one.jpg"},
     )
     runtime.recovery.store.update_preview(job.run_id, {"id": next_id, "title": "Next"})
-    restored, _ = RunRecoveryOwner(runtime.recovery.store.path).startup_recovery()
+    restored, _ = RunRecoveryOwner(runtime.recovery.store.path).prepare_startup()
     expected = "https://example.com/one.jpg" if next_id == "one" else None
     assert restored[0].preview_info.get("thumbnail") == expected
     assert restored[0].terminal_status == "Paused"

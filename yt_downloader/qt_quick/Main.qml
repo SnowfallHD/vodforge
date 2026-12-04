@@ -2086,6 +2086,18 @@ Window {
                 }
             }
 
+            Text {
+                objectName: "forgeStartupRecoveryNotice"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: bridge.startupRunRecoveryNotice
+                color: theme.warning
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: window.compactHeight ? 70 : 128

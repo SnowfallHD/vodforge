@@ -8,9 +8,11 @@
       "tests/test_recovery_missing_retry_url.py",
       "tests/test_run_recovery_observations.py::test_runtime_journal_refusal_is_observed_without_poisoning_recovery",
       "tests/test_run_recovery_observations.py::test_runtime_journal_observation_cannot_change_refusal_or_consent",
-      "tests/test_run_recovery_observations.py::test_repeated_runtime_refusals_have_distinct_operations_and_stable_attempt"
+      "tests/test_run_recovery_observations.py::test_repeated_runtime_refusals_have_distinct_operations_and_stable_attempt",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome",
+      "tests/test_qt_history_startup.py::test_recovery_warning_is_visible_alongside_a_previous_download"
     ],
-    "minimum": 39,
+    "minimum": 48,
     "required_nodeids": [
       "tests/test_recovery_writer_contract.py::test_new_executable_write_rejects_undurable_source_atomically",
       "tests/test_recovery_writer_contract.py::test_generated_queue_writer_restart_preserves_order_and_all_or_nothing",
@@ -18,9 +20,19 @@
       "tests/test_qt_scene_port.py::test_issue_without_saved_source_requires_new_source_in_same_retry_path",
       "tests/test_run_recovery_observations.py::test_runtime_journal_refusal_is_observed_without_poisoning_recovery",
       "tests/test_run_recovery_observations.py::test_runtime_journal_observation_cannot_change_refusal_or_consent",
-      "tests/test_run_recovery_observations.py::test_repeated_runtime_refusals_have_distinct_operations_and_stable_attempt"
+      "tests/test_run_recovery_observations.py::test_repeated_runtime_refusals_have_distinct_operations_and_stable_attempt",
+      "tests/test_recovery_missing_retry_url.py::test_startup_validates_the_whole_queue_before_changing_its_journal",
+      "tests/test_recovery_missing_retry_url.py::test_missing_source_while_waiting_for_recovery_retains_the_valid_queue",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome",
+      "tests/test_qt_history_startup.py::test_recovery_warning_is_visible_alongside_a_previous_download"
     ],
     "executed_nodeids": [
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[False-False]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[False-True]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[True-False]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[True-True]",
+      "tests/test_qt_history_startup.py::test_recovery_warning_is_visible_alongside_a_previous_download[1100-740]",
+      "tests/test_qt_history_startup.py::test_recovery_warning_is_visible_alongside_a_previous_download[740-620]",
       "tests/test_qt_scene_port.py::test_issue_without_saved_source_requires_new_source_in_same_retry_path",
       "tests/test_recovery_missing_retry_url.py::test_many_local_commits_then_first_url_keep_recovery_owners_separate[False]",
       "tests/test_recovery_missing_retry_url.py::test_many_local_commits_then_first_url_keep_recovery_owners_separate[True]",
@@ -33,7 +45,10 @@
       "tests/test_recovery_missing_retry_url.py::test_missing_retry_source_preserves_attempt_and_allows_new_run[file:///PRIVATE/audio.mp3-idle]",
       "tests/test_recovery_missing_retry_url.py::test_missing_source_never_waives_cleanup_ownership[invalid_staging]",
       "tests/test_recovery_missing_retry_url.py::test_missing_source_never_waives_cleanup_ownership[live_owner]",
+      "tests/test_recovery_missing_retry_url.py::test_missing_source_while_waiting_for_recovery_retains_the_valid_queue",
       "tests/test_recovery_missing_retry_url.py::test_nonretryable_records_are_not_executable_queue_jobs",
+      "tests/test_recovery_missing_retry_url.py::test_startup_validates_the_whole_queue_before_changing_its_journal[False]",
+      "tests/test_recovery_missing_retry_url.py::test_startup_validates_the_whole_queue_before_changing_its_journal[True]",
       "tests/test_recovery_writer_contract.py::test_generated_queue_writer_restart_preserves_order_and_all_or_nothing[1129]",
       "tests/test_recovery_writer_contract.py::test_generated_queue_writer_restart_preserves_order_and_all_or_nothing[2707]",
       "tests/test_recovery_writer_contract.py::test_generated_queue_writer_restart_preserves_order_and_all_or_nothing[713]",

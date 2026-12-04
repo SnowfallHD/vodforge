@@ -71,10 +71,31 @@ class RunStateError(RuntimeError):
         self.attempt_key = attempt_key
 
 
+class RunRecoveryBlocked(RunStateError):
+    """New work was refused because startup recovery could not finish."""
+
+
+def _recovery_guidance(cause: str) -> str:
+    if cause == "live_owner":
+        return (
+            "Another process may still own a previous download. Close other "
+            "VODForge windows, then reopen VODForge and try again."
+        )
+    if cause in {"read_failed", "write_failed"}:
+        return (
+            "VODForge cannot read or save its download recovery data. Check "
+            "available disk space and access to the app data folder, then reopen VODForge."
+        )
+    return (
+        "VODForge could not safely restore a previous download. Open Help → "
+        "Support to report the problem. You can include diagnostics there."
+    )
+
+
 def run_admission_failure_message(
     error: RunStateError, *, history_recovery_required: bool = False
 ) -> str:
-    """Give both renderers the same bounded guidance for an unsaved source."""
+    """Explain the admission refusal using only its known cause."""
     if history_recovery_required:
         return (
             "Library recovery must finish before new downloads. "
@@ -82,6 +103,8 @@ def run_admission_failure_message(
             "then restart VODForge. The existing files were left untouched. "
             "No download was started."
         )
+    if isinstance(error, RunRecoveryBlocked):
+        return _recovery_guidance(error.cause) + " No download was started."
     if error.cause == "missing_retry_url":
         return (
             "VODForge could not save this source link. Paste a valid web link "
@@ -576,15 +599,19 @@ class ActiveRunStore:
                         stage="admission",
                     )
 
-    def prepare_recovery(self) -> list[DownloadJob]:
+    def prepare_recovery(self) -> tuple[list[DownloadJob], list[DownloadJob]]:
         """Atomically detach once; a crash during an attempt requires explicit Retry."""
         with self._lock:
             if self._preparation_done:
-                return self.load_terminal_jobs()
+                return self.load_terminal_jobs(), self.load_queued_jobs()
             payload = self._read_unlocked()
             if payload is None:
                 self._preparation_done = True
-                return []
+                return [], []
+            if payload.get("state") not in {"active", "failed", "idle"}:
+                raise RunStateError("The active-run record has an unknown state.")
+            original = payload
+            payload = dict(original)
             failures = self._failure_records(payload)
             for row in failures:
                 if row.get("recovery_state") == "attempting" or row.get(
@@ -618,6 +645,8 @@ class ActiveRunStore:
                     raise RunStateError(
                         "The recovery staging paths are invalid.",
                         cause="invalid_staging",
+                        stage="staging_validation",
+                        attempt_key=job.run_id,
                     )
                 failures.append(
                     {
@@ -637,17 +666,48 @@ class ActiveRunStore:
                 payload = {
                     "schema_version": RUN_STATE_SCHEMA_VERSION,
                     "state": "idle",
-                    "queued_jobs": self._queued_records(payload),
                     "queue_waiting_for_recovery": payload.get(
                         "queue_waiting_for_recovery", False
                     ),
                 }
+            waiting = payload.get("queue_waiting_for_recovery") is True
+            queued: list[DownloadJob] = []
+            retained: list[dict[str, Any]] = []
+            try:
+                for record in self._queued_records(original):
+                    job = deserialize_download_job(record, allow_missing_retry_url=True)
+                    if job.url and waiting:
+                        queued.append(job)
+                        retained.append(record)
+                    elif job.url:
+                        failures.append(
+                            {
+                                "job": record,
+                                "terminal_status": "Paused",
+                                "terminal_message": "Paused while VODForge was closed. Resume when ready.",
+                            }
+                        )
+                    else:
+                        failures.append(
+                            {
+                                "job": record,
+                                "terminal_status": "Failed",
+                                "terminal_message": "The queued download has no saved source link. Paste the link to start it again.",
+                            }
+                        )
+            except RunStateError as exc:
+                raise RunStateError(
+                    "The saved download queue could not be restored.",
+                    cause=exc.cause,
+                    stage="queue_loading",
+                ) from exc
+            payload["queued_jobs"] = retained
             payload["recovered_failures"] = failures
-            self._write_unlocked(payload)
-            if not payload.get("queue_waiting_for_recovery"):
-                self.pause_queue()
+            terminal = self._terminal_jobs(self._failure_records(payload))
+            if payload != original:
+                self._write_unlocked(payload)
             self._preparation_done = True
-            return self.load_terminal_jobs()
+            return terminal, queued
 
     def pending_recovery_jobs(self) -> list[DownloadJob]:
         ids = {
@@ -861,46 +921,12 @@ class ActiveRunStore:
             self._write_unlocked(payload)
             return parked
 
-    def load_queued_jobs(
-        self, *, retire_missing_sources: bool = False
-    ) -> list[DownloadJob]:
+    def load_queued_jobs(self) -> list[DownloadJob]:
         with self._lock:
-            payload = self._read_unlocked()
-            records = self._queued_records(payload)
-            jobs: list[DownloadJob] = []
-            retained: list[dict[str, Any]] = []
-            unavailable: list[dict[str, Any]] = []
-            for record in records:
-                try:
-                    job = deserialize_download_job(record)
-                except RunStateError as exc:
-                    if not retire_missing_sources or exc.cause != "missing_retry_url":
-                        raise
-                    # Validate every other field before retaining this as history.
-                    deserialize_download_job(record, allow_missing_retry_url=True)
-                    unavailable.append(
-                        {
-                            "job": dict(record),
-                            "terminal_status": "Failed",
-                            "terminal_message": "The queued download has no saved source link. Paste the link to start it again.",
-                        }
-                    )
-                else:
-                    jobs.append(job)
-                    retained.append(record)
-            if unavailable:
-                if payload is None or payload.get("state") == "active":
-                    raise RunStateError(
-                        "Active ownership must be recovered before queue repair."
-                    )
-                payload["queued_jobs"] = retained
-                payload["recovered_failures"] = (
-                    self._failure_records(payload) + unavailable
-                )
-                # Keep the original job/metadata under terminal history; do not
-                # erase records, invent URLs, or launch incomplete jobs.
-                self._write_unlocked(payload)
-            return jobs
+            return [
+                deserialize_download_job(record)
+                for record in self._queued_records(self._read_unlocked())
+            ]
 
     @staticmethod
     def _supersede(
@@ -1160,25 +1186,6 @@ class ActiveRunStore:
             saved["batch_outcome"] = asdict(job.batch_outcome)
             self._write_unlocked(payload)
 
-    def pause_queue(self) -> None:
-        """A reopened app never starts saved waiting work without user intent."""
-        with self._lock:
-            payload = self._read_unlocked()
-            if not payload or not self._queued_records(payload):
-                return
-            failures = self._failure_records(payload)
-            for job in self._queued_records(payload):
-                failures.append(
-                    {
-                        "job": job,
-                        "terminal_status": "Paused",
-                        "terminal_message": "Paused while VODForge was closed. Resume when ready.",
-                    }
-                )
-            payload["recovered_failures"] = failures
-            payload["queued_jobs"] = []
-            self._write_unlocked(payload)
-
     def add_staging_dir(self, run_id: str, path: Path) -> None:
         with self._lock:
             payload = self._read_unlocked()
@@ -1406,41 +1413,40 @@ class ActiveRunStore:
 
     def load_terminal_jobs(self) -> list[DownloadJob]:
         with self._lock:
-            payload = self._read_unlocked()
-            jobs: list[DownloadJob] = []
-            for record in self._failure_records(payload):
-                if record.get("superseded_by"):
-                    continue  # Replaced by a retry; only its held files remain.
-                job = deserialize_download_job(
-                    record["job"], allow_missing_retry_url=True
+            return self._terminal_jobs(self._failure_records(self._read_unlocked()))
+
+    @staticmethod
+    def _terminal_jobs(records: list[dict[str, Any]]) -> list[DownloadJob]:
+        jobs: list[DownloadJob] = []
+        for record in records:
+            if record.get("superseded_by"):
+                continue  # Replaced by a retry; only its held files remain.
+            job = deserialize_download_job(record["job"], allow_missing_retry_url=True)
+            status = str(record.get("terminal_status") or "Failed")
+            if status not in PERSISTED_TERMINAL_STATUSES:
+                raise RunStateError(f"Unsupported recovered terminal status: {status}")
+            message = str(
+                record.get("terminal_message")
+                or record.get("failure_message")
+                or INTERRUPTED_FAILURE_MESSAGE
+            )
+            job.terminal_status = status
+            if not job.url:
+                message += (
+                    "\nVODForge could not confirm this item's link. To try again, "
+                    "paste the individual video's link into Forge."
+                    if job.exact_item_retry
+                    else "\nThe saved source link is unavailable. Paste the source link to start a new download."
                 )
-                status = str(record.get("terminal_status") or "Failed")
-                if status not in PERSISTED_TERMINAL_STATUSES:
-                    raise RunStateError(
-                        f"Unsupported recovered terminal status: {status}"
-                    )
-                message = str(
-                    record.get("terminal_message")
-                    or record.get("failure_message")
-                    or INTERRUPTED_FAILURE_MESSAGE
-                )
-                job.terminal_status = status
-                if not job.url:
-                    message += (
-                        "\nVODForge could not confirm this item's link. To try again, "
-                        "paste the individual video's link into Forge."
-                        if job.exact_item_retry
-                        else "\nThe saved source link is unavailable. Paste the source link to start a new download."
-                    )
-                job.terminal_message = message
-                job.activity_lines = sanitize_run_activity(
-                    record.get("activity_lines")
-                ) or [
-                    message,
-                    "No additional technical detail was saved for this older run.",
-                ]
-                jobs.append(job)
-            return jobs
+            job.terminal_message = message
+            job.activity_lines = sanitize_run_activity(
+                record.get("activity_lines")
+            ) or [
+                message,
+                "No additional technical detail was saved for this older run.",
+            ]
+            jobs.append(job)
+        return jobs
 
     def load_failed_jobs(self) -> list[DownloadJob]:
         """Backward-compatible name for all durable terminal attempts."""
@@ -1652,7 +1658,7 @@ class RunRecoveryOwner:
         self._startup_pending = False
         self._startup_action = "failed"
 
-    def _failed_startup(self, exc: RunStateError, *, queue: bool = False) -> None:
+    def _failed_startup(self, exc: RunStateError) -> None:
         from .failure_diagnostics import capture_failure
 
         self._available = False
@@ -1670,7 +1676,7 @@ class RunRecoveryOwner:
         self._failure_dimensions = {
             "recovery_cause": exc.cause,
             "recovery_entry": "startup",
-            "recovery_stage": "queue_loading" if queue else exc.stage,
+            "recovery_stage": exc.stage,
             "recovery_schema": str(RUN_STATE_SCHEMA_VERSION),
             "recovery_disposition": "blocked_preserved",
         }
@@ -1680,29 +1686,7 @@ class RunRecoveryOwner:
     def recovery_notice(self) -> str | None:
         if self._available or self._failure is None:
             return None
-        cause = self._failure.cause
-        if cause == "live_owner":
-            guidance = (
-                "Another process may still own a previous download. Close other "
-                "VODForge windows, then reopen VODForge and try again."
-            )
-        elif cause in {"read_failed", "write_failed"}:
-            guidance = (
-                "VODForge cannot read or save its download recovery data. Check "
-                "available disk space and access to the app data folder, then reopen VODForge."
-            )
-        else:
-            guidance = (
-                "VODForge could not safely restore a previous download. Open "
-                "Support → Send feedback and include diagnostics so the "
-                "recovery data can be reviewed."
-            )
-        return (
-            "Downloads need attention. "
-            + guidance
-            + "\n\nSaved media has not been removed. Local MP3-to-video conversion "
-            "uses separate recovery data and remains available."
-        )
+        return "Downloads need attention. " + _recovery_guidance(self._failure.cause)
 
     def bind_observer(self, observer: Any, *, report_startup: bool) -> None:
         self._observer = observer
@@ -1718,12 +1702,20 @@ class RunRecoveryOwner:
                 "run_recovery_operation",
                 action,
                 operation_key=self._operation_key,
-                attempt_key=attempt_key or self._failure.attempt_key,
+                attempt_key=self._failure.attempt_key
+                if action == "failed"
+                else attempt_key,
                 dimensions=dict(self._failure_dimensions),
                 failure_detail=self._failure_facts if action == "failed" else None,
             )
         except Exception:  # noqa: BLE001 - optional diagnostics never change recovery
+            self._observation_failed()
+
+    def _observation_failed(self) -> None:
+        try:
             self._diagnostic("Recovery observation could not be recorded.")
+        except Exception:  # noqa: BLE001 - a broken optional log cannot replace the original refusal
+            return
 
     def _observe_write_failure(
         self, exc: RunStateError, attempt_key: str | None = None, *, entry: str
@@ -1751,50 +1743,7 @@ class RunRecoveryOwner:
                 ),
             )
         except Exception:  # noqa: BLE001 - optional observation cannot replace the refusal
-            try:
-                self._diagnostic("Recovery observation could not be recorded.")
-            except Exception:  # noqa: BLE001 - preserve the original journal failure
-                return
-
-    def startup_recovery(self) -> tuple[list[DownloadJob], list[DownloadJob]]:
-        terminal = self.recover_at_startup()
-        queued = self.queued_at_startup()
-        if self._available:
-            try:
-                self.store.pause_queue()
-                queued = []
-                terminal = self.store.load_terminal_jobs()
-            except RunStateError as exc:
-                self._failed_startup(exc)
-                self._diagnostic(f"terminal run recovery failed closed: {exc}")
-                return [], []
-        missing = sum(not job.url for job in terminal)
-        if self._available and missing:
-            self._failure = RunStateError(
-                "Retained without retry authority.", cause="missing_retry_url"
-            )
-            self._failure_facts = None
-            self._failure_dimensions = {
-                "recovery_cause": "missing_retry_url",
-                "recovery_entry": "startup",
-                "recovery_stage": "terminal_restore",
-                "recovery_schema": str(RUN_STATE_SCHEMA_VERSION),
-                "recovery_disposition": "restored_without_retry",
-                "item_count_bucket": (
-                    "1"
-                    if missing == 1
-                    else "2_5"
-                    if missing <= 5
-                    else "6_20"
-                    if missing <= 20
-                    else "21_100"
-                    if missing <= 100
-                    else "101_plus"
-                ),
-            }
-            self._startup_action = "restored_without_retry"
-            self._startup_pending = True
-        return terminal, queued
+            self._observation_failed()
 
     @staticmethod
     def _other_live_owner(pid: Any, birth: Any) -> bool:
@@ -1844,11 +1793,9 @@ class RunRecoveryOwner:
                     cause="live_owner",
                     stage="owner_check",
                 )
-            # No other live owner: free files held for attempts whose retry
-            # finished while the app was closing.
+            terminal, queued = self.store.prepare_recovery()
+            # Release a finished retry's held files only after validating the journal.
             self.store.release_superseded()
-            terminal = self.store.prepare_recovery()
-            return terminal, self.store.load_queued_jobs(retire_missing_sources=True)
         except (RunStateError, ProcessOwnershipError, OSError) as exc:
             failure = (
                 exc
@@ -1861,6 +1808,34 @@ class RunRecoveryOwner:
             )
             self._failed_startup(failure)
             return [], []
+
+        missing = sum(not job.url for job in terminal)
+        if missing:
+            self._failure = RunStateError(
+                "Retained without retry authority.", cause="missing_retry_url"
+            )
+            self._failure_facts = None
+            self._failure_dimensions = {
+                "recovery_cause": "missing_retry_url",
+                "recovery_entry": "startup",
+                "recovery_stage": "terminal_restore",
+                "recovery_schema": str(RUN_STATE_SCHEMA_VERSION),
+                "recovery_disposition": "restored_without_retry",
+                "item_count_bucket": (
+                    "1"
+                    if missing == 1
+                    else "2_5"
+                    if missing <= 5
+                    else "6_20"
+                    if missing <= 20
+                    else "21_100"
+                    if missing <= 100
+                    else "101_plus"
+                ),
+            }
+            self._startup_action = "restored_without_retry"
+            self._startup_pending = True
+        return terminal, queued
 
     def attempt_resources(
         self, job: DownloadJob, token: str, cancelled: Callable[[], bool]
@@ -1908,23 +1883,14 @@ class RunRecoveryOwner:
                     token=token,
                 )
 
-    def recover_at_startup(self) -> list[DownloadJob]:
-        try:
-            return recover_interrupted_run(self.store)
-        except RunStateError as exc:
-            self._failed_startup(exc)
-            self._diagnostic(f"interrupted run recovery failed closed: {exc}")
-            return []
-
-    def queued_at_startup(self) -> list[DownloadJob]:
-        if not self._available:
-            return []
-        try:
-            return self.store.load_queued_jobs(retire_missing_sources=True)
-        except RunStateError as exc:
-            self._failed_startup(exc, queue=True)
-            self._diagnostic(f"queued run recovery failed closed: {exc}")
-            return []
+    def require_available(self, attempt_key: str | None = None) -> None:
+        if not self._available and self._failure is not None:
+            self._observe("start_blocked", attempt_key)
+            raise RunRecoveryBlocked(
+                _recovery_guidance(self._failure.cause),
+                cause=self._failure.cause,
+                stage=self._failure.stage,
+            )
 
     def begin(
         self,
@@ -1933,11 +1899,7 @@ class RunRecoveryOwner:
         *,
         superseded_run_id: str | None = None,
     ) -> None:
-        if not self._available:
-            self._observe("start_blocked", job.run_id)
-            raise RunStateError(
-                "The previous active-run record could not be recovered safely."
-            )
+        self.require_available(job.run_id)
         try:
             self.store.begin(
                 job,
