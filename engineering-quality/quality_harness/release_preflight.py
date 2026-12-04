@@ -20,6 +20,7 @@ from .hosted_ci import observed_push
 from .mutation import MUTATION_CATALOG, mutation_target
 from .source_identity import source_manifest
 from .source_suite_interaction import CURRENT_CATALOG
+from .telemetry_folder import reviewed_folder_source
 from .telemetry_release import (
     QT_CONVERSION_OPERATIONS,
     QT_LEGACY_ACTIONS,
@@ -28,6 +29,7 @@ from .telemetry_release import (
     WIDGET_VOLUME_ACTIONS,
     reviewed_qt_runtime,
 )
+from .telemetry_visual import reviewed_visual_source
 
 
 def source_mutation_review(root: Path) -> dict:
@@ -138,9 +140,19 @@ def source_review(
                 reviewed.setdefault(feature, []).append(name)
             elif not sites[feature].intersection(sites[name]):
                 review.setdefault(feature, []).append(name)
+    # The signed checker needs these producers to recognize the current Qt
+    # equivalents. Surface a stale source rule before building the packages.
+    native_rules = {}
+    if runtime_reviewed:
+        source = {"manifest": manifest}
+        native_rules = {
+            "Library folder handoff": reviewed_folder_source(source, root=root),
+            "Player controls and artwork": reviewed_visual_source(source, root=root),
+        }
     return {
         "reviewed_qt_rules": reviewed,
         "runtime_matches_reviewed_qt_rules": runtime_reviewed,
+        "native_source_rules": native_rules,
         "needs_producer_trace": review,
         "interpretation": "Trace listed names to an enabled control, a computed event or an older client. The signed feature and consent requirements still apply.",
     }
@@ -156,6 +168,11 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
         timeout=15,
     )
     review = source_review(root, manifest=source_manifest(root))
+    unavailable = [
+        name
+        for name, present in review.get("native_source_rules", {}).items()
+        if not present
+    ]
     report: dict[str, Any] = {
         "source_commit": commit,
         "desktop_source_has_local_edits": bool(changed.strip()),
@@ -183,6 +200,10 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
                     f"`{item['file']}` (expected one).",
                     file=stream,
                 )
+            for name in unavailable:
+                print(
+                    f"- Review the source used by the signed {name} check.", file=stream
+                )
             if review["needs_producer_trace"]:
                 print(
                     "Trace these release expectations to a current desktop control or a computed event.\n",
@@ -198,5 +219,6 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
     return int(
         bool(report["source_suites"]["differences"])
         or bool(report["source_mutations"]["differences"])
+        or bool(unavailable)
         or (not source_only and report["hosted_ci"]["status"] != "passed")
     )

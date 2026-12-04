@@ -9,7 +9,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import re
 import subprocess
 import uuid
 from collections import Counter, defaultdict
@@ -26,6 +25,7 @@ from yt_downloader.telemetry_features import (
 )
 from yt_downloader.whats_new import SHOWCASE_MODE
 
+from .source_identity import bound_source_files
 from .telemetry_folder import signed_folder_handoff
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 from .telemetry_visual import signed_visual_actions
@@ -82,44 +82,7 @@ DEFERRED_HISTORY_ACTIONS = {
 
 
 def _bound_source_files(manifest, names, revision=None):
-    contents = {}
-    for name in names:
-        path = SOURCE_ROOT / name
-        entry = manifest["files"].get(name, {})
-        if (
-            Path(name).is_absolute()
-            or ".." in Path(name).parts
-            or path.is_symlink()
-            or not path.resolve().is_relative_to(SOURCE_ROOT)
-            or entry.get("kind") != "file"
-        ):
-            raise ValueError(f"{name}: producer source is not a bound regular file")
-        raw = path.read_bytes() if path.is_file() else None
-        if (
-            raw is None or hashlib.sha256(raw).hexdigest() != entry.get("sha256")
-        ) and re.fullmatch(r"[0-9a-f]{40}", revision or ""):
-            # A later checkout may be qualifying an earlier, intact signed package.
-            tree = subprocess.run(
-                ["git", "ls-tree", "-z", revision, "--", name],
-                cwd=SOURCE_ROOT,
-                capture_output=True,
-                check=False,
-            )
-            match = re.fullmatch(
-                rb"100(?:644|755) blob ([0-9a-f]{40})\t"
-                + re.escape(name.encode())
-                + rb"\x00",
-                tree.stdout,
-            )
-            if tree.returncode == 0 and match is not None:
-                raw = subprocess.check_output(
-                    ["git", "cat-file", "blob", match[1].decode("ascii")],
-                    cwd=SOURCE_ROOT,
-                )
-        if raw is None or hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
-            raise ValueError(f"{name}: producer source differs from candidate")
-        contents[name] = raw.decode("utf-8")
-    return contents
+    return bound_source_files(SOURCE_ROOT, manifest, names, revision)
 
 
 def valid_volume_readback(levels, playback_ms) -> bool:

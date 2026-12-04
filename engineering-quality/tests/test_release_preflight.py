@@ -156,10 +156,14 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     )
     mutations = {"targets": 1, "differences": {}}
     monkeypatch.setattr(module, "source_mutation_review", lambda _: mutations)
+    review = {
+        "needs_producer_trace": {"watch": ["opened"]},
+        "native_source_rules": {"Library folder handoff": True},
+    }
     monkeypatch.setattr(
         module,
         "source_review",
-        lambda _, **kwargs: {"needs_producer_trace": {"watch": ["opened"]}},
+        lambda _, **kwargs: review,
     )
     monkeypatch.setattr(module, "observed_push", lambda *_: {"status": "failed"})
     assert print_preflight(tmp_path, source_only=True) == 0
@@ -174,6 +178,13 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     assert print_preflight(tmp_path, source_only=True) == 1
     assert "matched 0 locations" in summary.read_text(encoding="utf-8")
     mutations["differences"].clear()
+    review["native_source_rules"]["Library folder handoff"] = False
+    assert print_preflight(tmp_path, source_only=True) == 1
+    assert (
+        "Review the source used by the signed Library folder handoff check"
+        in summary.read_text(encoding="utf-8")
+    )
+    review["native_source_rules"]["Library folder handoff"] = True
     monkeypatch.setattr(
         module,
         "source_suite_review",

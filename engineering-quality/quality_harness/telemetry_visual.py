@@ -14,7 +14,7 @@ from yt_downloader.telemetry_features import (
     validate_operation_fields,
 )
 
-from .telemetry_native import verified_native_cases
+from .telemetry_native import reviewed_bridge_methods, verified_native_cases
 from .util import sha256_file
 
 PLAYER_ACTIONS = {
@@ -25,7 +25,6 @@ ARTWORK_ACTIONS = {(feature, "artwork_unavailable") for feature in ("archive", "
 
 # Source-bound to the producers and the QML renderers used in the signed trials.
 _PRODUCERS = {
-    "main.py": "0ba4433dab2d788336b8f42ef19dc79a58eda4376394b555e6fba6039614a600",
     "Main.qml": "34016ce0f85f40cf73e9e99b40794cda1f88fd6e94f415e5d5e336c44e9ed716",
     "PlayerOverlay.qml": "b711250d8c1a4766289853b742db7c563444ba169725af83df2ba388d07f55c3",
     "PlayerScene.qml": "27d8d47d7a752a0669811077a7d840951b99cd41d98d10caa8537f278ec0be00",
@@ -201,24 +200,56 @@ def _player_actions(directory, native, rows):
     return qualified
 
 
+def reviewed_visual_source(source, *, root=None):
+    files = source["manifest"]["files"]
+    # The signed source uses a pointer-driven QML overlay, the subtitle session
+    # and presentation_operation. Earlier Qt clients had different producers.
+    return (
+        all(
+            files.get("yt_downloader/qt_quick/" + name, {}).get("sha256") == digest
+            for name, digest in _PRODUCERS.items()
+        )
+        and all(
+            name not in files
+            for name in (
+                "yt_downloader/archive_artwork.py",
+                "yt_downloader/media_player_ui.py",
+            )
+        )
+        and reviewed_bridge_methods(
+            source,
+            (
+                "_refresh_library_for_artwork",
+                "_flush_artwork_view",
+                "playbackCaptions",
+                "_clear_artwork_records",
+                "_artwork_record_for_owner",
+                "mediaArtwork",
+                "artworkRevision",
+                "mediaArtworkState",
+                "sizedMediaArtworkState",
+                "watchGroupArtwork",
+                "groupArtworkState",
+                "libraryGroupArtwork",
+                "_group_artwork",
+                "runDeckArtwork",
+                "syncPresentationWindow",
+                "recordPresentation",
+                "_record_player_feature",
+                "_observe_playback_phase",
+            ),
+            "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f",
+            root=root,
+        )
+    )
+
+
 def signed_visual_actions(data, candidate):
     proof = data.get("visual_evidence")
     if not proof:
         return set()
     source = candidate["source"]
-    files = source["manifest"]["files"]
-    # The signed source uses a pointer-driven QML overlay, the subtitle session
-    # and presentation_operation. Earlier Qt clients had different producers.
-    if any(
-        files.get("yt_downloader/qt_quick/" + name, {}).get("sha256") != digest
-        for name, digest in _PRODUCERS.items()
-    ) or any(
-        name in files
-        for name in (
-            "yt_downloader/archive_artwork.py",
-            "yt_downloader/media_player_ui.py",
-        )
-    ):
+    if not reviewed_visual_source(source):
         return set()
     cases = [case for case in ("player", "artwork") if case in proof]
     observed = verified_native_cases(data, candidate, proof, cases)

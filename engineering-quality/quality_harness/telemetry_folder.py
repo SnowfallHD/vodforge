@@ -6,8 +6,30 @@ from datetime import datetime
 from pathlib import Path
 
 from .receipt_composition import read_bound
-from .telemetry_native import verified_native_cases
+from .telemetry_native import reviewed_bridge_methods, verified_native_cases
 from .util import sha256_file
+
+
+def reviewed_folder_source(source, *, root=None):
+    files = source["manifest"]["files"]
+    return (
+        "yt_downloader/archive_library_ui.py" not in files
+        and files.get("yt_downloader/qt_quick/LibraryDetail.qml", {}).get("sha256")
+        == "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
+        and reviewed_bridge_methods(
+            source,
+            (
+                "openLibraryCurrentFolder",
+                "openSelectedFolderFileLocation",
+                "openInspectorLocation",
+                "inspectorRecoveryActions",
+                "openLibraryFolderComponent",
+                "openLibraryFolder",
+            ),
+            "6da35958ac9043814dfb2ac57fec5efc3d3b704e8ef4f9ff9399fe17606b06ab",
+            root=root,
+        )
+    )
 
 
 def signed_folder_handoff(data, candidate):
@@ -15,17 +37,7 @@ def signed_folder_handoff(data, candidate):
     if proof is None:
         return False
     source = candidate["source"]
-    files = source["manifest"]["files"]
-    # These reviewed producers dispatch directly to the operating system.
-    main = "yt_downloader/qt_quick/main.py"
-    detail = "yt_downloader/qt_quick/LibraryDetail.qml"
-    if (
-        "yt_downloader/archive_library_ui.py" in files
-        or files[main]["sha256"]
-        != "0ba4433dab2d788336b8f42ef19dc79a58eda4376394b555e6fba6039614a600"
-        or files[detail]["sha256"]
-        != "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
-    ):
+    if not reviewed_folder_source(source):
         return False
     observed = verified_native_cases(data, candidate, proof, ("opened", "missing"))
     if observed is None:

@@ -1,11 +1,55 @@
 """Bind supplemental native observations to the tested package and preview installation."""
 
+import ast
+import hashlib
+import json
 import re
 from datetime import datetime
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 from .receipt_composition import read_bound
+from .source_identity import bound_source_files
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+
+
+def reviewed_bridge_methods(source, names, expected_digest, *, root=None):
+    """Verify the Qt slots covered by a native test, including their decorators."""
+    path = "yt_downloader/qt_quick/main.py"
+    entry = source["manifest"]["files"].get(path, {})
+    if entry.get("kind", "file") != "file":
+        return False
+    if (
+        entry.get("sha256")
+        == "0ba4433dab2d788336b8f42ef19dc79a58eda4376394b555e6fba6039614a600"
+    ):
+        # The complete bridge used for the original signed folder and player trials.
+        return True
+    try:
+        text = bound_source_files(
+            root or Path(__file__).resolve().parents[2],
+            source["manifest"],
+            (path,),
+            source.get("commit"),
+        )[path]
+        (bridge,) = [
+            n
+            for n in ast.parse(text).body
+            if isinstance(n, ast.ClassDef) and n.name == "Bridge"
+        ]
+    except (OSError, SyntaxError, ValueError):
+        return False
+    lines = text.splitlines()
+    bodies = {}
+    for node in bridge.body:
+        if isinstance(node, ast.FunctionDef) and node.name in names:
+            if node.name in bodies:
+                return False
+            start = min([node.lineno, *(d.lineno for d in node.decorator_list)]) - 1
+            bodies[node.name] = "\n".join(lines[start : node.end_lineno])
+    if bodies.keys() != set(names):
+        return False
+    serialized = json.dumps(bodies, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(serialized).hexdigest() == expected_digest
 
 
 def verified_native_cases(data, candidate, proof, cases):

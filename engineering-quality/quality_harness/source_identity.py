@@ -11,6 +11,49 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 
+def bound_source_files(root: Path, manifest, names, revision=None):
+    """Read exact manifest-bound files from the checkout or its candidate commit."""
+    root = root.resolve()
+    contents = {}
+    for name in names:
+        path = root / name
+        entry = manifest["files"].get(name, {})
+        if (
+            Path(name).is_absolute()
+            or ".." in Path(name).parts
+            or path.is_symlink()
+            or not path.resolve().is_relative_to(root)
+            or entry.get("kind") != "file"
+        ):
+            raise ValueError(f"{name}: producer source is not a bound regular file")
+        raw = path.read_bytes() if path.is_file() else None
+        if (
+            raw is None or hashlib.sha256(raw).hexdigest() != entry.get("sha256")
+        ) and re.fullmatch(r"[0-9a-f]{40}", revision or ""):
+            # A later checkout may be qualifying an earlier, intact signed package.
+            tree = subprocess.run(
+                ["git", "ls-tree", "-z", revision, "--", name],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            )
+            match = re.fullmatch(
+                rb"100(?:644|755) blob ([0-9a-f]{40})\t"
+                + re.escape(name.encode())
+                + rb"\x00",
+                tree.stdout,
+            )
+            if tree.returncode == 0 and match is not None:
+                raw = subprocess.check_output(
+                    ["git", "cat-file", "blob", match[1].decode("ascii")],
+                    cwd=root,
+                )
+        if raw is None or hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
+            raise ValueError(f"{name}: producer source differs from candidate")
+        contents[name] = raw.decode("utf-8")
+    return contents
+
+
 def source_manifest(root: Path) -> dict[str, Any]:
     root = root.resolve()
 

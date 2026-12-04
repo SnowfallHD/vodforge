@@ -6,8 +6,56 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from quality_harness.telemetry_folder import signed_folder_handoff
+from quality_harness.telemetry_folder import (
+    reviewed_folder_source,
+    signed_folder_handoff,
+)
 from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from quality_harness.telemetry_visual import reviewed_visual_source
+
+
+def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    manifest = {"files": {}}
+    for filename in (
+        "LibraryDetail.qml",
+        "Main.qml",
+        "PlayerOverlay.qml",
+        "PlayerScene.qml",
+        "presentation.py",
+        "main.py",
+    ):
+        path = "yt_downloader/qt_quick/" + filename
+        content = (root / path).read_text(encoding="utf-8").encode()
+        manifest["files"][path] = {
+            "kind": "file",
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+    name = "yt_downloader/qt_quick/main.py"
+    bridge = tmp_path / name
+    bridge.parent.mkdir(parents=True)
+    original = (root / name).read_text(encoding="utf-8")
+    source = {"manifest": manifest}
+
+    def review(text):
+        bridge.write_bytes(text.encode())
+        manifest["files"][name]["sha256"] = hashlib.sha256(
+            bridge.read_bytes()
+        ).hexdigest()
+        return reviewed_folder_source(source, root=tmp_path), reviewed_visual_source(
+            source, root=tmp_path
+        )
+
+    assert review(original + "\n# Unrelated Library edit\n") == (True, True)
+    assert review(
+        original.replace("def openLibraryFolder(", "def changedFolderAction(")
+    ) == (False, True)
+    assert review(
+        original.replace("def recordPresentation(", "def changedPlayerAction(")
+    ) == (True, False)
+    manifest["files"][name]["sha256"] = "0" * 64
+    assert not reviewed_folder_source(source, root=tmp_path)
+    assert not reviewed_visual_source(source, root=tmp_path)
 
 
 def bound(path: Path, document: dict) -> dict:
