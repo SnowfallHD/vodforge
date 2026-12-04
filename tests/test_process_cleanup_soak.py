@@ -24,30 +24,6 @@ def _handles(process: psutil.Process) -> int:
     return process.num_handles() if sys.platform == "win32" else process.num_fds()
 
 
-def _identity(pid: int) -> tuple[int, float | None]:
-    """A child's PID with its start time, read while it can still be read."""
-    try:
-        return pid, psutil.Process(pid).create_time()
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        return pid, None
-
-
-def _still_running(identity: tuple[int, float | None]) -> bool:
-    """Whether this exact child, not a later process given its PID, is alive.
-
-    Windows reuses PIDs quickly, so a bare PID check can match an unrelated
-    process started after the child was reaped.
-    """
-    pid, started = identity
-    try:
-        process = psutil.Process(pid)
-        if started is not None and process.create_time() != started:
-            return False
-        return process.status() != psutil.STATUS_ZOMBIE
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        return False
-
-
 @pytest.mark.parametrize("outcome", ["complete", "cancel", "timeout"])
 def test_repeated_capture_reaps_children_and_releases_resources(
     tmp_path: Path, outcome: str
@@ -72,12 +48,12 @@ def _observe_capture_resources(outcome: str, receipt_path: Path) -> None:
     if outcome not in {"complete", "cancel", "timeout"}:
         raise ValueError("Unknown capture outcome")
     original = subprocess.Popen
-    children: list[tuple[int, float | None]] = []
+    launched: list[subprocess.Popen[str]] = []
     references: list[weakref.ReferenceType] = []
 
     def observed(*args, **kwargs):
         child = original(*args, **kwargs)
-        children.append(_identity(child.pid))
+        launched.append(child)
         references.append(weakref.ref(child))
         return child
 
@@ -116,7 +92,15 @@ def _observe_capture_resources(outcome: str, receipt_path: Path) -> None:
                         timeout_seconds=0.03 if outcome == "timeout" else 10,
                         control_check=cancelled if outcome == "cancel" else None,
                     )
-            assert not any(_still_running(child) for child in children)
+            assert len(launched) == 1
+            child = launched.pop()
+            # Popen records the OS exit status when the owner reaps this child.
+            # Polling here would let the observer do the owner's work for it.
+            exit_code = child.returncode
+            assert exit_code is not None, f"Capture did not reap child {child.pid}"
+            if outcome == "complete":
+                assert exit_code == 0
+            del child
             # A Windows pipe reader can release its process reference before its
             # two OS thread handles close. Require both to settle within each cycle.
             deadline = time.monotonic() + 2
@@ -134,11 +118,17 @@ def _observe_capture_resources(outcome: str, receipt_path: Path) -> None:
                 time.sleep(0.01)
             with app_module._ACTIVE_CHILD_PROCESS_LOCK:
                 assert not app_module._ACTIVE_CHILD_PROCESSES
-            samples.append({"rss": parent.memory_info().rss, "handles": handles})
+            samples.append(
+                {
+                    "rss": parent.memory_info().rss,
+                    "handles": handles,
+                    "exit_code": exit_code,
+                }
+            )
 
     receipt = {
         "outcome": outcome,
-        "children_reaped": len(children),
+        "children_reaped": len(samples),
         "before_rss": before_rss,
         "before_handles": before_handles,
         "samples": samples,
@@ -151,7 +141,7 @@ def _observe_capture_resources(outcome: str, receipt_path: Path) -> None:
             json.dumps(receipt, indent=2), encoding="utf-8"
         )
 
-    assert len(children) == len(samples) == 12
+    assert len(references) == len(samples) == 12
     assert max(sample["handles"] for sample in samples) <= before_handles + 4
     growth = [(sample["rss"] - before_rss) // 1024 for sample in samples]
     assert samples[-1]["rss"] <= before_rss + 32 * 1024 * 1024, (
