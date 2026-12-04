@@ -224,6 +224,11 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="Verify the signed Library's native folder action and missing-folder recovery",
     )
+    telemetry.add_argument(
+        "--visual-evidence",
+        type=Path,
+        help="Verify native player controls and missing artwork against their signed captures and preview events",
+    )
     telemetry.add_argument("--platform", choices=("macos", "windows"), required=True)
     telemetry.add_argument("--output", type=Path, required=True)
     private = subparsers.add_parser(

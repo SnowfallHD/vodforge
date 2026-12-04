@@ -244,7 +244,19 @@ For Library and Watch artwork, verify that the signed app displayed its images
 during the recorded Library and player interactions. Each surface must report a
 visible, current scene and a settled operation with all expected artwork
 painted. A decoded image awaiting paint or an empty scene cannot satisfy the
-older loaded-artwork check. Missing artwork requires its own evidence.
+older loaded-artwork check. For missing artwork, capture the same two-color
+thumbnail in each signed surface before damage, after damage, after repair
+and after a second failure. Check the original pixels and match the preview
+events to two distinct operations. One must recover and settle with all
+expected artwork painted. The other must retire with the artwork unavailable.
+
+In the signed player, move the pointer into the video, outside it and back.
+Verify visibility of both the play button and seek slider and capture each
+state. Enable an original caption while the frame is cropped, try cropping
+again, then disable the caption. Verify distinct on and off captures and
+match the three framing events in order. Supply the native records and launch
+attestations through `--visual-evidence`. Each result qualifies only its
+matching historical action on that tested platform.
 
 A later checkout can evaluate an earlier signed package. Each producer file must
 match its SHA-256 in the verified source manifest. If the local file has

@@ -28,6 +28,7 @@ from yt_downloader.whats_new import SHOWCASE_MODE
 
 from .telemetry_folder import signed_folder_handoff
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from .telemetry_visual import signed_visual_actions
 
 CHECKPOINTS = (
     "first_launch",
@@ -434,6 +435,7 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
             required.discard(
                 ("archive" if surface == "library" else surface, "artwork_loaded")
             )
+    required.difference_update(signed_visual_actions(data, candidate))
     if signed_folder_handoff(data, candidate):
         required.difference_update(
             ("archive_location_operation", action)
@@ -1238,6 +1240,10 @@ def verify_command(args) -> int:
     if getattr(args, "folder_handoff_evidence", None):
         data["folder_handoff_evidence"] = json.loads(
             args.folder_handoff_evidence.read_text(encoding="utf-8")
+        )
+    if getattr(args, "visual_evidence", None):
+        data["visual_evidence"] = json.loads(
+            args.visual_evidence.read_text(encoding="utf-8")
         )
     if getattr(args, "repair_completion", None):
         from .util import sha256_file

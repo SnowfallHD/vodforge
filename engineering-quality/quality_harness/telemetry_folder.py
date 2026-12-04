@@ -3,10 +3,10 @@
 import json
 import re
 from datetime import datetime
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from .receipt_composition import read_bound
-from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from .telemetry_native import verified_native_cases
 from .util import sha256_file
 
 
@@ -27,114 +27,19 @@ def signed_folder_handoff(data, candidate):
         != "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
     ):
         return False
-    platform = data["platform"]
-    if (
-        platform == "macos"
-        or candidate.get("artifact", {}).get("platform") == "windows"
-    ) and proof["archive_sha256"] != candidate["immutable_archive"]["sha256"]:
+    observed = verified_native_cases(data, candidate, proof, ("opened", "missing"))
+    if observed is None:
         return False
-    machine, manager = {
-        "windows": ("win32", "Explorer"),
-        "macos": ("darwin", "Finder"),
-    }[platform]
-    journey = data["packaged_e2e"]
-    binding = journey["candidate_binding"]
-    snapshot = data["update"]["after"]
-    exe = journey["artifact_receipt"]["executable_sha256"]
-    version = binding["candidate_version"]
-    if not (
-        binding["verified"] is True
-        and binding["artifact_policy"] == "release"
-        and proof["source_commit"]
-        == source["commit"]
-        == binding["source_commit"]
-        == data["source_commit"]
-        and proof["archive_sha256"] == binding["archive_sha256"]
-        and proof["candidate"]["sha256"]
-        == binding["receipt_sha256"]
-        == journey["candidate_receipt_ref"]["sha256"]
-        and proof["source_manifest_sha256"]
-        == binding["source_manifest_sha256"]
-        == source["manifest_sha256"]
-        and proof["platform"] == platform
-        and proof["install_id"] == snapshot["install_id"]
-        and snapshot["database_id"] == PREVIEW_DATABASE_ID
-        and snapshot["worker"] == PREVIEW_WORKER
-        and snapshot["clients"] == 1
-        and snapshot["rows_written"] == 0
-        and journey["launches"]
-        and all(
-            x["verified"] is True and x["executable_sha256"] == exe
-            for x in journey["launches"]
-        )
-    ):
-        return False
-    package = read_bound(proof["candidate"])
-    if not (
-        package["publish_eligible"] is True
-        and package["verification"]["verified"] is True
-        and package["artifact"]["signature_state"]
-        == {"windows": "authenticode", "macos": "developer_id"}[platform]
-        and package["source"]["commit"] == source["commit"]
-        and package["source"]["manifest_sha256"] == source["manifest_sha256"]
-        and package["artifact"]["executable_sha256"] == exe
-        and package["candidate_id"] == binding["candidate_id"]
-        and package["candidate_version"] == version
-        and package["immutable_archive"]["sha256"] == binding["archive_sha256"]
-    ):
-        return False
-    current = [
-        r
-        for r in snapshot["events"]
-        if r.get("app_version") == version and r.get("platform") == platform
-    ]
+    current, checks, coverage = observed
+    manager = {"windows": "Explorer", "macos": "Finder"}[data["platform"]]
+    version = data["packaged_e2e"]["candidate_binding"]["candidate_version"]
+    exe = data["packaged_e2e"]["artifact_receipt"]["executable_sha256"]
     if any(
         r.get("feature") == "archive_location_operation"
         and json.loads(r["dimensions"]).get("build_revision") == source["commit"]
         for r in current
     ):
         raise ValueError("The reviewed desktop emitted a retired folder operation")
-    checks = {}
-    coverage = {}
-    for case in ("opened", "missing"):
-        native = read_bound(proof[case]["native"])
-        launch = read_bound(proof[case]["attestation"])
-        start, end = (
-            datetime.fromisoformat(native[key]) for key in ("started_at", "ended_at")
-        )
-        nonce = launch["session_nonce"]
-        if not (
-            native["passed"] is True
-            and native["exit_code"] == 0
-            and native["machine"] == machine
-            and native["source"] == source["commit"]
-            and native["executable_sha256"] == exe
-            and native["install_id"] == snapshot["install_id"]
-            and native["four_saved_hashes_preserved"] is True
-            and native["consent_retained"] is True
-            and native["pid"] == launch["pid"]
-            and native["pid"] > 0
-            and launch["renderer"] == "qt"
-            and launch["app_version"] == version
-            and launch["telemetry_preview"] is True
-            and launch["telemetry_production"] is False
-            and re.fullmatch("[0-9a-f]{32}", nonce)
-            and native["fixture_id"] == "vfQ" + nonce[:8]
-            and PureWindowsPath(native["attestation"]).name
-            == "vodforge-e2e-attestation-" + nonce + ".json"
-            and start
-            <= datetime.fromisoformat(launch["recorded_at"])
-            <= end
-            <= datetime.fromisoformat(snapshot["read_at"])
-        ):
-            return False
-        checks[case] = native
-        coverage[case] = [
-            r
-            for r in current
-            if r["event_name"] == "feature_used"
-            and start <= datetime.fromisoformat(r["occurred_at"]) <= end
-        ]
     open_case, missing_case = checks["opened"], checks["missing"]
     opened = open_case["storage_checks"]["show_in_folder"]
     missing = missing_case["relink_checks"]["missing_parent"]
