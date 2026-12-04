@@ -36,7 +36,7 @@ def origin():
     state = {
         "segments": _SEGMENTS.copy(),
         "headers": {},
-        "bytes": Counter(),
+        "responses": [],
         "ranges": [],
         "requests": [],
         "failures_left": Counter(),
@@ -97,9 +97,10 @@ def origin():
             for k, v in headers.items():
                 if v is not None:
                     self.send_header(k, v)
+            # The client can start its retry before the socket write returns.
+            state["responses"].append((i, len(data)))
             self.end_headers()
             self.wfile.write(data)
-            state["bytes"][i] += len(data)
             if i == 1:
                 second_served.set()
 
@@ -262,7 +263,7 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
         state["range_status"] = 503
     state["ignore_range"] = condition == "ignored_range"
     state["denied"] = condition == "revoked"
-    state["bytes"].clear()
+    state["responses"].clear()
     state["requests"].clear()
     second = create_private_staging_directory(tmp_path)
     resume = FragmentResume(second, "private-next-key", ((first, "private-first-key"),))
@@ -281,7 +282,7 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
         else {},
     )
     assert (second / "clip.ts").read_bytes() == b"".join(state["segments"])
-    assert state["bytes"][2] == len(_SEGMENTS[2])
+    assert [size for i, size in state["responses"] if i == 2] == [len(_SEGMENTS[2])]
     expected = {
         "intact": 2,
         "partial_record": 2,
@@ -293,7 +294,7 @@ def test_fresh_downloader_revalidates_each_saved_fragment(tmp_path, origin, cond
     if condition == "ignored_range":
         assert state["requests"] == [(0, True), (1, True), (2, False)]
     if expected == 2:
-        assert state["bytes"][0] == state["bytes"][1] == 1
+        assert sorted(state["responses"]) == [(0, 1), (1, 1), (2, len(_SEGMENTS[2]))]
     if condition in {"signed_in", "new_query", "shared_partial"}:
         assert not state["ranges"]
 
@@ -381,12 +382,12 @@ def test_out_of_order_fetches_resume_only_the_committed_prefix(
             transfer(stage, url, resume, parallel=4)
     assert state["overlap"] and (stage / _PART).read_bytes() == b"".join(_SEGMENTS[:2])
     assert resume.has_partial()
-    state["bytes"].clear()
+    state["responses"].clear()
     successor = create_private_staging_directory(tmp_path)
     fresh = FragmentResume(successor, "next-key", ((stage, "private-key"),))
     transfer(successor, url, fresh, parallel=4)
     assert (successor / "clip.ts").read_bytes() == b"".join(_SEGMENTS)
-    assert state["bytes"] == {0: 1, 1: 1, 2: len(_SEGMENTS[2])}
+    assert sorted(state["responses"]) == [(0, 1), (1, 1), (2, len(_SEGMENTS[2]))]
     assert fresh.reused_bytes == sum(map(len, _SEGMENTS[:2])) - 2
 
 
