@@ -10,6 +10,7 @@ import sys
 import time
 import weakref
 from pathlib import Path
+from unittest.mock import patch
 
 import psutil
 import pytest
@@ -49,8 +50,27 @@ def _still_running(identity: tuple[int, float | None]) -> bool:
 
 @pytest.mark.parametrize("outcome", ["complete", "cancel", "timeout"])
 def test_repeated_capture_reaps_children_and_releases_resources(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+    tmp_path: Path, outcome: str
 ) -> None:
+    # Measure the process that owns these downloads. Other tests can retain Qt
+    # resources or fault their pages into the pytest runner during a collection.
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tests.test_process_cleanup_soak",
+            outcome,
+            str(tmp_path / "process-cleanup.json"),
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        timeout=60,
+    )
+
+
+def _observe_capture_resources(outcome: str, receipt_path: Path) -> None:
+    if outcome not in {"complete", "cancel", "timeout"}:
+        raise ValueError("Unknown capture outcome")
     original = subprocess.Popen
     children: list[tuple[int, float | None]] = []
     references: list[weakref.ReferenceType] = []
@@ -61,73 +81,80 @@ def test_repeated_capture_reaps_children_and_releases_resources(
         references.append(weakref.ref(child))
         return child
 
-    monkeypatch.setattr(app_module.subprocess, "Popen", observed)
     parent = psutil.Process()
+    gc.collect()
     before_handles = _handles(parent)
     before_rss = parent.memory_info().rss
     samples = []
-    for _cycle in range(12):
-        command = [
-            sys.executable,
-            "-c",
-            "print('done')" if outcome == "complete" else "import time; time.sleep(30)",
-        ]
+    with patch.object(app_module.subprocess, "Popen", observed):
+        for _cycle in range(12):
+            command = [
+                sys.executable,
+                "-c",
+                "print('done')"
+                if outcome == "complete"
+                else "import time; time.sleep(30)",
+            ]
 
-        def cancelled():
-            raise RuntimeError("synthetic cancellation")
+            def cancelled():
+                raise RuntimeError("synthetic cancellation")
 
-        if outcome == "complete":
-            assert (
-                app_module.run_cancellable_process_capture(
-                    command, timeout_seconds=10, check=True
-                ).stdout.strip()
-                == "done"
-            )
-        else:
-            expected = (
-                RuntimeError if outcome == "cancel" else subprocess.TimeoutExpired
-            )
-            with pytest.raises(expected):
-                app_module.run_cancellable_process_capture(
-                    command,
-                    timeout_seconds=0.03 if outcome == "timeout" else 10,
-                    control_check=cancelled if outcome == "cancel" else None,
+            if outcome == "complete":
+                assert (
+                    app_module.run_cancellable_process_capture(
+                        command, timeout_seconds=10, check=True
+                    ).stdout.strip()
+                    == "done"
                 )
-        assert not any(_still_running(child) for child in children)
-        # Windows communicate() uses pipe-reader threads; OS exit precedes
-        # their final reference release. Require bounded settling, not zero
-        # scheduler latency, and do not permit live children during it.
-        deadline = time.monotonic() + 2
-        while True:
-            gc.collect()
-            if all(reference() is None for reference in references):
-                break
-            assert time.monotonic() < deadline, "Child resources did not settle"
-            time.sleep(0.01)
-        assert all(reference() is None for reference in references)
-        with app_module._ACTIVE_CHILD_PROCESS_LOCK:
-            assert not app_module._ACTIVE_CHILD_PROCESSES
-        samples.append({"rss": parent.memory_info().rss, "handles": _handles(parent)})
+            else:
+                expected = (
+                    RuntimeError if outcome == "cancel" else subprocess.TimeoutExpired
+                )
+                with pytest.raises(expected):
+                    app_module.run_cancellable_process_capture(
+                        command,
+                        timeout_seconds=0.03 if outcome == "timeout" else 10,
+                        control_check=cancelled if outcome == "cancel" else None,
+                    )
+            assert not any(_still_running(child) for child in children)
+            # Windows communicate() uses pipe-reader threads; OS exit precedes
+            # their final reference release. Require bounded settling, not zero
+            # scheduler latency, and do not permit live children during it.
+            deadline = time.monotonic() + 2
+            while True:
+                gc.collect()
+                if all(reference() is None for reference in references):
+                    break
+                assert time.monotonic() < deadline, "Child resources did not settle"
+                time.sleep(0.01)
+            assert all(reference() is None for reference in references)
+            with app_module._ACTIVE_CHILD_PROCESS_LOCK:
+                assert not app_module._ACTIVE_CHILD_PROCESSES
+            samples.append(
+                {"rss": parent.memory_info().rss, "handles": _handles(parent)}
+            )
 
-    assert max(sample["handles"] for sample in samples) <= before_handles + 4
-    growth = [(sample["rss"] - before_rss) // 1024 for sample in samples]
-    assert samples[-1]["rss"] <= before_rss + 32 * 1024 * 1024, (
-        f"RSS growth per cycle (KiB): {growth}"
-    )
     receipt = {
         "outcome": outcome,
         "children_reaped": len(children),
+        "before_rss": before_rss,
+        "before_handles": before_handles,
         "samples": samples,
     }
-    (tmp_path / "process-cleanup.json").write_text(
-        json.dumps(receipt), encoding="utf-8"
-    )
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
     if destination := os.environ.get("VODFORGE_PROCESS_EVIDENCE_DIR"):
         target = Path(destination)
         target.mkdir(parents=True, exist_ok=True)
         (target / f"capture-{outcome}.json").write_text(
             json.dumps(receipt, indent=2), encoding="utf-8"
         )
+
+    assert len(children) == len(samples) == 12
+    assert max(sample["handles"] for sample in samples) <= before_handles + 4
+    growth = [(sample["rss"] - before_rss) // 1024 for sample in samples]
+    assert samples[-1]["rss"] <= before_rss + 32 * 1024 * 1024, (
+        f"RSS growth per cycle (KiB): {growth}"
+    )
 
 
 def test_repeated_actual_abandoned_children_are_stopped_before_staging_cleanup(
@@ -191,3 +218,8 @@ os._exit(0)
             json.dumps({"cycles": len(pids), "live_children_after": 0}, indent=2),
             encoding="utf-8",
         )
+
+
+if __name__ == "__main__":
+    capture_outcome, output_path = sys.argv[1:]
+    _observe_capture_resources(capture_outcome, Path(output_path))
