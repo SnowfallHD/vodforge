@@ -1110,7 +1110,13 @@
       "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[False-unknown]",
       "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-denied]",
       "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-granted]",
-      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-unknown]"
+      "tests/test_qt_history_startup.py::test_library_startup_observes_recovery_with_existing_consent[True-unknown]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[False-False]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[False-True]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[True-False]",
+      "tests/test_qt_history_startup.py::test_forge_submission_reports_the_actual_run_recovery_outcome[True-True]",
+      "tests/test_qt_history_startup.py::test_recovery_warning_is_visible_alongside_a_previous_download[1100-740]",
+      "tests/test_qt_history_startup.py::test_recovery_warning_is_visible_alongside_a_previous_download[740-620]"
     ]
   },
   "unit_static.scene_player_related": {

@@ -152,6 +152,9 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     )
     monkeypatch.setattr(module, "source_manifest", lambda _: {"files": {}})
     monkeypatch.setattr(
+        module, "source_suite_review", lambda _: {"domains": 1, "differences": {}}
+    )
+    monkeypatch.setattr(
         module,
         "source_review",
         lambda _, **kwargs: {"needs_producer_trace": {"watch": ["opened"]}},
@@ -164,3 +167,56 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     assert report["source_commit"] == SHA and report["desktop_source_has_local_edits"]
     assert "Push CI **failed**" in summary.read_text()
     assert "`watch` — opened" in summary.read_text()
+    monkeypatch.setattr(
+        module,
+        "source_suite_review",
+        lambda _: {
+            "domains": 1,
+            "differences": {"history": {"missing": ["case"], "unexpected": []}},
+        },
+    )
+    assert print_preflight(tmp_path, source_only=True) == 1
+
+
+def test_preflight_reports_the_domain_and_changed_cases_in_a_real_collection(
+    tmp_path, monkeypatch
+):
+    from quality_harness import release_preflight as module
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    path = "tests/test_history.py"
+    (tmp_path / path).write_text(
+        "import pytest\n@pytest.mark.parametrize('allowed',[True,False])\n"
+        "def test_save(allowed): pass\ndef test_added(): pass\n"
+        "class TestHistory:\n    def test_open(self): pass\n"
+    )
+    saved = [f"{path}::test_save[True]", f"{path}::test_save[False]"]
+    opened = f"{path}::TestHistory::test_open"
+    monkeypatch.setattr(
+        module,
+        "CURRENT_CATALOG",
+        {
+            "all_history": {
+                "selectors": [path],
+                "executed_nodeids": [*saved, opened, f"{path}::test_retired"],
+            },
+            "consent_only": {
+                "selectors": [f"{path}::test_save"],
+                "executed_nodeids": saved,
+            },
+            "history_class": {
+                "selectors": [f"{path}::TestHistory"],
+                "executed_nodeids": [opened],
+            },
+        },
+    )
+    assert module.source_suite_review(tmp_path) == {
+        "domains": 3,
+        "differences": {
+            "all_history": {
+                "missing": [f"{path}::test_retired"],
+                "unexpected": [f"{path}::test_added"],
+            }
+        },
+    }

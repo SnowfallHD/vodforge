@@ -7,7 +7,8 @@ import json
 import os
 import re
 import subprocess  # nosec B404
-from collections import defaultdict
+import sys
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from pathlib import Path
@@ -17,6 +18,7 @@ from yt_downloader.telemetry_features import FEATURE_ACTIONS
 
 from .hosted_ci import observed_push
 from .source_identity import source_manifest
+from .source_suite_interaction import CURRENT_CATALOG
 from .telemetry_release import (
     QT_CONVERSION_OPERATIONS,
     QT_LEGACY_ACTIONS,
@@ -25,6 +27,50 @@ from .telemetry_release import (
     WIDGET_VOLUME_ACTIONS,
     reviewed_qt_runtime,
 )
+
+
+def source_suite_review(root: Path) -> dict:
+    """Compare the release checker with pytest's actual collection before signing."""
+    files = sorted(
+        {
+            s.split("::")[0]
+            for suite in CURRENT_CATALOG.values()
+            for s in suite["selectors"]
+        }
+    )
+    result = subprocess.run(  # nosec B603
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "--color=no", *files],
+        cwd=root,
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            f"Could not collect release tests:\n{result.stdout[-2000:]}\n{result.stderr[-2000:]}"
+        )
+    selected = set(files)
+    nodes = [
+        line
+        for line in result.stdout.splitlines()
+        if line.partition("::")[0] in selected and "::" in line
+    ]
+    differences = {}
+    for name, suite in CURRENT_CATALOG.items():
+        selectors = set(suite["selectors"])
+        prefixes = tuple(prefix for s in selectors for prefix in (s + "::", s + "["))
+        actual = Counter(
+            node for node in nodes if node in selectors or node.startswith(prefixes)
+        )
+        expected = Counter(suite["executed_nodeids"])
+        if actual != expected:
+            differences[name] = {
+                "missing": sorted((expected - actual).elements()),
+                "unexpected": sorted((actual - expected).elements()),
+            }
+    return {"domains": len(CURRENT_CATALOG), "differences": differences}
 
 
 def source_review(
@@ -95,6 +141,7 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
         "source_commit": commit,
         "desktop_source_has_local_edits": bool(changed.strip()),
         "source_review": review,
+        "source_suites": source_suite_review(root),
     }
     if not source_only:
         report["hosted_ci"] = observed_push(root, commit)
@@ -105,6 +152,11 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
             print(f"### Desktop release preflight for `{commit[:12]}`\n", file=stream)
             if "hosted_ci" in report:
                 print(f"Push CI **{report['hosted_ci']['status']}**\n", file=stream)
+            for domain, difference in report["source_suites"]["differences"].items():
+                print(
+                    f"- `{domain}` has a test collection mismatch: `{difference}`",
+                    file=stream,
+                )
             if review["needs_producer_trace"]:
                 print(
                     "Trace these release expectations to a current desktop control or a computed event.\n",
@@ -117,4 +169,7 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
                     "No missing event names found in the desktop source.", file=stream
                 )
             print("\nSigned interaction and consent checks still apply.", file=stream)
-    return 0 if source_only or report["hosted_ci"]["status"] == "passed" else 1
+    return int(
+        bool(report["source_suites"]["differences"])
+        or (not source_only and report["hosted_ci"]["status"] != "passed")
+    )

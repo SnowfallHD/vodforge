@@ -74,6 +74,12 @@ waive it by rerunning until it passes.
    The draft workflow runs this check before packaging. If the push jobs are
    still running, wait for the result and rerun the failed draft job.
    The final release receipt reads GitHub again for the signed commit.
+   Before signing, the preflight also collects the desktop tests selected for
+   each release check and lists missing or newly added cases by name. Compare
+   each difference with the behavior the tests exercise. Update the expected
+   cases when the change is intentional and restore coverage if a regression
+   test disappeared. Run the same check locally before pushing with
+   `./engineering-quality/run release-preflight --source-only`.
 3. **Engineering-quality harness.** Run FAST before starting the draft, not after:
    it takes about 30 minutes, and a failure found once the files are signed means
    rebuilding, re-signing and testing again (0.3.0's FAST failed only after
@@ -95,8 +101,7 @@ waive it by rerunning until it passes.
    Mac and Windows builds, plus the consent-denied and telemetry-off checks
    ([telemetry release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md)).
    FAST writes `telemetry-source-review.json` before it starts the test suite.
-   `./engineering-quality/run release-preflight --source-only` also works before
-   the first push. Pushes and pull requests also list these names in the CI job
+   Pushes and pull requests also list these event names in the CI job
    summary. A literal can appear in unrelated code. Trace each flagged name and
    any changed user control to its current action or computed
    producer. For a retired control, identify the older clients that can still send

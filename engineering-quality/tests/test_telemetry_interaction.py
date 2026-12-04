@@ -114,6 +114,27 @@ def controls(s):
     )
 
 
+def test_same_website_paths_require_the_case_roster_for_the_enrollment_test(
+    monkeypatch,
+):
+    from quality_harness import telemetry_interaction as checks
+
+    test_file = "test/enrolled-telemetry.spec.ts"
+    entry = {"kind": "file", "sha256": ""}
+    files = {test_file: entry}
+    site = {"source_manifest": {"files": files}}
+    reviewed = checks.CATALOG["website_0_3_1"]
+    monkeypatch.setitem(reviewed, "source_paths_sha256", checks._roster_digest(files))
+    observed = []
+    for row in reviewed["enrollment_test_rosters"]:
+        entry["sha256"] = row["test_sha256"]
+        observed.append(checks._backend_roster(site))
+    assert len(set(observed)) == 2
+    assert [count for count, _ in observed] == [697, 703]
+    entry["sha256"] = "0" * 64
+    assert checks._backend_roster(site) is None
+
+
 def materialize(tmp_path, f):
     tmp_path.mkdir(parents=True, exist_ok=True)
     a = relocate_observation(f["raw"], f["old_root"], tmp_path)

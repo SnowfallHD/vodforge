@@ -51,23 +51,30 @@ LOCAL_EXPECTATIONS = {
 }
 
 
-# Pair each reviewed website tree with that version's exact Vitest case names.
-BACKEND_CASE_ROSTERS = {
-    _roster_digest(CATALOG["site_source_paths"]): (
-        len(CATALOG["backend_cases"]),
-        _roster_digest(CATALOG["backend_cases"]),
-    ),
-    CATALOG["website_0_3_1"]["source_paths_sha256"]: (
-        CATALOG["website_0_3_1"]["case_count"],
-        CATALOG["website_0_3_1"]["case_names_sha256"],
-    ),
+LEGACY_SITE_PATHS = _roster_digest(CATALOG["site_source_paths"])
+LEGACY_BACKEND_CASES = (
+    len(CATALOG["backend_cases"]),
+    _roster_digest(CATALOG["backend_cases"]),
+)
+# Both 0.3.1 receiver revisions have identical path lists. The enrollment test
+# changed in place when the authenticated preview allowance was introduced.
+ENROLLMENT_TEST_CASES = {
+    row["test_sha256"]: (row["case_count"], row["case_names_sha256"])
+    for row in CATALOG["website_0_3_1"]["enrollment_test_rosters"]
 }
 
 
 def _backend_roster(site):
     files = site.get("source_manifest", {}).get("files")
-    if isinstance(files, dict):
-        return BACKEND_CASE_ROSTERS.get(_roster_digest(files))
+    if not isinstance(files, dict):
+        return None
+    paths = _roster_digest(files)
+    if paths == LEGACY_SITE_PATHS:
+        return LEGACY_BACKEND_CASES
+    if paths == CATALOG["website_0_3_1"]["source_paths_sha256"]:
+        entry = files.get("test/enrolled-telemetry.spec.ts")
+        if isinstance(entry, dict) and isinstance(entry.get("sha256"), str):
+            return ENROLLMENT_TEST_CASES.get(entry["sha256"])
     return None
 
 
