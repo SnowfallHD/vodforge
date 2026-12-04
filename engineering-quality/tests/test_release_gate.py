@@ -501,7 +501,10 @@ def test_legacy_success_receipt_keeps_debt_visible_but_blocks_temporal_gaps() ->
     blockers = receipt["summary"]["blocking_check_ids"]
     assert any(".interaction." in item for item in blockers)
     assert not any(".usability." in item for item in blockers)
-    assert all(".interaction." in item for item in blockers)
+    assert "hosted_ci.desktop_push" in blockers
+    assert all(
+        ".interaction." in item or item == "hosted_ci.desktop_push" for item in blockers
+    )
     schema = json.loads(
         (
             Path(__file__).parents[1] / "schemas" / "release-receipt.schema.json"

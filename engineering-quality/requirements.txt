@@ -4,6 +4,7 @@ psutil>=7,<8
 pytest-cov>=6,<8
 pytest-timeout>=2.3,<3
 jsonschema>=4.25,<5
+PyYAML>=6,<7
 # Static-check tools are pinned so FAST on the signing Mac and CI's fast-static
 # job give the same answer; a newer release can add rules. Upgrade them deliberately.
 ruff==0.16.5

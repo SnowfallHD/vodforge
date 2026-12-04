@@ -24,6 +24,8 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt -r engineering-quality/requirements.txt
+      - name: Review release expectations against desktop source
+        run: ./engineering-quality/run release-preflight --source-only
       - name: Install media test tools
         run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
       - name: Run FAST static checks

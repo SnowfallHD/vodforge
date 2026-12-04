@@ -212,11 +212,17 @@ QT_ARTWORK_CAPTURES = {
     "watch": ("library_organization_observed", "player_features_observed"),
 }
 QT_LOADED_ARTWORK = {("archive", "artwork_loaded"), ("watch", "artwork_loaded")}
-# Digests of the two reviewed records for the 0.3.1 feedback request-ID fault.
+# Reviewed records for the specific 0.3.1 feedback request-ID fault, by signed source.
 # Each contains both source trials and the native observation for one package.
 FEEDBACK_REQUEST_ID_EVIDENCE = {
-    "macos": "ca219bc797820f9a23859c933aa5354aec301d666460c9701b20198e1f928b1c",
-    "windows": "ef53fad4637d52b24bfc6361e30c9216ff3105124f9104c2fb8e7379fb869139",
+    "62dd14806bfd73914911b2fd8f9ef5d02d777a2b": {
+        "macos": "ca219bc797820f9a23859c933aa5354aec301d666460c9701b20198e1f928b1c",
+        "windows": "ef53fad4637d52b24bfc6361e30c9216ff3105124f9104c2fb8e7379fb869139",
+    },
+    "88e9cdbdf1a1ff38fa7bf4aecd6c80e685e0fe48": {
+        "macos": "e7afd957a95a80c3f1de082a4cfb852c41243c0fcf3f493535234c9c9d1deed7",
+        "windows": "996aa993d8817456b56ab2473d7890359d4073ef2af965267838112bd2c9db77",
+    },
 }
 
 
@@ -232,6 +238,10 @@ def _qt_runtime_digest(manifest):
     return hashlib.sha256(
         json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def reviewed_qt_runtime(manifest):
+    return _qt_runtime_digest(manifest) in REVIEWED_QT_RUNTIME_DIGESTS
 
 
 def _events_between_captures(data, candidate, first, last):
@@ -319,7 +329,7 @@ def _feedback_request_id_qualified(data, source):
     digest = hashlib.sha256(
         json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    if digest != FEEDBACK_REQUEST_ID_EVIDENCE.get(platform):
+    if digest != FEEDBACK_REQUEST_ID_EVIDENCE.get(source["commit"], {}).get(platform):
         return False
 
     journey = data["packaged_e2e"]
@@ -359,10 +369,7 @@ def _feedback_request_id_qualified(data, source):
 
 
 def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
-    if (
-        _qt_runtime_digest(candidate["source"]["manifest"])
-        not in REVIEWED_QT_RUNTIME_DIGESTS
-    ):
+    if not reviewed_qt_runtime(candidate["source"]["manifest"]):
         return False
     journey = data["packaged_e2e"]
     if (

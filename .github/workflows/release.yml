@@ -42,6 +42,10 @@ jobs:
   # never built from a commit that would fail them (QA-only artifact builds skip it).
   fast-static:
     if: ${{ !inputs.artifacts_only }}
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     # macOS, like the signing Mac that runs FAST: mypy checks platform branches.
     runs-on: macos-latest
     steps:
@@ -52,6 +56,10 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt -r engineering-quality/requirements.txt
+      - name: Verify the desktop push before packaging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./engineering-quality/run release-preflight
       - name: Install media test tools
         run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
       - name: Run release harness tests

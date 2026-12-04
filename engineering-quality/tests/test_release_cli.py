@@ -50,6 +50,9 @@ def test_fast_command_passes_required_checks_without_hiding_complexity(
     repo = tmp_path / "repo"
     harness = repo / "engineering-quality"
     harness.mkdir(parents=True)
+    package = repo / "yt_downloader"
+    package.mkdir()
+    (package / "control.py").write_text('def record():\n    return "shown"\n')
 
     def fake_run_profile(
         args: argparse.Namespace, *, repo_root: Path, harness_root: Path
@@ -79,6 +82,8 @@ def test_fast_command_passes_required_checks_without_hiding_complexity(
 
     receipt = json.loads((output / "fast-gate.json").read_text(encoding="utf-8"))
     assert status == 0
+    review = json.loads((output / "telemetry-source-review.json").read_bytes())
+    assert "volume_applied" in review["reviewed_qt_rules"]["playback_operation"]
     assert receipt["status"] == "passed"
     assert receipt["blocking_check_ids"] == []
     assert receipt["visible_nonblocking_debt"][0]["status"] == "failed"

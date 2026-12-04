@@ -52,6 +52,8 @@ def _runs_script(job):
 def test_tests_workflow_runs_fast_static_checks_on_every_push():
     jobs = _workflow("tests.yml")["jobs"]
     assert _runs_script(jobs["fast-static"])
+    commands = [step.get("run") for step in jobs["fast-static"]["steps"]]
+    assert "./engineering-quality/run release-preflight --source-only" in commands
     assert "if" not in jobs["fast-static"]
 
 
@@ -67,6 +69,21 @@ def test_release_builds_wait_for_fast_static_checks():
         # A failed check stops the build; only QA artifact builds skip it.
         assert "needs.fast-static.result != 'failure'" in jobs[name]["if"]
     assert jobs["fast-static"]["if"] == "${{ !inputs.artifacts_only }}"
+    steps = jobs["fast-static"]["steps"]
+    index = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("run") == "./engineering-quality/run release-preflight"
+    )
+    assert steps[index]["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert index < next(
+        i for i, step in enumerate(steps) if "pytest" in step.get("run", "")
+    )
+    assert jobs["fast-static"]["permissions"] == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+    }
 
 
 def test_ci_static_checks_match_the_signing_mac():

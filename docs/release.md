@@ -68,6 +68,12 @@ waive it by rerunning until it passes.
    `python scripts/fast_static_checks.py`: FAST's blocking style, type, security
    and dependency checks, with the same commands. The **Build Release Draft**
    workflow runs it again and builds nothing if it fails.
+   Run `./engineering-quality/run release-preflight` on the candidate commit.
+   It reads the push to `main`, identifies the workflow attempt and lists the
+   result of each job. A missing, pending or failed job keeps the push check open.
+   The draft workflow runs this check before packaging. If the push jobs are
+   still running, wait for the result and rerun the failed draft job.
+   The final release receipt reads GitHub again for the signed commit.
 3. **Engineering-quality harness.** Run FAST before starting the draft, not after:
    it takes about 30 minutes, and a failure found once the files are signed means
    rebuilding, re-signing and testing again (0.3.0's FAST failed only after
@@ -88,6 +94,15 @@ waive it by rerunning until it passes.
 4. **Telemetry journeys.** Run the preview-D1 telemetry journey on the final signed
    Mac and Windows builds, plus the consent-denied and telemetry-off checks
    ([telemetry release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md)).
+   FAST writes `telemetry-source-review.json` before it starts the test suite.
+   `./engineering-quality/run release-preflight --source-only` also works before
+   the first push. Pushes and pull requests also list these names in the CI job
+   summary. A literal can appear in unrelated code. Trace each flagged name and
+   any changed user control to its current action or computed
+   producer. For a retired control, identify the older clients that can still send
+   the event and record how to exercise the replacement in the signed app. Keep
+   the original failed observation and rerun the affected check against the same
+   package when the correction changes only the test.
 5. **Hands-on testing on three machines**, using the final signed files. Start each
    with the unattended journey, `engineering-quality/runners/release_journey.py`. It
    drives the real app through the OS accessibility interface: a download killed

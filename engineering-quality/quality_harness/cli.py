@@ -23,6 +23,15 @@ def _parser() -> argparse.ArgumentParser:
         description="Adversarial, evidence-producing VODForge engineering-quality harness",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+    preflight = subparsers.add_parser(
+        "release-preflight",
+        help="Review source coverage and the candidate's push CI before signing",
+    )
+    preflight.add_argument(
+        "--source-only",
+        action="store_true",
+        help="Review the checkout before its first push",
+    )
     fast = subparsers.add_parser(
         "fast", help="Run the pre-commit release gate without hiding known debt"
     )
@@ -403,10 +412,20 @@ def run_fast_gate(
     args: argparse.Namespace, *, repo_root: Path, harness_root: Path
 ) -> int:
     from .release_gate import evaluate_fast_result, gate_outcome
+    from .release_preflight import source_review
 
     _machine, repository = machine_snapshot(repo_root)
     gate_id = _run_id("fast", repository.get("commit"))
     gate_dir = (args.output_dir or (harness_root / "reports" / gate_id)).resolve()
+    gate_dir.mkdir(parents=True, exist_ok=True)
+    review_path = gate_dir / "telemetry-source-review.json"
+    review = source_review(repo_root, manifest=repository.get("source_manifest"))
+    json_dump(review_path, {"source_commit": repository.get("commit"), **review})
+    count = sum(len(names) for names in review["needs_producer_trace"].values())
+    print(
+        f"[release-preflight] {count} telemetry actions need a producer trace. {review_path}",
+        flush=True,
+    )
     raw_dir = gate_dir / "engineering-quality"
     profile_args = argparse.Namespace(
         command="normal",
@@ -518,11 +537,15 @@ def run_candidate_gate(
 
 def run_release_receipt_gate(args: argparse.Namespace) -> int:
     from .candidate_artifact import load_and_verify_candidate
+    from .hosted_ci import observed_push
     from .release_gate import build_release_receipt, write_release_receipt
 
     candidate = load_and_verify_candidate(args.candidate)
     receipt = build_release_receipt(
         candidate=candidate,
+        hosted_ci=observed_push(
+            Path(__file__).resolve().parents[2], candidate["source"]["commit"]
+        ),
         fast_result=_read_json_object(args.fast_result, label="FAST result"),
         normal_result=_read_json_object(args.normal_result, label="NORMAL result"),
         deep_result=_read_json_object(args.deep_result, label="DEEP result"),
@@ -679,6 +702,10 @@ def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     harness_root = Path(__file__).resolve().parents[1]
     repo_root = harness_root.parent
+    if args.command == "release-preflight":
+        from .release_preflight import print_preflight
+
+        raise SystemExit(print_preflight(repo_root, source_only=args.source_only))
     if args.command == "fast":
         raise SystemExit(
             run_fast_gate(args, repo_root=repo_root, harness_root=harness_root)

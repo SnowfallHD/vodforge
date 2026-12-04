@@ -396,7 +396,11 @@ def test_feedback_fault_requires_matching_source_trials_signed_form_and_preview(
     digest = hashlib.sha256(
         json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    monkeypatch.setitem(module.FEEDBACK_REQUEST_ID_EVIDENCE, "macos", digest)
+    monkeypatch.setitem(
+        module.FEEDBACK_REQUEST_ID_EVIDENCE,
+        bound["source"]["commit"],
+        {"macos": digest},
+    )
     assert qualifies()
     last = after["events"][-1]
     for record, field, wrong in (

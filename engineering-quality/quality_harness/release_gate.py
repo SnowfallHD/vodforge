@@ -969,6 +969,7 @@ def build_release_receipt(
     commands_used: Sequence[Sequence[str]],
     telemetry_results: Sequence[Mapping[str, Any]] = (),
     update_results: Sequence[Mapping[str, Any]] = (),
+    hosted_ci: Mapping[str, Any] | None = None,
     generated_at: str | None = None,
 ) -> dict[str, Any]:
     """Build a fail-closed release receipt from already-produced evidence."""
@@ -976,7 +977,17 @@ def build_release_receipt(
     from .telemetry_release import release_checks
     from .update_release import release_checks as update_checks
 
+    commit = candidate.get("source", {}).get("commit")
+    if not hosted_ci or hosted_ci.get("metrics", {}).get("commit") != commit:
+        hosted_ci = _check(
+            "hosted_ci.desktop_push",
+            label="Desktop push CI",
+            status="unproven",
+            required=True,
+            evidence=["The candidate has no verified push CI result."],
+        )
     checks = [
+        dict(hosted_ci),
         *release_checks(telemetry_results, candidate),
         *update_checks(update_results, candidate),
         *evaluate_candidate_receipt(candidate),
