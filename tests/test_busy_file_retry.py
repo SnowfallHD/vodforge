@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -69,35 +70,28 @@ def test_other_errors_and_other_systems_fail_at_once(monkeypatch):
     assert len(calls) == 2
 
 
-def run_together(save, read, seconds=1.0):
-    """Save in this thread while another thread reads; collect every error."""
-    stop = time.monotonic() + seconds
-    errors: list[BaseException] = []
-    reads = 0
+def run_together(save, read):
+    """Keep a reader on the file while each of 24 real saves runs."""
+    start = threading.Barrier(2, timeout=30)
+    saved = threading.Event()
 
-    def reader():
-        nonlocal reads
-        while time.monotonic() < stop:
-            try:
-                read()
-                reads += 1
-            except Exception as exc:  # noqa: BLE001 - the test reports them all
-                errors.append(exc)
+    def read_while_saving():
+        start.wait()
+        while True:
+            read()
+            if saved.is_set():
+                return
 
-    thread = threading.Thread(target=reader)
-    thread.start()
-    saves = 0
-    try:
-        while time.monotonic() < stop:
+    with ThreadPoolExecutor(max_workers=1) as reader:
+        for n in range(24):
+            saved.clear()
+            observation = reader.submit(read_while_saving)
             try:
-                save(saves)
-                saves += 1
-            except Exception as exc:  # noqa: BLE001
-                errors.append(exc)
-    finally:
-        thread.join()
-    assert not errors, f"{len(errors)} errors, first: {errors[0]!r}"
-    assert saves > 10 and reads > 10
+                start.wait()
+                save(n)
+            finally:
+                saved.set()
+            observation.result()
 
 
 def test_installation_state_saves_while_another_thread_reads(tmp_path):
