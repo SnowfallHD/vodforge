@@ -477,13 +477,18 @@ preview snapshot, then click the normal update UI to install the exact candidate
 Keep the separate actual-public-baseline installer/legacy-helper checks too; the
 QA baseline does not replace that compatibility evidence.
 
-On the final candidate, create `unavailable` in the feed output directory to return
-real HTTP503 responses, click Check for updates and observe the actionable failure.
-Remove that file, then click Repair VODForge. The normal Repair path downloads,
-verifies, installs and relaunches the same final candidate. Capture preview-D1
-failure, repair and verified relaunch observations. Retain `feed.json`,
-`requests.jsonl`, the original helper receipts and actual UI captures. A changed
-fixture artifact returns409; do not rewrite its checksum or receipt to hide a change.
+To test a release-feed outage, create `unavailable` in the feed output directory
+and choose **Check for updates**. Verify the feed returns HTTP 503 and the app
+offers **Check again**. Remove the marker, retry and verify the release details load.
+
+To test **Repair VODForge**, use the updater journey's `assets-unavailable`
+marker. The release details and checksums remain readable while the installer
+request returns HTTP 503. Verify the failed download offers Repair. Remove the
+marker, choose Repair and verify the installer signature, installed version and
+relaunch. Match the preview events to that installation and its original helper
+receipt. Keep the feed and request logs and the signed app's screenshots. If a
+fixture asset changes, the server returns HTTP 409. Preserve its original
+checksum and receipt when investigating the change.
 
 The feed is a local test provider, not GitHub availability evidence. Regression
 coverage executes both Python and PowerShell transports against real loopback
