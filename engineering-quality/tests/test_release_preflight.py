@@ -165,8 +165,9 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     assert print_preflight(tmp_path, source_only=False) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["source_commit"] == SHA and report["desktop_source_has_local_edits"]
-    assert "Push CI **failed**" in summary.read_text()
-    assert "`watch` — opened" in summary.read_text()
+    summary_text = summary.read_text(encoding="utf-8")
+    assert "Push CI **failed**" in summary_text
+    assert "`watch` — opened" in summary_text
     monkeypatch.setattr(
         module,
         "source_suite_review",
