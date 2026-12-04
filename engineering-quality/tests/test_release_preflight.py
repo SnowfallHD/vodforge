@@ -150,7 +150,7 @@ def test_source_review_reports_only_matching_native_rules_as_reviewed(
     )
     actions = {
         "archive": {"volume_selected", "activity"},
-        "player": {"controls_hidden"},
+        "player": {"controls_hidden", "heatmap", "preview"},
     }
     monkeypatch.setattr(release_preflight, "reviewed_qt_runtime", lambda _: True)
     monkeypatch.setattr(
@@ -162,14 +162,20 @@ def test_source_review_reports_only_matching_native_rules_as_reviewed(
     monkeypatch.setattr(
         release_preflight, "reviewed_visual_source", lambda *_, **__: False
     )
+    monkeypatch.setattr(
+        release_preflight, "reviewed_timeline_source", lambda *_, **__: True
+    )
     report = source_review(tmp_path, actions, manifest={"files": {}})
-    assert report["reviewed_qt_rules"] == {"archive": ["volume_selected"]}
+    assert report["reviewed_qt_rules"] == {
+        "archive": ["volume_selected"],
+        "player": ["heatmap", "preview"],
+    }
     assert report["needs_producer_trace"] == {"player": ["controls_hidden"]}
     monkeypatch.setattr(
         release_preflight, "reviewed_storage_source", lambda *_, **__: False
     )
     report = source_review(tmp_path, actions, manifest={"files": {}})
-    assert report["reviewed_qt_rules"] == {}
+    assert report["reviewed_qt_rules"] == {"player": ["heatmap", "preview"]}
     assert report["needs_producer_trace"]["archive"] == ["volume_selected"]
 
 

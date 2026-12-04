@@ -14,6 +14,7 @@ from yt_downloader.telemetry_features import (
     validate_operation_fields,
 )
 
+from .receipt_composition import read_bound
 from .telemetry_native import reviewed_bridge_methods, verified_native_cases
 from .util import sha256_file
 
@@ -22,6 +23,7 @@ PLAYER_ACTIONS = {
     for action in ("controls_shown", "controls_hidden", "captions_selected")
 }
 ARTWORK_ACTIONS = {(feature, "artwork_unavailable") for feature in ("archive", "watch")}
+FORMER_TIMELINE_ACTIONS = {("player", "heatmap"), ("player", "preview")}
 
 # Source-bound to the producers and the QML renderers used in the signed trials.
 _PRODUCERS = {
@@ -244,14 +246,139 @@ def reviewed_visual_source(source, *, root=None):
     )
 
 
+def reviewed_timeline_source(source, *, root=None):
+    """The Qt timeline uses a chapter track, hover frames and a slider to seek."""
+    files = source["manifest"]["files"]
+    renderers = {
+        "PlayerOverlay.qml": _PRODUCERS["PlayerOverlay.qml"],
+        "PlayerScene.qml": _PRODUCERS["PlayerScene.qml"],
+        "ChapterSeekTrack.qml": "25b1502a5243ebc8d57ce2e2b25467c1d47a2ba63da1464d7ba1f65d692ce746",
+        "previews.py": "c00da5726b6ca47bdeaff3ff30b139472ea1cbcaa4acda15bd8781f6e15ce9ab",
+    }
+    return all(
+        files.get("yt_downloader/qt_quick/" + name, {}).get("sha256") == digest
+        for name, digest in renderers.items()
+    ) and reviewed_bridge_methods(
+        source,
+        (
+            "playbackChapters",
+            "manualPlaybackSeek",
+            "hoverPlaybackPreview",
+            "playbackPreviewPresented",
+            "seekPlaybackChapter",
+            "_record_player_feature",
+        ),
+        "30befed6cb9d41e8811638e015e4109935be4b67a750bf9e390a6e29da2bdd4f",
+        root=root,
+    )
+
+
+def _timeline_card(directory, name, observed, measured):
+    unavailable = name == "changed"
+    if not (
+        observed["same_media_hash"] is True
+        and observed["input_mtime_changed"] is unavailable
+        and abs(observed["paused_ms"] - observed["after_ms"]) < 100
+        and observed["before"] != observed["hover"] == measured["image_sha256"]
+        and measured["unavailable_label"] is unavailable
+    ):
+        return False
+    with Image.open(_capture(directory, name + "-hover", observed["hover"])) as image:
+        left, top, width, height = observed["window"]
+        x, y = observed["point"]
+        if width <= 0 or height <= 0:
+            return False
+        sx, sy = image.width / width, image.height / height
+        x, y = x - left, y - top
+        box = [
+            round((x - 60) * sx),
+            round((y - 120) * sy),
+            round((x + 60) * sx),
+            round((y - 78) * sy),
+        ]
+        if box != measured["box"] or not (
+            0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height
+        ):
+            return False
+        region = image.crop(tuple(box)).convert("RGB")
+        pixels = region.width * region.height
+        count = sum(
+            n
+            for n, rgb in region.getcolors(pixels)
+            if max(rgb) - min(rgb) > 40 and max(rgb) > 85
+        )
+    fraction = count / pixels
+    return fraction == measured["colored_fraction"] and (
+        fraction < 0.15 if unavailable else fraction > 0.6
+    )
+
+
+def _signed_timeline(directory, native, rows, frames):
+    """Match the visible preview, clicked time and changed-file refusal to one trial."""
+    clicked = native.get("timeline_seek")
+    if not clicked or native.get("seek_in_same_file") is not True:
+        return False
+    if (frames["source"], frames["executable_sha256"]) != (
+        native["source"],
+        native["executable_sha256"],
+    ):
+        return False
+    preview = native["seek_preview"]
+    if not all(
+        _timeline_card(directory, name, preview[name], frames["frames"][name])
+        for name in ("stable", "changed")
+    ):
+        return False
+    stable = preview["stable"]
+    duration, at, target = clicked["duration_ms"], clicked["to_ms"], clicked["fraction"]
+    if not (
+        clicked["point"] == stable["point"]
+        and clicked["paused"] is True
+        and clicked["from_ms"] == stable["paused_ms"]
+        and 0 < target == stable["hover_fraction"] < 1
+        and 15000 < duration
+        and 0 <= at <= duration
+        and abs(at - clicked["from_ms"]) > 5000
+        and abs(at - target * duration) <= max(1500, duration * 0.025)
+    ):
+        return False
+    _capture(directory, "timeline-seek", clicked["frame"])
+    start, end = (
+        datetime.fromisoformat(clicked[key]) for key in ("started_at", "ended_at")
+    )
+    if (
+        not datetime.fromisoformat(native["started_at"])
+        <= start
+        <= end
+        <= datetime.fromisoformat(native["ended_at"])
+    ):
+        return False
+    events = [
+        (r["action"], datetime.fromisoformat(r["occurred_at"]))
+        for r in rows
+        if r["feature"] == "player"
+    ]
+    return (
+        any(action == "hover_preview_shown" and t <= start for action, t in events)
+        and any(action == "seek" and start <= t <= end for action, t in events)
+        and any(
+            action == "hover_preview_unavailable" and end <= t for action, t in events
+        )
+    )
+
+
 def signed_visual_actions(data, candidate):
     proof = data.get("visual_evidence")
     if not proof:
         return set()
     source = candidate["source"]
-    if not reviewed_visual_source(source):
+    cases = []
+    if reviewed_visual_source(source):
+        cases.extend(case for case in ("player", "artwork") if case in proof)
+    if "timeline" in proof and reviewed_timeline_source(source):
+        cases.append("timeline")
+    if not cases:
         return set()
-    cases = [case for case in ("player", "artwork") if case in proof]
     observed = verified_native_cases(data, candidate, proof, cases)
     if observed is None:
         return set()
@@ -259,11 +386,20 @@ def signed_visual_actions(data, candidate):
     qualified = set()
     for case in cases:
         directory = Path(proof[case]["native"]["path"]).parent
-        old = PLAYER_ACTIONS if case == "player" else ARTWORK_ACTIONS
+        old = {
+            "player": PLAYER_ACTIONS,
+            "artwork": ARTWORK_ACTIONS,
+            "timeline": FORMER_TIMELINE_ACTIONS,
+        }[case]
         if any((r["feature"], r["action"]) in old for r in rows[case]):
             raise ValueError("The signed visual trial emitted a retired action")
         if case == "player":
             qualified.update(_player_actions(directory, native[case], rows[case]))
+        elif case == "timeline":
+            if _signed_timeline(
+                directory, native[case], rows[case], read_bound(proof[case]["frames"])
+            ):
+                qualified.update(FORMER_TIMELINE_ACTIONS)
         else:
             for surface, feature in (("library", "archive"), ("watch", "watch")):
                 if _artwork_operations(

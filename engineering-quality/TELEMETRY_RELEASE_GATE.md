@@ -302,6 +302,14 @@ user can return through Issues & Recovery to the Library. Record each visible
 transition and match the three navigation events to its time interval. This
 qualifies the current behavior for the former drive-selection event.
 
+For the Qt timeline, hover over a paused video and capture the visible seek
+preview. Click that point on the slider and read back the new playback time.
+Change the open file's modification time while preserving its bytes, then
+confirm that the next hover displays “Preview unavailable.” Match the two
+frames and the seek to their events from the same signed process. This verifies
+the current controls for releases that replaced the clickable heatmap and
+preview thumbnails.
+
 The release receipt groups pending actions across platforms and shows which
 platforms still need each observation. The JSON field
 `metrics.missing_feature_actions` groups them by feature for each platform.
@@ -409,7 +417,7 @@ and per-media export events. Native screenshots must cover the corresponding
 `*_observed` actions in the telemetry recorder. Exercise actual failed and cancelled
 local conversions, partial playlists, queue removal, a skipped item, retries,
 Library search/filter/selection/removal, notes/tags/categories, playback completion
-and failure, seeking/chapters/heatmaps/previews, missing-file recovery, What’s New
+and failure, seeking, chapters, timeline previews, missing-file recovery, What’s New
 Try it when enabled for the candidate, Technical view, appearance changes, and update/Repair outcomes. UI action
 and expected counts must be recorded before reading D1, never inferred from rows.
 

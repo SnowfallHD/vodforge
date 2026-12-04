@@ -13,7 +13,10 @@ from quality_harness.telemetry_folder import (
     signed_storage_navigation,
 )
 from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
-from quality_harness.telemetry_visual import reviewed_visual_source
+from quality_harness.telemetry_visual import (
+    reviewed_timeline_source,
+    reviewed_visual_source,
+)
 
 
 def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
@@ -26,6 +29,8 @@ def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
         "Main.qml",
         "PlayerOverlay.qml",
         "PlayerScene.qml",
+        "ChapterSeekTrack.qml",
+        "previews.py",
         "presentation.py",
         "main.py",
     ):
@@ -65,9 +70,17 @@ def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
         True,
     )
     assert not reviewed_storage_source(source, root=tmp_path)
+    assert reviewed_timeline_source(source, root=tmp_path)
+    review(original.replace("def manualPlaybackSeek(", "def renamedSeek("))
+    assert not reviewed_timeline_source(source, root=tmp_path)
     manifest["files"][name]["sha256"] = "0" * 64
     assert not reviewed_folder_source(source, root=tmp_path)
     assert not reviewed_visual_source(source, root=tmp_path)
+    # A familiar older package digest still needs matching source for this rule.
+    manifest["files"][name]["sha256"] = (
+        "0ba4433dab2d788336b8f42ef19dc79a58eda4376394b555e6fba6039614a600"
+    )
+    assert not reviewed_timeline_source(source, root=tmp_path)
 
 
 def bound(path: Path, document: dict) -> dict:
@@ -98,7 +111,13 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
         "manifest": {
             "files": {
                 "yt_downloader/qt_quick/main.py": {
-                    "sha256": "0ba4433dab2d788336b8f42ef19dc79a58eda4376394b555e6fba6039614a600"
+                    "kind": "file",
+                    "sha256": hashlib.sha256(
+                        (
+                            Path(__file__).resolve().parents[2]
+                            / "yt_downloader/qt_quick/main.py"
+                        ).read_bytes()
+                    ).hexdigest(),
                 },
                 "yt_downloader/qt_quick/LibraryDetail.qml": {
                     "sha256": "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"

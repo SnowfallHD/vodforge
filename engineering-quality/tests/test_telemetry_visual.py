@@ -9,6 +9,7 @@ from quality_harness.telemetry_visual import (
     _artwork_frames,
     _artwork_operations,
     _player_actions,
+    _signed_timeline,
 )
 
 
@@ -135,3 +136,96 @@ def test_player_qualification_distinguishes_hover_from_caption_behavior(tmp_path
     assert _player_actions(tmp_path, native, rows) == captions
     checks["enabled_original_caption_while_framed"] = frame("captions-on", 10)
     assert not _player_actions(tmp_path, native, rows)
+
+
+def test_timeline_qualification_requires_a_click_and_both_rendered_states(tmp_path):
+    def frame(name, color):
+        path = tmp_path / (name + ".png")
+        Image.new("RGB", (320, 200), color).save(path)
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    source = {"source": "a" * 40, "executable_sha256": "b" * 64}
+    observed = {}
+    frames = {**source, "frames": {}}
+    for name, color, x in (
+        ("stable", (240, 60, 0), 120),
+        ("changed", (30, 30, 30), 220),
+    ):
+        digest = frame(name + "-hover", color)
+        observed[name] = dict(
+            same_media_hash=True,
+            input_mtime_changed=name == "changed",
+            paused_ms=500,
+            after_ms=500,
+            before="d" * 64,
+            hover=digest,
+            point=[x, 160],
+            window=[0, 0, 320, 200],
+            hover_fraction=0.3,
+        )
+        frames["frames"][name] = dict(
+            image_sha256=digest,
+            unavailable_label=name == "changed",
+            box=[x - 60, 40, x + 60, 82],
+            colored_fraction=float(name == "stable"),
+        )
+
+    def stamp(second):
+        return f"2026-01-01T12:00:0{second}Z"
+
+    clicked = dict(
+        started_at=stamp(2),
+        ended_at=stamp(4),
+        from_ms=500,
+        to_ms=25500,
+        duration_ms=85000,
+        fraction=0.3,
+        point=[120, 160],
+        paused=True,
+        frame=frame("timeline-seek", (20, 60, 20)),
+    )
+    native = dict(
+        source,
+        seek_preview=observed,
+        seek_in_same_file=True,
+        timeline_seek=clicked,
+        started_at=stamp(0),
+        ended_at=stamp(6),
+    )
+    events = [
+        dict(feature="player", action=action, occurred_at=stamp(second))
+        for action, second in (
+            ("hover_preview_shown", 1),
+            ("seek", 3),
+            ("hover_preview_unavailable", 5),
+        )
+    ]
+    assert _signed_timeline(tmp_path, native, events, frames)
+    for i in range(len(events)):
+        assert not _signed_timeline(
+            tmp_path, native, events[:i] + events[i + 1 :], frames
+        )
+    assert not _signed_timeline(
+        tmp_path,
+        native,
+        [events[0], dict(events[1], occurred_at=stamp(5)), events[2]],
+        frames,
+    )
+    for change in ({"to_ms": 500}, {"point": [130, 160]}, {"paused": False}):
+        assert not _signed_timeline(
+            tmp_path,
+            dict(native, timeline_seek=dict(clicked, **change)),
+            events,
+            frames,
+        )
+    assert not _signed_timeline(
+        tmp_path, dict(native, timeline_seek=None), events, frames
+    )
+    assert not _signed_timeline(
+        tmp_path, native, events, dict(frames, executable_sha256="c" * 64)
+    )
+    frames["frames"]["changed"]["box"][0] -= 1
+    assert not _signed_timeline(tmp_path, native, events, frames)
+    frames["frames"]["changed"]["box"][0] += 1
+    observed["stable"]["after_ms"] += 1100
+    assert not _signed_timeline(tmp_path, native, events, frames)

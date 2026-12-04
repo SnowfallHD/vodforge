@@ -15,15 +15,6 @@ from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 def reviewed_bridge_methods(source, names, expected_digest, *, root=None):
     """Verify the Qt slots covered by a native test, including their decorators."""
     path = "yt_downloader/qt_quick/main.py"
-    entry = source["manifest"]["files"].get(path, {})
-    if entry.get("kind", "file") != "file":
-        return False
-    if (
-        entry.get("sha256")
-        == "0ba4433dab2d788336b8f42ef19dc79a58eda4376394b555e6fba6039614a600"
-    ):
-        # The complete bridge used for the original signed folder and player trials.
-        return True
     try:
         text = bound_source_files(
             root or Path(__file__).resolve().parents[2],

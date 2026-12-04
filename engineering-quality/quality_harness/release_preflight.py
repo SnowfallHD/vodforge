@@ -34,7 +34,13 @@ from .telemetry_release import (
     WIDGET_VOLUME_ACTIONS,
     reviewed_qt_runtime,
 )
-from .telemetry_visual import ARTWORK_ACTIONS, PLAYER_ACTIONS, reviewed_visual_source
+from .telemetry_visual import (
+    ARTWORK_ACTIONS,
+    FORMER_TIMELINE_ACTIONS,
+    PLAYER_ACTIONS,
+    reviewed_timeline_source,
+    reviewed_visual_source,
+)
 
 
 def source_mutation_review(root: Path) -> dict:
@@ -152,6 +158,7 @@ def source_review(
             ARTWORK_ACTIONS | PLAYER_ACTIONS,
             reviewed_visual_source,
         ),
+        ("Player timeline", FORMER_TIMELINE_ACTIONS, reviewed_timeline_source),
     ):
         tied_to_runtime.update(actions_for_rule)
         if runtime_reviewed:
