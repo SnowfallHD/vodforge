@@ -16,7 +16,7 @@ import pytest
 
 from yt_downloader import download_service as app_module
 from yt_downloader.process_lifecycle import process_command
-from yt_downloader.run_state import ActiveRunStore, recover_interrupted_run
+from yt_downloader.run_state import RunRecoveryOwner
 
 
 def _handles(process: psutil.Process) -> int:
@@ -165,13 +165,21 @@ os._exit(0)
             check=True,
             timeout=20,
         )
-        store = ActiveRunStore(root / "active-run.json")
+        owner = RunRecoveryOwner(root / "active-run.json")
+        store = owner.store
         payload = store.load()
         child_pid = payload["children"][0]["pid"]
         pids.append(child_pid)
         assert process_command(child_pid) is not None
-        recovered = recover_interrupted_run(store)
-        assert len(recovered) == 1
+        recovered, waiting = owner.prepare_startup()
+        assert len(recovered) == 1 and not waiting
+        job = recovered[0]
+        owner.attempt_resources(job, store.claim_recovery(job.run_id), lambda: False)
+        assert store.recovery_records()[0]["recovery_state"] == "ready"
+        assert (
+            root / ".vfstage" / "deadbeef" / "source.mp4"
+        ).read_bytes() == b"partial fixture"
+        assert store.clear(job.run_id, terminal_only=True)
         assert recovered[0].terminal_status == "Paused"
         assert not (root / ".vfstage" / "deadbeef").exists()
         assert all(process_command(pid) is None for pid in pids)

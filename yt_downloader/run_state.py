@@ -44,11 +44,9 @@ from .safe_output import (
 
 RUN_STATE_SCHEMA_VERSION = 2
 MAX_RUN_STATE_BYTES = 512 * 1024
-INTERRUPTED_PAUSE_MESSAGE = (
-    "Paused because VODForge closed. Resume continues remaining URLs; "
-    "the interrupted item may need to download again."
+INTERRUPTED_FAILURE_MESSAGE = (
+    "VODForge closed before this run finished. Review the run in Issues & Recovery."
 )
-INTERRUPTED_FAILURE_MESSAGE = "VODForge closed before this run finished. Unfinished download files were removed. Try the run again."
 PERSISTED_TERMINAL_STATUSES = frozenset(
     {"Failed", "Stopped", "Skipped", "Paused", "Partial"}
 )
@@ -631,23 +629,8 @@ class ActiveRunStore:
                 if not isinstance(raw, dict):
                     raise RunStateError("The active-run record has no job.")
                 job = deserialize_download_job(raw, allow_missing_retry_url=True)
-                root = (
-                    Path(os.path.abspath(job.output_dir)).resolve(strict=False)
-                    / ".vfstage"
-                )
                 paths = payload.get("staging_dirs", [])
-                if not isinstance(paths, list) or any(
-                    not isinstance(v, str)
-                    or not Path(v).is_absolute()
-                    or Path(v).parent != root
-                    for v in paths
-                ):
-                    raise RunStateError(
-                        "The recovery staging paths are invalid.",
-                        cause="invalid_staging",
-                        stage="staging_validation",
-                        attempt_key=job.run_id,
-                    )
+                _recovery_staging_paths(job, paths)
                 failures.append(
                     {
                         "job": dict(raw),
@@ -1286,7 +1269,6 @@ class ActiveRunStore:
         message: str,
         *,
         activity_lines: list[str] | None = None,
-        children_settled: bool = False,
         paused_stage: Path | None = None,
     ) -> DownloadJob:
         if status not in PERSISTED_TERMINAL_STATUSES:
@@ -1312,9 +1294,7 @@ class ActiveRunStore:
                 "failure_message": message,
                 "activity_lines": _terminal_activity(job.activity_lines, message),
             }
-            ownership = self._remaining_ownership(
-                {**payload, "children": []} if children_settled else payload
-            )
+            ownership = self._remaining_ownership(payload)
             if (
                 status == "Paused"
                 and paused_stage is not None
@@ -1363,9 +1343,6 @@ class ActiveRunStore:
             "children": children,
             "staging_dirs": paths,
         }
-
-    def mark_failed(self, message: str = INTERRUPTED_FAILURE_MESSAGE) -> DownloadJob:
-        return self.mark_terminal("Failed", message)
 
     def record_terminal_attempt(
         self, job: DownloadJob, status: str, message: str
@@ -1448,15 +1425,6 @@ class ActiveRunStore:
             jobs.append(job)
         return jobs
 
-    def load_failed_jobs(self) -> list[DownloadJob]:
-        """Backward-compatible name for all durable terminal attempts."""
-
-        return self.load_terminal_jobs()
-
-    def load_failed_job(self) -> DownloadJob | None:
-        jobs = self.load_failed_jobs()
-        return jobs[0] if jobs else None
-
     def clear(self, run_id: str, *, terminal_only: bool = False) -> bool:
         with self._lock:
             payload = self._read_unlocked()
@@ -1538,109 +1506,21 @@ class ActiveRunStore:
             return True
 
 
-def recover_interrupted_run(
-    store: ActiveRunStore,
-    *,
-    terminate_children: Callable[
-        [Sequence[Mapping[str, Any]], Sequence[Path]], None
-    ] = terminate_recorded_children,
-    cleanup_staging: Callable[
-        [Sequence[Path]], None
-    ] = cleanup_abandoned_staging_transactions,
-    owner_command_reader: Callable[[int], str | None] = process_command,
-    resource_record: Mapping[str, Any] | None = None,
-    cancelled: Callable[[], bool] = lambda: False,
-) -> list[DownloadJob]:
-    """Fail closed unless every live child is bound to the recorded staging transaction."""
-
-    payload = dict(resource_record) if resource_record is not None else store.load()
-    if payload is None:
-        return []
-    if payload.get("state") in {"failed", "idle"}:
-        return store.load_terminal_jobs()
-    if payload.get("state") != "active":
-        raise RunStateError("The active-run record has an unknown state.")
-    owner_pid = payload.get("owner_pid")
-    if not isinstance(owner_pid, int) or owner_pid <= 1:
-        raise RunStateError("The active-run owner record is invalid.")
-    try:
-        other_owner = (
-            resource_record is None
-            and owner_pid != os.getpid()
-            and owner_command_reader(owner_pid) is not None
-        )
-    except ProcessOwnershipError as exc:
-        raise RunStateError(
-            "VODForge could not verify the active run owner; recovery was not attempted.",
-            cause="read_failed",
-            stage="owner_check",
-        ) from exc
-    if other_owner:
-        raise RunStateError(
-            "Another live process still owns the active VODForge run; recovery was not attempted.",
-            cause="live_owner",
-            stage="owner_check",
-        )
-    job_payload = payload.get("job")
-    if not isinstance(job_payload, dict):
-        raise RunStateError("The active-run record has no job.")
-    job = deserialize_download_job(job_payload, allow_missing_retry_url=True)
-    staging_values = payload.get("staging_dirs", [])
-    if not isinstance(staging_values, list) or not all(
-        isinstance(value, str) for value in staging_values
+def _recovery_staging_paths(job: DownloadJob, values: Any) -> list[Path]:
+    root = Path(os.path.abspath(job.output_dir)).resolve(strict=False) / ".vfstage"
+    if not isinstance(values, list) or any(
+        not isinstance(value, str)
+        or not Path(value).is_absolute()
+        or Path(value).parent != root
+        for value in values
     ):
         raise RunStateError(
-            "The active-run staging record is invalid.",
+            "The recorded staging directory is outside its selected output root.",
             cause="invalid_staging",
             stage="staging_validation",
             attempt_key=job.run_id,
         )
-    expected_staging_root = (
-        Path(os.path.abspath(os.fspath(job.output_dir))).resolve(strict=False)
-        / ".vfstage"
-    )
-    staging_dirs = [Path(value) for value in staging_values]
-    if any(path.parent != expected_staging_root for path in staging_dirs):
-        raise RunStateError(
-            "The active-run staging record is outside its selected output root.",
-            cause="invalid_staging",
-            stage="staging_validation",
-            attempt_key=job.run_id,
-        )
-    children = payload.get("children", [])
-    if not isinstance(children, list) or not all(
-        isinstance(child, dict) for child in children
-    ):
-        raise RunStateError("The active-run child record is invalid.")
-    if cancelled():
-        return []
-    try:
-        for child in children:
-            if cancelled():
-                return []
-            terminate_children([child], staging_dirs)
-    except (ProcessOwnershipError, OSError) as exc:
-        raise RunStateError(
-            str(exc),
-            cause="child_ownership",
-            stage="child_cleanup",
-            attempt_key=job.run_id,
-        ) from exc
-    if resource_record is not None:
-        # Recovery inspection never silently deletes unfinished user files.
-        return [job]
-    try:
-        cleanup_staging(staging_dirs)
-    except (UnsafeOutputPathError, OSError) as exc:
-        raise RunStateError(
-            str(exc),
-            cause="cleanup_failed",
-            stage="staging_cleanup",
-            attempt_key=job.run_id,
-        ) from exc
-    # Every recorded child was stopped or proved gone above.
-    store.mark_terminal("Paused", INTERRUPTED_PAUSE_MESSAGE, children_settled=True)
-    return store.load_terminal_jobs()
+    return [Path(value) for value in values]
 
 
 class RunRecoveryOwner:
@@ -1841,19 +1721,53 @@ class RunRecoveryOwner:
         self, job: DownloadJob, token: str, cancelled: Callable[[], bool]
     ) -> None:
         record = next(
-            r for r in self.store.recovery_records() if r["job"]["run_id"] == job.run_id
+            (
+                row
+                for row in self.store.recovery_records()
+                if row["job"]["run_id"] == job.run_id
+                and row.get("recovery_token") == token
+                and row.get("recovery_state") == "attempting"
+                and row.get("recovery_inflight")
+            ),
+            None,
         )
+        if record is None or cancelled():
+            return
         try:
-            recover_interrupted_run(
-                self.store,
-                resource_record={
-                    "state": "active",
-                    "job": record["job"],
-                    **record["ownership"],
-                },
-                terminate_children=terminate_recorded_children,
-                cancelled=cancelled,
+            durable_job = deserialize_download_job(
+                record["job"], allow_missing_retry_url=True
             )
+            ownership = record["ownership"]
+            if (
+                type(ownership.get("owner_pid")) is not int
+                or ownership["owner_pid"] <= 1
+            ):
+                raise RunStateError(
+                    "The interrupted download owner is invalid.", stage="owner_check"
+                )
+            staging = _recovery_staging_paths(
+                durable_job, ownership.get("staging_dirs", [])
+            )
+            children = ownership.get("children", [])
+            if not isinstance(children, list) or not all(
+                isinstance(child, dict) for child in children
+            ):
+                raise RunStateError(
+                    "The interrupted download has an invalid child record.",
+                    stage="child_cleanup",
+                )
+            for child in children:
+                if cancelled():
+                    return
+                try:
+                    terminate_recorded_children([child], staging)
+                except (ProcessOwnershipError, OSError) as exc:
+                    raise RunStateError(
+                        "The recorded child could not be verified or stopped.",
+                        cause="child_ownership",
+                        stage="child_cleanup",
+                        attempt_key=job.run_id,
+                    ) from exc
         except Exception as exc:  # noqa: BLE001 - inspection failure settles only this recovery; durable settlement below may still fail closed
             if cancelled():
                 return
@@ -1981,9 +1895,6 @@ class RunRecoveryOwner:
         elif event == "exited":
             self.store.child_exited(pid, run_id=run_id, token=token)
 
-    def failed(self, message: str) -> None:
-        self.store.mark_failed(message)
-
     def terminal(
         self,
         status: str,
@@ -2003,7 +1914,3 @@ class RunRecoveryOwner:
         if not application_closing:
             self.store.clear(run_id)
             self.store.release_superseded()
-
-    def removed_or_retried(self, run_id: str) -> None:
-        self.store.clear(run_id)
-        self.store.release_superseded()

@@ -45,7 +45,12 @@ RESTART = [
     "no_active_stage",
     "not_active",
     "live_child_after_recovery",
-    "stage_after_recovery",
+    "stage_lost_during_recovery",
+    "partial_replaced_during_recovery",
+    "partial_transaction_path_changed",
+    "lost_paused_ownership",
+    "queue_started_without_resume",
+    "wrong_resume_parent",
     "active_after_recovery",
     "failed_instead_of_paused",
     "changed_settings",
@@ -191,8 +196,21 @@ def mutate(scenario, raw, name, directory):
             before["run_state"]["state"] = "idle"
         elif name == "live_child_after_recovery":
             during["child_command"] = before["child_command"]
-        elif name == "stage_after_recovery":
-            during["stage_exists"] = True
+        elif name == "stage_lost_during_recovery":
+            during["stage_exists"] = False
+        elif name == "partial_replaced_during_recovery":
+            during["partial"]["sha256"] = "f" * 64
+        elif name == "partial_transaction_path_changed":
+            for row in (before, during):
+                row["partial"]["path"] += "/other"
+        elif name == "lost_paused_ownership":
+            terminal["ownership"]["staging_dirs"] = []
+        elif name == "queue_started_without_resume":
+            raw["paused_store"]["queued_jobs"] = before["run_state"]["queued_jobs"][:]
+        elif name == "wrong_resume_parent":
+            raw["fast_stop_store"]["recovered_failures"][1]["job"][
+                "retry_of_run_id"
+            ] = "queued-first"
         elif name == "active_after_recovery":
             during["run_state"]["state"] = "active"
         elif name == "failed_instead_of_paused":
@@ -204,7 +222,9 @@ def mutate(scenario, raw, name, directory):
         elif name == "changed_destination":
             terminal["job"]["output_dir"] += "/other"
         elif name == "reordered_queue":
-            raw["paused_store"]["queued_jobs"].reverse()
+            raw["paused_store"]["recovered_failures"][1:] = reversed(
+                raw["paused_store"]["recovered_failures"][1:]
+            )
         elif name == "public_settings":
             raw["settings_before"]["file"]["mode"] = 0o644
         elif name == "escaped_settings":
@@ -395,6 +415,7 @@ def test_restart_binds_the_journal_to_the_observed_process_creation_time(
     )
     scenario, raw, folder = materialize(tmp_path, fixture)
     launched, before = raw["snapshots"][:2]
+    launched.pop("child_birth_time", None)
     if observed is not None:
         launched["child_birth_time"] = observed
     before["run_state"]["schema_version"] = 2

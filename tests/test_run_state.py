@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import stat
 from pathlib import Path
@@ -21,9 +22,9 @@ from yt_downloader.process_lifecycle import (
 from yt_downloader.run_state import (
     INTERRUPTED_FAILURE_MESSAGE,
     ActiveRunStore,
+    RunRecoveryOwner,
     RunStateError,
     deserialize_download_job,
-    recover_interrupted_run,
     serialize_download_job,
 )
 
@@ -111,18 +112,15 @@ def test_active_run_store_is_private_and_failed_state_survives_restart(
     path = tmp_path / "state" / "active-run.json"
     store = ActiveRunStore(path)
     store.begin(_job(tmp_path))
-    failed = store.mark_failed()
+    failed = store.mark_terminal("Failed", INTERRUPTED_FAILURE_MESSAGE)
 
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert failed.terminal_status == "Failed"
     assert failed.terminal_message == INTERRUPTED_FAILURE_MESSAGE
-    assert (
-        "Unfinished download files were removed. Try the run again."
-        in failed.terminal_message
-    )
+    assert "Review the run in Issues & Recovery" in failed.terminal_message
     assert "staging" not in failed.terminal_message.lower()
-    assert ActiveRunStore(path).load_failed_job() is not None
+    assert [j.run_id for j in ActiveRunStore(path).load_terminal_jobs()] == ["run-1"]
 
 
 def test_stopped_terminal_state_survives_restart_until_library_removal(
@@ -145,168 +143,116 @@ def test_stopped_terminal_state_survives_restart_until_library_removal(
     assert restarted.load() is None
 
 
-def test_recovery_stops_only_bound_child_then_cleans_stage(tmp_path: Path) -> None:
+@pytest.mark.parametrize("identity", ["bound", "unrelated", "unreadable"])
+def test_recovery_preserves_partial_bytes_and_only_stops_verified_children(
+    tmp_path, monkeypatch, identity
+):
     stage = tmp_path / ".vfstage" / "deadbeef"
     stage.mkdir(parents=True)
-    (stage / "source.mp4").write_bytes(b"partial")
-    store = ActiveRunStore(tmp_path / "active-run.json")
-    store.begin(_job(tmp_path))
-    store.add_staging_dir("run-1", stage)
-    store.child_started(
-        4321, ["/bundle/ffmpeg", "-i", str(stage / "source.mp4")], birth_time=123
-    )
-    terminated: list[int] = []
+    partial = stage / "source.mp4"
+    partial.write_bytes(b"private unfinished media")
+    owner = RunRecoveryOwner(tmp_path / "active-run.json")
+    job = _job(tmp_path)
+    owner.store.begin(job)
+    owner.store.add_staging_dir(job.run_id, stage)
+    argv = ["/bundle/ffmpeg", "-i", str(partial)]
+    owner.store.child_started(4321, argv, birth_time=123)
+    terminated = []
 
-    recovered = recover_interrupted_run(
-        store,
-        cleanup_staging=lambda paths: [_remove_tree(path) for path in paths],
-        terminate_children=lambda children, paths: terminate_recorded_children(
+    def command(_pid):
+        if identity == "unreadable":
+            raise ProcessOwnershipError("private child identity error")
+        return " ".join(argv) if identity == "bound" else "unrelated process"
+
+    monkeypatch.setattr(
+        run_state_module,
+        "terminate_recorded_children",
+        lambda children, paths: terminate_recorded_children(
             children,
             paths,
-            command_reader=lambda _pid: f"/bundle/ffmpeg -i {stage}/source.mp4",
-            pid_terminator=lambda pid: terminated.append(pid) is None or True,
+            command_reader=command,
+            pid_terminator=lambda pid: terminated.append(pid) is None,
             birth_reader=lambda _pid: 123,
         ),
-        owner_command_reader=lambda _pid: None,
     )
+    recovered, queued = owner.prepare_startup()
+    assert [j.run_id for j in recovered] == [job.run_id] and not queued
+    token = owner.store.claim_recovery(job.run_id)
+    before = owner.store.path.read_bytes()
+    owner.attempt_resources(job, "expired-claim", lambda: False)
+    assert owner.store.path.read_bytes() == before and not terminated
+    events = []
+    owner.bind_observer(
+        lambda feature, action, **kw: events.append((action, kw)), report_startup=True
+    )
+    owner.attempt_resources(job, token, lambda: False)
+    (row,) = owner.store.recovery_records()
+    assert partial.read_bytes() == b"private unfinished media"
+    if identity == "bound":
+        assert terminated == [4321] and row["recovery_state"] == "ready"
+        assert not row["ownership"]["children"] and not events
+        assert owner.store.clear(job.run_id, terminal_only=True)
+        assert not stage.exists()
+    else:
+        assert not terminated and row["recovery_state"] == "failed"
+        assert row["ownership"]["children"][0]["pid"] == 4321
+        assert not owner.store.clear(job.run_id, terminal_only=True)
+        assert partial.read_bytes() == b"private unfinished media"
+        action, details = events[0]
+        assert (
+            action == "failed"
+            and details["dimensions"]["recovery_cause"] == "child_ownership"
+        )
+        assert details["dimensions"]["recovery_stage"] == "child_cleanup"
 
-    assert len(recovered) == 1
-    assert recovered[0].terminal_status == "Paused"
-    assert terminated == [4321]
-    assert not stage.exists()
 
-
-def _remove_tree(path: Path) -> bool:
-    for child in path.iterdir():
-        child.unlink()
-    path.rmdir()
-    return False
-
-
-def test_recovery_fails_closed_for_unrelated_or_reused_pid(tmp_path: Path) -> None:
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_uncertain_or_live_owner_preserves_the_journal_and_stage(
+    tmp_path, monkeypatch, unreadable
+):
     stage = tmp_path / ".vfstage" / "deadbeef"
     stage.mkdir(parents=True)
-    store = ActiveRunStore(tmp_path / "active-run.json")
-    store.begin(_job(tmp_path))
-    store.add_staging_dir("run-1", stage)
-    store.child_started(
-        4321, ["/bundle/ffmpeg", "-i", str(stage / "source.mp4")], birth_time=123
+    owner = RunRecoveryOwner(tmp_path / "active-run.json")
+    owner.store.begin(_job(tmp_path))
+    owner.store.add_staging_dir("run-1", stage)
+    payload = owner.store.load()
+    payload.update(owner_pid=99123, owner_birth=100)
+    owner.store.path.write_text(json.dumps(payload))
+    original = owner.store.path.read_bytes()
+
+    def command(_pid):
+        if unreadable:
+            raise ProcessOwnershipError("unavailable identity")
+        return "another running VODForge"
+
+    monkeypatch.setattr(run_state_module, "process_command", command)
+    monkeypatch.setattr(run_state_module, "process_birth_time", lambda _pid: 100)
+    assert owner.prepare_startup() == ([], [])
+    with pytest.raises(RunStateError) as blocked:
+        owner.begin(_job(tmp_path))
+    assert blocked.value.cause == ("read_failed" if unreadable else "live_owner")
+    assert blocked.value.stage == "owner_check"
+    assert owner.store.path.read_bytes() == original and stage.is_dir()
+
+
+def test_recovery_rejects_staging_outside_the_recorded_output_root(tmp_path):
+    owner = RunRecoveryOwner(tmp_path / "active-run.json")
+    owner.store.begin(_job(tmp_path))
+    owner.store.add_staging_dir("run-1", tmp_path.parent / ".vfstage" / "outside")
+    original = owner.store.path.read_bytes()
+    assert owner.prepare_startup() == ([], [])
+    with pytest.raises(RunStateError) as blocked:
+        owner.begin(_job(tmp_path))
+    assert (
+        blocked.value.cause == "invalid_staging"
+        and owner.store.path.read_bytes() == original
     )
-    terminated: list[int] = []
-
-    with pytest.raises(RunStateError, match="Refusing to stop PID"):
-        recover_interrupted_run(
-            store,
-            cleanup_staging=lambda _paths: None,
-            terminate_children=lambda children, paths: terminate_recorded_children(
-                children,
-                paths,
-                command_reader=lambda _pid: "/usr/bin/python unrelated.py",
-                pid_terminator=lambda pid: terminated.append(pid) is None or True,
-                birth_reader=lambda _pid: 123,
-            ),
-            owner_command_reader=lambda _pid: None,
-        )
-
-    assert terminated == []
-    assert stage.exists()
-    assert store.load()["state"] == "active"  # type: ignore[index]
-
-
-def test_recovery_refuses_to_touch_a_run_owned_by_a_live_app(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stage = tmp_path.resolve() / ".vfstage" / "deadbeef"
-    stage.mkdir(parents=True)
-    store = ActiveRunStore(tmp_path / "active-run.json")
-    store.begin(_job(tmp_path))
-    store.add_staging_dir("run-1", stage)
-    monkeypatch.setattr(run_state_module.os, "getpid", lambda: 999_999)
-
-    with pytest.raises(RunStateError, match="Another live process"):
-        recover_interrupted_run(
-            store,
-            terminate_children=lambda _children, _paths: pytest.fail(
-                "must not terminate another app's children"
-            ),
-            cleanup_staging=lambda _paths: pytest.fail(
-                "must not clean another app's staging"
-            ),
-            owner_command_reader=lambda _pid: "/Applications/VODForge.app/VODForge",
-        )
-
-    assert stage.exists()
-
-
-def test_unreadable_owner_blocks_all_recovery_effects(tmp_path, monkeypatch):
-    store = ActiveRunStore(tmp_path / "active-run.json")
-    store.begin(_job(tmp_path))
-    original = store.path.read_bytes()
-    monkeypatch.setattr(run_state_module.os, "getpid", lambda: 999_999)
-
-    def unreadable(_pid):
-        raise ProcessOwnershipError("Unavailable identity")
-
-    with pytest.raises(RunStateError) as failure:
-        recover_interrupted_run(
-            store,
-            owner_command_reader=unreadable,
-            terminate_children=lambda *_: pytest.fail("must not terminate"),
-            cleanup_staging=lambda *_: pytest.fail("must not clean staging"),
-        )
-    assert failure.value.cause == "read_failed"
-    assert failure.value.stage == "owner_check"
-    assert store.path.read_bytes() == original
-
-
-def test_unreadable_child_preserves_journal_and_staging(tmp_path):
-    stage = tmp_path / ".vfstage" / "deadbeef"
-    stage.mkdir(parents=True)
-    media = stage / "source.mp4"
-    media.write_bytes(b"partial")
-    store = ActiveRunStore(tmp_path / "active-run.json")
-    store.begin(_job(tmp_path))
-    store.add_staging_dir("run-1", stage)
-    store.child_started(4321, ["/bundle/ffmpeg", str(media)])
-    original = store.path.read_bytes()
-
-    def unreadable(_pid):
-        raise ProcessOwnershipError("Unavailable child identity")
-
-    with pytest.raises(RunStateError) as failure:
-        recover_interrupted_run(
-            store,
-            owner_command_reader=lambda _pid: None,
-            terminate_children=lambda children, paths: terminate_recorded_children(
-                children,
-                paths,
-                command_reader=unreadable,
-                pid_terminator=lambda _pid: pytest.fail("must not terminate"),
-            ),
-            cleanup_staging=lambda *_: pytest.fail("must not clean staging"),
-        )
-    assert failure.value.cause == "child_ownership"
-    assert failure.value.stage == "child_cleanup"
-    assert store.path.read_bytes() == original
-    assert media.read_bytes() == b"partial"
-
-
-def test_recovery_rejects_staging_outside_the_recorded_output_root(
-    tmp_path: Path,
-) -> None:
-    outside = tmp_path.parent / ".vfstage" / "outside"
-    store = ActiveRunStore(tmp_path / "active-run.json")
-    store.begin(_job(tmp_path))
-    store.add_staging_dir("run-1", outside)
-
-    with pytest.raises(RunStateError, match="outside its selected output root"):
-        recover_interrupted_run(store, owner_command_reader=lambda _pid: None)
 
 
 def test_library_removal_or_retry_can_clear_recovered_failure(tmp_path: Path) -> None:
     store = ActiveRunStore(tmp_path / "active-run.json")
     store.begin(_job(tmp_path))
-    store.mark_failed()
+    store.mark_terminal("Failed", INTERRUPTED_FAILURE_MESSAGE)
 
     store.clear("run-1")
 
@@ -317,14 +263,14 @@ def test_recovered_failure_survives_a_later_active_run(tmp_path: Path) -> None:
     store = ActiveRunStore(tmp_path / "active-run.json")
     first = _job(tmp_path)
     store.begin(first)
-    store.mark_failed()
+    store.mark_terminal("Failed", INTERRUPTED_FAILURE_MESSAGE)
     second = _job(tmp_path)
     second.run_id = "run-2"
 
     store.begin(second)
     store.clear("run-2")
 
-    recovered = store.load_failed_jobs()
+    recovered = store.load_terminal_jobs()
     assert [job.run_id for job in recovered] == ["run-1"]
     assert recovered[0].terminal_status == "Failed"
 
@@ -343,14 +289,14 @@ def test_ordered_queue_survives_restart_and_active_failure(tmp_path: Path) -> No
     second.urls = [second.url]
 
     store.begin(active, [first, second])
-    store.mark_failed()
+    store.mark_terminal("Failed", INTERRUPTED_FAILURE_MESSAGE)
 
     restarted = ActiveRunStore(path)
     assert [job.run_id for job in restarted.load_queued_jobs()] == [
         "queued-1",
         "queued-2",
     ]
-    assert restarted.load_failed_job().run_id == "run-1"  # type: ignore[union-attr]
+    assert [j.run_id for j in restarted.load_terminal_jobs()] == ["run-1"]
 
 
 def test_queue_promotion_is_one_durable_transition(tmp_path: Path) -> None:
@@ -379,7 +325,7 @@ def test_queue_supersession_atomically_removes_recovered_failure(
     failed = _job(tmp_path)
     failed.run_id = "failed-old"
     store.begin(failed)
-    store.mark_failed("injected interrupted run")
+    store.mark_terminal("Failed", "injected interrupted run")
     replacement = _job(tmp_path)
     replacement.run_id = "queued-new"
 
@@ -388,7 +334,7 @@ def test_queue_supersession_atomically_removes_recovered_failure(
         superseded_run_id=failed.run_id,
     )
 
-    assert store.load_failed_jobs() == []
+    assert store.load_terminal_jobs() == []
     assert [job.run_id for job in store.load_queued_jobs()] == ["queued-new"]
 
 
@@ -400,7 +346,7 @@ def test_launch_supersession_atomically_replaces_recovered_failure(
     failed = _job(tmp_path)
     failed.run_id = "failed-old"
     store.begin(failed)
-    store.mark_failed("injected interrupted run")
+    store.mark_terminal("Failed", "injected interrupted run")
     replacement = _job(tmp_path)
     replacement.run_id = "active-new"
 
@@ -410,7 +356,7 @@ def test_launch_supersession_atomically_replaces_recovered_failure(
     assert payload is not None
     assert payload["state"] == "active"
     assert payload["job"]["run_id"] == "active-new"
-    assert store.load_failed_jobs() == []
+    assert store.load_terminal_jobs() == []
 
 
 def test_finishing_active_run_preserves_queued_jobs(tmp_path: Path) -> None:

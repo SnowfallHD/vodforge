@@ -231,8 +231,8 @@ def test_many_local_commits_then_first_url_keep_recovery_owners_separate(
 
 
 @pytest.mark.parametrize("fault", ["live_owner", "invalid_staging"])
-def test_missing_source_never_waives_cleanup_ownership(tmp_path, fault):
-    from yt_downloader.run_state import recover_interrupted_run
+def test_missing_source_never_waives_cleanup_ownership(tmp_path, monkeypatch, fault):
+    from yt_downloader import run_state as state
 
     job = _job(tmp_path)
     job.url = ""
@@ -247,13 +247,12 @@ def test_missing_source_never_waives_cleanup_ownership(tmp_path, fault):
         payload["staging_dirs"] = [str(tmp_path / "unowned")]
     path.write_text(json.dumps(payload))
     before = path.read_bytes()
-    effects = []
+    monkeypatch.setattr(state, "process_command", lambda _pid: "unrelated live process")
+    monkeypatch.setattr(
+        state, "terminate_recorded_children", lambda *_: pytest.fail("unowned child")
+    )
+    owner = RunRecoveryOwner(store.path)
+    assert owner.prepare_startup() == ([], [])
     with pytest.raises(RunStateError) as raised:
-        recover_interrupted_run(
-            store,
-            owner_command_reader=lambda _: "unrelated live process",
-            cleanup_staging=lambda _: effects.append("cleanup"),
-            terminate_children=lambda *_: effects.append("terminate"),
-        )
-    assert raised.value.cause == fault
-    assert effects == [] and path.read_bytes() == before
+        owner.require_available()
+    assert raised.value.cause == fault and path.read_bytes() == before

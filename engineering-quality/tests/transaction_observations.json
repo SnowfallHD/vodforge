@@ -5905,7 +5905,7 @@
       "evidence_tier": "headless_production_pipeline",
       "category": "lifecycle",
       "status": "passed",
-      "duration_seconds": 0.0978,
+      "duration_seconds": 0.0,
       "metrics": {
         "jobs_attempted": 1,
         "jobs_completed": 0,
@@ -5916,21 +5916,22 @@
         "settings_private": true,
         "orphan_child_reaped": true,
         "child_ownership": "orphan_launcher",
-        "recorded_stage_cleaned": true,
+        "partial_preserved_through_recovery": true,
+        "stage_cleaned_on_explicit_removal": true,
         "paused_state_durable_until_removal": true,
         "queued_runs_preserved_in_order": true,
         "journal_removed_by_library_removal": true,
         "sequential_fast_stops_retained_in_library": true,
         "sequential_fast_stop_run_ids": [
-          "queued-second",
-          "queued-first"
+          "3dc664d613e142a9a49657bacb3088ea",
+          "b4f4c3febb404c82b419f63b5b1b47aa"
         ],
         "fast_stops_reloaded_after_restart": true,
         "durable_fast_stop_run_ids": [
-          "queued-first",
-          "queued-second"
+          "3dc664d613e142a9a49657bacb3088ea",
+          "b4f4c3febb404c82b419f63b5b1b47aa"
         ],
-        "queued_runs_visible_in_library": true,
+        "paused_queue_visible_in_library": true,
         "retry_row_never_disappeared": true,
         "downloading_state_visible_in_library": true,
         "transcoding_state_visible_in_library": true,
@@ -5939,85 +5940,148 @@
       "evidence": [
         "Restart loaded the selected output root and export preferences unchanged: True",
         "The persisted settings file was private 0600: True",
-        "Recovery reaped the exact recorded child and removed its staging transaction: True",
+        "Recovery stopped the recorded child and preserved the partial bytes: True",
         "The interrupted run used Paused and survived a later run until removal: True",
         "Two queued runs survived restart in their original order and promoted exactly once: True",
         "Library removal cleared the durable terminal journal: True",
         "Both restored queued runs remained distinct Stopped Library rows after immediate cancellation: True",
         "Both immediate cancellations reloaded from the durable run owner as distinct Stopped runs: True",
-        "Both durable queued runs projected into Library as Queued: True",
+        "Both waiting downloads reopened as Paused in Library: True",
         "Retry transitioned its exact row directly to Preparing without a missing-row frame: True",
         "The exact active Library row advanced through Downloading and Transcoding: True",
         "Every Library projection receipt was invariant-clean: True"
       ],
       "artifacts": [
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/quit-restart-trace.json",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/application-state/settings.json",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/interaction-observation.json"
+        "/vodforge-qa/cases/lifecycle-quit-restart-recovery/quit-restart-trace.json",
+        "/vodforge-qa/cases/lifecycle-quit-restart-recovery/application-state/settings.json",
+        "/vodforge-qa/cases/lifecycle-quit-restart-recovery/interaction-observation.json"
       ],
       "error": null,
-      "raw_result": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/interaction-observation.json",
-      "raw_result_sha256": "3a39d3e24a253e31662d7bc27d19dc2dd0be4e648be6a053ed7021e4ab3f4c04",
+      "raw_result": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/interaction-observation.json",
+      "raw_result_sha256": "7afc2f1c87e70382e7c9835ca4d2f196e38d053d8c5f403a36fc95ab14e7966d",
       "interaction_coverage": {
-        "status": "unproven",
+        "status": "passed",
         "scenario_id": "lifecycle.quit_restart_recovery",
-        "reason": "Before/during/after requirement-to-assertion review is pending. Existing scenario status and raw traces do not establish complete temporal coverage. Preserve their narrower evidence.",
         "required_phases": [
           "before",
           "during",
           "after"
         ],
-        "assertion_mapping": [],
         "phase_review": {
-          "before": "unproven",
-          "during": "unproven",
-          "after": "unproven"
+          "before": "passed",
+          "during": "passed",
+          "after": "passed"
         },
-        "usability_review": {
-          "status": "unproven",
-          "applicability": "unreviewed",
-          "reason": "Usability evidence and reviewer mapping have not been enrolled. Unknown applicability is not an exemption; functional success does not establish clarity, restraint or accessible interaction.",
-          "dimensions": {
-            "orientation_navigation": "unproven",
-            "action_hierarchy": "unproven",
-            "progressive_disclosure": "unproven",
-            "visual_hierarchy": "unproven",
-            "sparse_busy_content": "unproven",
-            "feedback": "unproven",
-            "accessibility": "unproven"
+        "assertion_mapping": [
+          {
+            "phase": "before",
+            "assertion": "transaction_identity",
+            "status": "passed",
+            "evidence": "Observed transaction identity matches the enrolled contract"
+          },
+          {
+            "phase": "during",
+            "assertion": "snapshots_sequence",
+            "status": "passed",
+            "evidence": "Actual ordered phase observations use an increasing monotonic timeline"
+          },
+          {
+            "phase": "before",
+            "assertion": "active_orphan_authority",
+            "status": "passed",
+            "evidence": "Actual orphan process command, durable active job and owned partial staging match before recovery"
+          },
+          {
+            "phase": "during",
+            "assertion": "production_recovery_preserves_partial",
+            "status": "passed",
+            "evidence": "Production recovery stopped the recorded child and preserved the exact partial file before fixture cleanup"
+          },
+          {
+            "phase": "after",
+            "assertion": "paused_saved_selection",
+            "status": "passed",
+            "evidence": "Interrupted job durably reloads as Paused with all saved source, output and encoding selections unchanged"
+          },
+          {
+            "phase": "after",
+            "assertion": "queue_order_preserved",
+            "status": "passed",
+            "evidence": "Both queued jobs reopened as Paused in their original order with their exact saved settings"
+          },
+          {
+            "phase": "before",
+            "assertion": "private_settings_saved",
+            "status": "passed",
+            "evidence": "Actual durable settings baseline is private and bound to this output root"
+          },
+          {
+            "phase": "after",
+            "assertion": "settings_preserved",
+            "status": "passed",
+            "evidence": "Durable settings values, path, mode and hash unchanged after recovery/transitions"
+          },
+          {
+            "phase": "after",
+            "assertion": "owner_removal_retirement",
+            "status": "passed",
+            "evidence": "Explicit owner removal retires the journal; fixture cleanup cannot stand in for production process retirement"
+          },
+          {
+            "phase": "after",
+            "assertion": "distinct_fast_stops_durable",
+            "status": "passed",
+            "evidence": "Restored jobs stopped before metadata arrive remain distinct durable terminal owners"
           }
+        ],
+        "domain_contract": "durable-orphan-recovery-v2",
+        "reason": "Independent controlled transaction evidence; physical restart and native usability remain separate.",
+        "usability_review": {
+          "status": "not_applicable",
+          "applicability": "not_applicable",
+          "reason": "Reviewed scope: controlled batch-report refusal, durable orphan recovery or offscreen Qt Library staging ownership. These checks do not render or operate a native surface; physical restart and native usability acceptance remain separately required.",
+          "dimensions": {
+            "orientation_navigation": "not_applicable",
+            "action_hierarchy": "not_applicable",
+            "progressive_disclosure": "not_applicable",
+            "visual_hierarchy": "not_applicable",
+            "sparse_busy_content": "not_applicable",
+            "feedback": "not_applicable",
+            "accessibility": "not_applicable"
+          },
+          "reviewer": "controlled-transaction-v1 scope review"
         }
       }
     },
     "raw": {
       "scenario_id": "lifecycle.quit_restart_recovery",
-      "contract": "durable-orphan-recovery-v1",
+      "contract": "durable-orphan-recovery-v2",
       "settings_before": {
         "file": {
-          "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/application-state/settings.json",
+          "path": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/application-state/settings.json",
           "exists": true,
           "symlink": false,
           "mode": 384,
-          "size_bytes": 240,
-          "sha256": "d6092ee338f510ddf80afbc26e6535828e6c91db7292f34a9cd47034fb202633"
+          "size_bytes": 257,
+          "sha256": "1b7955e4c1e980e73074199332eea0359fcaccd44c4bd05d594de8b791d38d45"
         },
         "values": {
-          "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+          "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
           "output_type": "MP3",
           "quality": "720p HD"
         }
       },
       "settings_after": {
         "file": {
-          "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/application-state/settings.json",
+          "path": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/application-state/settings.json",
           "exists": true,
           "symlink": false,
           "mode": 384,
-          "size_bytes": 240,
-          "sha256": "d6092ee338f510ddf80afbc26e6535828e6c91db7292f34a9cd47034fb202633"
+          "size_bytes": 257,
+          "sha256": "1b7955e4c1e980e73074199332eea0359fcaccd44c4bd05d594de8b791d38d45"
         },
         "values": {
-          "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+          "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
           "output_type": "MP3",
           "quality": "720p HD"
         }
@@ -6025,26 +6089,37 @@
       "snapshots": [
         {
           "phase": "orphan_launched",
-          "clock_origin_monotonic": 128943.453034083,
-          "elapsed_seconds": 0.03311641700565815,
-          "child_pid": 6166,
+          "clock_origin_monotonic": 2241476.204915333,
+          "elapsed_seconds": 0.04091887501999736,
+          "child_pid": 96055,
           "child_argv": [
             "/usr/bin/tail",
             "-f",
-            "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/799124e9/interrupted-source.part"
-          ]
+            "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3/interrupted-source.part"
+          ],
+          "child_birth_time": 1796367070.822652
         },
         {
           "phase": "active_before_restart_recovery",
-          "elapsed_seconds": 0.03370791699853726,
+          "elapsed_seconds": 0.042282416950911283,
           "stage_exists": true,
           "partial_size": 23552,
-          "child_pid": 6166,
-          "child_command": "/usr/bin/tail -f /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/799124e9/interrupted-source.part",
+          "partial": {
+            "path": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3/interrupted-source.part",
+            "exists": true,
+            "symlink": false,
+            "mode": 420,
+            "size_bytes": 23552,
+            "sha256": "a933664cedfa9d0e4244e730bee41badde395f62e1b29d33e1a11d5e564f7de7"
+          },
+          "child_pid": 96055,
+          "child_command": "/usr/bin/tail -f /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3/interrupted-source.part",
           "run_state": {
-            "schema_version": 1,
+            "schema_version": 2,
             "state": "active",
-            "owner_pid": 6121,
+            "owner_pid": 96052,
+            "owner_birth": 1796367070.084721,
+            "execution_token": "ba65c483a24244ef8d2b0f480514df95",
             "job": {
               "url": "https://example.invalid/generated",
               "urls": [
@@ -6054,7 +6129,7 @@
               "retry_source_states": [
                 "retained"
               ],
-              "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+              "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
               "output_type": "MP4",
               "quality_label": "360p",
               "export_mode": "Auto CBR",
@@ -6081,6 +6156,7 @@
               "write_thumbnail": true,
               "embed_metadata": true,
               "write_info_json": true,
+              "include_captions": true,
               "translated_subtitle_language": null,
               "tags": [
                 "vodforge-quality",
@@ -6097,6 +6173,7 @@
               },
               "batch_list_path": "",
               "preview_info": {},
+              "exact_item_retry": false,
               "run_id": "hard-exit-run",
               "origin_run_id": null,
               "recovery_reason": null,
@@ -6105,16 +6182,17 @@
               "annotation_source_owner": null
             },
             "staging_dirs": [
-              "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/799124e9"
+              "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
             ],
             "children": [
               {
-                "pid": 6166,
+                "pid": 96055,
                 "argv": [
                   "/usr/bin/tail",
                   "-f",
-                  "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/799124e9/interrupted-source.part"
-                ]
+                  "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3/interrupted-source.part"
+                ],
+                "birth_time": 1796367070.822652
               }
             ],
             "recovered_failures": [],
@@ -6128,7 +6206,7 @@
                 "retry_source_states": [
                   "retained"
                 ],
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+                "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -6155,6 +6233,7 @@
                 "write_thumbnail": true,
                 "embed_metadata": true,
                 "write_info_json": true,
+                "include_captions": true,
                 "translated_subtitle_language": null,
                 "tags": [
                   "vodforge-quality",
@@ -6171,6 +6250,7 @@
                 },
                 "batch_list_path": "",
                 "preview_info": {},
+                "exact_item_retry": false,
                 "run_id": "queued-first",
                 "origin_run_id": null,
                 "recovery_reason": null,
@@ -6187,7 +6267,7 @@
                 "retry_source_states": [
                   "retained"
                 ],
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+                "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
                 "output_type": "MP3",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -6214,6 +6294,7 @@
                 "write_thumbnail": true,
                 "embed_metadata": true,
                 "write_info_json": true,
+                "include_captions": true,
                 "translated_subtitle_language": null,
                 "tags": [
                   "vodforge-quality",
@@ -6230,6 +6311,7 @@
                 },
                 "batch_list_path": "",
                 "preview_info": {},
+                "exact_item_retry": false,
                 "run_id": "queued-second",
                 "origin_run_id": null,
                 "recovery_reason": null,
@@ -6242,13 +6324,23 @@
         },
         {
           "phase": "production_recovery_returned",
-          "elapsed_seconds": 0.09100425000360701,
+          "partial": {
+            "path": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3/interrupted-source.part",
+            "exists": true,
+            "symlink": false,
+            "mode": 420,
+            "size_bytes": 23552,
+            "sha256": "a933664cedfa9d0e4244e730bee41badde395f62e1b29d33e1a11d5e564f7de7"
+          },
+          "elapsed_seconds": 0.04904283303767443,
           "child_command": null,
-          "stage_exists": false,
-          "staging_root_exists": false,
+          "stage_exists": true,
+          "staging_root_exists": true,
           "run_state": {
-            "schema_version": 1,
+            "schema_version": 2,
             "state": "idle",
+            "queue_waiting_for_recovery": false,
+            "queued_jobs": [],
             "recovered_failures": [
               {
                 "job": {
@@ -6260,7 +6352,7 @@
                   "retry_source_states": [
                     "retained"
                   ],
-                  "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+                  "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
                   "output_type": "MP4",
                   "quality_label": "360p",
                   "export_mode": "Auto CBR",
@@ -6287,6 +6379,7 @@
                   "write_thumbnail": true,
                   "embed_metadata": true,
                   "write_info_json": true,
+                  "include_captions": true,
                   "translated_subtitle_language": null,
                   "tags": [
                     "vodforge-quality",
@@ -6303,6 +6396,7 @@
                   },
                   "batch_list_path": "",
                   "preview_info": {},
+                  "exact_item_retry": false,
                   "run_id": "hard-exit-run",
                   "origin_run_id": null,
                   "recovery_reason": null,
@@ -6310,144 +6404,166 @@
                   "retry_of_run_id": null,
                   "annotation_source_owner": null
                 },
+                "ownership": {
+                  "owner_pid": 96052,
+                  "owner_birth": 1796367070.084721,
+                  "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+                  "children": [],
+                  "staging_dirs": [
+                    "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
+                  ]
+                },
+                "recovery_state": "ready",
                 "terminal_status": "Paused",
-                "terminal_message": "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again.",
-                "failure_message": "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again.",
-                "activity_lines": [
-                  "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again."
-                ]
-              }
-            ],
-            "queued_jobs": [
-              {
-                "url": "https://example.invalid/generated-queued-first",
-                "urls": [
-                  "https://example.invalid/generated-queued-first"
-                ],
-                "retry_source_state": "retained",
-                "retry_source_states": [
-                  "retained"
-                ],
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
-                "output_type": "MP4",
-                "quality_label": "360p",
-                "export_mode": "Auto CBR",
-                "manual_settings": {
-                  "video_bitrate_kbps": 10000,
-                  "audio_bitrate_kbps": 320,
-                  "audio_sample_rate": "48000",
-                  "audio_channels": "2",
-                  "audio_codec": "AAC",
-                  "x264_preset": "medium",
-                  "video_crf": null
-                },
-                "mp3_settings": {
-                  "bitrate_kbps": 192,
-                  "sample_rate": null,
-                  "channels": null,
-                  "embed_metadata": true,
-                  "embed_cover_art": true,
-                  "custom_cover_art_path": null
-                },
-                "single_video_only": true,
-                "use_nvenc": false,
-                "embed_thumbnail": false,
-                "write_thumbnail": true,
-                "embed_metadata": true,
-                "write_info_json": true,
-                "translated_subtitle_language": null,
-                "tags": [
-                  "vodforge-quality",
-                  "synthetic-fixture",
-                  "unicode-\u0394"
-                ],
-                "batch_mode": false,
-                "completed_batch_items": 0,
-                "batch_outcome": {
-                  "success_count": 0,
-                  "failure_count": 0,
-                  "skipped_count": 0,
-                  "sidecar_failure_count": 0
-                },
-                "batch_list_path": "",
-                "preview_info": {},
-                "run_id": "queued-first",
-                "origin_run_id": null,
-                "recovery_reason": null,
-                "execution_run_id": null,
-                "retry_of_run_id": null,
-                "annotation_source_owner": null
+                "terminal_message": "Resource recovery settled. Partial files were preserved; Resume starts a separate attempt.",
+                "recovery_token": "9ae24338e0e1456a8e214231d95fc206",
+                "recovery_inflight": false,
+                "recovery_owner_pid": 96052,
+                "recovery_owner_birth": 1796367070.084721
               },
               {
-                "url": "https://example.invalid/generated-queued-second",
-                "urls": [
-                  "https://example.invalid/generated-queued-second"
-                ],
-                "retry_source_state": "retained",
-                "retry_source_states": [
-                  "retained"
-                ],
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
-                "output_type": "MP3",
-                "quality_label": "360p",
-                "export_mode": "Auto CBR",
-                "manual_settings": {
-                  "video_bitrate_kbps": 10000,
-                  "audio_bitrate_kbps": 320,
-                  "audio_sample_rate": "48000",
-                  "audio_channels": "2",
-                  "audio_codec": "AAC",
-                  "x264_preset": "medium",
-                  "video_crf": null
-                },
-                "mp3_settings": {
-                  "bitrate_kbps": 192,
-                  "sample_rate": null,
-                  "channels": null,
+                "job": {
+                  "url": "https://example.invalid/generated-queued-first",
+                  "urls": [
+                    "https://example.invalid/generated-queued-first"
+                  ],
+                  "retry_source_state": "retained",
+                  "retry_source_states": [
+                    "retained"
+                  ],
+                  "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
+                  "output_type": "MP4",
+                  "quality_label": "360p",
+                  "export_mode": "Auto CBR",
+                  "manual_settings": {
+                    "video_bitrate_kbps": 10000,
+                    "audio_bitrate_kbps": 320,
+                    "audio_sample_rate": "48000",
+                    "audio_channels": "2",
+                    "audio_codec": "AAC",
+                    "x264_preset": "medium",
+                    "video_crf": null
+                  },
+                  "mp3_settings": {
+                    "bitrate_kbps": 192,
+                    "sample_rate": null,
+                    "channels": null,
+                    "embed_metadata": true,
+                    "embed_cover_art": true,
+                    "custom_cover_art_path": null
+                  },
+                  "single_video_only": true,
+                  "use_nvenc": false,
+                  "embed_thumbnail": false,
+                  "write_thumbnail": true,
                   "embed_metadata": true,
-                  "embed_cover_art": true,
-                  "custom_cover_art_path": null
+                  "write_info_json": true,
+                  "include_captions": true,
+                  "translated_subtitle_language": null,
+                  "tags": [
+                    "vodforge-quality",
+                    "synthetic-fixture",
+                    "unicode-\u0394"
+                  ],
+                  "batch_mode": false,
+                  "completed_batch_items": 0,
+                  "batch_outcome": {
+                    "success_count": 0,
+                    "failure_count": 0,
+                    "skipped_count": 0,
+                    "sidecar_failure_count": 0
+                  },
+                  "batch_list_path": "",
+                  "preview_info": {},
+                  "exact_item_retry": false,
+                  "run_id": "queued-first",
+                  "origin_run_id": null,
+                  "recovery_reason": null,
+                  "execution_run_id": null,
+                  "retry_of_run_id": null,
+                  "annotation_source_owner": null
                 },
-                "single_video_only": true,
-                "use_nvenc": false,
-                "embed_thumbnail": false,
-                "write_thumbnail": true,
-                "embed_metadata": true,
-                "write_info_json": true,
-                "translated_subtitle_language": null,
-                "tags": [
-                  "vodforge-quality",
-                  "synthetic-fixture",
-                  "unicode-\u0394"
-                ],
-                "batch_mode": false,
-                "completed_batch_items": 0,
-                "batch_outcome": {
-                  "success_count": 0,
-                  "failure_count": 0,
-                  "skipped_count": 0,
-                  "sidecar_failure_count": 0
+                "terminal_status": "Paused",
+                "terminal_message": "Paused while VODForge was closed. Resume when ready."
+              },
+              {
+                "job": {
+                  "url": "https://example.invalid/generated-queued-second",
+                  "urls": [
+                    "https://example.invalid/generated-queued-second"
+                  ],
+                  "retry_source_state": "retained",
+                  "retry_source_states": [
+                    "retained"
+                  ],
+                  "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
+                  "output_type": "MP3",
+                  "quality_label": "360p",
+                  "export_mode": "Auto CBR",
+                  "manual_settings": {
+                    "video_bitrate_kbps": 10000,
+                    "audio_bitrate_kbps": 320,
+                    "audio_sample_rate": "48000",
+                    "audio_channels": "2",
+                    "audio_codec": "AAC",
+                    "x264_preset": "medium",
+                    "video_crf": null
+                  },
+                  "mp3_settings": {
+                    "bitrate_kbps": 192,
+                    "sample_rate": null,
+                    "channels": null,
+                    "embed_metadata": true,
+                    "embed_cover_art": true,
+                    "custom_cover_art_path": null
+                  },
+                  "single_video_only": true,
+                  "use_nvenc": false,
+                  "embed_thumbnail": false,
+                  "write_thumbnail": true,
+                  "embed_metadata": true,
+                  "write_info_json": true,
+                  "include_captions": true,
+                  "translated_subtitle_language": null,
+                  "tags": [
+                    "vodforge-quality",
+                    "synthetic-fixture",
+                    "unicode-\u0394"
+                  ],
+                  "batch_mode": false,
+                  "completed_batch_items": 0,
+                  "batch_outcome": {
+                    "success_count": 0,
+                    "failure_count": 0,
+                    "skipped_count": 0,
+                    "sidecar_failure_count": 0
+                  },
+                  "batch_list_path": "",
+                  "preview_info": {},
+                  "exact_item_retry": false,
+                  "run_id": "queued-second",
+                  "origin_run_id": null,
+                  "recovery_reason": null,
+                  "execution_run_id": null,
+                  "retry_of_run_id": null,
+                  "annotation_source_owner": null
                 },
-                "batch_list_path": "",
-                "preview_info": {},
-                "run_id": "queued-second",
-                "origin_run_id": null,
-                "recovery_reason": null,
-                "execution_run_id": null,
-                "retry_of_run_id": null,
-                "annotation_source_owner": null
+                "terminal_status": "Paused",
+                "terminal_message": "Paused while VODForge was closed. Resume when ready."
               }
             ]
           }
         },
         {
           "phase": "after_restart_recovery",
-          "elapsed_seconds": 0.09114445799787063,
-          "stage_exists": false,
-          "staging_root_exists": false,
+          "elapsed_seconds": 0.04918999969959259,
+          "stage_exists": true,
+          "staging_root_exists": true,
           "run_state": {
-            "schema_version": 1,
+            "schema_version": 2,
             "state": "idle",
+            "queue_waiting_for_recovery": false,
+            "queued_jobs": [],
             "recovered_failures": [
               {
                 "job": {
@@ -6459,7 +6575,7 @@
                   "retry_source_states": [
                     "retained"
                   ],
-                  "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+                  "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
                   "output_type": "MP4",
                   "quality_label": "360p",
                   "export_mode": "Auto CBR",
@@ -6486,6 +6602,7 @@
                   "write_thumbnail": true,
                   "embed_metadata": true,
                   "write_info_json": true,
+                  "include_captions": true,
                   "translated_subtitle_language": null,
                   "tags": [
                     "vodforge-quality",
@@ -6502,6 +6619,7 @@
                   },
                   "batch_list_path": "",
                   "preview_info": {},
+                  "exact_item_retry": false,
                   "run_id": "hard-exit-run",
                   "origin_run_id": null,
                   "recovery_reason": null,
@@ -6509,136 +6627,156 @@
                   "retry_of_run_id": null,
                   "annotation_source_owner": null
                 },
+                "ownership": {
+                  "owner_pid": 96052,
+                  "owner_birth": 1796367070.084721,
+                  "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+                  "children": [],
+                  "staging_dirs": [
+                    "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
+                  ]
+                },
+                "recovery_state": "ready",
                 "terminal_status": "Paused",
-                "terminal_message": "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again.",
-                "failure_message": "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again.",
-                "activity_lines": [
-                  "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again."
-                ]
-              }
-            ],
-            "queued_jobs": [
-              {
-                "url": "https://example.invalid/generated-queued-first",
-                "urls": [
-                  "https://example.invalid/generated-queued-first"
-                ],
-                "retry_source_state": "retained",
-                "retry_source_states": [
-                  "retained"
-                ],
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
-                "output_type": "MP4",
-                "quality_label": "360p",
-                "export_mode": "Auto CBR",
-                "manual_settings": {
-                  "video_bitrate_kbps": 10000,
-                  "audio_bitrate_kbps": 320,
-                  "audio_sample_rate": "48000",
-                  "audio_channels": "2",
-                  "audio_codec": "AAC",
-                  "x264_preset": "medium",
-                  "video_crf": null
-                },
-                "mp3_settings": {
-                  "bitrate_kbps": 192,
-                  "sample_rate": null,
-                  "channels": null,
-                  "embed_metadata": true,
-                  "embed_cover_art": true,
-                  "custom_cover_art_path": null
-                },
-                "single_video_only": true,
-                "use_nvenc": false,
-                "embed_thumbnail": false,
-                "write_thumbnail": true,
-                "embed_metadata": true,
-                "write_info_json": true,
-                "translated_subtitle_language": null,
-                "tags": [
-                  "vodforge-quality",
-                  "synthetic-fixture",
-                  "unicode-\u0394"
-                ],
-                "batch_mode": false,
-                "completed_batch_items": 0,
-                "batch_outcome": {
-                  "success_count": 0,
-                  "failure_count": 0,
-                  "skipped_count": 0,
-                  "sidecar_failure_count": 0
-                },
-                "batch_list_path": "",
-                "preview_info": {},
-                "run_id": "queued-first",
-                "origin_run_id": null,
-                "recovery_reason": null,
-                "execution_run_id": null,
-                "retry_of_run_id": null,
-                "annotation_source_owner": null
+                "terminal_message": "Resource recovery settled. Partial files were preserved; Resume starts a separate attempt.",
+                "recovery_token": "9ae24338e0e1456a8e214231d95fc206",
+                "recovery_inflight": false,
+                "recovery_owner_pid": 96052,
+                "recovery_owner_birth": 1796367070.084721
               },
               {
-                "url": "https://example.invalid/generated-queued-second",
-                "urls": [
-                  "https://example.invalid/generated-queued-second"
-                ],
-                "retry_source_state": "retained",
-                "retry_source_states": [
-                  "retained"
-                ],
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
-                "output_type": "MP3",
-                "quality_label": "360p",
-                "export_mode": "Auto CBR",
-                "manual_settings": {
-                  "video_bitrate_kbps": 10000,
-                  "audio_bitrate_kbps": 320,
-                  "audio_sample_rate": "48000",
-                  "audio_channels": "2",
-                  "audio_codec": "AAC",
-                  "x264_preset": "medium",
-                  "video_crf": null
-                },
-                "mp3_settings": {
-                  "bitrate_kbps": 192,
-                  "sample_rate": null,
-                  "channels": null,
+                "job": {
+                  "url": "https://example.invalid/generated-queued-first",
+                  "urls": [
+                    "https://example.invalid/generated-queued-first"
+                  ],
+                  "retry_source_state": "retained",
+                  "retry_source_states": [
+                    "retained"
+                  ],
+                  "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
+                  "output_type": "MP4",
+                  "quality_label": "360p",
+                  "export_mode": "Auto CBR",
+                  "manual_settings": {
+                    "video_bitrate_kbps": 10000,
+                    "audio_bitrate_kbps": 320,
+                    "audio_sample_rate": "48000",
+                    "audio_channels": "2",
+                    "audio_codec": "AAC",
+                    "x264_preset": "medium",
+                    "video_crf": null
+                  },
+                  "mp3_settings": {
+                    "bitrate_kbps": 192,
+                    "sample_rate": null,
+                    "channels": null,
+                    "embed_metadata": true,
+                    "embed_cover_art": true,
+                    "custom_cover_art_path": null
+                  },
+                  "single_video_only": true,
+                  "use_nvenc": false,
+                  "embed_thumbnail": false,
+                  "write_thumbnail": true,
                   "embed_metadata": true,
-                  "embed_cover_art": true,
-                  "custom_cover_art_path": null
+                  "write_info_json": true,
+                  "include_captions": true,
+                  "translated_subtitle_language": null,
+                  "tags": [
+                    "vodforge-quality",
+                    "synthetic-fixture",
+                    "unicode-\u0394"
+                  ],
+                  "batch_mode": false,
+                  "completed_batch_items": 0,
+                  "batch_outcome": {
+                    "success_count": 0,
+                    "failure_count": 0,
+                    "skipped_count": 0,
+                    "sidecar_failure_count": 0
+                  },
+                  "batch_list_path": "",
+                  "preview_info": {},
+                  "exact_item_retry": false,
+                  "run_id": "queued-first",
+                  "origin_run_id": null,
+                  "recovery_reason": null,
+                  "execution_run_id": null,
+                  "retry_of_run_id": null,
+                  "annotation_source_owner": null
                 },
-                "single_video_only": true,
-                "use_nvenc": false,
-                "embed_thumbnail": false,
-                "write_thumbnail": true,
-                "embed_metadata": true,
-                "write_info_json": true,
-                "translated_subtitle_language": null,
-                "tags": [
-                  "vodforge-quality",
-                  "synthetic-fixture",
-                  "unicode-\u0394"
-                ],
-                "batch_mode": false,
-                "completed_batch_items": 0,
-                "batch_outcome": {
-                  "success_count": 0,
-                  "failure_count": 0,
-                  "skipped_count": 0,
-                  "sidecar_failure_count": 0
+                "terminal_status": "Paused",
+                "terminal_message": "Paused while VODForge was closed. Resume when ready."
+              },
+              {
+                "job": {
+                  "url": "https://example.invalid/generated-queued-second",
+                  "urls": [
+                    "https://example.invalid/generated-queued-second"
+                  ],
+                  "retry_source_state": "retained",
+                  "retry_source_states": [
+                    "retained"
+                  ],
+                  "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
+                  "output_type": "MP3",
+                  "quality_label": "360p",
+                  "export_mode": "Auto CBR",
+                  "manual_settings": {
+                    "video_bitrate_kbps": 10000,
+                    "audio_bitrate_kbps": 320,
+                    "audio_sample_rate": "48000",
+                    "audio_channels": "2",
+                    "audio_codec": "AAC",
+                    "x264_preset": "medium",
+                    "video_crf": null
+                  },
+                  "mp3_settings": {
+                    "bitrate_kbps": 192,
+                    "sample_rate": null,
+                    "channels": null,
+                    "embed_metadata": true,
+                    "embed_cover_art": true,
+                    "custom_cover_art_path": null
+                  },
+                  "single_video_only": true,
+                  "use_nvenc": false,
+                  "embed_thumbnail": false,
+                  "write_thumbnail": true,
+                  "embed_metadata": true,
+                  "write_info_json": true,
+                  "include_captions": true,
+                  "translated_subtitle_language": null,
+                  "tags": [
+                    "vodforge-quality",
+                    "synthetic-fixture",
+                    "unicode-\u0394"
+                  ],
+                  "batch_mode": false,
+                  "completed_batch_items": 0,
+                  "batch_outcome": {
+                    "success_count": 0,
+                    "failure_count": 0,
+                    "skipped_count": 0,
+                    "sidecar_failure_count": 0
+                  },
+                  "batch_list_path": "",
+                  "preview_info": {},
+                  "exact_item_retry": false,
+                  "run_id": "queued-second",
+                  "origin_run_id": null,
+                  "recovery_reason": null,
+                  "execution_run_id": null,
+                  "retry_of_run_id": null,
+                  "annotation_source_owner": null
                 },
-                "batch_list_path": "",
-                "preview_info": {},
-                "run_id": "queued-second",
-                "origin_run_id": null,
-                "recovery_reason": null,
-                "execution_run_id": null,
-                "retry_of_run_id": null,
-                "annotation_source_owner": null
+                "terminal_status": "Paused",
+                "terminal_message": "Paused while VODForge was closed. Resume when ready."
               }
             ]
           },
-          "child_pid": 6166,
+          "child_pid": 96055,
           "recovery_error": null,
           "recovery_reaped_child": true,
           "owned_fixture_child_reaped": true,
@@ -6648,7 +6786,7 @@
           "phase": "after_library_removal",
           "run_state_exists": false,
           "staging_root_exists": false,
-          "recovered_queue_order": [
+          "paused_queue_order": [
             "queued-first",
             "queued-second"
           ],
@@ -6664,20 +6802,20 @@
                 "queued-second"
               ],
               "statuses": [
-                "Queued",
-                "Queued"
+                "Paused",
+                "Paused"
               ],
               "violation_codes": []
             },
             {
               "row_count": 2,
               "canonical_run_ids": [
-                "queued-first",
-                "queued-second"
+                "3dc664d613e142a9a49657bacb3088ea",
+                "b4f4c3febb404c82b419f63b5b1b47aa"
               ],
               "projected_run_ids": [
-                "queued-first",
-                "queued-second"
+                "3dc664d613e142a9a49657bacb3088ea",
+                "b4f4c3febb404c82b419f63b5b1b47aa"
               ],
               "statuses": [
                 "Stopped",
@@ -6688,11 +6826,11 @@
             {
               "row_count": 2,
               "canonical_run_ids": [
-                "queued-second",
+                "b4f4c3febb404c82b419f63b5b1b47aa",
                 "retry-transition"
               ],
               "projected_run_ids": [
-                "queued-second",
+                "b4f4c3febb404c82b419f63b5b1b47aa",
                 "retry-transition"
               ],
               "statuses": [
@@ -6704,11 +6842,11 @@
             {
               "row_count": 2,
               "canonical_run_ids": [
-                "queued-second",
+                "b4f4c3febb404c82b419f63b5b1b47aa",
                 "retry-transition"
               ],
               "projected_run_ids": [
-                "queued-second",
+                "b4f4c3febb404c82b419f63b5b1b47aa",
                 "retry-transition"
               ],
               "statuses": [
@@ -6720,11 +6858,11 @@
             {
               "row_count": 2,
               "canonical_run_ids": [
-                "queued-second",
+                "b4f4c3febb404c82b419f63b5b1b47aa",
                 "retry-transition"
               ],
               "projected_run_ids": [
-                "queued-second",
+                "b4f4c3febb404c82b419f63b5b1b47aa",
                 "retry-transition"
               ],
               "statuses": [
@@ -6737,8 +6875,10 @@
         }
       ],
       "paused_store": {
-        "schema_version": 1,
+        "schema_version": 2,
         "state": "idle",
+        "queue_waiting_for_recovery": false,
+        "queued_jobs": [],
         "recovered_failures": [
           {
             "job": {
@@ -6750,7 +6890,7 @@
               "retry_source_states": [
                 "retained"
               ],
-              "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+              "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
               "output_type": "MP4",
               "quality_label": "360p",
               "export_mode": "Auto CBR",
@@ -6777,6 +6917,7 @@
               "write_thumbnail": true,
               "embed_metadata": true,
               "write_info_json": true,
+              "include_captions": true,
               "translated_subtitle_language": null,
               "tags": [
                 "vodforge-quality",
@@ -6793,6 +6934,7 @@
               },
               "batch_list_path": "",
               "preview_info": {},
+              "exact_item_retry": false,
               "run_id": "hard-exit-run",
               "origin_run_id": null,
               "recovery_reason": null,
@@ -6800,139 +6942,23 @@
               "retry_of_run_id": null,
               "annotation_source_owner": null
             },
+            "ownership": {
+              "owner_pid": 96052,
+              "owner_birth": 1796367070.084721,
+              "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+              "children": [],
+              "staging_dirs": [
+                "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
+              ]
+            },
+            "recovery_state": "ready",
             "terminal_status": "Paused",
-            "terminal_message": "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again.",
-            "failure_message": "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again.",
-            "activity_lines": [
-              "Paused because VODForge closed. Resume continues remaining URLs; the interrupted item may need to download again."
-            ]
-          }
-        ],
-        "queued_jobs": [
-          {
-            "url": "https://example.invalid/generated-queued-first",
-            "urls": [
-              "https://example.invalid/generated-queued-first"
-            ],
-            "retry_source_state": "retained",
-            "retry_source_states": [
-              "retained"
-            ],
-            "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
-            "output_type": "MP4",
-            "quality_label": "360p",
-            "export_mode": "Auto CBR",
-            "manual_settings": {
-              "video_bitrate_kbps": 10000,
-              "audio_bitrate_kbps": 320,
-              "audio_sample_rate": "48000",
-              "audio_channels": "2",
-              "audio_codec": "AAC",
-              "x264_preset": "medium",
-              "video_crf": null
-            },
-            "mp3_settings": {
-              "bitrate_kbps": 192,
-              "sample_rate": null,
-              "channels": null,
-              "embed_metadata": true,
-              "embed_cover_art": true,
-              "custom_cover_art_path": null
-            },
-            "single_video_only": true,
-            "use_nvenc": false,
-            "embed_thumbnail": false,
-            "write_thumbnail": true,
-            "embed_metadata": true,
-            "write_info_json": true,
-            "translated_subtitle_language": null,
-            "tags": [
-              "vodforge-quality",
-              "synthetic-fixture",
-              "unicode-\u0394"
-            ],
-            "batch_mode": false,
-            "completed_batch_items": 0,
-            "batch_outcome": {
-              "success_count": 0,
-              "failure_count": 0,
-              "skipped_count": 0,
-              "sidecar_failure_count": 0
-            },
-            "batch_list_path": "",
-            "preview_info": {},
-            "run_id": "queued-first",
-            "origin_run_id": null,
-            "recovery_reason": null,
-            "execution_run_id": null,
-            "retry_of_run_id": null,
-            "annotation_source_owner": null
+            "terminal_message": "Resource recovery settled. Partial files were preserved; Resume starts a separate attempt.",
+            "recovery_token": "9ae24338e0e1456a8e214231d95fc206",
+            "recovery_inflight": false,
+            "recovery_owner_pid": 96052,
+            "recovery_owner_birth": 1796367070.084721
           },
-          {
-            "url": "https://example.invalid/generated-queued-second",
-            "urls": [
-              "https://example.invalid/generated-queued-second"
-            ],
-            "retry_source_state": "retained",
-            "retry_source_states": [
-              "retained"
-            ],
-            "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
-            "output_type": "MP3",
-            "quality_label": "360p",
-            "export_mode": "Auto CBR",
-            "manual_settings": {
-              "video_bitrate_kbps": 10000,
-              "audio_bitrate_kbps": 320,
-              "audio_sample_rate": "48000",
-              "audio_channels": "2",
-              "audio_codec": "AAC",
-              "x264_preset": "medium",
-              "video_crf": null
-            },
-            "mp3_settings": {
-              "bitrate_kbps": 192,
-              "sample_rate": null,
-              "channels": null,
-              "embed_metadata": true,
-              "embed_cover_art": true,
-              "custom_cover_art_path": null
-            },
-            "single_video_only": true,
-            "use_nvenc": false,
-            "embed_thumbnail": false,
-            "write_thumbnail": true,
-            "embed_metadata": true,
-            "write_info_json": true,
-            "translated_subtitle_language": null,
-            "tags": [
-              "vodforge-quality",
-              "synthetic-fixture",
-              "unicode-\u0394"
-            ],
-            "batch_mode": false,
-            "completed_batch_items": 0,
-            "batch_outcome": {
-              "success_count": 0,
-              "failure_count": 0,
-              "skipped_count": 0,
-              "sidecar_failure_count": 0
-            },
-            "batch_list_path": "",
-            "preview_info": {},
-            "run_id": "queued-second",
-            "origin_run_id": null,
-            "recovery_reason": null,
-            "execution_run_id": null,
-            "retry_of_run_id": null,
-            "annotation_source_owner": null
-          }
-        ]
-      },
-      "fast_stop_store": {
-        "schema_version": 1,
-        "state": "idle",
-        "recovered_failures": [
           {
             "job": {
               "url": "https://example.invalid/generated-queued-first",
@@ -6943,7 +6969,7 @@
               "retry_source_states": [
                 "retained"
               ],
-              "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+              "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
               "output_type": "MP4",
               "quality_label": "360p",
               "export_mode": "Auto CBR",
@@ -6970,6 +6996,7 @@
               "write_thumbnail": true,
               "embed_metadata": true,
               "write_info_json": true,
+              "include_captions": true,
               "translated_subtitle_language": null,
               "tags": [
                 "vodforge-quality",
@@ -6986,6 +7013,7 @@
               },
               "batch_list_path": "",
               "preview_info": {},
+              "exact_item_retry": false,
               "run_id": "queued-first",
               "origin_run_id": null,
               "recovery_reason": null,
@@ -6993,12 +7021,8 @@
               "retry_of_run_id": null,
               "annotation_source_owner": null
             },
-            "terminal_status": "Stopped",
-            "terminal_message": "Cancelled before provider analysis",
-            "failure_message": "Cancelled before provider analysis",
-            "activity_lines": [
-              "Cancelled before provider analysis"
-            ]
+            "terminal_status": "Paused",
+            "terminal_message": "Paused while VODForge was closed. Resume when ready."
           },
           {
             "job": {
@@ -7010,7 +7034,7 @@
               "retry_source_states": [
                 "retained"
               ],
-              "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output",
+              "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
               "output_type": "MP3",
               "quality_label": "360p",
               "export_mode": "Auto CBR",
@@ -7037,6 +7061,7 @@
               "write_thumbnail": true,
               "embed_metadata": true,
               "write_info_json": true,
+              "include_captions": true,
               "translated_subtitle_language": null,
               "tags": [
                 "vodforge-quality",
@@ -7053,11 +7078,158 @@
               },
               "batch_list_path": "",
               "preview_info": {},
+              "exact_item_retry": false,
               "run_id": "queued-second",
               "origin_run_id": null,
               "recovery_reason": null,
               "execution_run_id": null,
               "retry_of_run_id": null,
+              "annotation_source_owner": null
+            },
+            "terminal_status": "Paused",
+            "terminal_message": "Paused while VODForge was closed. Resume when ready."
+          }
+        ]
+      },
+      "fast_stop_store": {
+        "schema_version": 2,
+        "state": "idle",
+        "recovered_failures": [
+          {
+            "job": {
+              "url": "https://example.invalid/generated-queued-first",
+              "urls": [
+                "https://example.invalid/generated-queued-first"
+              ],
+              "retry_source_state": "retained",
+              "retry_source_states": [
+                "retained"
+              ],
+              "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
+              "output_type": "MP4",
+              "quality_label": "360p",
+              "export_mode": "Auto CBR",
+              "manual_settings": {
+                "video_bitrate_kbps": 10000,
+                "audio_bitrate_kbps": 320,
+                "audio_sample_rate": "48000",
+                "audio_channels": "2",
+                "audio_codec": "AAC",
+                "x264_preset": "medium",
+                "video_crf": null
+              },
+              "mp3_settings": {
+                "bitrate_kbps": 192,
+                "sample_rate": null,
+                "channels": null,
+                "embed_metadata": true,
+                "embed_cover_art": true,
+                "custom_cover_art_path": null
+              },
+              "single_video_only": true,
+              "use_nvenc": false,
+              "embed_thumbnail": false,
+              "write_thumbnail": true,
+              "embed_metadata": true,
+              "write_info_json": true,
+              "include_captions": true,
+              "translated_subtitle_language": null,
+              "tags": [
+                "vodforge-quality",
+                "synthetic-fixture",
+                "unicode-\u0394"
+              ],
+              "batch_mode": false,
+              "completed_batch_items": 0,
+              "batch_outcome": {
+                "success_count": 0,
+                "failure_count": 0,
+                "skipped_count": 0,
+                "sidecar_failure_count": 0
+              },
+              "batch_list_path": "",
+              "preview_info": {
+                "vodforge_issue_retry": true,
+                "vodforge_output_type": "MP4"
+              },
+              "exact_item_retry": false,
+              "run_id": "3dc664d613e142a9a49657bacb3088ea",
+              "origin_run_id": null,
+              "recovery_reason": null,
+              "execution_run_id": null,
+              "retry_of_run_id": "queued-first",
+              "annotation_source_owner": null
+            },
+            "terminal_status": "Stopped",
+            "terminal_message": "Cancelled before provider analysis",
+            "failure_message": "Cancelled before provider analysis",
+            "activity_lines": [
+              "Cancelled before provider analysis"
+            ]
+          },
+          {
+            "job": {
+              "url": "https://example.invalid/generated-queued-second",
+              "urls": [
+                "https://example.invalid/generated-queued-second"
+              ],
+              "retry_source_state": "retained",
+              "retry_source_states": [
+                "retained"
+              ],
+              "output_dir": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output",
+              "output_type": "MP3",
+              "quality_label": "360p",
+              "export_mode": "Auto CBR",
+              "manual_settings": {
+                "video_bitrate_kbps": 10000,
+                "audio_bitrate_kbps": 320,
+                "audio_sample_rate": "48000",
+                "audio_channels": "2",
+                "audio_codec": "AAC",
+                "x264_preset": "medium",
+                "video_crf": null
+              },
+              "mp3_settings": {
+                "bitrate_kbps": 192,
+                "sample_rate": null,
+                "channels": null,
+                "embed_metadata": true,
+                "embed_cover_art": true,
+                "custom_cover_art_path": null
+              },
+              "single_video_only": true,
+              "use_nvenc": false,
+              "embed_thumbnail": false,
+              "write_thumbnail": true,
+              "embed_metadata": true,
+              "write_info_json": true,
+              "include_captions": true,
+              "translated_subtitle_language": null,
+              "tags": [
+                "vodforge-quality",
+                "synthetic-fixture",
+                "unicode-\u0394"
+              ],
+              "batch_mode": false,
+              "completed_batch_items": 0,
+              "batch_outcome": {
+                "success_count": 0,
+                "failure_count": 0,
+                "skipped_count": 0,
+                "sidecar_failure_count": 0
+              },
+              "batch_list_path": "",
+              "preview_info": {
+                "vodforge_issue_retry": true,
+                "vodforge_output_type": "MP4"
+              },
+              "exact_item_retry": false,
+              "run_id": "b4f4c3febb404c82b419f63b5b1b47aa",
+              "origin_run_id": null,
+              "recovery_reason": null,
+              "execution_run_id": null,
+              "retry_of_run_id": "queued-second",
               "annotation_source_owner": null
             },
             "terminal_status": "Stopped",
@@ -7071,101 +7243,86 @@
         "queued_jobs": []
       },
       "projection_rows": {
-        "queued": [
+        "paused_queue": [
           {
             "vodforge_output_type": "MP4",
             "webpage_url": "https://example.invalid/generated-queued-first",
             "original_url": "https://example.invalid/generated-queued-first",
-            "vodforge_attempt_signature": "3d438b31cb7ce052ae9ddb5f089de8469269c485f313e3c87c5568f91ebd56b4",
+            "vodforge_attempt_signature": "5df6f2bc9eeeb6b40fc2da47823ff935acd240982f5dc46758f05136463d4fb0",
             "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
             "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
             "vodforge_projection_owner": "run:queued-first",
-            "vodforge_projection_owner_kind": "queued",
-            "title": "Queued video run",
-            "vodforge_queued_run_id": "queued-first",
-            "vodforge_run_status": "Queued",
+            "vodforge_projection_owner_kind": "terminal",
+            "title": "Preparing video run",
+            "vodforge_terminal_status": "Paused",
+            "vodforge_terminal_message": "Paused while VODForge was closed. Resume when ready.",
+            "vodforge_terminal_run_id": "queued-first",
             "vodforge_annotation_owner": "run:queued-first"
           },
           {
             "vodforge_output_type": "MP3",
             "webpage_url": "https://example.invalid/generated-queued-second",
             "original_url": "https://example.invalid/generated-queued-second",
-            "vodforge_attempt_signature": "050064b49be344208f64921848f52ac8774971c99165c3fcf8f2adfb625617e8",
+            "vodforge_attempt_signature": "e28cb5a96ce8dbd2bd52c370430fd0285fef53be3a7ac0ab31c95b4205bf8e83",
             "vodforge_output_variant": "MP3 192k sourceHz sourceCh art [2500d537efd68a99]",
             "vodforge_output_profile": "MP3 \u2022 192 kbps",
-            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
             "vodforge_projection_owner": "run:queued-second",
-            "vodforge_projection_owner_kind": "queued",
-            "title": "Queued video run",
-            "vodforge_queued_run_id": "queued-second",
-            "vodforge_run_status": "Queued",
+            "vodforge_projection_owner_kind": "terminal",
+            "title": "Preparing video run",
+            "vodforge_terminal_status": "Paused",
+            "vodforge_terminal_message": "Paused while VODForge was closed. Resume when ready.",
+            "vodforge_terminal_run_id": "queued-second",
             "vodforge_annotation_owner": "run:queued-second"
           }
         ],
         "stopped": [
           {
-            "vodforge_encoding_summary": {
-              "source": {},
-              "output": {
-                "Output status": "No output produced",
-                "Output file path": "Not produced",
-                "Validation status": "Stopped",
-                "Reason": "Cancelled before provider analysis"
-              },
-              "warnings": []
-            },
-            "vodforge_terminal_status": "Stopped",
-            "vodforge_terminal_message": "Cancelled before provider analysis",
-            "vodforge_terminal_run_id": "queued-second",
-            "title": "Preparing audio run",
-            "webpage_url": "https://example.invalid/generated-queued-second",
-            "original_url": "https://example.invalid/generated-queued-second",
-            "vodforge_output_type": "MP3",
-            "vodforge_attempt_signature": "050064b49be344208f64921848f52ac8774971c99165c3fcf8f2adfb625617e8",
-            "vodforge_output_variant": "MP3 192k sourceHz sourceCh art [2500d537efd68a99]",
-            "vodforge_output_profile": "MP3 \u2022 192 kbps",
-            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
-            "vodforge_projection_owner": "run:queued-second",
-            "vodforge_projection_owner_kind": "terminal",
-            "vodforge_annotation_owner": "run:queued-second"
-          },
-          {
-            "vodforge_encoding_summary": {
-              "source": {},
-              "output": {
-                "Output status": "No output produced",
-                "Output file path": "Not produced",
-                "Validation status": "Stopped",
-                "Reason": "Cancelled before provider analysis"
-              },
-              "warnings": []
-            },
-            "vodforge_terminal_status": "Stopped",
-            "vodforge_terminal_message": "Cancelled before provider analysis",
-            "vodforge_terminal_run_id": "queued-first",
-            "title": "Preparing video run",
+            "vodforge_issue_retry": true,
+            "vodforge_output_type": "MP4",
             "webpage_url": "https://example.invalid/generated-queued-first",
             "original_url": "https://example.invalid/generated-queued-first",
-            "vodforge_output_type": "MP4",
-            "vodforge_attempt_signature": "3d438b31cb7ce052ae9ddb5f089de8469269c485f313e3c87c5568f91ebd56b4",
+            "vodforge_attempt_signature": "5df6f2bc9eeeb6b40fc2da47823ff935acd240982f5dc46758f05136463d4fb0",
             "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
             "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
-            "vodforge_projection_owner": "run:queued-first",
+            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_projection_owner": "run:3dc664d613e142a9a49657bacb3088ea",
             "vodforge_projection_owner_kind": "terminal",
-            "vodforge_annotation_owner": "run:queued-first"
+            "title": "Preparing video run",
+            "vodforge_terminal_status": "Stopped",
+            "vodforge_terminal_message": "Cancelled before provider analysis",
+            "vodforge_terminal_run_id": "3dc664d613e142a9a49657bacb3088ea",
+            "vodforge_annotation_owner": "run:3dc664d613e142a9a49657bacb3088ea"
+          },
+          {
+            "vodforge_issue_retry": true,
+            "vodforge_output_type": "MP3",
+            "webpage_url": "https://example.invalid/generated-queued-second",
+            "original_url": "https://example.invalid/generated-queued-second",
+            "vodforge_attempt_signature": "e28cb5a96ce8dbd2bd52c370430fd0285fef53be3a7ac0ab31c95b4205bf8e83",
+            "vodforge_output_variant": "MP3 192k sourceHz sourceCh art [2500d537efd68a99]",
+            "vodforge_output_profile": "MP3 \u2022 192 kbps",
+            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_projection_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa",
+            "vodforge_projection_owner_kind": "terminal",
+            "title": "Preparing video run",
+            "vodforge_terminal_status": "Stopped",
+            "vodforge_terminal_message": "Cancelled before provider analysis",
+            "vodforge_terminal_run_id": "b4f4c3febb404c82b419f63b5b1b47aa",
+            "vodforge_annotation_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa"
           }
         ],
         "preparing": [
           {
+            "vodforge_issue_retry": true,
             "vodforge_output_type": "MP4",
             "webpage_url": "https://example.invalid/generated-queued-first",
             "original_url": "https://example.invalid/generated-queued-first",
-            "vodforge_attempt_signature": "3d438b31cb7ce052ae9ddb5f089de8469269c485f313e3c87c5568f91ebd56b4",
+            "vodforge_attempt_signature": "5df6f2bc9eeeb6b40fc2da47823ff935acd240982f5dc46758f05136463d4fb0",
             "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
             "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
             "vodforge_projection_owner": "run:retry-transition",
             "vodforge_projection_owner_kind": "active",
             "title": "Preparing video run",
@@ -7174,31 +7331,33 @@
             "vodforge_annotation_owner": "run:retry-transition"
           },
           {
+            "vodforge_issue_retry": true,
             "vodforge_output_type": "MP3",
             "webpage_url": "https://example.invalid/generated-queued-second",
             "original_url": "https://example.invalid/generated-queued-second",
-            "vodforge_attempt_signature": "050064b49be344208f64921848f52ac8774971c99165c3fcf8f2adfb625617e8",
+            "vodforge_attempt_signature": "e28cb5a96ce8dbd2bd52c370430fd0285fef53be3a7ac0ab31c95b4205bf8e83",
             "vodforge_output_variant": "MP3 192k sourceHz sourceCh art [2500d537efd68a99]",
             "vodforge_output_profile": "MP3 \u2022 192 kbps",
-            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
-            "vodforge_projection_owner": "run:queued-second",
+            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_projection_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa",
             "vodforge_projection_owner_kind": "terminal",
             "title": "Preparing video run",
             "vodforge_terminal_status": "Stopped",
             "vodforge_terminal_message": "Cancelled before provider analysis",
-            "vodforge_terminal_run_id": "queued-second",
-            "vodforge_annotation_owner": "run:queued-second"
+            "vodforge_terminal_run_id": "b4f4c3febb404c82b419f63b5b1b47aa",
+            "vodforge_annotation_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa"
           }
         ],
         "downloading": [
           {
+            "vodforge_issue_retry": true,
             "vodforge_output_type": "MP4",
             "webpage_url": "https://example.invalid/generated-queued-first",
             "original_url": "https://example.invalid/generated-queued-first",
-            "vodforge_attempt_signature": "3d438b31cb7ce052ae9ddb5f089de8469269c485f313e3c87c5568f91ebd56b4",
+            "vodforge_attempt_signature": "5df6f2bc9eeeb6b40fc2da47823ff935acd240982f5dc46758f05136463d4fb0",
             "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
             "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
             "vodforge_projection_owner": "run:retry-transition",
             "vodforge_projection_owner_kind": "active",
             "title": "Downloading video run",
@@ -7207,31 +7366,33 @@
             "vodforge_annotation_owner": "run:retry-transition"
           },
           {
+            "vodforge_issue_retry": true,
             "vodforge_output_type": "MP3",
             "webpage_url": "https://example.invalid/generated-queued-second",
             "original_url": "https://example.invalid/generated-queued-second",
-            "vodforge_attempt_signature": "050064b49be344208f64921848f52ac8774971c99165c3fcf8f2adfb625617e8",
+            "vodforge_attempt_signature": "e28cb5a96ce8dbd2bd52c370430fd0285fef53be3a7ac0ab31c95b4205bf8e83",
             "vodforge_output_variant": "MP3 192k sourceHz sourceCh art [2500d537efd68a99]",
             "vodforge_output_profile": "MP3 \u2022 192 kbps",
-            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
-            "vodforge_projection_owner": "run:queued-second",
+            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_projection_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa",
             "vodforge_projection_owner_kind": "terminal",
             "title": "Preparing video run",
             "vodforge_terminal_status": "Stopped",
             "vodforge_terminal_message": "Cancelled before provider analysis",
-            "vodforge_terminal_run_id": "queued-second",
-            "vodforge_annotation_owner": "run:queued-second"
+            "vodforge_terminal_run_id": "b4f4c3febb404c82b419f63b5b1b47aa",
+            "vodforge_annotation_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa"
           }
         ],
         "transcoding": [
           {
+            "vodforge_issue_retry": true,
             "vodforge_output_type": "MP4",
             "webpage_url": "https://example.invalid/generated-queued-first",
             "original_url": "https://example.invalid/generated-queued-first",
-            "vodforge_attempt_signature": "3d438b31cb7ce052ae9ddb5f089de8469269c485f313e3c87c5568f91ebd56b4",
+            "vodforge_attempt_signature": "5df6f2bc9eeeb6b40fc2da47823ff935acd240982f5dc46758f05136463d4fb0",
             "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
             "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
             "vodforge_projection_owner": "run:retry-transition",
             "vodforge_projection_owner_kind": "active",
             "title": "Transcoding video run",
@@ -7240,35 +7401,36 @@
             "vodforge_annotation_owner": "run:retry-transition"
           },
           {
+            "vodforge_issue_retry": true,
             "vodforge_output_type": "MP3",
             "webpage_url": "https://example.invalid/generated-queued-second",
             "original_url": "https://example.invalid/generated-queued-second",
-            "vodforge_attempt_signature": "050064b49be344208f64921848f52ac8774971c99165c3fcf8f2adfb625617e8",
+            "vodforge_attempt_signature": "e28cb5a96ce8dbd2bd52c370430fd0285fef53be3a7ac0ab31c95b4205bf8e83",
             "vodforge_output_variant": "MP3 192k sourceHz sourceCh art [2500d537efd68a99]",
             "vodforge_output_profile": "MP3 \u2022 192 kbps",
-            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
-            "vodforge_projection_owner": "run:queued-second",
+            "vodforge_output_profile_details": "MP3 \u2022 192 kbps\nDestination: /vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output\nSample rate: Preserve source\nChannels: Preserve source\nMetadata: Embedded\nCover art: Embedded\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+            "vodforge_projection_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa",
             "vodforge_projection_owner_kind": "terminal",
             "title": "Preparing video run",
             "vodforge_terminal_status": "Stopped",
             "vodforge_terminal_message": "Cancelled before provider analysis",
-            "vodforge_terminal_run_id": "queued-second",
-            "vodforge_annotation_owner": "run:queued-second"
+            "vodforge_terminal_run_id": "b4f4c3febb404c82b419f63b5b1b47aa",
+            "vodforge_annotation_owner": "run:b4f4c3febb404c82b419f63b5b1b47aa"
           }
         ]
       },
       "after": {
         "journal": {
-          "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/application-state/active-run.json",
+          "path": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/application-state/active-run.json",
           "exists": false
         },
         "stage": {
-          "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/799124e9",
+          "path": "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3",
           "exists": false
         }
       }
     },
-    "case_root": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases",
+    "case_root": "/vodforge-qa/cases",
     "folder": "lifecycle-quit-restart-recovery",
     "workers": {}
   }

@@ -234,9 +234,8 @@ def test_forbidden_response_is_not_classified_as_transient_refresh():
     assert calls == [1]
 
 
-def test_retained_media_is_excluded_from_later_crash_cleanup(tmp_path, monkeypatch):
-    from yt_downloader import run_state as state_module
-    from yt_downloader.run_state import ActiveRunStore, recover_interrupted_run
+def test_retained_media_is_excluded_from_later_crash_cleanup(tmp_path):
+    from yt_downloader.run_state import ActiveRunStore, RunRecoveryOwner
     from yt_downloader.safe_output import create_private_staging_directory
 
     job = _worker_test_job(tmp_path)
@@ -250,10 +249,12 @@ def test_retained_media_is_excluded_from_later_crash_cleanup(tmp_path, monkeypat
     incomplete = create_private_staging_directory(tmp_path)
     (incomplete / "partial.mp4").write_bytes(b"incomplete")
     store.add_staging_dir(job.run_id, incomplete)
-    monkeypatch.setattr(state_module.os, "getpid", lambda: 999999)
-    recover_interrupted_run(
-        store, terminate_children=lambda *_: None, owner_command_reader=lambda _: None
-    )
+    owner = RunRecoveryOwner(store.path)
+    paused, queued = owner.prepare_startup()
+    assert [j.run_id for j in paused] == [job.run_id] and not queued
+    owner.attempt_resources(job, owner.store.claim_recovery(job.run_id), lambda: False)
+    assert (incomplete / "partial.mp4").read_bytes() == b"incomplete"
+    assert owner.store.clear(job.run_id, terminal_only=True)
     assert finished.read_bytes() == b"validated finished media"
     assert not incomplete.exists()
 

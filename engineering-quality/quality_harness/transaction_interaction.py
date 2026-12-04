@@ -15,7 +15,7 @@ from .pipeline_interaction import _contained, _evaluate, _number, load_observati
 TRANSACTION_CONTRACTS = {
     "lifecycle.quit_restart_recovery": (
         "headless_production_pipeline",
-        "durable-orphan-recovery-v1",
+        "durable-orphan-recovery-v2",
     ),
     "lifecycle.staging_transaction_transitions": (
         "headless_production_pipeline",
@@ -163,10 +163,7 @@ def _restart(raw, root, check):
     schema = state.get("schema_version") if isinstance(state, dict) else None
     if _number(birth_time) and birth_time > 0:
         child["birth_time"] = birth_time
-    identity_recorded = type(schema) is int and (
-        (schema == 1 and "child_birth_time" not in launched)
-        or (schema == 2 and "birth_time" in child)
-    )
+    identity_recorded = type(schema) is int and schema == 2 and "birth_time" in child
     authority = (
         typed
         and type(pid) is int
@@ -187,7 +184,9 @@ def _restart(raw, root, check):
         and identity_recorded
         and state["children"] == [child]
         and before.get("stage_exists") is True
-        and before.get("partial_size", 0) > 0
+        and _file(before.get("partial"))
+        and before["partial"]["size_bytes"] == before.get("partial_size")
+        and before["partial"]["path"] == argv[-1]
         and len(state["staging_dirs"]) == 1
         and _contained(state["staging_dirs"][0], job.get("output_dir", ""), staged=True)
         and _contained(argv[-1], state["staging_dirs"][0])
@@ -197,7 +196,7 @@ def _restart(raw, root, check):
     terminal = during.get("run_state")
     check(
         "during",
-        "production_cleanup_before_fixture",
+        "production_recovery_preserves_partial",
         all(
             k in during
             for k in (
@@ -208,32 +207,16 @@ def _restart(raw, root, check):
             )
         ),
         during.get("child_command") is None
-        and during.get("stage_exists") is False
-        and during.get("staging_root_exists") is False
+        and during.get("stage_exists") is True
+        and during.get("staging_root_exists") is True
+        and _file(during.get("partial"))
+        and during["partial"] == before.get("partial")
         and isinstance(terminal, dict)
         and terminal.get("state") == "idle",
-        "Production recovery retired its orphan and staging before guarded fixture cleanup",
+        "Production recovery stopped the recorded child and preserved the exact partial file before fixture cleanup",
     )
     paused = raw.get("paused_store")
     records = paused.get("recovered_failures") if isinstance(paused, dict) else None
-    immutable = (
-        "url",
-        "urls",
-        "output_dir",
-        "output_type",
-        "quality_label",
-        "export_mode",
-        "manual_settings",
-        "mp3_settings",
-        "single_video_only",
-        "use_nvenc",
-        "embed_thumbnail",
-        "write_thumbnail",
-        "embed_metadata",
-        "write_info_json",
-        "tags",
-        "run_id",
-    )
     present = (
         isinstance(records, list)
         and bool(records)
@@ -245,24 +228,30 @@ def _restart(raw, root, check):
         "paused_saved_selection",
         present,
         present
-        and len(records) == 1
+        and len(records) == 3
         and records[0].get("terminal_status") == "Paused"
-        and all(
-            k in records[0]["job"] and records[0]["job"][k] == job.get(k)
-            for k in immutable
-        )
+        and records[0].get("recovery_state") == "ready"
+        and records[0].get("job") == job
+        and isinstance(records[0].get("ownership"), dict)
+        and records[0]["ownership"].get("children") == []
+        and records[0]["ownership"].get("staging_dirs") == state["staging_dirs"]
         and paused == terminal,
         "Interrupted job durably reloads as Paused with all saved source, output and encoding selections unchanged",
     )
-    queues = paused.get("queued_jobs") if isinstance(paused, dict) else None
+    queues = state.get("queued_jobs") if typed else None
     check(
         "after",
         "queue_order_preserved",
-        isinstance(queues, list) and typed,
-        isinstance(queues, list)
-        and queues == state.get("queued_jobs")
-        and [j.get("run_id") for j in queues] == ["queued-first", "queued-second"],
-        "Both queued jobs retain their exact saved order and selections",
+        present and isinstance(queues, list),
+        present
+        and isinstance(queues, list)
+        and len(queues) == 2
+        and all(isinstance(q, dict) for q in queues)
+        and [q.get("run_id") for q in queues] == ["queued-first", "queued-second"]
+        and paused.get("queued_jobs") == []
+        and [r.get("job") for r in records[1:]] == queues
+        and all(r.get("terminal_status") == "Paused" for r in records[1:]),
+        "Both queued jobs reopened as Paused in their original order with their exact saved settings",
     )
     settings_before, settings_after = (
         raw.get("settings_before"),
@@ -313,9 +302,37 @@ def _restart(raw, root, check):
         "distinct_fast_stops_durable",
         isinstance(stopped, list),
         isinstance(stopped, list)
-        and [r.get("job", {}).get("run_id") for r in stopped]
+        and len(stopped) == 2
+        and all(isinstance(r, dict) and isinstance(r.get("job"), dict) for r in stopped)
+        and [r["job"].get("retry_of_run_id") for r in stopped]
         == ["queued-first", "queued-second"]
-        and all(r.get("terminal_status") == "Stopped" for r in stopped),
+        and len(
+            {
+                r["job"].get("run_id")
+                for r in stopped
+                if isinstance(r["job"].get("run_id"), str)
+                and r["job"]["run_id"] not in {"", "queued-first", "queued-second"}
+            }
+        )
+        == 2
+        and all(r.get("terminal_status") == "Stopped" for r in stopped)
+        and isinstance(queues, list)
+        and len(queues) == 2
+        and all(
+            isinstance(q, dict)
+            and all(
+                q.get(k) == r["job"].get(k)
+                for k in (
+                    "url",
+                    "urls",
+                    "output_dir",
+                    "output_type",
+                    "manual_settings",
+                    "mp3_settings",
+                )
+            )
+            for q, r in zip(queues, stopped, strict=True)
+        ),
         "Restored jobs stopped before metadata arrive remain distinct durable terminal owners",
     )
 

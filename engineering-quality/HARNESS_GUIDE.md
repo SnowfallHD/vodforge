@@ -158,6 +158,14 @@ readable hierarchy, and detail disclosure when needed. Dense control inventories
 widget counts, or pixel snapshots alone do not prove intuitive interaction.
 Retain human review for these judgments and record what automated checks cover.
 
+The download restart check reopens the journal through the same owner Qt uses.
+It verifies the original process identity, the partial file's path and hash,
+and the saved settings of each paused job. It checks that recovery stops the
+recorded child, that the partial file survives, and that explicitly removing
+the recovered run cleans up its staging directory. Resuming a paused job must
+create a distinct attempt linked to its predecessor. Run this check before
+signing when changing download recovery.
+
 ### Keep usability visible throughout each interaction
 
 The engineering report must expose the applicable interaction and usability

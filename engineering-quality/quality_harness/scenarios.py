@@ -892,69 +892,50 @@ def reliability_duplicate_artifact_transitions(
     return scenario, findings
 
 
-def _recover_with_owned_child(
-    store: Any, child_command: list[str], stage: Path, partial: Path
-) -> tuple[list[Any], str | None, bool, list[dict[str, Any]]]:
-    """Retain a direct child handle solely for fixture cleanup on blocked recovery."""
-    from yt_downloader.process_lifecycle import process_command
-    from yt_downloader.run_state import recover_interrupted_run
+def _settle_interrupted_download(store):
+    """Reopen through Qt and wait for its real recovery worker to settle."""
+    from yt_downloader.qt_quick import runtime as qt_runtime
 
-    child = subprocess.Popen(
-        child_command,
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    trace = []
-    recovered = []
-    error = None
-    recovery_reaped_child = False
+    with (
+        patch.object(qt_runtime, "run_state_file_path", return_value=store.path),
+        patch.object(
+            qt_runtime,
+            "history_file_path",
+            return_value=store.path.with_name("library.json"),
+        ),
+    ):
+        runtime = qt_runtime.DownloadRuntime()
     try:
-        store.child_started(child.pid, child_command)
-        trace.append(
-            {
-                "phase": "active_before_restart_recovery",
-                "stage_exists": stage.is_dir(),
-                "partial_size": partial.stat().st_size,
-                "child_pid": child.pid,
-                "child_command": process_command(child.pid),
-                "run_state": store.load(),
-            }
-        )
-        recovered = recover_interrupted_run(store)
-        recovery_reaped_child = child.poll() is not None
-    except Exception as exc:  # noqa: BLE001 - blocked production recovery remains a failure
-        error = f"{type(exc).__name__}: {exc}"
+        if runtime.recovery_notice or runtime.queued:
+            raise RuntimeError(
+                "The interrupted download could not reopen with the queue paused."
+            )
+        runtime.resume_queued()
+        worker = runtime._recovery_thread
+        if worker is None:
+            raise RuntimeError(
+                "Qt did not schedule the interrupted download for inspection."
+            )
+        worker.join(timeout=30)
+        if worker.is_alive():
+            raise RuntimeError(
+                "Qt download recovery did not finish within the test window."
+            )
+        runtime.poll()
+        (record,) = runtime.recovery.store.recovery_records()
+        if (
+            record["recovery_state"] != "ready"
+            or record["ownership"]["children"]
+            or runtime.recovery_pending
+            or runtime.active_job is not None
+            or runtime.worker is not None
+        ):
+            raise RuntimeError(
+                "Qt did not settle the recorded child with the download queue paused."
+            )
+        return runtime.recovered
     finally:
-        # This handle comes directly from our Popen, never a discovered PID.
-        # Cleanup does not substitute a different process identity probe.
-        try:
-            if child.poll() is None:
-                child.terminate()
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(timeout=5)
-        except Exception as exc:  # noqa: BLE001 - retain cleanup failure alongside the original
-            cleanup_error = f"Owned child cleanup failed: {type(exc).__name__}: {exc}"
-            error = f"{error}; {cleanup_error}" if error else cleanup_error
-    child_reaped = child.poll() is not None
-    trace.append(
-        {
-            "phase": "after_restart_recovery",
-            "stage_exists": stage.exists(),
-            "staging_root_exists": (stage.parent).exists(),
-            "run_state": store.load(),
-            "child_alive": not child_reaped,
-            "recovery_error": error,
-            "recovery_reaped_child": recovery_reaped_child,
-            "owned_fixture_child_reaped": child_reaped,
-            "child_ownership": "direct_popen_handle",
-        }
-    )
-    return recovered, error, recovery_reaped_child, trace
+        runtime.close()
 
 
 def _recover_with_orphan_child(
@@ -966,7 +947,6 @@ def _recover_with_orphan_child(
         process_command,
         terminate_pid,
     )
-    from yt_downloader.run_state import recover_interrupted_run
 
     clock = time.monotonic()
     launcher = subprocess.run(
@@ -1010,17 +990,19 @@ def _recover_with_orphan_child(
                 "elapsed_seconds": time.monotonic() - clock,
                 "stage_exists": stage.is_dir(),
                 "partial_size": partial.stat().st_size,
+                "partial": file_observation(partial),
                 "child_pid": pid,
                 "child_command": process_command(pid),
                 "run_state": store.load(),
             }
         )
-        recovered = recover_interrupted_run(store)
+        recovered = _settle_interrupted_download(store)
         recovered_command = process_command(pid)
         recovery_reaped_child = recovered_command is None
         trace.append(
             {
                 "phase": "production_recovery_returned",
+                "partial": file_observation(partial),
                 "elapsed_seconds": time.monotonic() - clock,
                 "child_command": recovered_command,
                 "stage_exists": stage.exists(),
@@ -1074,12 +1056,23 @@ def _stop_recovered_queue(state_dir: Path, run_state_path: Path, jobs):
     ):
         runtime = qt_runtime.DownloadRuntime()
     try:
-        for index, job in enumerate(jobs):
-            successors = jobs[index + 1 :]
-            runtime.recovery.begin(job, successors)
-            runtime.active_job = job
-            runtime.queued = list(successors)
-            runtime._finish("stopped", "Cancelled before provider analysis")
+        # Control only worker dispatch. Both Resume actions, their new durable
+        # identities and the immediate terminal writes use the real Qt owner.
+        with patch.object(
+            runtime,
+            "_make_worker",
+            side_effect=lambda job: setattr(runtime, "active_job", job),
+        ):
+            for saved in jobs:
+                retry = runtime.retry_terminal(saved.run_id)
+                if (
+                    runtime.active_job is not retry
+                    or retry.retry_of_run_id != saved.run_id
+                ):
+                    raise RuntimeError(
+                        "Resume did not admit the selected paused download."
+                    )
+                runtime._finish("stopped", "Cancelled before provider analysis")
         return LibraryProjectionOwner().reconcile(
             history_items=[],
             active_job=None,
@@ -1097,7 +1090,6 @@ def lifecycle_quit_restart_recovery(
 
     from yt_downloader.library_state import (
         ACTIVE_METADATA_RUN_ID_KEY,
-        QUEUED_METADATA_RUN_ID_KEY,
         RUN_STATUS_KEY,
         LibraryProjectionOwner,
         library_status_or_location,
@@ -1186,51 +1178,47 @@ def lifecycle_quit_restart_recovery(
             ],
             "artifacts": [str(trace_path)],
         }, []
-    queued_after_restart = store.load_queued_jobs()
-    projection_owner = LibraryProjectionOwner()
-    queued_projection = projection_owner.reconcile(
-        history_items=[],
-        active_job=None,
-        queued_jobs=queued_after_restart,
-        terminal_jobs=[],
-    )
-    queued_library_rows = queued_projection.rows
-    queued_rows_visible = (
-        len(queued_library_rows) == 2
-        and {
-            str(item.get(QUEUED_METADATA_RUN_ID_KEY) or "")
-            for item in queued_library_rows
-        }
-        == {first_queued.run_id, second_queued.run_id}
-        and all(
-            library_status_or_location(item) == "Queued" for item in queued_library_rows
-        )
-    )
     durable_paused_jobs = store.load_terminal_jobs()
     paused_store_snapshot = store.load()
-    store.clear(job.run_id)
-    # Reproduce the UI-side restart race: the recovered Failed row is removed,
-    # then both preserved queued jobs are promoted and stopped before provider
-    # analysis has created a preview row. Terminalization must create both
-    # Library records instead of relying on a preview that may not exist yet.
-    stopped_projection = _stop_recovered_queue(
-        state_dir, run_state_path, [first_queued, second_queued]
+    paused_queue = [item for item in durable_paused_jobs if item.run_id != job.run_id]
+    projection_owner = LibraryProjectionOwner()
+    paused_projection = projection_owner.reconcile(
+        history_items=[],
+        active_job=None,
+        queued_jobs=[],
+        terminal_jobs=paused_queue,
     )
+    paused_rows_visible = (
+        len(paused_projection.rows) == 2
+        and {item.get("vodforge_terminal_run_id") for item in paused_projection.rows}
+        == {first_queued.run_id, second_queued.run_id}
+        and all(
+            library_status_or_location(item) == "Paused"
+            for item in paused_projection.rows
+        )
+    )
+    partial_preserved = file_observation(partial) == trace[1]["partial"]
+    removed = store.clear(job.run_id, terminal_only=True)
+    # Both jobs were saved before shutdown and paused on restart. Resume and
+    # immediately stop each before provider analysis creates a preview row.
+    stopped_projection = _stop_recovered_queue(state_dir, run_state_path, paused_queue)
     stopped_rows = stopped_projection.rows
     fast_stop_store_snapshot = store.load()
     durable_fast_stops = ActiveRunStore(run_state_path).load_terminal_jobs()
     durable_fast_stop_ids = [item.run_id for item in durable_fast_stops]
-    durable_fast_stops_retained = durable_fast_stop_ids == [
-        first_queued.run_id,
-        second_queued.run_id,
-    ] and all(item.terminal_status == "Stopped" for item in durable_fast_stops)
+    durable_fast_stops_retained = (
+        len(set(durable_fast_stop_ids)) == 2
+        and [item.retry_of_run_id for item in durable_fast_stops]
+        == [first_queued.run_id, second_queued.run_id]
+        and all(item.terminal_status == "Stopped" for item in durable_fast_stops)
+    )
     sequential_stop_ids = [
         str(item.get("vodforge_terminal_run_id") or "") for item in stopped_rows
     ]
     # The projection keeps the journal's finish order; the Run Deck sorts it
     # for display, so only distinctness is checked here.
     sequential_stops_retained = sorted(sequential_stop_ids) == sorted(
-        [first_queued.run_id, second_queued.run_id]
+        durable_fast_stop_ids
     ) and all(
         str(item.get("vodforge_terminal_status") or "") == "Stopped"
         for item in stopped_rows
@@ -1293,7 +1281,7 @@ def lifecycle_quit_restart_recovery(
         for item in transcoding_projection.rows
     )
     invariant_receipts = [
-        queued_projection.receipt,
+        paused_projection.receipt,
         stopped_projection.receipt,
         preparing_projection.receipt,
         downloading_projection.receipt,
@@ -1309,9 +1297,7 @@ def lifecycle_quit_restart_recovery(
             "phase": "after_library_removal",
             "run_state_exists": run_state_path.exists(),
             "staging_root_exists": (output_dir / ".vfstage").exists(),
-            "recovered_queue_order": [
-                queued_job.run_id for queued_job in queued_after_restart
-            ],
+            "paused_queue_order": [item.run_id for item in paused_queue],
             "library_invariant_receipts": [
                 {
                     "row_count": receipt.row_count,
@@ -1335,13 +1321,17 @@ def lifecycle_quit_restart_recovery(
         "quality": "720p HD",
     }
     paused_preserved = (
-        len(recovered) == 1
-        and recovered[0].terminal_status == "Paused"
-        and [item.run_id for item in durable_paused_jobs] == [job.run_id]
+        [item.run_id for item in recovered]
+        == [job.run_id, first_queued.run_id, second_queued.run_id]
+        and [item.run_id for item in durable_paused_jobs]
+        == [item.run_id for item in recovered]
+        and all(item.terminal_status == "Paused" for item in durable_paused_jobs)
     )
-    queue_preserved = [queued_job.run_id for queued_job in queued_after_restart] == [
-        "queued-first",
-        "queued-second",
+    queue_preserved = not paused_store_snapshot["queued_jobs"] and [
+        item.run_id for item in paused_queue
+    ] == [
+        first_queued.run_id,
+        second_queued.run_id,
     ]
     stage_cleaned = not stage.exists() and not (output_dir / ".vfstage").exists()
     journal_removed = not run_state_path.exists()
@@ -1352,11 +1342,13 @@ def lifecycle_quit_restart_recovery(
         and paused_preserved
         and queue_preserved
         and child_reaped
+        and partial_preserved
+        and removed
         and stage_cleaned
         and journal_removed
         and sequential_stops_retained
         and durable_fast_stops_retained
-        and queued_rows_visible
+        and paused_rows_visible
         and retry_row_never_disappeared
         and downloading_visible
         and transcoding_visible
@@ -1378,7 +1370,8 @@ def lifecycle_quit_restart_recovery(
             "settings_private": settings_private,
             "orphan_child_reaped": child_reaped,
             "child_ownership": "orphan_launcher",
-            "recorded_stage_cleaned": stage_cleaned,
+            "partial_preserved_through_recovery": partial_preserved,
+            "stage_cleaned_on_explicit_removal": removed and stage_cleaned,
             "paused_state_durable_until_removal": paused_preserved,
             "queued_runs_preserved_in_order": queue_preserved,
             "journal_removed_by_library_removal": journal_removed,
@@ -1386,7 +1379,7 @@ def lifecycle_quit_restart_recovery(
             "sequential_fast_stop_run_ids": sequential_stop_ids,
             "fast_stops_reloaded_after_restart": durable_fast_stops_retained,
             "durable_fast_stop_run_ids": durable_fast_stop_ids,
-            "queued_runs_visible_in_library": queued_rows_visible,
+            "paused_queue_visible_in_library": paused_rows_visible,
             "retry_row_never_disappeared": retry_row_never_disappeared,
             "downloading_state_visible_in_library": downloading_visible,
             "transcoding_state_visible_in_library": transcoding_visible,
@@ -1395,7 +1388,7 @@ def lifecycle_quit_restart_recovery(
         "evidence": [
             f"Restart loaded the selected output root and export preferences unchanged: {settings_preserved}",
             f"The persisted settings file was private 0600: {settings_private}",
-            f"Recovery reaped the exact recorded child and removed its staging transaction: {child_reaped and stage_cleaned}",
+            f"Recovery stopped the recorded child and preserved the partial bytes: {child_reaped and partial_preserved}",
             f"The interrupted run used Paused and survived a later run until removal: {paused_preserved}",
             f"Two queued runs survived restart in their original order and promoted exactly once: {queue_preserved}",
             f"Library removal cleared the durable terminal journal: {journal_removed}",
@@ -1407,7 +1400,7 @@ def lifecycle_quit_restart_recovery(
                 "Both immediate cancellations reloaded from the durable run owner "
                 f"as distinct Stopped runs: {durable_fast_stops_retained}"
             ),
-            f"Both durable queued runs projected into Library as Queued: {queued_rows_visible}",
+            f"Both waiting downloads reopened as Paused in Library: {paused_rows_visible}",
             f"Retry transitioned its exact row directly to Preparing without a missing-row frame: {retry_row_never_disappeared}",
             f"The exact active Library row advanced through Downloading and Transcoding: {downloading_visible and transcoding_visible}",
             f"Every Library projection receipt was invariant-clean: {library_invariants_clean}",
@@ -1420,7 +1413,7 @@ def lifecycle_quit_restart_recovery(
         case_root / "interaction-observation.json",
         {
             "scenario_id": scenario["id"],
-            "contract": "durable-orphan-recovery-v1",
+            "contract": "durable-orphan-recovery-v2",
             "settings_before": settings_before_restart,
             "settings_after": {
                 "file": file_observation(settings_path),
@@ -1430,7 +1423,7 @@ def lifecycle_quit_restart_recovery(
             "paused_store": paused_store_snapshot,
             "fast_stop_store": fast_stop_store_snapshot,
             "projection_rows": {
-                "queued": list(queued_projection.rows),
+                "paused_queue": list(paused_projection.rows),
                 "stopped": list(stopped_rows),
                 "preparing": list(preparing_projection.rows),
                 "downloading": list(downloading_projection.rows),
