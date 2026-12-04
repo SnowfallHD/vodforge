@@ -12,6 +12,10 @@ const {
   convertV4MiniflareOptions,
 } = require("miniflare");
 const { build } = require("esbuild");
+const { unstable_readConfig } = require("wrangler");
+const { compatibility_date, compatibility_flags } = unstable_readConfig({
+  config: resolve(site, "wrangler.test.jsonc"),
+});
 const poolRoot = resolve(site, "node_modules/@cloudflare/vitest-pool-workers");
 const poolPackage = require(resolve(poolRoot, "package.json"));
 const { readD1Migrations } = await import(
@@ -57,12 +61,14 @@ const built = await build({
   write: false,
   format: "esm",
   platform: "browser",
+  external: ["node:*"],
 });
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,
     script: built.outputFiles[0].text,
-    compatibilityDate: "2026-08-20",
+    compatibilityDate: compatibility_date,
+    compatibilityFlags: compatibility_flags,
     host: "127.0.0.1",
     port: 0,
     log: new Log(LogLevel.ERROR),
