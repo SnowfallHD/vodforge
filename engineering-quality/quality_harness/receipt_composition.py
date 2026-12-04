@@ -37,7 +37,7 @@ def _qualification_only(name, entry):
     path = PurePosixPath(name)
     return (
         path.parts[0] in {"tests", "engineering-quality", "docs"}
-        or path.suffix == ".md"
+        or name in {"README.md", "CONTRIBUTING.md", "TRADEMARKS.md"}
         or (
             name in QA_WORKFLOW_HASHES
             and set(entry) == {"kind", "sha256"}

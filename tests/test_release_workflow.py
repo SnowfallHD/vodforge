@@ -440,9 +440,20 @@ def test_windows_source_pin_is_exact_and_ignored_outside_private_windows_mode():
     assert "QA_SOURCE_COMMIT: ${{ inputs.qa_source_commit }}" in validation
     assert "'^[0-9a-f]{40}$'" in validation
     assert (
-        "ref: ${{ inputs.artifacts_only && inputs.qa_windows_only && inputs.qa_source_commit || github.ref }}"
+        "WINDOWS_SOURCE_REVISION: ${{ inputs.artifacts_only && inputs.qa_windows_only && inputs.qa_source_commit || github.sha }}"
         in windows
     )
+    assert "ref: ${{ env.WINDOWS_SOURCE_REVISION }}" in windows
+    assert "github.ref" not in windows
+    verify = windows.index("Verify Windows source before signing")
+    assert (
+        windows.index("Build Windows application")
+        < verify
+        < windows.index("azure/login@v3")
+    )
+    assert "$checkout -cne $env:WINDOWS_SOURCE_REVISION" in windows
+    assert "$embedded -cne $env:WINDOWS_SOURCE_REVISION" in windows
+    assert "dist/VODForge/_internal/VODFORGE_BUILD_REVISION" in windows
     assert windows.index("Validate private Windows source pin") < windows.index(
         "actions/checkout@v4"
     )

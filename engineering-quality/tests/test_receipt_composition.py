@@ -93,6 +93,8 @@ def test_qualification_only_change_keeps_original_commit_and_exact_scenario(evid
         "VODForge.spec",
         ".github/workflows/build.yml",
         "new-runtime.json",
+        "THIRD_PARTY_NOTICES.md",
+        "assets/brand/credits.md",
     ],
 )
 def test_any_runtime_or_build_input_change_refuses_adoption(evidence, owner):

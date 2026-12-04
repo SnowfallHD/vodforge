@@ -76,6 +76,8 @@ jobs:
     if: ${{ !cancelled() && needs.fast-static.result != 'failure' && !(inputs.artifacts_only && inputs.qa_macos_only) }}
     runs-on: windows-latest
     environment: release
+    env:
+      WINDOWS_SOURCE_REVISION: ${{ inputs.artifacts_only && inputs.qa_windows_only && inputs.qa_source_commit || github.sha }}
     steps:
       - name: Validate private Windows source pin
         if: ${{ inputs.artifacts_only && inputs.qa_windows_only && inputs.qa_source_commit != '' }}
@@ -86,7 +88,7 @@ jobs:
           if ($env:QA_SOURCE_COMMIT -notmatch '^[0-9a-f]{40}$') { throw 'Private Windows QA source must be an exact commit SHA.' }
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.artifacts_only && inputs.qa_windows_only && inputs.qa_source_commit || github.ref }}
+          ref: ${{ env.WINDOWS_SOURCE_REVISION }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -106,6 +108,13 @@ jobs:
           VODFORGE_BUILD_VERSION: ${{ inputs.version }}
           VODFORGE_BUILD_TELEMETRY: production
         run: .\build_windows.ps1
+      - name: Verify Windows source before signing
+        shell: pwsh
+        run: |
+          $checkout = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0 -or $checkout -cne $env:WINDOWS_SOURCE_REVISION) { throw 'The checkout differs from the requested revision.' }
+          $embedded = (Get-Content -LiteralPath 'dist/VODForge/_internal/VODFORGE_BUILD_REVISION' -Raw -ErrorAction Stop).Trim()
+          if ($embedded -cne $env:WINDOWS_SOURCE_REVISION) { throw 'The packaged application differs from the requested revision.' }
       - name: Sign in to Azure with GitHub OIDC
         uses: azure/login@v3
         with:
