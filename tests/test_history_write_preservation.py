@@ -2,7 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from yt_downloader.history import HistoryError, load_history, save_history
+from yt_downloader import history
+from yt_downloader.history import (
+    HistoryError,
+    load_history,
+    save_history,
+    upsert_history,
+)
 
 
 @pytest.mark.parametrize(
@@ -47,3 +53,40 @@ def test_absent_and_valid_existing_history_allow_normal_writes(tmp_path):
     save_history(path, [])
     save_history(path, [])
     assert load_history(path) == []
+
+
+def test_full_history_accepts_updates_and_refuses_another_item(tmp_path, monkeypatch):
+    path = tmp_path / "history.json"
+    monkeypatch.setattr(history, "MAX_HISTORY_ITEMS", 2)
+    rows = upsert_history([], {"id": "one", "title": "first"}, tmp_path)
+    rows = upsert_history(rows, {"id": "two"}, tmp_path)
+    save_history(path, rows)
+    updated = upsert_history(rows, {"id": "one", "title": "revised"}, tmp_path)
+    save_history(path, updated)
+    before = path.read_bytes()
+    with pytest.raises(HistoryError, match="hold 2 items"):
+        upsert_history(updated, {"id": "three"}, tmp_path)
+    with pytest.raises(HistoryError, match="hold 2 items"):
+        save_history(path, [*updated, {"id": "three"}])
+    assert path.read_bytes() == before
+    assert load_history(path) == updated
+    with monkeypatch.context() as small_reader:
+        small_reader.setattr(history, "MAX_HISTORY_ITEMS", 1)
+        with pytest.raises(HistoryError):
+            save_history(path, [])
+    assert path.read_bytes() == before
+
+
+def test_history_admission_counts_exact_utf8_bytes(tmp_path, monkeypatch):
+    path = tmp_path / "history.json"
+    rows = upsert_history([], {"id": "one", "title": "映像"}, tmp_path)
+    save_history(path, rows)
+    original = path.read_bytes()
+    monkeypatch.setattr(history, "MAX_HISTORY_FILE_BYTES", len(original))
+    save_history(path, rows)
+    assert load_history(path) == rows
+    for changed in ("映像a", "映像録"):
+        with pytest.raises(HistoryError) as failure:
+            save_history(path, [{**rows[0], "title": changed}])
+        assert failure.value.cause == "limit_exceeded"
+        assert path.read_bytes() == original

@@ -684,7 +684,18 @@ def upsert_history(
             and history_media_file_state(item) == HISTORY_MEDIA_MISSING
         )
     ]
-    return [record, *remaining][:MAX_HISTORY_ITEMS]
+    _check_history_count(len(remaining) + 1)
+    return [record, *remaining]
+
+
+def _check_history_count(count: int) -> None:
+    if count > MAX_HISTORY_ITEMS:
+        raise HistoryError(
+            f"The Library can hold {MAX_HISTORY_ITEMS:,} items. Remove an item before adding another.",
+            document="main",
+            phase="validate",
+            cause="limit_exceeded",
+        )
 
 
 _FILE_OPERATION_WRITE = threading.local()
@@ -746,16 +757,20 @@ def save_history(path: Path, records: list[dict[str, Any]]) -> None:
     # An actually absent ledger still permits its first normal write.
     _load_history_records(path)
     _guard_file_operation_history(path, records)
-    payload = {
-        "schema_version": HISTORY_SCHEMA_VERSION,
-        "items": records[:MAX_HISTORY_ITEMS],
-    }
+    _check_history_count(len(records))
+    payload = {"schema_version": HISTORY_SCHEMA_VERSION, "items": records}
     temporary = path.with_name(f".{path.name}.tmp")
     try:
+        serialized = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        if len(serialized.encode("utf-8")) > MAX_HISTORY_FILE_BYTES:
+            raise HistoryError(
+                "The Library has reached its storage limit. Remove an item before adding more data.",
+                document="main",
+                phase="validate",
+                cause="limit_exceeded",
+            )
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        temporary.write_text(serialized, encoding="utf-8", newline="\n")
         if os.name != "nt":
             temporary.chmod(0o600)
         replace_file(temporary, path)
@@ -840,6 +855,7 @@ def _load_history_records(path: Path) -> list[dict[str, Any]]:
             cause="invalid_structure",
         )
 
+    _check_history_count(len(raw_items))
     records: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
     for item in raw_items:
@@ -862,8 +878,6 @@ def _load_history_records(path: Path) -> list[dict[str, Any]]:
             continue
         records.append(record)
         seen.add(identity)
-        if len(records) >= MAX_HISTORY_ITEMS:
-            break
     return records
 
 

@@ -128,6 +128,10 @@ def load_library_annotations(path: Path) -> dict[str, LibraryAnnotation]:
         raise LibraryAnnotationsError(
             "VODForge Library annotations do not contain an item map."
         )
+    if len(raw_items) > MAX_ANNOTATIONS:
+        raise LibraryAnnotationsError(
+            "The collection exceeds the Library annotation limit."
+        )
     result: dict[str, LibraryAnnotation] = {}
     for raw_owner, raw_annotation in raw_items.items():
         owner = _bounded_text(raw_owner, 512)
@@ -136,8 +140,6 @@ def load_library_annotations(path: Path) -> dict[str, LibraryAnnotation]:
         annotation = sanitize_library_annotation(raw_annotation)
         if not annotation.empty:
             result[owner] = annotation
-        if len(result) >= MAX_ANNOTATIONS:
-            break
     return result
 
 
@@ -148,9 +150,13 @@ def save_library_annotations(
 
     items = {
         _bounded_text(owner, 512): asdict(annotation)
-        for owner, annotation in list(annotations.items())[:MAX_ANNOTATIONS]
+        for owner, annotation in annotations.items()
         if _bounded_text(owner, 512) and not annotation.empty
     }
+    if len(items) > MAX_ANNOTATIONS:
+        raise LibraryAnnotationsError(
+            "The collection exceeds the Library annotation limit."
+        )
     payload = {"schema_version": ANNOTATIONS_SCHEMA_VERSION, "items": items}
     try:
         encoded = json.dumps(
@@ -221,10 +227,6 @@ class LibraryAnnotationsOwner:
                 prospective.pop(canonical, None)
             else:
                 prospective[canonical] = clean
-        if len(prospective) > MAX_ANNOTATIONS:
-            raise LibraryAnnotationsError(
-                "The collection exceeds the Library annotation limit."
-            )
         save_library_annotations(self.path, prospective)
         self._annotations = prospective
 

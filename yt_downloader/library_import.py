@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .failure_diagnostics import FailureDiagnostic, capture_failure
+from .history import HistoryError
 from .platform_services import find_runtime_executable, hidden_window_subprocess_kwargs
 
 SUPPORTED_IMPORTS = frozenset(
@@ -51,6 +52,8 @@ def import_failure(
         message = "There is not enough disk space. Free space, then import again."
     elif isinstance(error, MediaInspectionUnavailable):
         message = "The media inspection component is unavailable. Repair or reinstall VODForge before importing."
+    elif isinstance(error, HistoryError) and error.cause == "limit_exceeded":
+        message = "The Library is full. Remove items from the Library, then import again."
     elif isinstance(error, MediaImportError):
         message = str(error)[:240]
     elif publication:

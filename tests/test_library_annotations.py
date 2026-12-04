@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from yt_downloader import library_annotations
 from yt_downloader.library_annotations import (
     LibraryAnnotation,
     LibraryAnnotationsError,
@@ -15,6 +16,29 @@ from yt_downloader.library_annotations import (
     sanitize_library_annotation,
     save_library_annotations,
 )
+
+
+def test_full_annotations_keep_acknowledged_edits_and_reject_excess(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(library_annotations, "MAX_ANNOTATIONS", 2)
+    owner = LibraryAnnotationsOwner(tmp_path / "annotations.json")
+    owner.replace_many(
+        {"a": LibraryAnnotation(note="α"), "b": LibraryAnnotation(note="β")}
+    )
+    owner.replace("a", LibraryAnnotation(note="edited"))
+    saved = dict(owner.snapshot)
+    before = owner.path.read_bytes()
+    for commit in (
+        lambda: owner.replace("c", LibraryAnnotation(note="new")),
+        lambda: owner.replace_many({"c": LibraryAnnotation(note="new")}),
+    ):
+        with pytest.raises(LibraryAnnotationsError, match="limit"):
+            commit()
+        assert dict(owner.snapshot) == load_library_annotations(owner.path) == saved
+        assert owner.path.read_bytes() == before
+    owner.replace_many({"a": LibraryAnnotation(), "c": LibraryAnnotation(note="new")})
+    assert set(load_library_annotations(owner.path)) == {"b", "c"}
 
 
 def test_annotation_round_trip_is_private_atomic_and_bounded(tmp_path: Path) -> None:

@@ -152,6 +152,16 @@ def test_cancelled_import_does_not_inspect_or_touch_file(tmp_path, monkeypatch):
         library_import.inspect_local_media(tmp_path / "does-not-exist.mp3", cancel)
 
 
+def test_full_library_offers_actionable_import_guidance():
+    from yt_downloader.history import HistoryError
+
+    failure = library_import.import_failure(
+        None, HistoryError("private details", cause="limit_exceeded"), publication=True
+    )
+    assert "Library is full" in failure.message and "Remove items" in failure.message
+    assert "private details" not in failure.message
+
+
 def test_failed_batch_persistence_does_not_publish_partial_history(tmp_path):
     from yt_downloader.history import HistoryError
 
