@@ -195,7 +195,16 @@ def test_valid_one_frame_video_and_delayed_audio_reach_their_own_track_ends(
         check=True,
     )
     valid = download_service.validate_output_artifact(path, OutputType.MP4, ffprobe)
-    assert float(valid["format"]["duration"]) >= 3
+    streams = {stream["codec_type"]: stream for stream in valid["streams"]}
+    video, audio = streams["video"], streams["audio"]
+    assert float(video["start_time"]) == 0 and float(video["duration"]) == 1
+    audio_start = float(audio["start_time"])
+    assert audio_start > 1  # The only video frame has already ended.
+    audio_end = audio_start + float(audio["duration"])
+    # AAC priming and MP4 timestamp rounding can shift the encoded end slightly.
+    aac_frame_seconds = 1024 / int(audio["sample_rate"])
+    assert audio_end == pytest.approx(3, abs=aac_frame_seconds)
+    assert float(valid["format"]["duration"]) == pytest.approx(audio_end, abs=0.001)
     assert valid["vodforge_output_integrity"]["bytes"] == path.stat().st_size
 
 
