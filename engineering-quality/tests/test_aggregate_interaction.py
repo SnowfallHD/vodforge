@@ -573,3 +573,15 @@ def test_recorded_source_snapshot_rejects_absolute_and_traversing_keys_on_any_ho
     ).hexdigest()
     monkeypatch.setattr(module, "Path", PureWindowsPath)
     assert not module._snapshot(fixture)
+
+
+def test_window_capture_exclusion_is_bound_to_its_case_and_host():
+    from quality_harness.aggregate_interaction import _source_skip
+
+    case = "engineering-quality/tests/test_e2e_provenance.py::test_capture_uses_owned_pixels_under_an_overlapping_window"
+    reason = "Requires an interactive Windows desktop"
+    assert _source_skip(case, reason, "darwin")
+    assert _source_skip(case, reason, "linux")
+    assert not _source_skip(case, reason, "win32")
+    assert not _source_skip(case, "unexpected failure", "darwin")
+    assert not _source_skip("unrelated", reason, "darwin")

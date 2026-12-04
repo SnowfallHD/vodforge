@@ -278,7 +278,6 @@ def _tool_versions() -> dict[str, str | None]:
         "pip-audit",
         "radon",
         "vulture",
-        "mutmut",
         "pyobjc-framework-Quartz",
     ]
     versions: dict[str, str | None] = {}

@@ -54,11 +54,12 @@ def test_missing_or_invalid_mutation_report_cannot_pass(tmp_path):
 def test_bounded_history_mutants_reach_current_production_source():
     from pathlib import Path
 
-    from quality_harness.mutation import MUTANTS
+    from quality_harness.mutation import MUTATION_CATALOG
 
     source = (
         Path(__file__).resolve().parents[2] / "yt_downloader/history.py"
     ).read_text()
-    for name, original, replacement in MUTANTS:
-        assert source.count(original) == 1, name
-        assert original != replacement, name
+    for mutant in MUTATION_CATALOG["mutants"]:
+        assert mutant["file"] == "history.py"
+        assert source.count(mutant["old"]) == 1, mutant["id"]
+        assert mutant["old"] != mutant["new"], mutant["id"]

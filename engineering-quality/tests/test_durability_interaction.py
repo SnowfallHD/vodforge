@@ -247,3 +247,20 @@ def test_altered_durability_cannot_qualify(tmp_path, i, name):
     )
     q = interaction_coverage(s)
     assert q["status"] in {"failed", "unproven"}, q
+
+
+def test_historical_mutations_cannot_certify_the_current_history_writer(tmp_path):
+    from quality_harness.mutation import MUTATION_CONTRACT
+
+    sample = next(f for f in FIXTURES if "mutation" in f["scenario"]["id"])
+    scenario, raw, folder = materialize(tmp_path, sample)
+    raw["contract"] = MUTATION_CONTRACT
+    ref = save(folder / "wrong-contract.json", raw)
+    scenario.update(raw_result=ref["path"], raw_result_sha256=ref["sha256"])
+    review = interaction_coverage(scenario)
+    assert review["status"] == "failed"
+    assert any(
+        row["assertion"] == "mutation_contract_matches_source"
+        and row["status"] == "failed"
+        for row in review["assertion_mapping"]
+    )

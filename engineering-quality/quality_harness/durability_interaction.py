@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 from pathlib import Path
 
+from .mutation import MUTATION_CATALOG, MUTATION_CONTRACT
 from .pipeline_interaction import _contained, _number, load_observation
 from .source_suite_interaction import _read
 from .transaction_interaction import _file, _trace
 
-CATALOG = json.loads(Path(__file__).with_name("mutation_catalog.json").read_text())
+# Supported historical reports bind to their original writer and exact test roster.
+LEGACY_MUTATION_CONTRACT = "bounded-private-source-mutants-v1"
+LEGACY_MUTATION_CATALOG = json.loads(
+    Path(__file__).with_name("mutation_catalog_v1.json").read_text(encoding="utf-8")
+)
 DURABILITY_CONTRACTS = {
     "unit_static.activity_log_failure_receipt": "optional-activity-failure-episodes-v1",
-    "unit_static.bounded_mutation_history": "bounded-private-source-mutants-v1",
+    "unit_static.bounded_mutation_history": MUTATION_CONTRACT,
 }
 DIAGNOSTIC = "Persistent Activity storage is unavailable. Current-session activity remains visible, but Activity history may not survive an app restart."
 
@@ -203,10 +209,12 @@ def _mutants(raw, root, check):
     target_files = (
         {"history.py", "archive_artwork.py"} if has_artwork else {"history.py"}
     )
-    expected_mutants = [m for m in CATALOG["mutants"] if m["file"] in target_files]
+    legacy = raw.get("contract") == LEGACY_MUTATION_CONTRACT
+    catalog = LEGACY_MUTATION_CATALOG if legacy else MUTATION_CATALOG
+    expected_mutants = [m for m in catalog["mutants"] if m["file"] in target_files]
     expected_nodes = [
         node
-        for node in CATALOG["executed_nodeids"]
+        for node in catalog["executed_nodeids"]
         if has_artwork or node.split("::", 1)[0] != "tests/test_archive_artwork.py"
     ]
     expected_scope = (
@@ -272,6 +280,19 @@ def _mutants(raw, root, check):
         ),
         "Every mutation target file binds to the actual baseline copy",
     )
+    history = sources.get("history.py")
+    if isinstance(history, str):
+        history_has_writer = any(
+            isinstance(node, ast.FunctionDef) and node.name == "stage_history_mutation"
+            for node in ast.parse(history).body
+        )
+        check(
+            "during",
+            "mutation_contract_matches_source",
+            True,
+            history_has_writer == legacy and (legacy or not has_artwork),
+            "The reviewed test roster and mutation targets belong to this source generation",
+        )
     mutants = raw.get("mutants")
     typed = (
         isinstance(mutants, list)
@@ -393,13 +414,26 @@ def evaluate_durability(scenario):
                 "durability_identity",
                 "scenario_id" in raw and "contract" in raw,
                 raw.get("scenario_id") == scenario["id"]
-                and raw.get("contract") == DURABILITY_CONTRACTS[scenario["id"]],
+                and (
+                    raw.get("contract") == DURABILITY_CONTRACTS[scenario["id"]]
+                    or (
+                        scenario["id"] == "unit_static.bounded_mutation_history"
+                        and raw.get("contract") == LEGACY_MUTATION_CONTRACT
+                    )
+                ),
                 "Explicit controlled durability domain and contract match",
             )
             (_activity if "activity" in scenario["id"] else _mutants)(
                 raw, Path(scenario["raw_result"]).parent, check
             )
-        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            SyntaxError,
+            AttributeError,
+            IndexError,
+        ):
             check(
                 "during",
                 "observation_schema",
@@ -427,6 +461,6 @@ def evaluate_durability(scenario):
         "required_phases": list(phases),
         "phase_review": phases,
         "assertion_mapping": rows,
-        "domain_contract": DURABILITY_CONTRACTS[scenario["id"]],
+        "domain_contract": raw.get("contract") if isinstance(raw, dict) else None,
         "reason": "Optional durable sink episodes or the reviewed private-copy mutation outcomes only; no native or repository-wide acceptance.",
     }

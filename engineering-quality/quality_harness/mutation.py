@@ -13,42 +13,9 @@ from .security import _bind_component
 from .transaction_observation import file_observation
 from .util import run_command, sha256_file
 
-MUTANTS = (
-    (
-        "history_parse_cause_discarded",
-        'cause="malformed_json"',
-        'cause="unknown"',
-    ),
-    (
-        "pending_history_document_misattributed",
-        '_read_history_document(pending_history_path(path), document="pending")',
-        '_read_history_document(pending_history_path(path), document="main")',
-    ),
-    (
-        "history_url_query_redaction_removed",
-        'return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "/", "", ""))',
-        'return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, parsed.fragment))',
-    ),
-    (
-        "history_identity_deduplication_reversed",
-        "if history_identity(item) != identity\n        and not (",
-        "if history_identity(item) == identity\n        and not (",
-    ),
-    (
-        "run_activity_line_limit_reversed",
-        "if len(selected) >= MAX_RUN_ACTIVITY_LINES or remaining <= 0:",
-        "if len(selected) < MAX_RUN_ACTIVITY_LINES or remaining <= 0:",
-    ),
-    (
-        "pending_history_retired_without_save",
-        "    save_history(path, result)\n    try:\n        pending_history_path(path).unlink()",
-        "    try:\n        pending_history_path(path).unlink()",
-    ),
-    (
-        "pending_history_restart_replay_removed",
-        "records, count = recover_pending_history(path, records)",
-        "records, count = _load_history_records(path), 0",
-    ),
+MUTATION_CONTRACT = "bounded-private-source-mutants-v2"
+MUTATION_CATALOG = json.loads(
+    Path(__file__).with_name("mutation_catalog.json").read_text(encoding="utf-8")
 )
 
 
@@ -66,8 +33,6 @@ def _workspace(repo_root: Path, destination: Path) -> Path:
         "test_history.py",
         "test_history_pending.py",
         "test_archive_relink.py",
-        "test_archive_models.py",
-        "test_archive_work.py",
     ):
         shutil.copy2(repo_root / "tests" / name, tests / name)
     return destination
@@ -154,8 +119,9 @@ def run_bounded_mutation_campaign(
         }
     )
     mutant_results: list[dict[str, Any]] = []
-    targets = [(item, "history.py") for item in MUTANTS]
-    for (mutant_id, original, replacement), source_file in targets:
+    for target in MUTATION_CATALOG["mutants"]:
+        mutant_id, source_file = target["id"], target["file"]
+        original, replacement = target["old"], target["new"]
         mutant_root = _workspace(repo_root, case_dir / mutant_id)
         source_path = mutant_root / "yt_downloader" / source_file
         source = source_path.read_text(encoding="utf-8")
@@ -275,7 +241,7 @@ def run_bounded_mutation_campaign(
         case_dir,
         {
             "scenario_id": scenario["id"],
-            "contract": "bounded-private-source-mutants-v1",
+            "contract": MUTATION_CONTRACT,
             "scope": "seven explicit private-copy history mutations; not repository-wide quality",
             "trace": trace,
             "mutants": observations,

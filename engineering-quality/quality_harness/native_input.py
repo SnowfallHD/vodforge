@@ -492,7 +492,7 @@ def main(argv=None):
                 if receiver != pid:
                     raise RuntimeError(
                         f"Click blocked by desktop surface owned by PID {receiver}; "
-                        "inspect desktop capture, do not resend"
+                        "inspect the target window before retrying"
                     )
 
             post_click(Quartz, point, click_guard, dispatched, right=args.right)

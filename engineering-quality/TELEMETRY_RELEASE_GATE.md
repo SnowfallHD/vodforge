@@ -86,10 +86,11 @@ including notifications. Move the isolated QA window clear using native window
 controls; do not change the user's notification preferences. Native NSAlert windows
 use layer 8, so include those in the input inventory and target their exact title
 before returning to the main window. Main-window provenance remains layer 0.
-The driver captures the actual desktop rectangle: `screencapture -l` can capture
-an attached window group whose image size differs from the selected dialog's bounds.
-On failure inspect the accompanying local desktop capture before another attempt.
-Desktop captures may contain unrelated private content and must not be published.
+Capture only the selected window. On Windows, check its handle, owning process,
+title and dimensions before and after capture. On macOS, pass the verified window
+ID to `screencapture -o -l` and check the resulting dimensions. If the click
+is blocked or the window changes during capture, retain the failure receipt and
+inspect the target window before retrying.
 
 Run producer/lifecycle regressions and targeted native reproductions before building
 the next signed candidate. After a runtime fix, first repeat its failing case on

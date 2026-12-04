@@ -121,6 +121,7 @@ SOURCE_ONLY_SKIP_REASONS = {
 
 
 WINDOWS_ONLY_CASES = {
+    "engineering-quality/tests/test_e2e_provenance.py::test_capture_uses_owned_pixels_under_an_overlapping_window": "Requires an interactive Windows desktop",
     "tests/test_automatic_updates.py::test_windows_lease_is_shared_between_app_windows_and_excludes_installer": "Windows lock semantics",
     "tests/test_qt_application_fullscreen.py::test_windows_f11_with_focused_input_and_another_window": "Actual Windows F11 dispatch; other hosts test shared controller",
     **{
