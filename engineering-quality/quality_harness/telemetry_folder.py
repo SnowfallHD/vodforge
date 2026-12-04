@@ -9,6 +9,12 @@ from .receipt_composition import read_bound
 from .telemetry_native import reviewed_bridge_methods, verified_native_cases
 from .util import sha256_file
 
+FORMER_FOLDER_OPERATIONS = {
+    ("archive_location_operation", action)
+    for action in ("requested", "completed", "failed", "cancelled", "timed_out")
+}
+FORMER_DRIVE_SELECTION = ("archive", "volume_selected")
+
 
 def reviewed_folder_source(source, *, root=None):
     files = source["manifest"]["files"]
@@ -28,6 +34,79 @@ def reviewed_folder_source(source, *, root=None):
             ),
             "6da35958ac9043814dfb2ac57fec5efc3d3b704e8ef4f9ff9399fe17606b06ab",
             root=root,
+        )
+    )
+
+
+def reviewed_storage_source(source, *, root=None):
+    files = source["manifest"]["files"]
+    return (
+        files.get("yt_downloader/qt_quick/LibraryScene.qml", {}).get("sha256")
+        == "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565"
+        and files.get("yt_downloader/qt_quick/LibraryFolders.qml", {}).get("sha256")
+        == "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b"
+        and reviewed_bridge_methods(
+            source,
+            (
+                "storageSummary",
+                "openLibraryStorage",
+                "navigateLibrary",
+                "navigateLibraryFolders",
+            ),
+            "2be51fa9d09a65a80ee49ab7ba1d5a7772c672e44085e8f59e1873231aa8c795",
+            root=root,
+        )
+    )
+
+
+def signed_storage_navigation(data, candidate):
+    """The capacity tile now opens My Files. Verify the signed click and resulting views."""
+    proof = data.get("folder_handoff_evidence")
+    if proof is None or not reviewed_storage_source(candidate["source"]):
+        return False
+    observed = verified_native_cases(data, candidate, proof, ("opened",))
+    if observed is None:
+        return False
+    _, checks, coverage = observed
+    native = checks["opened"]
+    steps = native["storage_checks"]
+    labels = (
+        "drive_capacity_presented",
+        "opened_my_files_from_the_capacity_tile",
+        "saved_video_visible_in_all_media",
+        "returned_to_library",
+    )
+    if not all(label in steps for label in labels) or not re.fullmatch(
+        r"[0-9a-f]{64}", steps[labels[0]].get("label_hash", "")
+    ):
+        return False
+    times = [datetime.fromisoformat(steps[label]["at"]) for label in labels]
+    if (
+        not datetime.fromisoformat(native["started_at"])
+        <= times[0]
+        < times[1]
+        < times[2]
+        < times[3]
+        <= datetime.fromisoformat(native["ended_at"])
+    ):
+        return False
+    rows = [r for r in coverage["opened"] if r.get("feature") == "archive"]
+    if any((r["feature"], r["action"]) == FORMER_DRIVE_SELECTION for r in rows):
+        raise ValueError(
+            "The signed capacity tile emitted the retired volume selection"
+        )
+    return all(
+        any(
+            row["action"] == action
+            and json.loads(row["dimensions"]).get("archive_mode") == mode
+            and start <= datetime.fromisoformat(row["occurred_at"]) <= end
+            for row in rows
+        )
+        for start, end, (action, mode) in zip(
+            times[:-1],
+            times[1:],
+            (("folders", "folders"), ("all_media", "all"), ("issues", "issues")),
+            strict=True,
         )
     )
 

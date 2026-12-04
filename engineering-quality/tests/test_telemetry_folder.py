@@ -8,7 +8,9 @@ import pytest
 from PIL import Image
 from quality_harness.telemetry_folder import (
     reviewed_folder_source,
+    reviewed_storage_source,
     signed_folder_handoff,
+    signed_storage_navigation,
 )
 from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 from quality_harness.telemetry_visual import reviewed_visual_source
@@ -19,6 +21,8 @@ def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
     manifest = {"files": {}}
     for filename in (
         "LibraryDetail.qml",
+        "LibraryScene.qml",
+        "LibraryFolders.qml",
         "Main.qml",
         "PlayerOverlay.qml",
         "PlayerScene.qml",
@@ -53,6 +57,14 @@ def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
     assert review(
         original.replace("def recordPresentation(", "def changedPlayerAction(")
     ) == (True, False)
+    assert reviewed_storage_source(source, root=tmp_path)
+    assert review(
+        original.replace("def openLibraryStorage(", "def changedStorage(")
+    ) == (
+        True,
+        True,
+    )
+    assert not reviewed_storage_source(source, root=tmp_path)
     manifest["files"][name]["sha256"] = "0" * 64
     assert not reviewed_folder_source(source, root=tmp_path)
     assert not reviewed_visual_source(source, root=tmp_path)
@@ -90,6 +102,12 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
                 },
                 "yt_downloader/qt_quick/LibraryDetail.qml": {
                     "sha256": "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
+                },
+                "yt_downloader/qt_quick/LibraryScene.qml": {
+                    "sha256": "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565"
+                },
+                "yt_downloader/qt_quick/LibraryFolders.qml": {
+                    "sha256": "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b"
                 },
             }
         },
@@ -194,12 +212,21 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
         case_proof = {"attestation": stamp}
         if case == "opened":
             native["storage_checks"] = {
+                "drive_capacity_presented": {
+                    "at": "2026-01-01T00:00:02Z",
+                    "label_hash": "8" * 64,
+                },
+                "opened_my_files_from_the_capacity_tile": {
+                    "at": "2026-01-01T00:00:05Z"
+                },
+                "saved_video_visible_in_all_media": {"at": "2026-01-01T00:00:09Z"},
+                "returned_to_library": {"at": "2026-01-01T00:00:12Z"},
                 "show_in_folder": {
                     "native_application": manager,
                     "exact_directory": True,
                     "media_sha256": video,
                     "at": at,
-                }
+                },
             }
             feature, actions = "archive", ("folders", "all_media", "issues")
         else:
@@ -221,7 +248,12 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
             )
         case_proof["native"] = bound(path / "native.json", native)
         proof[case] = case_proof
-        for action in actions:
+        for i, action in enumerate(actions):
+            dims = {"build_revision": revision}
+            occurred = at
+            if case == "opened":
+                dims["archive_mode"] = ("folders", "all", "issues")[i]
+                occurred = f"2026-01-01T00:00:{(3, 7, 11)[i]:02}Z"
             after["events"].append(
                 {
                     "event_name": "feature_used",
@@ -229,8 +261,8 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
                     "action": action,
                     "app_version": "1.2.3",
                     "platform": platform,
-                    "occurred_at": at,
-                    "dimensions": json.dumps({"build_revision": revision}),
+                    "occurred_at": occurred,
+                    "dimensions": json.dumps(dims),
                 }
             )
 
@@ -241,8 +273,23 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
         "immutable_archive": {"sha256": archive if platform == "macos" else "9" * 64},
     }
     assert not signed_folder_handoff(data, publication)
+    assert not signed_storage_navigation(data, publication)
     data["folder_handoff_evidence"] = proof
     assert signed_folder_handoff(data, publication)
+    assert signed_storage_navigation(data, publication)
+    capacity_row = after["events"][0]
+    for field, altered in (
+        ("occurred_at", "2026-01-01T00:00:13Z"),
+        ("dimensions", '{"archive_mode":"issues"}'),
+    ):
+        value = capacity_row[field]
+        capacity_row[field] = altered
+        assert not signed_storage_navigation(data, publication)
+        capacity_row[field] = value
+    after["events"].append({**capacity_row, "action": "volume_selected"})
+    with pytest.raises(ValueError, match="retired volume selection"):
+        signed_storage_navigation(data, publication)
+    after["events"].pop()
     for obj, field, substitute in (
         (binding, "archive_sha256", "other-archive"),
         (binding, "receipt_sha256", "other-package"),

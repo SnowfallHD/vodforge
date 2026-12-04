@@ -296,6 +296,12 @@ platform's candidate receipt through `--folder-handoff-evidence`. The checker
 matches them to the tested executable, the saved file and the same
 installation's preview events.
 
+During the same signed visit, open the Library's drive-capacity tile. Verify
+that it opens My Files, that All media contains the saved video, and that the
+user can return through Issues & Recovery to the Library. Record each visible
+transition and match the three navigation events to its time interval. This
+qualifies the current behavior for the former drive-selection event.
+
 The release receipt groups pending actions across platforms and shows which
 platforms still need each observation. The JSON field
 `metrics.missing_feature_actions` groups them by feature for each platform.

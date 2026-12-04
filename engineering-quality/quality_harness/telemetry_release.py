@@ -26,7 +26,12 @@ from yt_downloader.telemetry_features import (
 from yt_downloader.whats_new import SHOWCASE_MODE
 
 from .source_identity import bound_source_files
-from .telemetry_folder import signed_folder_handoff
+from .telemetry_folder import (
+    FORMER_DRIVE_SELECTION,
+    FORMER_FOLDER_OPERATIONS,
+    signed_folder_handoff,
+    signed_storage_navigation,
+)
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 from .telemetry_visual import signed_visual_actions
 
@@ -401,10 +406,9 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
             )
     required.difference_update(signed_visual_actions(data, candidate))
     if signed_folder_handoff(data, candidate):
-        required.difference_update(
-            ("archive_location_operation", action)
-            for action in ("requested", "completed", "failed", "cancelled", "timed_out")
-        )
+        required.difference_update(FORMER_FOLDER_OPERATIONS)
+    if signed_storage_navigation(data, candidate):
+        required.discard(FORMER_DRIVE_SELECTION)
     if _feedback_request_id_qualified(data, candidate["source"]):
         required.discard(("help_operation", "failed"))
         return True

@@ -20,7 +20,12 @@ from .hosted_ci import observed_push
 from .mutation import MUTATION_CATALOG, mutation_target
 from .source_identity import source_manifest
 from .source_suite_interaction import CURRENT_CATALOG
-from .telemetry_folder import reviewed_folder_source
+from .telemetry_folder import (
+    FORMER_DRIVE_SELECTION,
+    FORMER_FOLDER_OPERATIONS,
+    reviewed_folder_source,
+    reviewed_storage_source,
+)
 from .telemetry_release import (
     QT_CONVERSION_OPERATIONS,
     QT_LEGACY_ACTIONS,
@@ -29,7 +34,7 @@ from .telemetry_release import (
     WIDGET_VOLUME_ACTIONS,
     reviewed_qt_runtime,
 )
-from .telemetry_visual import reviewed_visual_source
+from .telemetry_visual import ARTWORK_ACTIONS, PLAYER_ACTIONS, reviewed_visual_source
 
 
 def source_mutation_review(root: Path) -> dict:
@@ -128,27 +133,41 @@ def source_review(
     tied_to_runtime = (
         QT_LOADED_ARTWORK | QT_THEME_TRANSITIONS | QT_CONVERSION_OPERATIONS
     )
-    known = QT_LEGACY_ACTIONS | WIDGET_VOLUME_ACTIONS | tied_to_runtime
+    known = set(QT_LEGACY_ACTIONS | WIDGET_VOLUME_ACTIONS)
     runtime_reviewed = reviewed_qt_runtime(manifest) if manifest is not None else None
+    native_rules = {}
+    if runtime_reviewed:
+        known.update(tied_to_runtime)
+    # These are the same source and action groups used by the signed checker.
+    # Distinguish a reviewed replacement from a name still needing investigation.
+    for label, actions_for_rule, source_check in (
+        ("Library folder handoff", FORMER_FOLDER_OPERATIONS, reviewed_folder_source),
+        (
+            "Library storage navigation",
+            {FORMER_DRIVE_SELECTION},
+            reviewed_storage_source,
+        ),
+        (
+            "Player controls and artwork",
+            ARTWORK_ACTIONS | PLAYER_ACTIONS,
+            reviewed_visual_source,
+        ),
+    ):
+        tied_to_runtime.update(actions_for_rule)
+        if runtime_reviewed:
+            native_rules[label] = source_check({"manifest": manifest}, root=root)
+            if native_rules[label]:
+                known.update(actions_for_rule)
     review: dict[str, list[str]] = {}
     reviewed: dict[str, list[str]] = {}
     for feature, names in sorted(actions.items()):
         for name in sorted(names):
-            if (feature, name) in tied_to_runtime and runtime_reviewed is not True:
-                review.setdefault(feature, []).append(name)
-            elif (feature, name) in known:
+            if (feature, name) in known:
                 reviewed.setdefault(feature, []).append(name)
-            elif not sites[feature].intersection(sites[name]):
+            elif (feature, name) in tied_to_runtime or not sites[feature].intersection(
+                sites[name]
+            ):
                 review.setdefault(feature, []).append(name)
-    # The signed checker needs these producers to recognize the current Qt
-    # equivalents. Surface a stale source rule before building the packages.
-    native_rules = {}
-    if runtime_reviewed:
-        source = {"manifest": manifest}
-        native_rules = {
-            "Library folder handoff": reviewed_folder_source(source, root=root),
-            "Player controls and artwork": reviewed_visual_source(source, root=root),
-        }
     return {
         "reviewed_qt_rules": reviewed,
         "runtime_matches_reviewed_qt_rules": runtime_reviewed,

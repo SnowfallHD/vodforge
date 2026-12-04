@@ -138,6 +138,41 @@ def test_source_review_distinguishes_receiver_vocabulary_from_the_shipped_contro
     assert report["needs_producer_trace"] == {"appearance": ["transition_shown"]}
 
 
+def test_source_review_reports_only_matching_native_rules_as_reviewed(
+    tmp_path, monkeypatch
+):
+    from quality_harness import release_preflight
+
+    pkg = tmp_path / "yt_downloader"
+    pkg.mkdir()
+    (pkg / "labels.py").write_text(
+        'labels = ("archive", "volume_selected", "activity")'
+    )
+    actions = {
+        "archive": {"volume_selected", "activity"},
+        "player": {"controls_hidden"},
+    }
+    monkeypatch.setattr(release_preflight, "reviewed_qt_runtime", lambda _: True)
+    monkeypatch.setattr(
+        release_preflight, "reviewed_folder_source", lambda *_, **__: True
+    )
+    monkeypatch.setattr(
+        release_preflight, "reviewed_storage_source", lambda *_, **__: True
+    )
+    monkeypatch.setattr(
+        release_preflight, "reviewed_visual_source", lambda *_, **__: False
+    )
+    report = source_review(tmp_path, actions, manifest={"files": {}})
+    assert report["reviewed_qt_rules"] == {"archive": ["volume_selected"]}
+    assert report["needs_producer_trace"] == {"player": ["controls_hidden"]}
+    monkeypatch.setattr(
+        release_preflight, "reviewed_storage_source", lambda *_, **__: False
+    )
+    report = source_review(tmp_path, actions, manifest={"files": {}})
+    assert report["reviewed_qt_rules"] == {}
+    assert report["needs_producer_trace"]["archive"] == ["volume_selected"]
+
+
 def test_preflight_shows_worktree_review_and_push_outcome_separately(
     tmp_path, monkeypatch, capsys
 ):
