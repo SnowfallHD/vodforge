@@ -17,6 +17,7 @@ from typing import Any
 from yt_downloader.telemetry_features import FEATURE_ACTIONS
 
 from .hosted_ci import observed_push
+from .mutation import MUTATION_CATALOG, mutation_target
 from .source_identity import source_manifest
 from .source_suite_interaction import CURRENT_CATALOG
 from .telemetry_release import (
@@ -27,6 +28,24 @@ from .telemetry_release import (
     WIDGET_VOLUME_ACTIONS,
     reviewed_qt_runtime,
 )
+
+
+def source_mutation_review(root: Path) -> dict:
+    """Each deliberate test fault must still identify exactly one source location."""
+    targets = MUTATION_CATALOG["mutants"]
+    sources = {}
+    for name in {target["file"] for target in targets}:
+        try:
+            sources[name] = (root / "yt_downloader" / name).read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            sources[name] = ""
+    differences = {}
+    for target in targets:
+        name = target["file"]
+        matches, _, _ = mutation_target(sources[name], target)
+        if matches != 1:
+            differences[target["id"]] = {"file": name, "matches": matches}
+    return {"targets": len(targets), "differences": differences}
 
 
 def source_suite_review(root: Path) -> dict:
@@ -142,6 +161,7 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
         "desktop_source_has_local_edits": bool(changed.strip()),
         "source_review": review,
         "source_suites": source_suite_review(root),
+        "source_mutations": source_mutation_review(root),
     }
     if not source_only:
         report["hosted_ci"] = observed_push(root, commit)
@@ -155,6 +175,12 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
             for domain, difference in report["source_suites"]["differences"].items():
                 print(
                     f"- `{domain}` has a test collection mismatch: `{difference}`",
+                    file=stream,
+                )
+            for name, item in report["source_mutations"]["differences"].items():
+                print(
+                    f"- Test mutation `{name}` matched {item['matches']} locations in "
+                    f"`{item['file']}` (expected one).",
                     file=stream,
                 )
             if review["needs_producer_trace"]:
@@ -171,5 +197,6 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
             print("\nSigned interaction and consent checks still apply.", file=stream)
     return int(
         bool(report["source_suites"]["differences"])
+        or bool(report["source_mutations"]["differences"])
         or (not source_only and report["hosted_ci"]["status"] != "passed")
     )

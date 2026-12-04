@@ -78,7 +78,9 @@ waive it by rerunning until it passes.
    each release check and lists missing or newly added cases by name. Compare
    each difference with the behavior the tests exercise. Update the expected
    cases when the change is intentional and restore coverage if a regression
-   test disappeared. Run the same check locally before pushing with
+   test disappeared. The preflight also checks that each deliberate fault in
+   the Library mutation tests matches exactly one place in the source.
+   Run the same check locally before pushing with
    `./engineering-quality/run release-preflight --source-only`.
 3. **Engineering-quality harness.** Run FAST before starting the draft, not after:
    it takes about 30 minutes, and a failure found once the files are signed means

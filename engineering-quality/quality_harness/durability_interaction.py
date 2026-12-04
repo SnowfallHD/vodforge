@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .mutation import MUTATION_CATALOG, MUTATION_CONTRACT
+from .mutation import MUTATION_CATALOG, MUTATION_CONTRACT, mutation_target
 from .pipeline_interaction import _contained, _number, load_observation
 from .source_suite_interaction import _read
 from .transaction_interaction import _file, _trace
@@ -312,7 +312,9 @@ def _mutants(raw, root, check):
         name = m.get("id", str(i))
         key = "yt_downloader/" + expected["file"]
         text = sources.get(expected["file"])
-        old, new = expected["old"], expected["new"]
+        matches, old, new = mutation_target(
+            text if isinstance(text, str) else "", expected
+        )
         timed = _number(m.get("entered_seconds")) and _number(m.get("returned_seconds"))
         check(
             "during",
@@ -350,10 +352,13 @@ def _mutants(raw, root, check):
                 )
             ),
             isinstance(text, str)
-            and text.count(old) == 1
+            and matches == 1
             and m.get("file") == expected["file"]
-            and m.get("old") == old
-            and m.get("new") == new
+            # Earlier observations included adjacent, unmodified source in the excerpt.
+            and isinstance(m.get("old"), str)
+            and m["old"].count(old) == 1
+            and text.count(m["old"]) == 1
+            and m.get("new") == m["old"].replace(old, new, 1)
             and m.get("replacement_count") == 1
             and m.get("source_before") == source
             and m.get("source_after") == expected_after

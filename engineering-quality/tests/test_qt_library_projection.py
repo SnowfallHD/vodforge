@@ -168,12 +168,15 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
         reopened.close()
 
 
+@pytest.mark.parametrize("corrupt_after_open", [False, True])
 def test_qt_annotation_editor_preserves_malformed_private_ledger(
-    tmp_path: Path, monkeypatch: Any
+    tmp_path: Path, monkeypatch: Any, corrupt_after_open: bool
 ) -> None:
     application = QGuiApplication.instance() or QGuiApplication([])
     ledger = tmp_path / "library-annotations.json"
-    ledger.write_bytes(b"{malformed private data")
+    damaged = b"{malformed private data"
+    if not corrupt_after_open:
+        ledger.write_bytes(damaged)
 
     class Runtime:
         def __init__(self, *, product_telemetry: Any) -> None:
@@ -205,9 +208,13 @@ def test_qt_annotation_editor_preserves_malformed_private_ledger(
     )
     bridge = qt_main.Bridge(None)
     try:
-        assert bridge.openAnnotation(0)
+        assert bridge.openAnnotation(0) is corrupt_after_open
+        if corrupt_after_open:
+            ledger.write_bytes(damaged)
+        else:
+            assert "need attention" in bridge.status
         assert not bridge.saveAnnotation("new note", "tag", "Group")
-        assert ledger.read_bytes() == b"{malformed private data"
+        assert ledger.read_bytes() == damaged
     finally:
         bridge.close()
         application.processEvents()

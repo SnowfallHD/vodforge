@@ -70,8 +70,8 @@
     {
       "id": "history_identity_deduplication_reversed",
       "file": "history.py",
-      "old": "if history_identity(item) != identity\n        and not (",
-      "new": "if history_identity(item) == identity\n        and not ("
+      "old": "if history_identity(item) != identity",
+      "new": "if history_identity(item) == identity"
     },
     {
       "id": "run_activity_line_limit_reversed",

@@ -19,6 +19,18 @@ MUTATION_CATALOG = json.loads(
 )
 
 
+def mutation_target(source: str, target: dict) -> tuple[int, str, str]:
+    """Count literal matches across line endings and preserve the matched spelling."""
+    old, new = target["old"], target["new"]
+    count = source.count(old)
+    if "\n" in old:
+        windows_old = old.replace("\n", "\r\n")
+        windows_count = source.count(windows_old)
+        if windows_count:
+            return count + windows_count, windows_old, new.replace("\n", "\r\n")
+    return count, old, new
+
+
 def _workspace(repo_root: Path, destination: Path) -> Path:
     shutil.copytree(
         repo_root / "yt_downloader",
@@ -121,16 +133,15 @@ def run_bounded_mutation_campaign(
     mutant_results: list[dict[str, Any]] = []
     for target in MUTATION_CATALOG["mutants"]:
         mutant_id, source_file = target["id"], target["file"]
-        original, replacement = target["old"], target["new"]
         mutant_root = _workspace(repo_root, case_dir / mutant_id)
         source_path = mutant_root / "yt_downloader" / source_file
-        source = source_path.read_text(encoding="utf-8")
-        replacement_count = source.count(original)
+        source = source_path.read_bytes().decode("utf-8")
+        replacement_count, original, replacement = mutation_target(source, target)
         entered = time.monotonic() - started
         source_before = source_inventory(mutant_root)
         if replacement_count == 1:
-            source_path.write_text(
-                source.replace(original, replacement, 1), encoding="utf-8"
+            source_path.write_bytes(
+                source.replace(original, replacement, 1).encode("utf-8")
             )
             command_result = run_command(
                 command, cwd=mutant_root, timeout=180, env=environment

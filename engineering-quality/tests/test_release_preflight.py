@@ -154,6 +154,8 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     monkeypatch.setattr(
         module, "source_suite_review", lambda _: {"domains": 1, "differences": {}}
     )
+    mutations = {"targets": 1, "differences": {}}
+    monkeypatch.setattr(module, "source_mutation_review", lambda _: mutations)
     monkeypatch.setattr(
         module,
         "source_review",
@@ -168,6 +170,10 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     summary_text = summary.read_text(encoding="utf-8")
     assert "Push CI **failed**" in summary_text
     assert "`watch` — opened" in summary_text
+    mutations["differences"]["identity"] = {"file": "history.py", "matches": 0}
+    assert print_preflight(tmp_path, source_only=True) == 1
+    assert "matched 0 locations" in summary.read_text(encoding="utf-8")
+    mutations["differences"].clear()
     monkeypatch.setattr(
         module,
         "source_suite_review",
@@ -177,6 +183,33 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
         },
     )
     assert print_preflight(tmp_path, source_only=True) == 1
+
+
+def test_preflight_counts_missing_and_ambiguous_mutation_targets(tmp_path, monkeypatch):
+    from quality_harness import release_preflight as module
+
+    pkg = tmp_path / "yt_downloader"
+    pkg.mkdir()
+    source = pkg / "history.py"
+    target = {"id": "identity", "file": source.name, "old": "a\nb", "new": "a\nc"}
+    monkeypatch.setattr(module, "MUTATION_CATALOG", {"mutants": [target]})
+    for content, matches in (
+        (None, 0),
+        (b"other", 0),
+        (b"a\r\nb", 1),
+        (b"a\nb\na\r\nb", 2),
+    ):
+        if content is not None:
+            source.write_bytes(content)
+        differences = (
+            {}
+            if matches == 1
+            else {"identity": {"file": source.name, "matches": matches}}
+        )
+        assert module.source_mutation_review(tmp_path) == {
+            "targets": 1,
+            "differences": differences,
+        }
 
 
 def test_preflight_reports_the_domain_and_changed_cases_in_a_real_collection(

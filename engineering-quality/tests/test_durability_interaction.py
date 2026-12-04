@@ -264,3 +264,33 @@ def test_historical_mutations_cannot_certify_the_current_history_writer(tmp_path
         and row["status"] == "failed"
         for row in review["assertion_mapping"]
     )
+
+
+@pytest.mark.parametrize("alter_context", [False, True])
+def test_reported_mutation_context_must_surround_only_the_reviewed_edit(
+    tmp_path, alter_context
+):
+    sample = next(f for f in FIXTURES if "mutation" in f["scenario"]["id"])
+    scenario, raw, folder = materialize(tmp_path, sample)
+    target = next(
+        m
+        for m in raw["mutants"]
+        if m["id"] == "history_identity_deduplication_reversed"
+    )
+    source = Path(raw["baseline_sources"]["history.py"]["path"]).read_text(
+        encoding="utf-8"
+    )
+    start = source.index(target["old"])
+    prefix = source[start - 16 : start]
+    target["old"] = prefix + target["old"]
+    target["new"] = (" " if alter_context else "") + prefix + target["new"]
+    ref = save(folder / "reported-context.json", raw)
+    scenario.update(raw_result=ref["path"], raw_result_sha256=ref["sha256"])
+    review = interaction_coverage(scenario)
+    expected = "failed" if alter_context else "passed"
+    assert review["status"] == expected
+    assert any(
+        row["assertion"] == target["id"] + "_single_reviewed_diff"
+        and row["status"] == expected
+        for row in review["assertion_mapping"]
+    )

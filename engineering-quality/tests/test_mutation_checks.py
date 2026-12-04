@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -52,14 +54,58 @@ def test_missing_or_invalid_mutation_report_cannot_pass(tmp_path):
 
 
 def test_bounded_history_mutants_reach_current_production_source():
-    from pathlib import Path
-
     from quality_harness.mutation import MUTATION_CATALOG
+    from quality_harness.release_preflight import source_mutation_review
 
-    source = (
-        Path(__file__).resolve().parents[2] / "yt_downloader/history.py"
-    ).read_text()
+    assert (
+        source_mutation_review(Path(__file__).resolve().parents[2])["differences"] == {}
+    )
     for mutant in MUTATION_CATALOG["mutants"]:
-        assert mutant["file"] == "history.py"
-        assert source.count(mutant["old"]) == 1, mutant["id"]
         assert mutant["old"] != mutant["new"], mutant["id"]
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+def test_private_mutation_preserves_every_byte_outside_the_target(
+    tmp_path, monkeypatch, ending
+):
+    from quality_harness import mutation
+
+    repo = tmp_path / "source"
+    package = repo / "yt_downloader"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    old = "def saved():\n    return True"
+    new = "def saved():\n    return False"
+    original = ("# Library control\n" + old + "\n").encode().replace(b"\n", ending)
+    source = package / "history.py"
+    source.write_bytes(original)
+    tests = repo / "tests"
+    tests.mkdir()
+    for name in (
+        "__init__.py",
+        "history_fixtures.py",
+        "test_history_pending.py",
+        "test_archive_relink.py",
+    ):
+        (tests / name).touch()
+    (tests / "test_history.py").write_text(
+        "from yt_downloader.history import saved\n\ndef test_saved():\n    assert saved()\n",
+        encoding="utf-8",
+    )
+    target = {
+        "id": "saved_result_reversed",
+        "file": "history.py",
+        "old": old,
+        "new": new,
+    }
+    monkeypatch.setattr(mutation, "MUTATION_CATALOG", {"mutants": [target]})
+    result, findings = mutation.run_bounded_mutation_campaign(
+        repo, tmp_path / "campaign"
+    )
+    assert result["status"] == "passed" and not findings
+    (observed,) = json.loads(Path(result["raw_result"]).read_bytes())["mutants"]
+    assert observed["replacement_count"] == 1
+    assert Path(observed["source_file"]["path"]).read_bytes() == original.replace(
+        b"True", b"False"
+    )
+    assert source.read_bytes() == original
