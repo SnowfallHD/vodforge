@@ -10,7 +10,8 @@ Item {
     property var previews: []
     property var chapters: []
     property url fallbackArtwork: ""
-    property url lastPreviewImage: ""
+    readonly property var currentPreview: previews.length ? previews[0] : null
+    readonly property bool previewUnavailable: currentPreview?.status === "No preview"
     property real hoverSeconds: 0
     property string controlPrefix: "player"
     property bool fullscreen: false
@@ -70,12 +71,7 @@ Item {
     objectName: controlPrefix === "player" ? "embeddedPlayerOverlay" : "presentationPlayerOverlay"
     height: 104
     visible: presentationAvailable && (surfaceHovered || interactionHeld)
-    onPlayerChanged: { lastPreviewImage = "" }
-    onPreviewsChanged: {
-        if (previews.length && previews[0].image)
-            lastPreviewImage = previews[0].image
-        Qt.callLater(observePreview)
-    }
+    onPreviewsChanged: Qt.callLater(observePreview)
 
     // The single lower scrim belongs to the video overlay, as in the native player.
     Rectangle {
@@ -174,10 +170,17 @@ Item {
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.margins: 4
             height: Math.max(0, 85 - (hoverPreview.fullHeight - hoverPreview.height))
-            visible: height >= 24
-            source: controls.lastPreviewImage || controls.fallbackArtwork
+            visible: height >= 24 && !controls.previewUnavailable
+            source: controls.previewUnavailable ? "" : (controls.currentPreview?.image || controls.fallbackArtwork)
             fillMode: Image.PreserveAspectFit
             smooth: true
+        }
+        Text {
+            anchors.centerIn: hoverPreviewImage
+            visible: controls.previewUnavailable && hoverPreviewImage.height >= 24
+            text: qsTr("Preview unavailable")
+            color: theme.muted
+            font.pixelSize: 12
         }
         Text {
             objectName: "playerHoverChapterTitle"

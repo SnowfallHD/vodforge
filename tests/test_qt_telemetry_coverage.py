@@ -919,7 +919,7 @@ import QtQuick
 Item {
     width: 900; height: 220
     QtObject { id: media; property int duration: 100000; property int position: 0; property int playbackState: 1 }
-    PlayerOverlay { objectName: "coverageOverlay"; anchors.fill: parent; player: media; volume: 0.5 }
+    PlayerOverlay { objectName: "coverageOverlay"; y: 114; width: parent.width; player: media; volume: 0.5 }
 }
 """,
         QUrl.fromLocalFile(
@@ -953,6 +953,23 @@ Item {
         preview.setProperty("visible", True)
         QTest.qWait(40)
         assert observed and set(observed) == {(image, available)}
+        if available:
+            (frame,) = [
+                item
+                for item in preview.childItems()
+                if item.metaObject().indexOfProperty("source") >= 0
+            ]
+            assert frame.property("source").toString() == image
+            overlay.setProperty("previews", [{"image": "", "status": "No preview"}])
+            QTest.qWait(40)
+            assert frame.property("source").isEmpty()
+            messages = [
+                item
+                for item in preview.childItems()
+                if item.property("text") == "Preview unavailable"
+            ]
+            assert len(messages) == 1 and messages[0].isVisible()
+            assert observed[-1] == ("", False)
         overlay.setProperty("visible", False)
         observed.clear()
         overlay.setProperty("previews", [{"image": "", "status": "No preview"}])

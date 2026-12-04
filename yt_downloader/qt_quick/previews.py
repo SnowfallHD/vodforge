@@ -151,7 +151,7 @@ class QtPreviewSession:
             return False
         self._desired_position = position
         self._desired_observation = bind_usage(self.product_telemetry, "player")
-        if not self._records:
+        if not self._records or not self._records[0]["image"]:
             self._records = [
                 {"position": position, "image": "", "status": "Loading preview…"}
             ]
@@ -206,8 +206,10 @@ class QtPreviewSession:
                     }
                 ]
                 changed = True
-            elif self._records and not self._records[0]["image"]:
-                self._records[0]["status"] = "No preview"
+            elif position is not None and position == self._desired_position:
+                self._records = [
+                    {"position": position, "image": "", "status": "No preview"}
+                ]
                 changed = True
             if changed:
                 self._published_observation = self._active_observation

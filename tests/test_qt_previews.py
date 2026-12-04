@@ -135,6 +135,68 @@ def test_qt_preview_images_reject_oversized_or_invalid_data():
     assert missing.pixelColor(0, 0).alpha() == 0
 
 
+@pytest.mark.parametrize("superseded", [False, True])
+def test_failed_seek_clears_only_the_current_result(tmp_path, superseded):
+    from yt_downloader.playback_backend import MediaPlayerError
+
+    started = threading.Event()
+    release = threading.Event()
+
+    class Owner(PreviewOwner):
+        def preview_png(self, position, *, cancel, expected_path):
+            if position == 20:
+                started.set()
+                assert release.wait(3)
+                raise MediaPlayerError("The saved file changed")
+            return _png()
+
+    session = QtPreviewSession("ffmpeg", owner=Owner())
+
+    def settle():
+        deadline = time.monotonic() + 3
+        while session._work.busy:
+            session.poll()
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+
+    try:
+        session.load(tmp_path / "clip.mp4")
+        assert session.request(90) and session.hover(10)
+        settle()
+        first = session.records[0]
+        assert first["position"] == 10 and first["image"]
+        assert session.hover(20) and started.wait(2)
+        assert session.records == [first]
+        if superseded:
+            assert session.hover(30)
+        release.set()
+        if superseded:
+            deadline = time.monotonic() + 3
+            while session._active_position == 20:
+                session.poll()
+                assert session.records == [first]
+                assert time.monotonic() < deadline
+                time.sleep(0.005)
+        else:
+            settle()
+            assert session.records == [
+                {"position": 20, "image": "", "status": "No preview"}
+            ]
+            assert session.hover(30)
+            assert session.records == [
+                {"position": 30, "image": "", "status": "Loading preview…"}
+            ]
+        settle()
+        assert session.records[0]["position"] == 30
+        assert (
+            session.records[0]["image"]
+            and session.records[0]["image"] != first["image"]
+        )
+    finally:
+        release.set()
+        session.close()
+
+
 @pytest.mark.usefixtures("production_telemetry_contract")
 @pytest.mark.parametrize(
     "context",
