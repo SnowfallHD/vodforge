@@ -65,6 +65,7 @@ HISTORY_METADATA_KEYS = (
     "vodforge_output_type",
     "vodforge_encoding_summary",
     "vodforge_output_path",
+    "vodforge_output_integrity",
     "vodforge_attempt_signature",
     "vodforge_output_variant",
     "vodforge_output_profile",
@@ -617,6 +618,10 @@ def sanitize_history_record(
             from .subtitle_cues import sanitize_caption_summary
 
             value = sanitize_caption_summary(value)
+        elif key == "vodforge_output_integrity":
+            from .output_validation import saved_output_integrity
+
+            value = saved_output_integrity(value)
         elif key == "vodforge_archive_root":
             try:
                 value = (

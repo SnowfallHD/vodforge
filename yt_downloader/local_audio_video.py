@@ -26,11 +26,17 @@ from .local_video_labels import (
     local_video_profile_value,
 )
 from .models import OutputType
-from .output_validation import validate_output_artifact
+from .output_validation import (
+    decode_output_streams,
+    qualify_output_bytes,
+    validate_output_artifact,
+    verify_published_output,
+)
 from .platform_services import hidden_window_subprocess_kwargs
 from .private_files import replace_file
 from .process_lifecycle import (
     ActiveChildProcessRegistry,
+    capture_owned_process,
     process_command,
     terminate_recorded_children,
 )
@@ -518,8 +524,8 @@ def _default_probe_reader(ffprobe: str, path: Path) -> dict[str, Any]:
             "json",
             "-show_entries",
             (
-                "format=format_name,size,duration:format_tags:"
-                "stream=codec_type,codec_name,width,height,avg_frame_rate,"
+                "format=format_name,size,start_time,duration:format_tags:"
+                "stream=index,codec_type,codec_name,start_time,duration,width,height,avg_frame_rate,"
                 "r_frame_rate,bit_rate,pix_fmt,profile,sample_rate,channels,duration_ts,time_base:"
                 "stream_disposition"
             ),
@@ -859,13 +865,15 @@ class LocalAudioVideoConversionOwner:
             )
         return duration
 
-    def _start_ffmpeg(self, command: list[str]) -> Any:
+    def _start_ffmpeg(
+        self, command: list[str], *, separate_errors: bool = False
+    ) -> Any:
         try:
             process = self._popen(  # nosec B603 - fixed FFmpeg argv, no shell
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+                stderr=subprocess.PIPE if separate_errors else subprocess.STDOUT,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
@@ -951,11 +959,9 @@ class LocalAudioVideoConversionOwner:
     def _finalize_ffmpeg(
         self,
         process: Any,
-        reader: threading.Thread,
         *,
         confirmed_exited: bool,
     ) -> None:
-        reader.join(timeout=2.0)
         process_reaped = self._registry.finalize(
             process,
             timeout_seconds=2.0,
@@ -998,11 +1004,29 @@ class LocalAudioVideoConversionOwner:
             confirmed_exited = True
             raise
         finally:
+            reader.join(timeout=2.0)
             self._finalize_ffmpeg(
                 process,
-                reader,
                 confirmed_exited=confirmed_exited,
             )
+
+    def _capture_decoder(
+        self, command: list[str], timeout: float
+    ) -> subprocess.CompletedProcess[str]:
+        self._raise_if_cancelled()
+        process = self._start_ffmpeg(command, separate_errors=True)
+        finished = False
+        try:
+            result = capture_owned_process(
+                process,
+                command,
+                timeout_seconds=timeout,
+                control_check=self._raise_if_cancelled,
+            )
+            finished = True
+            return result
+        finally:
+            self._finalize_ffmpeg(process, confirmed_exited=finished)
 
     def _has_active_child(self) -> bool:
         with self._registry.inspection_lock:
@@ -1140,18 +1164,26 @@ class LocalAudioVideoConversionOwner:
         self._raise_if_cancelled()
         on_progress(LocalAudioVideoProgress(0.92, "Validating MP4…"))
         self._failure_stage = "validation"
-        output_probe = self._probe(staged_output)
-        validate_output_artifact(
+
+        def inspect() -> dict[str, Any]:
+            probe = validate_output_artifact(
+                staged_output,
+                OutputType.MP4,
+                self.ffprobe or "ffprobe",
+                probe_reader=lambda *_args, **_kwargs: self._probe(staged_output),
+                expected_duration_seconds=float(audio_duration),
+            )
+            self._validate_output_shape(probe, request.profile, audio_duration)
+            return probe
+
+        output_probe = qualify_output_bytes(
             staged_output,
-            OutputType.MP4,
-            self.ffprobe or "ffprobe",
-            probe_reader=lambda *_args, **_kwargs: dict(output_probe),
-            expected_duration_seconds=float(audio_duration),
-            require_audio=True,
-            expected_audio_codec="aac",
-            ffprobe_data=dict(output_probe),
+            inspect,
+            lambda probe: decode_output_streams(
+                self.ffmpeg or "ffmpeg", staged_output, probe, self._capture_decoder
+            ),
+            control_check=self._raise_if_cancelled,
         )
-        self._validate_output_shape(output_probe, request.profile, audio_duration)
         self._raise_if_cancelled()
         on_progress(LocalAudioVideoProgress(0.97, "Saving to Forge destination…"))
         self._failure_stage = "commit"
@@ -1159,6 +1191,9 @@ class LocalAudioVideoConversionOwner:
             staged_output,
             prepared.output_root,
             local_video_filename(prepared.audio_path),
+        )
+        verify_published_output(
+            output_path, output_probe.pop("vodforge_output_integrity")
         )
         if on_commit is not None:
             try:

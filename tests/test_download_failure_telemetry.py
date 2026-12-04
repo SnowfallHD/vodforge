@@ -7,6 +7,7 @@ import pytest
 
 from tests.test_metadata_helpers import _worker_test_app, _worker_test_job
 from tests.test_product_telemetry import _permitted_installation
+from tests.worker_fixtures import fixture_integrity
 from yt_downloader import download_service as download
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.export_planning import build_mp3_export_plan
@@ -123,7 +124,8 @@ def test_mp3_playlist_reports_observed_transfer_boundaries_without_private_data(
     monkeypatch.setattr(
         download,
         "validate_output_artifact",
-        lambda *_a, **_kw: {
+        lambda path, *_a, **_kw: {
+            **fixture_integrity(path),
             "format": {"format_name": "mp3", "duration": "1.0"},
             "streams": [{"codec_type": "audio", "codec_name": "mp3"}],
         },

@@ -14,6 +14,7 @@ import pytest
 from PIL import Image
 
 import yt_downloader.download_service as app_module
+from tests.worker_fixtures import fixture_integrity
 from yt_downloader.cookie_inputs import cookie_inputs_for_source
 from yt_downloader.download_service import (
     AUDIO_BITRATE,
@@ -86,7 +87,6 @@ from yt_downloader.download_service import (
     terminate_and_reap_process,
     transcode_temp_paths,
     transcode_to_vod_streaming_settings,
-    validate_output_artifact,
     validate_output_directory_access,
     video_file_name,
     video_output_dir,
@@ -107,6 +107,9 @@ from yt_downloader.history import (
 )
 from yt_downloader.library_state import is_metadata_preview
 from yt_downloader.models import CookieSource, ManualExportSettings, Mp3ExportSettings
+from yt_downloader.output_validation import (
+    validate_output_artifact as validate_probe_structure,
+)
 from yt_downloader.safe_output import (
     UnsafeOutputPathError,
     cleanup_private_staging_directory,
@@ -3974,6 +3977,12 @@ def test_ffprobe_json_uses_unicode_safe_decoding(monkeypatch, tmp_path: Path):
     assert "stream_disposition" in show_entries
 
 
+def validate_supplied_probe(path, output_type, ffprobe, **options):
+    return validate_probe_structure(
+        path, output_type, ffprobe, probe_reader=app_module.run_ffprobe_json, **options
+    )
+
+
 def test_output_validator_accepts_expected_mp4_and_mp3_streams(tmp_path: Path):
     mp4 = tmp_path / "video.mp4"
     mp3 = tmp_path / "audio.mp3"
@@ -3992,7 +4001,7 @@ def test_output_validator_accepts_expected_mp4_and_mp3_streams(tmp_path: Path):
     }
 
     assert (
-        validate_output_artifact(
+        validate_supplied_probe(
             mp4,
             OutputType.MP4,
             "ffprobe",
@@ -4002,7 +4011,7 @@ def test_output_validator_accepts_expected_mp4_and_mp3_streams(tmp_path: Path):
         is mp4_probe
     )
     assert (
-        validate_output_artifact(
+        validate_supplied_probe(
             mp3,
             OutputType.MP3,
             "ffprobe",
@@ -4038,15 +4047,16 @@ def test_output_validator_routes_probe_through_the_app_process_runner(
 
     monkeypatch.setattr(app_module, "run_ffprobe_json", fake_probe_reader)
 
-    assert (
-        validate_output_artifact(
-            output,
-            OutputType.MP3,
-            "/artifact/bin/ffprobe",
-            control_check=control_check,
-        )
-        is probe
+    monkeypatch.setattr(
+        app_module, "find_runtime_executable", lambda _name: "fixture-ffmpeg"
     )
+    monkeypatch.setattr(app_module, "decode_output_streams", lambda *_args: None)
+    assert app_module.validate_output_artifact(
+        output,
+        OutputType.MP3,
+        "/artifact/bin/ffprobe",
+        control_check=control_check,
+    ) == {**probe, **fixture_integrity(output)}
     assert seen == {
         "ffprobe": "/artifact/bin/ffprobe",
         "path": output,
@@ -4066,7 +4076,7 @@ def test_output_validator_honors_the_selected_manual_mp4_audio_codec(tmp_path: P
     }
 
     assert (
-        validate_output_artifact(
+        validate_supplied_probe(
             output,
             OutputType.MP4,
             "ffprobe",
@@ -4076,7 +4086,7 @@ def test_output_validator_honors_the_selected_manual_mp4_audio_codec(tmp_path: P
         is probe
     )
     with pytest.raises(RuntimeError, match="AAC audio"):
-        validate_output_artifact(output, OutputType.MP4, "ffprobe", ffprobe_data=probe)
+        validate_supplied_probe(output, OutputType.MP4, "ffprobe", ffprobe_data=probe)
 
 
 def test_output_validator_enforces_the_resolved_mp3_plan(tmp_path: Path):
@@ -4111,7 +4121,7 @@ def test_output_validator_enforces_the_resolved_mp3_plan(tmp_path: Path):
     }
 
     assert (
-        validate_output_artifact(
+        validate_supplied_probe(
             output,
             OutputType.MP3,
             "ffprobe",
@@ -4131,7 +4141,7 @@ def test_output_validator_enforces_the_resolved_mp3_plan(tmp_path: Path):
             "streams": [{**matching_stream, changed_field: wrong_value}],
         }
         with pytest.raises(RuntimeError, match="does not match its export plan"):
-            validate_output_artifact(
+            validate_supplied_probe(
                 output,
                 OutputType.MP3,
                 "ffprobe",
@@ -4183,7 +4193,7 @@ def test_output_validator_enforces_source_limited_mp4_plan(tmp_path: Path):
     }
 
     assert (
-        validate_output_artifact(
+        validate_supplied_probe(
             output,
             OutputType.MP4,
             "ffprobe",
@@ -4205,7 +4215,7 @@ def test_output_validator_enforces_source_limited_mp4_plan(tmp_path: Path):
     )
     for wrong_video, wrong_audio in wrong_streams:
         with pytest.raises(RuntimeError, match="does not match its export plan"):
-            validate_output_artifact(
+            validate_supplied_probe(
                 output,
                 OutputType.MP4,
                 "ffprobe",
@@ -4255,7 +4265,7 @@ def test_output_validator_derives_manual_mp4_audio_codec_from_plan(tmp_path: Pat
     }
 
     assert (
-        validate_output_artifact(
+        validate_supplied_probe(
             output,
             OutputType.MP4,
             "ffprobe",
@@ -4302,7 +4312,7 @@ def test_output_validator_rejects_invalid_or_truncated_mp4(
     output.write_bytes(b"candidate")
 
     with pytest.raises(RuntimeError, match=message):
-        validate_output_artifact(
+        validate_supplied_probe(
             output,
             OutputType.MP4,
             "ffprobe",
@@ -4315,7 +4325,7 @@ def test_output_validator_rejects_empty_and_wrong_codec_mp3(tmp_path: Path):
     empty = tmp_path / "empty.mp3"
     empty.touch()
     with pytest.raises(RuntimeError, match="empty"):
-        validate_output_artifact(empty, OutputType.MP3, "ffprobe", ffprobe_data={})
+        validate_supplied_probe(empty, OutputType.MP3, "ffprobe", ffprobe_data={})
 
     output = tmp_path / "audio.mp3"
     output.write_bytes(b"candidate")
@@ -4324,7 +4334,7 @@ def test_output_validator_rejects_empty_and_wrong_codec_mp3(tmp_path: Path):
         "streams": [{"codec_type": "audio", "codec_name": "aac"}],
     }
     with pytest.raises(RuntimeError, match="valid MP3 audio"):
-        validate_output_artifact(output, OutputType.MP3, "ffprobe", ffprobe_data=probe)
+        validate_supplied_probe(output, OutputType.MP3, "ffprobe", ffprobe_data=probe)
 
 
 def test_cookiefile_option_is_only_added_when_user_enabled_cookies(tmp_path: Path):
@@ -5606,12 +5616,12 @@ def test_default_single_video_pipeline_downloads_once_then_reuses_valid_output(
     validation_options: list[dict[str, object]] = []
     cancel_during_existing_validation = False
 
-    def validate_fresh_output(*_args, **kwargs):
+    def validate_fresh_output(path, *_args, **kwargs):
         validation_options.append(kwargs)
         if cancel_during_existing_validation:
             app.cancel_requested = True
             kwargs["control_check"]()
-        return probe
+        return {**probe, **fixture_integrity(path)}
 
     monkeypatch.setattr(app_module, "validate_output_artifact", validate_fresh_output)
     app = DownloadWorkerCore.__new__(DownloadWorkerCore)
@@ -5982,7 +5992,9 @@ def test_ignore_playlists_worker_keeps_full_watch_url_playlist_route(
         ],
     }
     monkeypatch.setattr(
-        app_module, "validate_output_artifact", lambda *_args, **_kwargs: probe
+        app_module,
+        "validate_output_artifact",
+        lambda path, *_args, **_kwargs: {**probe, **fixture_integrity(path)},
     )
     app = DownloadWorkerCore.__new__(DownloadWorkerCore)
     app.events = queue.Queue()
@@ -6350,7 +6362,8 @@ def test_playlist_loads_cookie_source_once_and_reuses_memory_session(
     monkeypatch.setattr(
         app_module,
         "validate_output_artifact",
-        lambda *_args, **_kwargs: {
+        lambda path, *_args, **_kwargs: {
+            **fixture_integrity(path),
             "format": {"format_name": "mov,mp4,m4a", "duration": "30"},
             "streams": [
                 {"codec_type": "video", "codec_name": "h264"},

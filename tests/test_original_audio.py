@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.worker_fixtures import fixture_integrity
 from yt_downloader.history import HISTORY_MEDIA_MISSING, history_media_file_state
 from yt_downloader.media_player import resolve_library_media_path
 from yt_downloader.models import OutputType
@@ -110,6 +111,8 @@ def test_original_validated_artifact_reuses_with_its_preservation_plan(
     )
     probe = original_probe(codec)
     monkeypatch.setattr(app, "run_ffprobe_json", lambda *_args, **_kwargs: probe)
+    monkeypatch.setattr(app, "find_runtime_executable", lambda _name: "fixture-ffmpeg")
+    monkeypatch.setattr(app, "decode_output_streams", lambda *_args: None)
     requirements = app.ExistingOutputRequirements(
         output_type=OutputType.ORIGINAL,
         plan=plan,
@@ -117,12 +120,9 @@ def test_original_validated_artifact_reuses_with_its_preservation_plan(
         embed_metadata=False,
         embed_cover_art=False,
     )
-    assert (
-        app._validate_existing_output_candidate(
-            path, "trusted-probe", requirements, control_check=None
-        )
-        == probe
-    )
+    assert app._validate_existing_output_candidate(
+        path, "trusted-probe", requirements, control_check=None
+    ) == {**probe, **fixture_integrity(path)}
 
 
 @pytest.mark.parametrize("codec,source_codec", [("aac", "mp4a.40.2"), ("opus", "opus")])
@@ -322,7 +322,7 @@ def test_audio_activity_follows_selected_output_type(
             plan,
             staging,
             extension,
-            [(info, staged, probe)],
+            [(info, staged, {**probe, **fixture_integrity(staged)})],
             label="Audio fixture",
             all_output_dirs=[],
             progress_callback=lambda _: None,

@@ -100,7 +100,13 @@ from .original_audio import (
     original_audio_extension,
     original_audio_options,
 )
-from .output_validation import observed_audio_characteristics
+from .output_validation import (
+    decode_output_streams,
+    observed_audio_characteristics,
+    qualify_output_bytes,
+    saved_output_integrity,
+    verify_published_output,
+)
 from .output_validation import (
     output_artifact_plan_mismatches as _output_artifact_plan_mismatches,
 )
@@ -119,7 +125,7 @@ from .private_files import (
     retry_while_file_is_busy,
     write_private_bytes,
 )
-from .process_lifecycle import ACTIVE_CHILD_PROCESS_REGISTRY
+from .process_lifecycle import ACTIVE_CHILD_PROCESS_REGISTRY, capture_owned_process
 from .product_telemetry import (
     product_output_kind,
 )
@@ -128,7 +134,7 @@ from .run_identity import (
     job_attempt_signature,
     metadata_attempt_signature,
     metadata_output_variant,
-    owned_output_paths,
+    owned_output_records,
 )
 from .run_state import (
     RunRecoveryOwner,
@@ -2110,6 +2116,7 @@ class ExistingOutputRequirements:
     custom_cover_art: bool = False
     expected_tags: list[str] | None = None
     expected_duration_seconds: float | None = None
+    integrity_by_path: dict[Path, dict[str, Any]] | None = None
 
 
 def _report_reuse_rejection(
@@ -2158,6 +2165,7 @@ def _validate_existing_output_candidate(
             embed_cover_art=requirements.embed_cover_art,
             expected_tags=requirements.expected_tags,
             control_check=control_check,
+            known_integrity=(requirements.integrity_by_path or {}).get(path),
         )
     except Exception as exc:  # noqa: BLE001 - any invalid candidate must fail closed
         # Validation is cancellable. Recheck the canonical control boundary
@@ -2213,6 +2221,7 @@ def find_valid_existing_output(
     expected_duration_seconds: float | None = None,
     control_check: Callable[[], None] | None = None,
     owned_legacy_paths: tuple[Path, ...] = (),
+    integrity_by_path: dict[Path, dict[str, Any]] | None = None,
     on_rejection: Callable[[str, FailureDiagnostic | None], None] | None = None,
 ) -> tuple[Path, dict[str, Any]] | None:
     """Reuse only a provider-ID-scoped artifact that passes full media validation."""
@@ -2225,6 +2234,7 @@ def find_valid_existing_output(
         custom_cover_art=custom_cover_art,
         expected_tags=expected_tags,
         expected_duration_seconds=expected_duration_seconds,
+        integrity_by_path=integrity_by_path,
     )
     extension = plan.output_extension if isinstance(plan, AudioExportPlan) else ".mp4"
     target_file_name = video_file_name(info, extension)
@@ -2956,7 +2966,7 @@ def run_ffprobe_json(
         "-print_format",
         "json",
         "-show_entries",
-        "format=format_name,size,duration:format_tags:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate,pix_fmt,profile,sample_rate,channels:stream_disposition:stream_tags=language",
+        "format=format_name,size,start_time,duration:format_tags:stream=index,codec_type,codec_name,start_time,duration,width,height,avg_frame_rate,r_frame_rate,bit_rate,pix_fmt,profile,sample_rate,channels:stream_disposition:stream_tags=language",
         str(path),
     ]
 
@@ -3022,8 +3032,10 @@ def validate_output_artifact(
     expected_tags: list[str] | None = None,
     ffprobe_data: dict[str, Any] | None = None,
     control_check: Any | None = None,
+    known_integrity: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return _validate_output_artifact(
+    inspect = partial(
+        _validate_output_artifact,
         path,
         output_type,
         ffprobe,
@@ -3036,6 +3048,29 @@ def validate_output_artifact(
         embed_cover_art=embed_cover_art,
         expected_tags=expected_tags,
         ffprobe_data=ffprobe_data,
+        control_check=control_check,
+    )
+
+    def decode(probe: dict[str, Any]) -> None:
+        ffmpeg = find_runtime_executable("ffmpeg")
+        if not ffmpeg:
+            raise RuntimeError("FFmpeg is required to validate the output.")
+
+        def run(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+            return run_cancellable_process_capture(
+                command,
+                timeout_seconds=timeout,
+                control_check=control_check,
+                **hidden_window_subprocess_kwargs(),
+            )
+
+        decode_output_streams(ffmpeg, path, probe, run)
+
+    return qualify_output_bytes(
+        path,
+        inspect,
+        decode,
+        known=saved_output_integrity(known_integrity),
         control_check=control_check,
     )
 
@@ -3508,29 +3543,15 @@ def run_cancellable_process_capture(
         creationflags=creationflags,
     )
     register_active_child_process(process)
-    deadline = time.monotonic() + timeout_seconds
     confirmed_exited = False
     try:
-        while True:
-            if control_check is not None:
-                try:
-                    control_check()
-                except Exception:
-                    terminate_and_reap_process(process)
-                    raise
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                terminate_and_reap_process(process)
-                raise subprocess.TimeoutExpired(command, timeout_seconds)
-            try:
-                stdout, stderr = process.communicate(timeout=min(0.10, remaining))
-                confirmed_exited = True
-                break
-            except subprocess.TimeoutExpired:
-                continue
-        result = subprocess.CompletedProcess(
-            command, process.returncode, stdout or "", stderr or ""
+        result = capture_owned_process(
+            process,
+            command,
+            timeout_seconds=timeout_seconds,
+            control_check=control_check,
         )
+        confirmed_exited = True
         if check and result.returncode != 0:
             raise subprocess.CalledProcessError(
                 result.returncode,
@@ -4278,6 +4299,7 @@ class _CommittedMedia:
     metadata: dict[str, Any]
     primary_output: Path
     success_count: int
+    integrity: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -5346,7 +5368,7 @@ class DownloadWorkerCore:
             )
             return None
         history = self.__dict__.get("download_history", ())
-        legacy_paths = owned_output_paths(
+        owned = owned_output_records(
             job, info, history if isinstance(history, (list, tuple)) else ()
         )
         rejection: tuple[str, FailureDiagnostic | None] = (
@@ -5383,7 +5405,17 @@ class DownloadWorkerCore:
             expected_tags=job.tags,
             expected_duration_seconds=_float_or_none(info.get("duration")),
             control_check=control_check,
-            owned_legacy_paths=legacy_paths,
+            owned_legacy_paths=tuple(owned),
+            integrity_by_path={
+                path: proof
+                for path, record in owned.items()
+                if (
+                    proof := saved_output_integrity(
+                        record.get("vodforge_output_integrity")
+                    )
+                )
+                is not None
+            },
             on_rejection=rejected,
         )
         if existing_output is None:
@@ -5410,7 +5442,7 @@ class DownloadWorkerCore:
                     namespace = "variant"
             except ValueError:
                 pass  # A legacy lookup can succeed when a new path is too long.
-        if namespace == "unknown" and existing_path in legacy_paths:
+        if namespace == "unknown" and existing_path in owned:
             namespace = "owned_legacy"
         DownloadWorkerCore._observe_download_operation(
             self,
@@ -5440,6 +5472,9 @@ class DownloadWorkerCore:
                 job,
                 reused_info,
                 str(existing_path.parent),
+                integrity=saved_output_integrity(
+                    existing_probe.get("vodforge_output_integrity")
+                ),
             )
         )
         all_output_dirs.append(existing_path.parent)
@@ -5691,6 +5726,17 @@ class DownloadWorkerCore:
             raise RuntimeError(
                 f"{label}: validated output could not be committed to the destination."
             )
+        if len(output_paths) != len(validated_staged):
+            raise RuntimeError(
+                "The published media count differs from the validated files."
+            )
+        for published, (_, _, probe) in zip(
+            output_paths, validated_staged, strict=True
+        ):
+            proof = saved_output_integrity(probe.get("vodforge_output_integrity"))
+            if proof is None:
+                raise RuntimeError("The validated output has no file integrity record.")
+            verify_published_output(published, proof)
         DownloadWorkerCore._observe_download_operation(
             self,
             job,
@@ -5758,6 +5804,9 @@ class DownloadWorkerCore:
             metadata=committed_info,
             primary_output=primary_output,
             success_count=len(output_paths),
+            integrity=saved_output_integrity(
+                ffprobe_data.get("vodforge_output_integrity")
+            ),
         )
 
     def _record_committed_media_and_write_sidecars(
@@ -5766,6 +5815,7 @@ class DownloadWorkerCore:
         info: dict[str, Any],
         primary_output: Path,
         *,
+        integrity: dict[str, Any] | None = None,
         label: str,
         custom_cover_for_cache: Path | None,
     ) -> DownloadOutcome:
@@ -5816,6 +5866,7 @@ class DownloadWorkerCore:
                 job,
                 info,
                 str(primary_output.parent),
+                integrity=integrity,
             )
         )
         if job.write_info_json:
@@ -6887,6 +6938,7 @@ class DownloadWorkerCore:
                         current_info,
                         committed_media.primary_output,
                         label=item.label,
+                        integrity=committed_media.integrity,
                         custom_cover_for_cache=prepared_item.custom_cover_for_cache,
                     )
                 ),

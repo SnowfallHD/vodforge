@@ -103,10 +103,15 @@ def history_record_event(
     job: DownloadJob,
     info: dict[str, Any],
     output_dir: str,
+    *,
+    integrity: dict[str, Any] | None = None,
 ) -> tuple[Literal["history_record"], HistoryRecordPayload]:
+    record = annotate_job_metadata(job, info)
+    if integrity is not None:
+        record["vodforge_output_integrity"] = integrity
     return "history_record", {
         "job": job,
-        "info": annotate_job_metadata(job, info),
+        "info": record,
         "output_dir": output_dir,
     }
 

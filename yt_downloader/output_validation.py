@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import math
-from collections.abc import Callable
+import os
+import re
+import stat
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from .models import (
     AudioExportPlan,
@@ -13,6 +18,191 @@ from .models import (
     ManualAudioCodec,
     OutputType,
 )
+from .platform_services import file_change_time_ns
+from .safe_output import is_symlink_or_reparse
+
+
+def saved_output_integrity(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    size, digest = value.get("bytes"), value.get("sha256")
+    if (
+        type(size) is not int
+        or not 0 < size < 2**63
+        or not isinstance(digest, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", digest)
+    ):
+        return None
+    return {"bytes": size, "sha256": digest}
+
+
+@contextmanager
+def _stable_output(path: Path) -> Iterator[BinaryIO]:
+    before = path.lstat()
+    if is_symlink_or_reparse(before) or not stat.S_ISREG(before.st_mode):
+        raise RuntimeError("The output is not a regular media file.")
+    descriptor = os.open(
+        path,
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0),
+    )
+    with os.fdopen(descriptor, "rb") as source:
+        opened = os.fstat(descriptor)
+        if not os.path.samestat(before, opened) or not stat.S_ISREG(opened.st_mode):
+            raise RuntimeError("The output changed before validation.")
+        change_time = file_change_time_ns(descriptor, opened)
+        yield source
+        after = os.fstat(descriptor)
+        visible = path.lstat()
+        if (
+            is_symlink_or_reparse(visible)
+            or not os.path.samestat(after, visible)
+            or (opened.st_size, opened.st_mtime_ns, change_time)
+            != (
+                after.st_size,
+                after.st_mtime_ns,
+                file_change_time_ns(descriptor, after),
+            )
+        ):
+            raise RuntimeError("The output changed during validation.")
+
+
+def _read_output_digest(
+    source: BinaryIO, check: Callable[[], None] | None
+) -> dict[str, Any]:
+    digest = hashlib.sha256()
+    count = 0
+    while True:
+        if check is not None:
+            check()
+        block = source.read(1024 * 1024)
+        if not block:
+            break
+        digest.update(block)
+        count += len(block)
+    if count <= 0 or count != os.fstat(source.fileno()).st_size:
+        raise RuntimeError("The complete output could not be read.")
+    return {"bytes": count, "sha256": digest.hexdigest()}
+
+
+def verify_published_output(path: Path, expected: dict[str, Any]) -> None:
+    # Publication has already happened. Finish recording the committed bytes
+    # even when a stop arrives between the atomic move and this readback.
+    with _stable_output(path) as source:
+        if _read_output_digest(source, None) != expected:
+            raise RuntimeError("The published output differs from the validated file.")
+
+
+def qualify_output_bytes(
+    path: Path,
+    inspect: Callable[[], dict[str, Any]],
+    decode: Callable[[dict[str, Any]], None],
+    *,
+    known: dict[str, Any] | None = None,
+    control_check: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    """Tie the export settings and stream checks to these exact, readable bytes."""
+    with _stable_output(path) as source:
+        if known is not None and os.fstat(source.fileno()).st_size != known["bytes"]:
+            raise RuntimeError("The saved file size differs from the validated export.")
+        probe = inspect()
+        if known is None:
+            decode(probe)
+        proof = _read_output_digest(source, control_check)
+        if known is not None and proof != known:
+            raise RuntimeError("The saved file differs from the validated export.")
+    return {**probe, "vodforge_output_integrity": proof}
+
+
+def _media_seconds(value: Any, *, default: float = 0.0) -> float:
+    if value in (None, "N/A"):
+        return default
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("The saved media has an invalid timestamp.") from exc
+    if not math.isfinite(seconds):
+        raise RuntimeError("The saved media has an invalid timestamp.")
+    return seconds
+
+
+def decode_output_streams(
+    ffmpeg: str,
+    path: Path,
+    probe: dict[str, Any],
+    run: Callable[[list[str], float], Any],
+) -> None:
+    """Read each required track through its end without retaining decoded media."""
+    duration = _media_seconds(probe["format"]["duration"])
+    start = _media_seconds(probe["format"].get("start_time"))
+    ends = []
+    for position, stream in enumerate(probe["streams"]):
+        kind = stream.get("codec_type")
+        if kind not in {"audio", "video"} or int(
+            (stream.get("disposition") or {}).get("attached_pic") or 0
+        ):
+            continue
+        index = stream.get("index", position)
+        if type(index) is not int or index < 0:
+            raise RuntimeError("The saved output has an invalid stream index.")
+        filtering = (
+            ["-af", "asetpts=PTS-STARTPTS"]
+            if kind == "audio"
+            else ["-vf", "setpts=PTS-STARTPTS", "-fps_mode", "passthrough"]
+        )
+        result = run(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-nostats",
+                "-v",
+                "error",
+                "-xerror",
+                "-err_detect",
+                "explode",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-i",
+                str(path),
+                "-map",
+                f"0:{index}",
+                *filtering,
+                "-stats_period",
+                "600",
+                "-progress",
+                "pipe:1",
+                "-f",
+                "null",
+                "-",
+            ],
+            max(60.0, duration * 2 + 30),
+        )
+        progress = dict(
+            line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+        )
+        elapsed = progress.get("out_time_us", "")
+        if (
+            result.returncode
+            or result.stderr.strip()
+            or progress.get("progress") != "end"
+            or not elapsed.isdecimal()
+        ):
+            raise RuntimeError(
+                f"The saved {kind} stream could not be decoded through its end."
+            )
+        end = int(elapsed) / 1_000_000
+        declared = _media_seconds(stream.get("duration"))
+        if end <= 0 or declared < 0 or end + max(0.25, declared * 0.001) < declared:
+            raise RuntimeError(
+                f"The saved {kind} stream ends before its recorded duration."
+            )
+        ends.append(
+            _media_seconds(stream.get("start_time"), default=start) - start + end
+        )
+    if not ends or max(ends) + max(0.25, duration * 0.02) < duration:
+        raise RuntimeError("The saved media ends before the recorded output duration.")
 
 
 @dataclass(frozen=True)
@@ -548,7 +738,7 @@ def _validate_duration(
         duration = float(view.fmt.get("duration") or 0)
     except (TypeError, ValueError) as exc:
         raise RuntimeError("the output duration is missing or invalid") from exc
-    if duration <= 0:
+    if not math.isfinite(duration) or duration <= 0:
         raise RuntimeError("the output duration is missing or zero")
     if expected_duration_seconds and expected_duration_seconds > 0:
         tolerance = max(2.0, expected_duration_seconds * 0.02)
@@ -593,6 +783,7 @@ def _validate_mp4_structure(
         raise RuntimeError(f"the output container is not MP4 ({container})")
     if not any(
         str(stream.get("codec_name") or "").lower() == "h264"
+        and not int((stream.get("disposition") or {}).get("attached_pic") or 0)
         for stream in view.video_streams
     ):
         raise RuntimeError(

@@ -102,7 +102,13 @@ class FakeProcess:
             self.stdout = _BlockingOutput(self._done)
         else:
             self.stdout = io.StringIO("out_time_us=1500000\nprogress=end\n")
-            Path(command[-1]).write_bytes(b"fake validated mp4")
+            if command[-1] != "-":
+                Path(command[-1]).write_bytes(b"fake validated mp4")
+
+    def communicate(self, *, timeout):
+        assert self.args[-3:] == ["-f", "null", "-"]
+        self.wait(timeout=timeout)
+        return "out_time_us=3000000\nprogress=end\n", ""
 
     def poll(self):
         return self.returncode
@@ -845,3 +851,56 @@ def test_track_timing_mismatch_rolls_back_before_adding_output(tmp_path, kind, t
     assert not commits
     assert list(existing.parent.iterdir()) == [existing]
     assert existing.read_bytes() == b"previous export"
+
+
+def test_truncated_still_image_render_is_rejected_before_publication(
+    tmp_path, monkeypatch
+):
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("Native FFmpeg and FFprobe are required")
+    image, audio = tmp_path / "still.png", tmp_path / "sound.mp3"
+    Image.new("RGB", (40, 30), "navy").save(image)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=3",
+            "-c:a",
+            "libmp3lame",
+            str(audio),
+        ],
+        check=True,
+    )
+    owner = LocalAudioVideoConversionOwner(
+        ffmpeg=ffmpeg,
+        ffprobe=ffprobe,
+        recovery=LocalConversionRecoveryOwner(tmp_path / "state.json"),
+    )
+    render = owner._run_ffmpeg
+
+    def truncate_after_encode(command, **options):
+        render(command, **options)
+        output = Path(command[-1])
+        if output.suffix == ".mp4":
+            with output.open("r+b") as stream:
+                stream.truncate(output.stat().st_size // 2)
+            assert float(owner._probe(output)["format"]["duration"]) >= 3
+
+    monkeypatch.setattr(owner, "_run_ffmpeg", truncate_after_encode)
+    destination = tmp_path / "save"
+    commits = []
+    with pytest.raises(RuntimeError, match="decoded|ends before"):
+        owner.convert(
+            new_local_audio_video_request(
+                audio, image, destination, profile=LocalVideoProfile.COMPACT
+            ),
+            on_progress=lambda _: None,
+            on_commit=commits.append,
+        )
+    assert not commits and not list(destination.glob("*.mp4"))
+    assert not (destination / ".vfstage").exists()

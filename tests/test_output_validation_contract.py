@@ -1,20 +1,216 @@
 from __future__ import annotations
 
+import hashlib
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from yt_downloader import download_service
 from yt_downloader.models import (
     AudioExportPlan,
     ExportMode,
     ExportPlan,
     OutputType,
 )
+from yt_downloader.original_audio import build_original_audio_plan
 from yt_downloader.output_validation import (
     output_artifact_plan_mismatches,
+    qualify_output_bytes,
     validate_output_artifact,
+    verify_published_output,
 )
+
+
+@pytest.fixture
+def native_media_tools(monkeypatch):
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("Native FFmpeg and FFprobe are required")
+    monkeypatch.setattr(download_service, "find_runtime_executable", lambda _: ffmpeg)
+    return ffmpeg, ffprobe
+
+
+def test_native_mp4_retry_verifies_the_payload_and_preserves_the_original(
+    tmp_path, native_media_tools, monkeypatch
+):
+    ffmpeg, ffprobe = native_media_tools
+    path = tmp_path / "download.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=128x96:r=25:d=4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=3",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(path),
+        ],
+        check=True,
+    )
+    original = path.read_bytes()
+
+    def validate(**options):
+        return download_service.validate_output_artifact(
+            path, OutputType.MP4, ffprobe, expected_duration_seconds=4, **options
+        )
+
+    proof = validate()["vodforge_output_integrity"]
+    assert proof == {
+        "bytes": len(original),
+        "sha256": hashlib.sha256(original).hexdigest(),
+    }
+    with monkeypatch.context() as cached:
+        cached.setattr(
+            download_service,
+            "decode_output_streams",
+            lambda *_: pytest.fail("re-decoded a verified file"),
+        )
+        assert validate(known_integrity=proof)["vodforge_output_integrity"] == proof
+        # An MP4 file-type box can change without altering stream metadata or duration.
+        changed = original.replace(b"isom", b"iso2", 1)
+        assert len(changed) == len(original) and changed != original
+        path.write_bytes(changed)
+        with pytest.raises(RuntimeError, match="differs"):
+            validate(known_integrity=proof)
+        with pytest.raises(RuntimeError, match="differs"):
+            verify_published_output(path, proof)
+    partial = original[: len(original) // 2]
+    path.write_bytes(partial)
+    assert (
+        float(download_service.run_ffprobe_json(ffprobe, path)["format"]["duration"])
+        == 4
+    )
+    with pytest.raises(RuntimeError, match="decoded|ends before"):
+        validate()  # A pre-upgrade Library entry has no SHA-256.
+    with pytest.raises(RuntimeError, match="size differs"):
+        validate(known_integrity=proof)
+    assert path.read_bytes() == partial
+
+
+@pytest.mark.parametrize(
+    "extension,codec", [(".mp3", "libmp3lame"), (".m4a", "aac"), (".opus", "libopus")]
+)
+def test_native_audio_integrity_including_original_and_mp3_with_art(
+    tmp_path, native_media_tools, extension, codec
+):
+    ffmpeg, ffprobe = native_media_tools
+    path = tmp_path / ("audio" + extension)
+    command = [
+        ffmpeg,
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=sample_rate=48000:duration=1.75",
+    ]
+    plan = None
+    if extension == ".mp3":
+        command += [
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=32x32:d=0.04",
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "mjpeg",
+            "-disposition:v",
+            "attached_pic",
+        ]
+        kind = OutputType.MP3
+    else:
+        kind = OutputType.ORIGINAL
+        plan = build_original_audio_plan(
+            {
+                "formats": [
+                    {
+                        "format_id": "audio",
+                        "acodec": "opus" if codec == "libopus" else "mp4a.40.2",
+                        "vcodec": "none",
+                        "abr": 128,
+                        "asr": 48000,
+                        "audio_channels": 1,
+                        "protocol": "https",
+                    }
+                ]
+            }
+        )
+    subprocess.run([*command, "-c:a", codec, str(path)], check=True)
+    original = path.read_bytes()
+    result = download_service.validate_output_artifact(path, kind, ffprobe, plan=plan)
+    assert (
+        result["vodforge_output_integrity"]["sha256"]
+        == hashlib.sha256(original).hexdigest()
+    )
+    assert path.read_bytes() == original
+    if extension == ".mp3":
+        assert any(s["disposition"]["attached_pic"] for s in result["streams"])
+
+
+def test_valid_one_frame_video_and_delayed_audio_reach_their_own_track_ends(
+    tmp_path, native_media_tools
+):
+    ffmpeg, ffprobe = native_media_tools
+    path = tmp_path / "delayed.mp4"
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=96x64:r=1:d=1",
+            "-itsoffset",
+            "2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        check=True,
+    )
+    valid = download_service.validate_output_artifact(path, OutputType.MP4, ffprobe)
+    assert float(valid["format"]["duration"]) >= 3
+    assert valid["vodforge_output_integrity"]["bytes"] == path.stat().st_size
+
+
+def test_validation_stops_on_cancellation_and_detects_an_intervening_write(tmp_path):
+    path = tmp_path / "output"
+    path.write_bytes(b"before")
+
+    def cancel():
+        raise InterruptedError("stopped")
+
+    with pytest.raises(InterruptedError):
+        qualify_output_bytes(path, dict, lambda _: None, control_check=cancel)
+    assert path.read_bytes() == b"before"
+    with pytest.raises(RuntimeError, match="changed during"):
+        qualify_output_bytes(path, dict, lambda _: path.write_bytes(b"after"))
 
 
 def _audio_plan(

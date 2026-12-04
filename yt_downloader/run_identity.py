@@ -146,23 +146,23 @@ def matching_attempt(
     )
 
 
-def owned_output_paths(
+def owned_output_records(
     job: DownloadJob, info: dict[str, Any], records: Iterable[dict[str, Any]]
-) -> tuple[Path, ...]:
+) -> dict[Path, dict[str, Any]]:
     """Resolve legacy reuse through existing durable item/attempt ownership."""
     signature = job_attempt_signature(job)
     item_id = str(info.get("id") or "")
-    return tuple(
-        dict.fromkeys(
-            path
-            for record in records
-            if isinstance(record, dict)
+    result: dict[Path, dict[str, Any]] = {}
+    for record in records:
+        if (
+            isinstance(record, dict)
             and item_id
             and str(record.get("id") or "") == item_id
             and metadata_attempt_signature(record) == signature
             and (path := history_output_path(record)) is not None
-        )
-    )
+        ):
+            result.setdefault(path, record)
+    return result
 
 
 def job_output_profile(job: DownloadJob) -> str:
@@ -268,6 +268,8 @@ def job_output_profile_details(job: DownloadJob) -> str:
 
 def annotate_job_metadata(job: DownloadJob, info: dict[str, Any]) -> dict[str, Any]:
     annotated = dict(info)
+    # Only the local validator can attach file integrity to a history event.
+    annotated.pop("vodforge_output_integrity", None)
     annotated[ATTEMPT_SIGNATURE_KEY] = job_attempt_signature(job)
     annotated[OUTPUT_VARIANT_KEY] = job_output_variant(job)
     annotated[OUTPUT_PROFILE_KEY] = job_output_profile(job)

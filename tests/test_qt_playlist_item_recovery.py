@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
 from tests.test_qt_scene_port import qt_app
+from tests.worker_fixtures import fixture_integrity
 from yt_downloader import download_service as service
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick.runtime import DownloadPreferences, DownloadRuntime
@@ -90,8 +91,8 @@ def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_
         )
         return info, ()
 
-    def validate(_path, *_args, **_kw):
-        return {}
+    def validate(path, *_args, **_kw):
+        return fixture_integrity(path)
 
     def fail_report(_path, url, error):
         report_attempts.append((url, str(error)))

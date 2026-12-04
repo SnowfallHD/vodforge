@@ -158,6 +158,30 @@ class ActiveChildProcessRegistry:
 ACTIVE_CHILD_PROCESS_REGISTRY = ActiveChildProcessRegistry()
 
 
+def capture_owned_process(
+    process: Any,
+    command: list[str],
+    *,
+    timeout_seconds: float,
+    control_check: Callable[[], None] | None,
+) -> subprocess.CompletedProcess[str]:
+    """Read a registered child while its owner retains cancellation and cleanup."""
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        if control_check is not None:
+            control_check()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(command, timeout_seconds)
+        try:
+            stdout, stderr = process.communicate(timeout=min(0.10, remaining))
+        except subprocess.TimeoutExpired:
+            continue
+        return subprocess.CompletedProcess(
+            command, process.returncode, stdout or "", stderr or ""
+        )
+
+
 def process_command(pid: int) -> str | None:
     """Only a confirmed absent process returns None; unreadable is not dead."""
     if pid <= 1:

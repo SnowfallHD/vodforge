@@ -1,5 +1,6 @@
 """Shared production-worker fixtures without importing UI test modules."""
 
+import hashlib
 import queue
 from pathlib import Path
 
@@ -12,6 +13,16 @@ from yt_downloader.models import (
     Mp3ExportSettings,
     OutputType,
 )
+
+
+def fixture_integrity(path: Path) -> dict:
+    payload = path.read_bytes()
+    return {
+        "vodforge_output_integrity": {
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }
+    }
 
 
 def _worker_test_app() -> DownloadWorkerCore:
