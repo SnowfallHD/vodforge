@@ -119,7 +119,7 @@ def _materialize(binding, candidate):
     rows = binding.get("constituents")
     if not isinstance(rows, list) or not rows:
         raise ValueError("No composition constituents")
-    selected, originals = {}, []
+    selected, originals, findings = {}, [], []
     for row in rows:
         original = read_bound(row.get("result"))
         _source_bound(original, candidate)
@@ -137,7 +137,19 @@ def _materialize(binding, candidate):
             if sid in selected or sid not in indexed:
                 raise ValueError("Duplicate or absent selected scenario")
             selected[sid] = indexed[sid]
-    return [selected[k] for k in sorted(selected)], originals
+        findings.extend(
+            finding
+            for finding in original.get("findings", [])
+            if finding.get("scenario_id") in ids
+        )
+    return [selected[k] for k in sorted(selected)], originals, findings
+
+
+def _summarize_selected(scenarios):
+    from .report import summarize
+
+    summary, metrics = summarize(scenarios)
+    return {"scenarios": len(scenarios), **summary}, metrics
 
 
 def compose_profile(candidate, profile, constituents):
@@ -149,7 +161,8 @@ def compose_profile(candidate, profile, constituents):
         "profile": profile,
         "constituents": constituents,
     }
-    scenarios, originals = _materialize(binding, candidate)
+    scenarios, originals, findings = _materialize(binding, candidate)
+    summary, metrics = _summarize_selected(scenarios)
     return {
         "schema_version": originals[0].get("schema_version"),
         "profile": profile,
@@ -161,22 +174,40 @@ def compose_profile(candidate, profile, constituents):
         },
         "source_binding": binding,
         "scenarios": scenarios,
-        "findings": [
-            f
-            for r in originals
-            for f in r.get("findings", [])
-            if f.get("scenario_id") in {s["id"] for s in scenarios}
-        ],
-        "summary": {"scenarios": len(scenarios)},
+        "findings": findings,
+        "summary": summary,
+        "aggregate_metrics": metrics,
     }
 
 
 def verify_composition(result, candidate):
     try:
         binding = result["source_binding"]
-        scenarios, originals = _materialize(binding, candidate)
+        scenarios, originals, findings = _materialize(binding, candidate)
+        if (
+            result.get("summary") == {"scenarios": len(scenarios)}
+            and "aggregate_metrics" not in result
+        ):
+            if result.get("findings") != findings:
+                # Older receipts included superseded findings for the same scenario.
+                # Accept only their exact projection from the bound originals.
+                ids = {s["id"] for s in scenarios}
+                findings = [
+                    finding
+                    for original in originals
+                    for finding in original.get("findings", [])
+                    if finding.get("scenario_id") in ids
+                ]
+        else:
+            summary, metrics = _summarize_selected(scenarios)
+            if (
+                result.get("summary") != summary
+                or result.get("aggregate_metrics") != metrics
+            ):
+                return False
         return (
             result.get("profile") == binding["profile"]
+            and result.get("findings") == findings
             and result.get("scenarios") == scenarios
             and result.get("repository")
             == {

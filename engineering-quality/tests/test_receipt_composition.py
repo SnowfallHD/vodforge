@@ -85,6 +85,59 @@ def test_qualification_only_change_keeps_original_commit_and_exact_scenario(evid
     assert result["scenarios"] == original["scenarios"]
 
 
+def test_combined_findings_and_counts_describe_each_selected_run(evidence, tmp_path):
+    candidate, first, save = evidence
+    first["scenarios"].append(
+        {"id": "retry", "status": "failed", "evidence_tier": "unit_static"}
+    )
+    keep = {"id": "current-finding", "scenario_id": "example"}
+    retired = {"id": "previous-failure", "scenario_id": "retry"}
+    first["findings"] = [keep, retired]
+    initial = save()
+
+    rerun = copy.deepcopy(first)
+    rerun["scenarios"][1]["status"] = "passed"
+    observed = {"id": "info-from-rerun", "scenario_id": "retry"}
+    rerun["findings"] = [observed]
+    path = tmp_path / "confirmed-rerun.json"
+    path.write_bytes(json.dumps(rerun).encode())
+    replaced = {
+        "result": {
+            "path": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        },
+        "scenario_ids": ["retry"],
+    }
+    result = compose_profile(candidate, "normal", [initial, replaced])
+    assert verify_composition(result, candidate)
+    assert result["findings"] == [keep, observed]
+    assert result["summary"]["scenarios"] == result["summary"]["passed"] == 2
+    assert result["summary"]["failed"] == 0
+    assert result["summary"]["by_evidence_tier"]["unit_static"]["passed"] == 2
+    assert not verify_composition(
+        {**result, "summary": {**result["summary"], "passed": 0}}, candidate
+    )
+    assert not verify_composition({**result, "aggregate_metrics": {}}, candidate)
+    assert (
+        first["findings"] == [keep, retired]
+        and first["scenarios"][1]["status"] == "failed"
+    )
+    assert not verify_composition({**result, "findings": [observed]}, candidate)
+    assert not verify_composition(
+        {**result, "findings": [keep, retired, observed]}, candidate
+    )
+    historical = {
+        **result,
+        "summary": {"scenarios": 2},
+        "findings": [keep, retired, observed],
+    }
+    del historical["aggregate_metrics"]
+    assert verify_composition(historical, candidate)
+    assert not verify_composition(
+        {**historical, "findings": [retired, observed]}, candidate
+    )
+
+
 @pytest.mark.parametrize(
     "owner",
     [
