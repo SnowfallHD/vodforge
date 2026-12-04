@@ -271,6 +271,7 @@ class WindowsDriver:
         self.keyboard = keyboard
         self.process: subprocess.Popen | None = None
         self.app = None
+        self.qa_window_identity: tuple[Path, Path, str, str] | None = None
 
     @staticmethod
     def executable(app: Path) -> Path:
@@ -288,6 +289,17 @@ class WindowsDriver:
         return element.window_text()
 
     def launch(self, app: Path, env: dict[str, str], log: Path) -> None:
+        self.qa_window_identity = None
+        if env.get("VODFORGE_QUALITY_E2E") == "1":
+            root = Path(env["VODFORGE_QUALITY_E2E_ISOLATION_ROOT"]).resolve(strict=True)
+            tmp = Path(env["TMP"]).resolve(strict=True)
+            if tmp != root and tmp.is_relative_to(root):
+                self.qa_window_identity = (
+                    self.executable(app).resolve(strict=True),
+                    tmp,
+                    env["VODFORGE_QUALITY_E2E_SESSION_NONCE"],
+                    env["VODFORGE_QUALITY_E2E_WINDOW_TOKEN"],
+                )
         handle = log.open("ab")
         self.process = subprocess.Popen(
             [str(self.executable(app))],
@@ -335,9 +347,23 @@ class WindowsDriver:
 
         windows = self.windows()
         foreground = GetForegroundWindow()
+        for window in windows:
+            if window.handle == foreground:
+                return window
+        if (
+            self.qa_window_identity
+            and self.process is not None
+            and self.process.poll() is None
+        ):
+            from quality_harness.e2e_provenance import attested_qt_window
+
+            for window in windows:
+                if window.process_id() == self.process.pid and attested_qt_window(
+                    window.window_text(), self.process.pid, *self.qa_window_identity
+                ):
+                    return window
         return next(
-            (w for w in windows if w.handle == foreground),
-            next((w for w in windows if w.window_text() == "VODForge"), None),
+            (window for window in windows if window.window_text() == "VODForge"), None
         )
 
     def find(self, role: str, names: tuple[str, ...]):

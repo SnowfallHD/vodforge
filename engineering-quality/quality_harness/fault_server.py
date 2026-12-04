@@ -145,6 +145,8 @@ class FixtureHTTPServer:
 
     def start(self) -> FixtureHTTPServer:
         fixture_dir = self.fixture_dir
+        if not fixture_dir.is_dir():
+            raise NotADirectoryError(f"Fixture media directory is unavailable: {fixture_dir}")
         state = self.state
         slow_chunk_delay = self.slow_chunk_delay
         strong_hls_etags = self.strong_hls_etags

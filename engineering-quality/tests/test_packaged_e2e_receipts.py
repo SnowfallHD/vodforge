@@ -186,6 +186,20 @@ def test_packaged_session_uses_slow_description_stress_fixture() -> None:
     assert expectation["description"] == LIBRARY_DESCRIPTION_STRESS_DESCRIPTION
 
 
+@pytest.mark.parametrize("existing_file", [False, True])
+def test_fixture_origin_refuses_unavailable_media_directory(
+    tmp_path: Path, existing_file: bool
+):
+    root = tmp_path / "fixtures"
+    if existing_file:
+        root.write_text("This is a file.")
+    with (
+        pytest.raises(NotADirectoryError, match="Fixture media directory"),
+        FixtureHTTPServer(root),
+    ):
+        pass
+
+
 def test_slow_description_stress_route_preserves_metadata_and_uses_slow_hls(
     tmp_path: Path,
 ) -> None:

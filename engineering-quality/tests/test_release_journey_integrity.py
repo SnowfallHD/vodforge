@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -189,3 +190,64 @@ def test_observing_startup_leaves_consent_for_the_journey_to_choose(url_field_vi
 
     run.driver = SimpleNamespace(window=lambda: True, find=find, press=unexpected_press)
     run.wait_ready()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "",
+        "other_pid",
+        "other_executable",
+        "other_tmp",
+        "other_title",
+        "other_nonce",
+        "same_prefix",
+        "other_token",
+        "renamed",
+        "production",
+        "unreadable",
+        "exited",
+    ],
+)
+def test_windows_driver_recognizes_only_its_attested_background_window(
+    tmp_path, monkeypatch, fault
+):
+    nonce = "abc123" * 5 + "aa"
+    title = f"VODForge [VFQ-{nonce[:12]}-L2]"
+    executable = tmp_path / "VODForge.exe"
+    executable.touch()
+    window = SimpleNamespace(
+        handle=22, window_text=lambda: title, process_id=lambda: 42
+    )
+    process = SimpleNamespace(pid=42, poll=lambda: 0 if fault == "exited" else None)
+    driver = object.__new__(journey.WindowsDriver)
+    driver.process = process
+    driver.windows = lambda: [window]
+    driver.qa_window_identity = (
+        executable.resolve(),
+        tmp_path.resolve(),
+        nonce[:12] + "f" * 20 if fault == "same_prefix" else nonce,
+        "another-test-window" if fault == "other_token" else f"VFQ-{nonce[:12]}-L2",
+    )
+    monkeypatch.setitem(
+        sys.modules, "win32gui", SimpleNamespace(GetForegroundWindow=lambda: 999)
+    )
+    data = {
+        "schema_version": "1.0.0",
+        "renderer": "qt",
+        "telemetry_production": fault == "production",
+        "session_nonce": "f" * 32 if fault == "other_nonce" else nonce,
+        "pid": 99 if fault == "other_pid" else 42,
+        "window_title": "VODForge" if fault == "other_title" else title,
+        "executable": str(
+            tmp_path / "other.exe" if fault == "other_executable" else executable
+        ),
+        "tmp_dir": str(tmp_path.parent if fault == "other_tmp" else tmp_path),
+    }
+    filename = nonce + "bad" if fault == "renamed" else nonce
+    record = tmp_path / f"vodforge-e2e-attestation-{filename}.json"
+    record.write_text(
+        "{" if fault == "unreadable" else json.dumps(data), encoding="utf-8"
+    )
+    record.chmod(0o600)
+    assert driver.window() is (None if fault else window)

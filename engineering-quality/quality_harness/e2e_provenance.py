@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -171,6 +172,41 @@ def _read_private_attestation(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise TypeError("startup attestation is not a JSON object")
     return payload
+
+
+def attested_qt_window(
+    title: str, pid: int, executable: Path, tmp: Path, nonce: str, window_token: str
+) -> bool:
+    """Recognize the background window using the identity supplied at launch."""
+    if (
+        pid <= 0
+        or title != f"VODForge [{window_token}]"
+        or not re.fullmatch(r"[0-9a-f]{32}", nonce)
+    ):
+        return False
+    path = tmp / f"vodforge-e2e-attestation-{nonce}.json"
+    try:
+        metadata = path.lstat()
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_size > 65536
+            or getattr(metadata, "st_file_attributes", 0)
+            & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return False
+        record = _read_private_attestation(path)
+        return (
+            record["session_nonce"] == nonce
+            and record["schema_version"] == "1.0.0"
+            and record["window_title"] == title
+            and record["pid"] == pid
+            and record["renderer"] == "qt"
+            and record["telemetry_production"] is False
+            and Path(record["tmp_dir"]).resolve() == tmp
+            and Path(record["executable"]).resolve() == executable
+        )
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return False
 
 
 def _path_is_within(path: str | Path, root: Path) -> bool:
