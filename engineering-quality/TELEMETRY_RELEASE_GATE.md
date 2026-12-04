@@ -288,6 +288,15 @@ tested platform. The previous version also supplies the updater actions it
 performs between the baseline readback and the recorded version transition.
 A delayed event from an earlier session cannot qualify the upgrade.
 
+Repair runs on its own QA installation. To reuse a completed Repair test,
+pass its original native result, `handoff-<token>.json` helper receipt and
+installation-scoped preview snapshot to `telemetry-verify --repair-completion`.
+The helper must identify the same executable used in the signed platform
+journey. The checker derives the two expected event IDs from the installation
+and handoff token and requires one `updater.relaunched` and one
+`updater.repair_completed` for the candidate. Consent counts and the original
+public upgrade retain their own installation and checkpoints.
+
 The current Qt desktop saves Library edits synchronously. Older clients could
 stage writes and leave a pending Library operation for the next launch. For a
 verified candidate with the synchronous writer, the preview must show two

@@ -796,6 +796,22 @@ def validate_journey(
     observed_actions.update(
         _predecessor_updater_actions(before, after, platform, version)
     )
+    if "repair_completion" in data:
+        from .update_release import repair_completion_actions
+
+        try:
+            if candidate is None or not isinstance(platform, str):
+                raise ValueError("Repair observation needs a signed platform candidate")
+            observed_actions.update(
+                repair_completion_actions(
+                    data["repair_completion"],
+                    data["packaged_e2e"],
+                    platform,
+                    candidate["source"]["commit"],
+                )
+            )
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            errors.append(f"Invalid signed Repair observation: {error}")
     required_actions = {
         (feature, action)
         for feature, actions in FEATURE_ACTIONS.items()
@@ -1207,6 +1223,16 @@ def verify_command(args) -> int:
         data["feedback_request_id_evidence"] = json.loads(
             args.feedback_request_id_evidence.read_text()
         )
+    if getattr(args, "repair_completion", None):
+        from .util import sha256_file
+
+        paths = [path.absolute() for path in args.repair_completion]
+        if any(path.is_symlink() or not path.is_file() for path in paths):
+            raise ValueError("Repair inputs must be regular files")
+        data["repair_completion"] = {
+            name: {"path": str(path), "sha256": sha256_file(path)}
+            for name, path in zip(("journey", "helper", "snapshot"), paths, strict=True)
+        }
     checks = release_checks([data], candidate)
     check = next(check for check in checks if check["id"].endswith(args.platform))
     data["status"] = check["status"]

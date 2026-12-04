@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 import copy
+import json
+import uuid
 
 import pytest
-from quality_harness.update_release import MACHINES, SCENARIOS, release_checks
+from quality_harness.aggregate_observation import ref
+from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from quality_harness.update_release import (
+    MACHINES,
+    SCENARIOS,
+    release_checks,
+    repair_completion_actions,
+)
 
 CANDIDATE = {"candidate_version": "0.2.9"}
 
@@ -37,6 +46,179 @@ def complete():
 
 def failed(checks):
     return {check["id"] for check in checks if check["status"] != "passed"}
+
+
+@pytest.fixture
+def repair_inputs(tmp_path):
+    source, exe = "a" * 40, "b" * 64
+    install, token = str(uuid.uuid4()), uuid.uuid4().hex
+    helper_name = f"handoff-{token}.json"
+    helper = {
+        "status": "relaunched",
+        "stage": "relaunching",
+        "repair": True,
+        "telemetry_permitted": True,
+        "executable_sha256": exe.upper(),
+    }
+    original = {
+        "file": helper_name,
+        "status": "relaunched",
+        "telemetry_permitted": True,
+        "error": None,
+    }
+    result = journey("win32", "AMD64", "repair", installation_id=install)
+    result["steps"] = [
+        {
+            "step": "repair_after_failed_download",
+            "passed": True,
+            "installed": True,
+            "reopened_by_repair": True,
+            "receipts": [original],
+        },
+        {
+            "step": "candidate_reopen",
+            "passed": True,
+            "version": result["candidate_version"],
+        },
+        {"step": "update_window_on_launch", "passed": True},
+    ]
+    old, version = result["baseline_version"], result["candidate_version"]
+    snapshot = {
+        "database_id": PREVIEW_DATABASE_ID,
+        "worker": PREVIEW_WORKER,
+        "rows_written": 0,
+        "clients": 1,
+        "install_id": install,
+        "installations": [
+            {
+                "install_id": install,
+                "first_app_version": old,
+                "current_app_version": version,
+                "platform": "windows",
+            }
+        ],
+        "events": [
+            {
+                "event_id": str(uuid.uuid4()),
+                "event_name": "client_update",
+                "feature": None,
+                "action": None,
+                "platform": "windows",
+                "from_version": old,
+                "to_version": version,
+            }
+        ],
+    }
+    for action, suffix in (
+        ("relaunched", "relaunched"),
+        ("repair_completed", "repair"),
+    ):
+        identity = f"vodforge:product:{install}:feature_used:{token}:{suffix}"
+        snapshot["events"].append(
+            {
+                "event_id": str(uuid.uuid5(uuid.NAMESPACE_URL, identity)),
+                "event_name": "feature_used",
+                "feature": "updater",
+                "action": action,
+                "platform": "windows",
+                "app_version": version,
+                "dimensions": json.dumps(
+                    {
+                        "update_stage": "relaunching",
+                        "update_attempt": str(uuid.UUID(token)),
+                    }
+                ),
+            }
+        )
+    packaged = {
+        "candidate_binding": {
+            "verified": True,
+            "artifact_policy": "release",
+            "source_commit": source,
+            "candidate_version": version,
+        },
+        "artifact_receipt": {"executable_sha256": exe},
+        "launches": [{"verified": True, "executable_sha256": exe}],
+    }
+
+    def files():
+        inputs = {}
+        for key, name, value in (
+            ("journey", "update-result.json", result),
+            ("helper", helper_name, helper),
+            ("snapshot", "preview.json", snapshot),
+        ):
+            path = tmp_path / name
+            path.write_text(json.dumps(value))
+            inputs[key] = ref(path)
+        return inputs
+
+    return packaged, source, result, helper, snapshot, files
+
+
+def test_repair_counts_only_the_two_helper_outcomes(repair_inputs):
+    packaged, source, _, _, _, files = repair_inputs
+    inputs = files()
+    assert repair_completion_actions(inputs, packaged, "windows", source) == {
+        ("updater", "relaunched"),
+        ("updater", "repair_completed"),
+    }
+    inputs["helper"]["sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="changed"):
+        repair_completion_actions(inputs, packaged, "windows", source)
+
+
+@pytest.mark.parametrize(
+    ("document", "path", "value"),
+    [
+        ("helper", ["executable_sha256"], "c" * 64),
+        ("packaged", ["candidate_binding", "source_commit"], "d" * 40),
+        ("packaged", ["launches", 0, "verified"], False),
+        (
+            "result",
+            ["steps", 0, "receipts", 0, "file"],
+            "handoff-" + "c" * 32 + ".json",
+        ),
+        ("helper", ["repair"], False),
+        ("helper", ["telemetry_permitted"], False),
+        ("result", ["installation_id"], str(uuid.UUID(int=1))),
+        ("snapshot", ["events", -1, "platform"], "macos"),
+        ("snapshot", ["database_id"], str(uuid.UUID(int=2))),
+        ("snapshot", ["events", 0, "from_version"], "0.0.1"),
+        ("result", ["steps", 0, "reopened_by_repair"], False),
+        ("snapshot", ["events", -1, "event_id"], str(uuid.UUID(int=3))),
+        ("snapshot", ["events", -1, "dimensions"], "{}"),
+    ],
+)
+def test_unrelated_repair_cannot_supply_candidate_actions(
+    repair_inputs, document, path, value
+):
+    packaged, source, result, helper, snapshot, files = repair_inputs
+    field = {
+        "packaged": packaged,
+        "result": result,
+        "helper": helper,
+        "snapshot": snapshot,
+    }[document]
+    for key in path[:-1]:
+        field = field[key]
+    field[path[-1]] = value
+    with pytest.raises(ValueError):
+        repair_completion_actions(files(), packaged, "windows", source)
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate_id", "duplicate_outcome"])
+def test_repair_requires_exactly_one_delivery_of_each_outcome(repair_inputs, change):
+    packaged, source, _, _, snapshot, files = repair_inputs
+    last = snapshot["events"][-1]
+    if change == "missing":
+        snapshot["events"].pop()
+    elif change == "duplicate_id":
+        snapshot["events"].append(last)
+    else:
+        snapshot["events"].append({**last, "event_id": str(uuid.uuid4())})
+    with pytest.raises(ValueError):
+        repair_completion_actions(files(), packaged, "windows", source)
 
 
 def test_all_six_journeys_pass_the_gate():

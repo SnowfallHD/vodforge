@@ -19,8 +19,11 @@ had Xcode, so updates passed in QA and failed for the people who mattered.
 
 from __future__ import annotations
 
+import json
 import re
+import uuid
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 FORMAT = "vodforge-update-journey/v2"
@@ -81,6 +84,131 @@ def journey_errors(
     if result.get("telemetry_target") != "preview":
         errors.append("telemetry must go to the preview service")
     return errors
+
+
+def repair_completion_actions(
+    evidence: Mapping[str, Mapping[str, str]],
+    packaged: Mapping[str, Any],
+    platform: str,
+    source: str,
+) -> set[tuple[str, str]]:
+    """Match the two candidate-side events written by a real Repair handoff."""
+    from .receipt_composition import read_bound
+    from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+
+    result = read_bound(evidence["journey"])
+    helper = read_bound(evidence["helper"])
+    snapshot = read_bound(evidence["snapshot"])
+    binding = packaged["candidate_binding"]
+    version = binding["candidate_version"]
+    # The Windows helper writes the digest from PowerShell's Get-FileHash.
+    executable = str(helper["executable_sha256"]).lower()
+    if (
+        binding["verified"] is not True
+        or binding["artifact_policy"] != "release"
+        or binding["source_commit"] != source
+        or not re.fullmatch(r"[0-9a-f]{64}", executable)
+        or packaged["artifact_receipt"]["executable_sha256"] != executable
+        or not packaged["launches"]
+        or any(
+            launch["verified"] is not True or launch["executable_sha256"] != executable
+            for launch in packaged["launches"]
+        )
+    ):
+        raise ValueError("Repair must have installed the exact packaged executable")
+
+    if (
+        journey_errors(result, candidate_version=version)
+        or result["scenario"] != "repair"
+        or result["machine"]["platform"]
+        != {"macos": "darwin", "windows": "win32"}[platform]
+        or [s["step"] for s in result["steps"]]
+        != [
+            "repair_after_failed_download",
+            "candidate_reopen",
+            "update_window_on_launch",
+        ]
+        or any(s["passed"] is not True for s in result["steps"])
+        or result["steps"][1]["version"] != version
+    ):
+        raise ValueError("Missing native Repair and subsequent candidate reopen")
+    repair = result["steps"][0]
+    name = Path(evidence["helper"]["path"]).name
+    match = re.fullmatch(r"handoff-([0-9a-f]{32})\.json", name)
+    if (
+        match is None
+        or repair["installed"] is not True
+        or repair["reopened_by_repair"] is not True
+        or helper["repair"] is not True
+        or helper["telemetry_permitted"] is not True
+        or helper["status"] != "relaunched"
+        or helper["stage"] != "relaunching"
+        or helper.get("installed_version", version) != version
+        or [
+            r["file"]
+            for r in repair["receipts"]
+            if r["status"] == "relaunched"
+            and r["telemetry_permitted"] is True
+            and r["error"] is None
+        ]
+        != [name]
+    ):
+        raise ValueError("Signed Repair result and original helper disagree")
+
+    install = str(uuid.UUID(result["installation_id"]))
+    prior = result["baseline_version"]
+    (installation,) = snapshot["installations"]
+    transitions = [
+        (row["platform"], row["from_version"], row["to_version"])
+        for row in snapshot["events"]
+        if row["event_name"] == "client_update"
+    ]
+    if (
+        snapshot["database_id"] != PREVIEW_DATABASE_ID
+        or snapshot["worker"] != PREVIEW_WORKER
+        or snapshot["rows_written"] != 0
+        or snapshot["clients"] != 1
+        or snapshot["install_id"] != install
+        or installation["install_id"] != install
+        or installation["platform"] != platform
+        or installation["first_app_version"] != prior
+        or installation["current_app_version"] != version
+        or transitions != [(platform, prior, version)]
+    ):
+        raise ValueError("Repair requires its own scoped preview upgrade readback")
+
+    token = match.group(1)
+    dimensions = {
+        "update_attempt": str(uuid.UUID(token)),
+        "update_stage": helper["stage"],
+    }
+    events = snapshot["events"]
+    if len({row["event_id"] for row in events}) != len(events):
+        raise ValueError("Duplicate event IDs in the Repair installation")
+    suffixes = {"relaunched": "relaunched", "repair_completed": "repair"}
+    matched = []
+    for row in events:
+        action = row["action"]
+        if row["feature"] != "updater" or action not in suffixes:
+            continue
+        fields = json.loads(row["dimensions"])
+        if not isinstance(fields, dict):
+            raise TypeError("Invalid Repair event dimensions")
+        if fields.get("update_attempt") != dimensions["update_attempt"]:
+            continue
+        identity = f"vodforge:product:{install}:feature_used:{token}:{suffixes[action]}"
+        if (
+            row["event_id"] != str(uuid.uuid5(uuid.NAMESPACE_URL, identity))
+            or row["platform"] != platform
+            or row["app_version"] != version
+            or row["event_name"] != "feature_used"
+            or fields != dimensions
+        ):
+            raise ValueError("Preview event disagrees with its native Repair handoff")
+        matched.append(action)
+    if sorted(matched) != sorted(suffixes):
+        raise ValueError("Expected exactly one candidate event per Repair outcome")
+    return {("updater", action) for action in matched}
 
 
 def release_checks(

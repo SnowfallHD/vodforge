@@ -208,6 +208,13 @@ def _parser() -> argparse.ArgumentParser:
     telemetry.add_argument("--snapshots", type=Path, required=True)
     telemetry.add_argument("--expected-counts", type=Path, required=True)
     telemetry.add_argument(
+        "--repair-completion",
+        nargs=3,
+        type=Path,
+        metavar=("NATIVE_RESULT", "HANDOFF_RECEIPT", "PREVIEW_SNAPSHOT"),
+        help="Verify the original Repair helper's two candidate events in its own installation",
+    )
+    telemetry.add_argument(
         "--feedback-request-id-evidence",
         type=Path,
         help="Reviewed source and signed form record for the 0.3.1 request-ID fault",
