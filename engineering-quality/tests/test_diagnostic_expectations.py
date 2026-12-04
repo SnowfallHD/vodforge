@@ -150,3 +150,32 @@ def test_queue_readback_requires_complete_attributable_outcome(mutation):
         wrong[-1]["dimensions"]["item_count_bucket"] = "1"
     with pytest.raises(AssertionError):
         verify_scenario_events("qt_watch_queue_ordered", wrong)
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing_step", "false_success", "inherited_id", "wrong_stage"]
+)
+def test_file_move_recovery_rejects_incomplete_or_misattributed_evidence(fault):
+    import json
+    from pathlib import Path
+
+    fixture = json.loads(
+        Path(__file__).with_name("aggregate_diagnostic_fixtures.json").read_text()
+    )
+    events = [
+        e for e in fixture["delivered"] if e.get("feature") == "library_file_operation"
+    ]
+    verify_scenario_events("qt_file_move_recovery", events)
+    if fault == "missing_step":
+        events.pop(1)
+    elif fault == "false_success":
+        events[4]["action"] = "completed"
+    elif fault == "inherited_id":
+        for event in events[5:]:
+            event["dimensions"]["operation_id"] = events[2]["dimensions"][
+                "operation_id"
+            ]
+    else:
+        events[-1]["dimensions"]["stage"] = "analysis"
+    with pytest.raises(AssertionError):
+        verify_scenario_events("qt_file_move_recovery", events)

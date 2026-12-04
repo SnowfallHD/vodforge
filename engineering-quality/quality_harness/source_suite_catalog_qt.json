@@ -179,7 +179,7 @@
       "tests/test_archive_file_operations.py",
       "tests/test_qt_inspector_actions.py"
     ],
-    "minimum": 138,
+    "minimum": 139,
     "required_nodeids": [
       "tests/test_archive_file_operations.py::test_exact_media_and_proven_companions_only",
       "tests/test_archive_file_operations.py::test_thumbnail_without_matching_metadata_is_not_claimed",
@@ -386,7 +386,8 @@
       "tests/test_qt_inspector_actions.py::test_file_action_paths_are_separate_selectable_blocks[820]",
       "tests/test_qt_inspector_actions.py::test_file_action_paths_are_separate_selectable_blocks[1100]",
       "tests/test_qt_inspector_actions.py::test_saved_inspector_open_location_uses_selected_file_parent",
-      "tests/test_qt_inspector_actions.py::test_saved_inspector_remove_reviews_and_trashes_only_selected_file",
+      "tests/test_qt_inspector_actions.py::test_saved_inspector_remove_reviews_and_trashes_only_selected_file[False]",
+      "tests/test_qt_inspector_actions.py::test_saved_inspector_remove_reviews_and_trashes_only_selected_file[True]",
       "tests/test_qt_inspector_actions.py::test_stale_inspector_key_cannot_open_or_request_removal",
       "tests/test_qt_inspector_actions.py::test_unavailable_selected_location_does_not_launch_file_explorer",
       "tests/test_qt_inspector_actions.py::test_changed_record_rejects_pending_removal_confirmation",

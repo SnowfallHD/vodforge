@@ -2867,7 +2867,7 @@ Window {
     StonePopup {
         id: fileActionPopup
         objectName: "libraryFileActionPopup"
-        onClosed: bridge.cancelRunRemovalReview()
+        onAboutToHide: bridge.dismissFileActionReview()
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(490, window.width - 40)

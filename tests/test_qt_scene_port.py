@@ -7221,7 +7221,7 @@ def test_qt_run_remove_requires_confirmation_and_keeps_unowned_files(
         assert "didn't save any files" in bridge.fileActionSummary
         assert "nothing on your computer changes" in bridge.fileActionSummary
         assert "removed only after all selected entries" not in bridge.fileActionSummary
-        bridge.cancelRunRemovalReview()
+        bridge.dismissFileActionReview()
         assert not bridge.confirmFileAction()
         assert bridge._runtime.recovered
         assert bridge.requestRunRemoval(job.run_id)
@@ -8136,7 +8136,7 @@ def test_removing_a_retry_accounts_for_its_inherited_partial(
         runtime.active_job = None
         assert bridge.requestRunRemoval(retry.run_id)
         assert "unfinished download" in bridge.fileActionSummary
-        bridge.cancelRunRemovalReview()
+        bridge.dismissFileActionReview()
         assert partial.read_bytes() == b"part of the first attempt"
         assert bridge.requestRunRemoval(retry.run_id)
         assert bridge.confirmFileAction()

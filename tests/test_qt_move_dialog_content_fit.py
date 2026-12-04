@@ -41,11 +41,11 @@ def test_short_confirmation_has_no_stretch_gap_and_cancel_only_dismisses(file_di
     assert relative_top(dismiss, popup) - relative_top(
         body, popup
     ) - body.height() == pytest.approx(12)
-    plan = bridge._files.plan
     dismiss.activated.emit()
     assert not popup.property("visible")
-    assert bridge._files.plan is plan
-    assert bridge._files.phase == "preview"
+    assert bridge._files.plan is None
+    assert bridge._files.phase == "idle"
+    assert not bridge.confirmFileAction()
     assert bridge._files.worker is None
 
 

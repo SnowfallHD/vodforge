@@ -175,6 +175,56 @@ def qt_presentation_case(directory: Path, telemetry, case: str):
 QT_COVERAGE_CASES = tuple(QT_COVERAGE_FEATURES)
 
 
+def _exercise_file_move(bridge, record: dict, destination: Path) -> None:
+    from yt_downloader import archive_file_operations as files
+    from yt_downloader.history import history_archive_owner, load_history, save_history
+
+    history = bridge._runtime.history_path
+    save_history(history, [record])
+    bridge._runtime.history = load_history(history)
+    key = history_archive_owner(bridge._runtime.history[0])
+    source = Path(record["vodforge_output_path"])
+    content = source.read_bytes()
+    original_history = history.read_bytes()
+    destination.mkdir()
+    target = QUrl.fromLocalFile(str(destination))
+
+    def settle():
+        bridge._files.worker.join(10)
+        assert not bridge._files.busy
+        bridge._pump()
+
+    assert bridge.startFileAction("move", key, target)
+    settle()
+    assert bridge.fileActionEligible
+    bridge.dismissFileActionReview()
+    assert not bridge.confirmFileAction()
+    assert source.read_bytes() == content and history.read_bytes() == original_history
+    assert not any(destination.iterdir())
+
+    assert bridge.startFileAction("move", key, target)
+    settle()
+    with patch.object(
+        files,
+        "_finish_move_cleanup",
+        side_effect=PermissionError("PRIVATE file in use"),
+    ):
+        assert bridge.confirmFileAction()
+        settle()
+    assert bridge.fileActionRecovery and bridge.fileActionCanFinish
+    saved = Path(load_history(history)[0]["vodforge_output_path"])
+    assert (
+        saved.is_relative_to(destination)
+        and saved.read_bytes() == source.read_bytes() == content
+    )
+    assert bridge.recoverFileAction(True)
+    settle()
+    assert bridge._files.phase == "done" and not files.pending_file_operations(
+        bridge._files.journal_directory
+    )
+    assert not source.exists() and saved.read_bytes() == content
+
+
 def qt_coverage_case(
     directory: Path, telemetry, case: str, *, preview_collection=False
 ):
@@ -233,6 +283,9 @@ def qt_coverage_case(
                 bridge.navigateLibraryFolders("issues")
                 assert bridge.libraryFolders["mode"] == "issues"
                 outcome = "issues"
+            elif case == "qt_file_move_recovery":
+                _exercise_file_move(bridge, record, directory / "PRIVATE-destination")
+                outcome = "recovered"
             elif case in {"qt_update_choice", "qt_update_failure"}:
                 from yt_downloader.qt_quick import update_session as updates
                 from yt_downloader.updates import ReleaseInfo

@@ -127,13 +127,19 @@ def test_saved_inspector_open_location_uses_selected_file_parent(
     assert [Path(location) for location in opened] == [tmp_path]
 
 
+@pytest.mark.usefixtures("production_telemetry_contract")
+@pytest.mark.parametrize("permitted", [False, True])
 def test_saved_inspector_remove_reviews_and_trashes_only_selected_file(
-    scene, tmp_path, monkeypatch
+    scene, tmp_path, monkeypatch, permitted
 ):
+    from tests.test_presentation_diagnostics import real_owner
+    from tests.test_qt_telemetry_coverage import rows as observed_rows
     from yt_downloader import archive_file_operations as ops
     from yt_downloader.qt_quick import library_files
 
     app, bridge, window = scene
+    telemetry = real_owner(tmp_path / "telemetry", permitted=permitted)
+    bridge._analytics.telemetry = telemetry
     rows = []
     for name in ("First", "Second"):
         folder = tmp_path / name
@@ -179,6 +185,7 @@ def test_saved_inspector_remove_reviews_and_trashes_only_selected_file(
             popup.findChild(QObject, "fileActionDismissButton").activated.emit()
             app.processEvents()
             assert not popup.property("visible")
+            assert not bridge.confirmFileAction()
         else:
             assert bridge.confirmFileAction()
             bridge._files.worker.join(timeout=10)
@@ -188,6 +195,20 @@ def test_saved_inspector_remove_reviews_and_trashes_only_selected_file(
     assert not selected.exists()
     assert (trash / selected.name).read_bytes() == before[selected]
     assert all(p.read_bytes() == data for p, data in before.items() if p != selected)
+    observed = observed_rows(telemetry, tmp_path, "library_file_operation")
+    assert [r["action"] for r in observed] == (
+        ["requested", "cancelled", "requested", "started", "completed"]
+        if permitted
+        else []
+    )
+    if permitted:
+        assert all(r["dimensions"]["file_action"] == "delete" for r in observed)
+        operation_ids = [r["dimensions"]["operation_id"] for r in observed]
+        assert operation_ids[:2] == [operation_ids[0]] * 2
+        assert operation_ids[2:] == [operation_ids[2]] * 3
+        assert operation_ids[0] != operation_ids[2]
+        assert observed[-1]["dimensions"]["committed_count"] == "1"
+        assert observed[-1]["dimensions"]["skipped_count"] == "0"
 
 
 def test_stale_inspector_key_cannot_open_or_request_removal(
@@ -414,7 +435,7 @@ def test_denied_location_preserves_exact_owner_recovery_actions(
         control.activated.emit()
         assert len(bridge._runtime.recovered) == 1
         assert len(bridge._runtime.recovery.store.load_terminal_jobs()) == 1
-        bridge.cancelRunRemovalReview()
+        bridge.dismissFileActionReview()
         assert bridge._remove_run_request is None
     assert media.read_bytes() == original_media
     if history is not None:

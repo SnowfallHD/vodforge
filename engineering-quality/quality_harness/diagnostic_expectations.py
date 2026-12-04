@@ -11,6 +11,7 @@ QT_PRESENTATION_CASES = (
 )
 QT_COVERAGE_FEATURES = {
     "qt_file_navigation": "archive",
+    "qt_file_move_recovery": "library_file_operation",
     "qt_metadata_failure": "library_action_operation",
     "qt_player_resume": "playback_operation",
     "qt_player_resume_timeout": "playback_operation",
@@ -35,6 +36,34 @@ def _operation(events: list[dict], feature: str, actions: list[str]) -> list[dic
 
 
 def verify_scenario_events(case: str, events: list[dict]) -> None:
+    if case == "qt_file_move_recovery":
+        feature = QT_COVERAGE_FEATURES[case]
+        rows = [e for e in events if e.get("feature") == feature]
+        cancelled = _operation(rows[:2], feature, ["requested", "cancelled"])
+        interrupted = _operation(
+            rows[2:5], feature, ["requested", "started", "needs_attention"]
+        )
+        recovery = _operation(rows[5:], feature, ["started", "completed"])
+        assert (
+            len(
+                {
+                    group[0]["dimensions"]["operation_id"]
+                    for group in (cancelled, interrupted, recovery)
+                }
+            )
+            == 3
+        )
+        assert [r["dimensions"]["file_action"] for r in rows] == ["move"] * 5 + [
+            "recovery"
+        ] * 2
+        assert [r["dimensions"]["stage"] for r in rows] == ["analysis"] * 3 + [
+            "commit"
+        ] * 4
+        assert all(
+            group[0]["dimensions"]["item_count"] == "1"
+            for group in (cancelled, interrupted)
+        )
+        return
     if case in {"qt_update_choice", "qt_update_failure"}:
         actual = [e for e in events if e.get("feature") == "updater_operation"]
         assert [e["action"] for e in actual] == (

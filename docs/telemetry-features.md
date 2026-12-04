@@ -152,14 +152,20 @@ Deploy the compatible backend validator before publishing the new client. Test w
 
 ### File-operation outcomes
 
-library_file_operation reports requested, started, completed, needs_attention and
-cancelled through the existing consent/provenance-gated operation owner. file_action
-is limited to move, delete or recovery. Counts use the existing bounded numeric
-dimensions. A displayed recovery outcome never fabricates success after an
-uncertain write. Paths, filenames, volume labels, selected owners, descriptions,
-receipt contents and raw OS errors are excluded. Client and ingestion schemas share
-the same closed actions/dimensions; source/native producer checks are separate from
-production delivery and no telemetry service is deployed by the private UI work.
+With usage analytics enabled, reviewing a move or a move to the system Trash
+records `requested`. Dismissing the review records `cancelled`. Confirming it
+records `started`. After the file worker rereads the Library and its receipts,
+a verified change records `completed` with bounded counts of changed and skipped
+items. An interrupted change records `needs_attention`, including when the
+destination is intact but the source still needs cleanup.
+
+Choosing **Finish move** or **Keep files as is** starts a separate
+`library_file_operation` with `file_action=recovery`. Its completion means the
+chosen recovery finished and the receipt cleared. Each operation retains the
+permission in effect when it began. Withdrawing consent silences subsequent
+steps, including after a later grant. Reports contain the action, stage and
+bounded counts. File paths, names, URLs, receipt contents and OS error text stay
+on the device.
 
 ## Startup download recovery
 

@@ -1045,3 +1045,127 @@ def test_queue_missing_next_file_stops_with_a_consent_bound_failure(
             assert events == []
     finally:
         bridge.close()
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        "granted",
+        "granted_keep",
+        "denied",
+        "late_grant",
+        "withdrawn",
+        "regranted",
+        "observer_unavailable",
+    ],
+)
+def test_file_move_reports_only_its_own_consented_outcome(
+    tmp_path, monkeypatch, context
+):
+    from pathlib import Path
+
+    from PySide6.QtCore import QUrl
+
+    from tests.test_archive_trash_hierarchy import fixture
+    from yt_downloader import archive_file_operations as ops
+    from yt_downloader.history import history_archive_owner, load_history, save_history
+
+    bridge, telemetry = bridge_fixture(
+        tmp_path, monkeypatch, permitted=context not in {"denied", "late_grant"}
+    )
+    if context == "observer_unavailable":
+
+        def unavailable(*_args, **_kwargs):
+            raise OSError("PRIVATE telemetry failure")
+
+        monkeypatch.setattr(telemetry, "bind_operation", unavailable)
+    entered, release = Event(), Event()
+    history = bridge._runtime.history_path
+    _root, folder, record = fixture(tmp_path / "PRIVATE source")
+    original = {p.name: p.read_bytes() for p in folder.iterdir()}
+    destination = tmp_path / "PRIVATE destination"
+    destination.mkdir()
+    save_history(history, [record])
+    bridge._runtime.history = load_history(history)
+    key = history_archive_owner(bridge._runtime.history[0])
+
+    def settle():
+        bridge._files.worker.join(10)
+        assert not bridge._files.busy
+        bridge._pump()
+
+    def blocked_cleanup(*_args, **_kwargs):
+        entered.set()
+        assert release.wait(10)
+        raise PermissionError("PRIVATE storage detail")
+
+    try:
+        assert bridge.startFileAction("move", key, QUrl.fromLocalFile(str(destination)))
+        settle()
+        assert bridge.fileActionEligible
+        with monkeypatch.context() as fault:
+            fault.setattr(ops, "_finish_move_cleanup", blocked_cleanup)
+            assert bridge.confirmFileAction()
+            assert entered.wait(10), (
+                "Move did not reach source cleanup after saving history"
+            )
+            if context in {"withdrawn", "regranted", "late_grant"}:
+                consent = AnalyticsConsentOwner(tmp_path / "telemetry")
+                if context != "late_grant":
+                    consent.choose(False)
+                    telemetry.set_enabled(False)
+                if context != "withdrawn":
+                    consent.choose(True)
+                    telemetry.set_enabled(True)
+            release.set()
+            settle()
+        assert bridge.fileActionRecovery and bridge.fileActionCanFinish
+        saved_folder = Path(load_history(history)[0]["vodforge_output_path"]).parent
+        assert saved_folder.is_relative_to(destination)
+        for name, content in original.items():
+            assert (
+                (folder / name).read_bytes()
+                == (saved_folder / name).read_bytes()
+                == content
+            )
+        finish = context != "granted_keep"
+        assert bridge.recoverFileAction(finish)
+        bridge._files.worker.join(10)
+        assert not bridge._files.busy and not bridge.recoverFileAction(True)
+        settle()
+        assert bridge._files.phase == "done" and not ops.pending_file_operations(
+            bridge._files.journal_directory
+        )
+        if finish:
+            assert not folder.exists()
+        else:
+            assert {p.name: p.read_bytes() for p in folder.iterdir()} == original
+        assert {p.name: p.read_bytes() for p in saved_folder.iterdir()} == original
+        actual = rows(telemetry, tmp_path, "library_file_operation")
+        move = [r for r in actual if r["dimensions"]["file_action"] == "move"]
+        recovery = [r for r in actual if r["dimensions"]["file_action"] == "recovery"]
+        assert len(move) + len(recovery) == len(actual)
+        assert [r["action"] for r in move] == (
+            ["requested", "started", "needs_attention"]
+            if context in {"granted", "granted_keep"}
+            else []
+        )
+        assert [r["action"] for r in recovery] == (
+            ["started", "completed"]
+            if context in {"granted", "granted_keep", "regranted", "late_grant"}
+            else []
+        )
+        for group in (move, recovery):
+            if group:
+                assert len({r["dimensions"]["operation_id"] for r in group}) == 1
+                assert [r["dimensions"]["operation_step"] for r in group] == [
+                    str(i + 1) for i in range(len(group))
+                ]
+        if move and recovery:
+            assert (
+                move[0]["dimensions"]["operation_id"]
+                != recovery[0]["dimensions"]["operation_id"]
+            )
+    finally:
+        release.set()
+        bridge.close()

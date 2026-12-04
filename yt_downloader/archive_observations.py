@@ -6,6 +6,7 @@ Observation failures must never change a user's media/history operation.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -17,12 +18,17 @@ from .telemetry_features import time_bucket
 
 
 def bind_operation(
-    telemetry: Any, feature: str, *, operation_key: str
+    telemetry: Any, feature: str, *, operation_key: str | None = None
 ) -> BoundProductOperation | None:
     """Capture consent before async work without making telemetry own that work."""
     try:
         return (
-            telemetry.bind_operation(feature, operation_key=operation_key)
+            telemetry.bind_operation(
+                feature,
+                operation_key=str(uuid.uuid4())
+                if operation_key is None
+                else operation_key,
+            )
             if telemetry
             else None
         )

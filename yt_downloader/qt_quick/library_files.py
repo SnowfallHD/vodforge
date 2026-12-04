@@ -20,14 +20,17 @@ from yt_downloader.archive_file_operations import (
     plan_move_operation,
     recover_move_cleanup,
 )
+from yt_downloader.archive_observations import bind_operation, operation
 from yt_downloader.archive_relink import record_fingerprint
 from yt_downloader.history import (
+    MAX_HISTORY_ITEMS,
     history_activity_owner_keys,
     history_archive_owner,
     load_history,
 )
 from yt_downloader.library_move_summary import move_summary
 from yt_downloader.platform_services import is_windows, system_trash_available
+from yt_downloader.product_telemetry import BoundProductOperation, ProductTelemetryOwner
 
 
 def relocated_owner_map(
@@ -102,6 +105,45 @@ class QtLibraryFiles:
         self.pending: tuple[PendingFileOperation, ...] = ()
         self.latest_history: list[dict[str, Any]] | None = None
         self.uncertain = False
+        self.telemetry: ProductTelemetryOwner | None = None
+        self._operation: BoundProductOperation | None = None
+        self._operation_action = ""
+
+    def _bind(self, file_action: str) -> None:
+        self._operation_action = file_action
+        self._operation = bind_operation(self.telemetry, "library_file_operation")
+
+    def _observe(self, action: str, stage: str, **counts: int) -> None:
+        if self._operation is None:
+            return
+        operation(
+            self.telemetry,
+            "library_file_operation",
+            action,
+            self._operation,
+            {
+                "file_action": self._operation_action,
+                "stage": stage,
+                **{
+                    name: str(min(MAX_HISTORY_ITEMS, value))
+                    for name, value in counts.items()
+                },
+            },
+        )
+        if action not in {"requested", "started"}:
+            self._operation = None
+
+    def dismiss_preview(self) -> None:
+        if self.phase == "preview":
+            self._observe("cancelled", "analysis")
+            self.plan = None
+            self.phase = "idle"
+
+    def reject_confirmation(self, message: str) -> None:
+        self._observe("needs_attention", "commit")
+        self.plan = None
+        self.phase = "error"
+        self.status = message
 
     @property
     def busy(self) -> bool:
@@ -150,9 +192,13 @@ class QtLibraryFiles:
             return False
         if action == "move" and destination is None:
             return False
+        self.dismiss_preview()
+        self._bind(action)
+        self._observe("requested", "analysis", item_count=len(selected))
         if action == "delete" and not system_trash_available():
             self.phase = "error"
             self.status = f"The {trash_name()} is unavailable. The media and Library card were kept."
+            self._observe("needs_attention", "analysis")
             return False
         self.action, self.destination = action, destination
         self.records = copy.deepcopy(list(records))
@@ -187,8 +233,9 @@ class QtLibraryFiles:
         if self.phase != "preview" or plan is None or not self.eligible or self.busy:
             return False
         if tuple(map(record_fingerprint, current)) != plan.snapshot:
-            self.phase = "error"
-            self.status = "Library changed. Review the selected files again."
+            self.reject_confirmation(
+                "Library changed. Review the selected files again."
+            )
             return False
         self.phase = "working"
         self.uncertain = True
@@ -233,11 +280,15 @@ class QtLibraryFiles:
                 return
             self.events.put(("finished", (result, actual, pending, error)))
 
-        return self._start(work, "vodforge-qt-library-commit")
+        started = self._start(work, "vodforge-qt-library-commit")
+        if started:
+            self._observe("started", "commit")
+        return started
 
     def refresh_recovery(self) -> bool:
         if self.busy or self.phase in {"checking", "working"}:
             return False
+        self.dismiss_preview()
         try:
             self.pending = pending_file_operations(self.journal_directory)
         except Exception:  # noqa: BLE001 - malformed private receipts block new work
@@ -255,9 +306,16 @@ class QtLibraryFiles:
         return bool(self.pending)
 
     def recover(self, *, finish: bool) -> bool:
-        if self.busy or len(self.pending) != 1 or (finish and not self.can_finish):
+        if (
+            self.phase != "recovery"
+            or self.busy
+            or len(self.pending) != 1
+            or (finish and not self.can_finish)
+        ):
             return False
         receipt = self.pending[0].path
+        # An explicit recovery is a new decision, including after a restart.
+        self._bind("recovery")
         self.phase = "working"
         self.uncertain = True
         self.status = "Verifying the saved file change…"
@@ -282,7 +340,10 @@ class QtLibraryFiles:
                 return
             self.events.put(("recovered", (actual, pending, error)))
 
-        return self._start(work, "vodforge-qt-library-recovery")
+        started = self._start(work, "vodforge-qt-library-recovery")
+        if started:
+            self._observe("started", "commit")
+        return started
 
     def poll(self) -> bool:
         changed = False
@@ -338,6 +399,7 @@ class QtLibraryFiles:
                 self.plan = None
                 self.phase = "recovery"
                 self.status = "Review the interrupted file change first."
+                self._observe("needs_attention", "analysis")
             elif kind == "finished":
                 result, actual, pending, error = payload
                 reviewed_plan = self.plan
@@ -354,6 +416,15 @@ class QtLibraryFiles:
                     if result is not None
                     else 0
                 )
+                if pending or error or result is None or not completed:
+                    self._observe("needs_attention", "commit")
+                else:
+                    self._observe(
+                        "completed",
+                        "commit",
+                        committed_count=completed,
+                        skipped_count=len(result.outcomes) - completed,
+                    )
                 self.status = (
                     "An interrupted file change needs review."
                     if pending
@@ -379,6 +450,9 @@ class QtLibraryFiles:
                 self.pending = pending
                 self.uncertain = bool(pending)
                 self.phase = "recovery" if pending else "error" if error else "done"
+                self._observe(
+                    "needs_attention" if pending or error else "completed", "commit"
+                )
                 self.status = (
                     "The file change still needs review."
                     if pending
@@ -387,6 +461,10 @@ class QtLibraryFiles:
                     else "Library file state confirmed."
                 )
             else:
+                self._observe(
+                    "needs_attention",
+                    "analysis" if self.phase == "checking" else "commit",
+                )
                 self.phase = "error"
                 self.status = str(payload)
         return changed
@@ -398,4 +476,6 @@ class QtLibraryFiles:
         if self.busy:
             self.status = "Waiting for Library files to stop. Restore the drive or network connection; unfinished files remain protected."
             return False
+        self.poll()
+        self.dismiss_preview()
         return True

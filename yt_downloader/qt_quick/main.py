@@ -1515,6 +1515,7 @@ class Bridge(QObject):
             self._status = "Close Watch playback before changing this media."
         else:
             folder = Path(destination.toLocalFile()) if action == "move" else None
+            self._files.telemetry = self._analytics.telemetry
             if self._files.begin(
                 action, owners, self._runtime.history, destination=folder
             ):
@@ -1557,8 +1558,9 @@ class Bridge(QObject):
                 self._issue_job(job.run_id) is not job
                 or job not in self._runtime.recovered
             ):
-                self._files.phase = "error"
-                self._files.status = "Run changed. Select it again. No files changed."
+                self._files.reject_confirmation(
+                    "Run changed. Select it again. No files changed."
+                )
                 self._remove_run_request = None
                 self.fileActionChanged.emit()
                 return False
@@ -1568,8 +1570,7 @@ class Bridge(QObject):
                 if row.get("vodforge_run_id") == job.run_id
             )
             if current_owners != owners:
-                self._files.phase = "error"
-                self._files.status = (
+                self._files.reject_confirmation(
                     "Run files changed. Review Remove again. No files changed."
                 )
                 self._remove_run_request = None
@@ -1590,6 +1591,7 @@ class Bridge(QObject):
     def recoverFileAction(self, finish: bool) -> bool:
         if self._relink.active:
             return False
+        self._files.telemetry = self._analytics.telemetry
         started = self._files.recover(finish=finish)
         if started:
             self._file_action_busy = True
@@ -7276,8 +7278,9 @@ class Bridge(QObject):
         return self._admit_retry(run_id)
 
     @Slot()
-    def cancelRunRemovalReview(self) -> None:
+    def dismissFileActionReview(self) -> None:
         if not self._files.busy and self._files.phase not in {"checking", "working"}:
+            self._files.dismiss_preview()
             self._remove_run_request = None
 
     @Slot(str, result=bool)

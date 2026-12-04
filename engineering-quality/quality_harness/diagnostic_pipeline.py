@@ -220,19 +220,6 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                         e for e in events if e.get("feature") == feature
                     ]
                     assert diagnostic_events, (case, "No diagnostic producer events")
-                    if case == "hidden_control_fault":
-                        assert any(
-                            e["action"] == "fault"
-                            and e["dimensions"]["missing_image_role"] == "control"
-                            and e["dimensions"]["presentation_visibility"] == "hidden"
-                            for e in diagnostic_events
-                        )
-                    if case == "missing_artwork":
-                        assert any(
-                            e["action"] == "fault"
-                            and e["dimensions"]["missing_image_role"] == "artwork"
-                            for e in diagnostic_events
-                        )
                     verify_scenario_events(case, events)
                     mapping.append(
                         {**result, "event_ids": [e["event_id"] for e in events]}
@@ -281,29 +268,43 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                 assert snapshot()["events"] == original["events"], (
                     "Replay inserted duplicates"
                 )
+                operations = [
+                    e for e in delivered if "operation_id" in e.get("dimensions", {})
+                ]
+                assert operations, "No correlated operation was delivered"
                 example = next(
-                    (
-                        e
-                        for e in delivered
-                        if e.get("feature") == "presentation_operation"
-                    ),
-                    next(
-                        e
-                        for e in delivered
-                        if e.get("feature")
-                        in {
-                            "presentation_operation",
-                            "library_action_operation",
-                            "playback_operation",
-                            "archive_relink_operation",
-                            "watch_queue_operation",
-                        }
-                    ),
+                    (e for e in operations if e["feature"] == "presentation_operation"),
+                    operations[0],
                 )
-                is_queue = example["feature"] == "watch_queue_operation"
-                is_presentation = example["feature"] == "presentation_operation"
-                is_playback = example["feature"] == "playback_operation"
-                is_relink = example["feature"] == "archive_relink_operation"
+                feature = example["feature"]
+                core, private, closed = {
+                    "presentation_operation": (
+                        "mode_eligible_bucket",
+                        "presentation_mode",
+                        "presentation_trigger",
+                    ),
+                    "playback_operation": (
+                        "operation_id",
+                        "playback_origin",
+                        "playback_failure_boundary",
+                    ),
+                    "archive_relink_operation": (
+                        "operation_id",
+                        "relink_mode",
+                        "relink_mode",
+                    ),
+                    "watch_queue_operation": (
+                        "operation_id",
+                        "queue_kind",
+                        "queue_order",
+                    ),
+                    "library_action_operation": (
+                        "library_subject",
+                        "library_boundary",
+                        "library_intent",
+                    ),
+                    "library_file_operation": ("operation_id", "file_action", "stage"),
+                }.get(feature, ("operation_id", "operation_id", "instrumentation"))
                 malformed = []
                 for kind in (
                     "missing_core",
@@ -314,52 +315,30 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                     event = copy.deepcopy(example)
                     event["event_id"] = str(uuid.uuid4())
                     if kind == "missing_core":
-                        event["dimensions"].pop(
-                            "mode_eligible_bucket"
-                            if is_presentation
-                            else "operation_id"
-                            if is_playback or is_relink or is_queue
-                            else "library_subject"
-                        )
+                        event["dimensions"].pop(core)
                     elif kind == "private_content":
-                        event["dimensions"][
-                            "presentation_mode"
-                            if is_presentation
-                            else "playback_origin"
-                            if is_playback
-                            else "relink_mode"
-                            if is_relink
-                            else "queue_kind"
-                            if is_queue
-                            else "library_boundary"
-                        ] = "PRIVATE path /Users/private.mp4"
+                        event["dimensions"][private] = "PRIVATE path /Users/private.mp4"
                     elif kind == "unknown_enum":
-                        event["dimensions"][
-                            "presentation_trigger"
-                            if is_presentation
-                            else "playback_failure_boundary"
-                            if is_playback
-                            else "relink_mode"
-                            if is_relink
-                            else "queue_order"
-                            if is_queue
-                            else "library_intent"
-                        ] = "invalid_enum"
-                    elif is_presentation:
+                        event["dimensions"][closed] = "invalid_enum"
+                    elif feature == "presentation_operation":
                         event["action"] = "fault"
                         event["dimensions"]["missing_image_role"] = "none"
                         event["dimensions"]["missing_image_bucket"] = "0"
-                    elif is_queue:
+                    elif feature == "watch_queue_operation":
                         event["dimensions"]["item_count_bucket"] = "12345"
-                    elif is_relink:
+                    elif feature == "archive_relink_operation":
                         event["dimensions"]["identity_mismatch_count"] = "5001"
-                    elif is_playback:
+                    elif feature == "playback_operation":
                         event["action"] = "ready"
                         event["failure_reason"] = "unknown"
                         # A healthy ready event cannot carry a failure reason.
-                    else:
+                    elif feature == "library_action_operation":
                         event["action"] = "completed"
                         event["dimensions"]["library_boundary"] = "annotation"
+                    elif feature == "library_file_operation":
+                        event["dimensions"]["committed_count"] = "10001"
+                    else:
+                        event["action"] = "invalid_action"
                     try:
                         accepted = credential.event(event)
                     except transport.RejectedTelemetryEvent:
@@ -412,15 +391,16 @@ def pipeline(repo: Path, site: Path, destination: Path, *, cases=None):
                     )
                 )
                 groups = defaultdict(list)
+                scoped_features = {
+                    "presentation_operation",
+                    *QT_COVERAGE_FEATURES.values(),
+                }
                 for event in rows:
                     dims = json.loads(event["dimensions"])
-                    if event.get("feature") in {
-                        "presentation_operation",
-                        "library_action_operation",
-                        "playback_operation",
-                        "archive_relink_operation",
-                        "watch_queue_operation",
-                    }:
+                    if (
+                        event.get("feature") in scoped_features
+                        and "operation_id" in dims
+                    ):
                         groups[(event["feature"], dims["operation_id"])].append(
                             int(dims["operation_step"])
                         )
@@ -598,7 +578,7 @@ def diagnostic_surface_contract(repo_root: Path, output_dir: Path, *, ui: str = 
         "unit_static.telemetry_presentation_contract",
         passed,
         [
-            "Qt presentation, navigation, preview, playback and relink through the loopback Worker and local D1.",
+            "Qt presentation and feature outcomes through the loopback Worker and local D1.",
             "Hash-bound source only; synthetic fixtures; no packaged, preview or deployment authority.",
             f"Producer cases: {data.get('case_count', 0)}; stored events: {data.get('stored_events', 0)}",
         ],
