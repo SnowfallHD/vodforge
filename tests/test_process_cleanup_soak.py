@@ -117,22 +117,24 @@ def _observe_capture_resources(outcome: str, receipt_path: Path) -> None:
                         control_check=cancelled if outcome == "cancel" else None,
                     )
             assert not any(_still_running(child) for child in children)
-            # Windows communicate() uses pipe-reader threads; OS exit precedes
-            # their final reference release. Require bounded settling, not zero
-            # scheduler latency, and do not permit live children during it.
+            # A Windows pipe reader can release its process reference before its
+            # two OS thread handles close. Require both to settle within each cycle.
             deadline = time.monotonic() + 2
             while True:
                 gc.collect()
-                if all(reference() is None for reference in references):
+                handles = _handles(parent)
+                if (
+                    all(ref() is None for ref in references)
+                    and handles <= before_handles + 4
+                ):
                     break
-                assert time.monotonic() < deadline, "Child resources did not settle"
+                assert time.monotonic() < deadline, (
+                    f"Child resources did not settle: {handles} handles, started with {before_handles}"
+                )
                 time.sleep(0.01)
-            assert all(reference() is None for reference in references)
             with app_module._ACTIVE_CHILD_PROCESS_LOCK:
                 assert not app_module._ACTIVE_CHILD_PROCESSES
-            samples.append(
-                {"rss": parent.memory_info().rss, "handles": _handles(parent)}
-            )
+            samples.append({"rss": parent.memory_info().rss, "handles": handles})
 
     receipt = {
         "outcome": outcome,
