@@ -24,9 +24,11 @@ def _launch(tmp_path, monkeypatch, records):
     app = qt_app()
     bridge = qt_main.Bridge(None)
     bridge._runtime.history = records
-    # These interaction journeys start after the separate first-run tour.
+    # The compact welcome includes the social invitation. These journeys start
+    # after both have been seen, including when a slow renderer is idle at launch.
     bridge._engagement.presented_welcome()
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
+    bridge._settings["social_invitation_dismissed"] = True
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     # As main() does: pointer-motion admission listens on this window.
