@@ -34,7 +34,7 @@ from .telemetry_folder import (
 )
 from .telemetry_library_routes import signed_library_actions
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
-from .telemetry_visual import signed_visual_actions
+from .telemetry_visual import signed_resize, signed_visual_actions
 
 CHECKPOINTS = (
     "first_launch",
@@ -410,6 +410,8 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
                 ("archive" if surface == "library" else surface, "artwork_loaded")
             )
     required.difference_update(signed_visual_actions(data, candidate))
+    if signed_resize(data, candidate):
+        required.discard(("resize_operation", "settled"))
     required.difference_update(signed_library_actions(data, candidate))
     if signed_folder_handoff(data, candidate):
         required.difference_update(FORMER_FOLDER_OPERATIONS)

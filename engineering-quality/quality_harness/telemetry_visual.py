@@ -474,6 +474,100 @@ def _signed_control_recovery(proof, native, coverage):
     )
 
 
+def _resize_observed(rows, surface, revision, start, end):
+    operations = defaultdict(list)
+    for row in rows:
+        if row["feature"] != "presentation_operation":
+            continue
+        at = datetime.fromisoformat(row["occurred_at"])
+        if not start <= at <= end:
+            continue
+        fields = validate_dimensions(json.loads(row["dimensions"]))
+        if fields.get("presentation_trigger") != "resize":
+            continue
+        validate_operation_fields(row["feature"], fields, row["action"])
+        if (
+            fields.get("build_revision") != revision
+            or fields.get("presentation_surface") != surface
+            or fields.get("presentation_visibility") != "visible"
+        ):
+            return False
+        operations[fields["operation_id"]].append(
+            (at, int(fields["operation_step"]), row["action"])
+        )
+    if surface in {"forge", "activity"}:
+        return not operations
+    return any(
+        [(step, action) for _, step, action in sorted(events)]
+        == [(1, "observed"), (2, "settled")]
+        for events in operations.values()
+    )
+
+
+def signed_resize(data, candidate):
+    proof = data.get("resize_evidence")
+    if not proof or not reviewed_visual_source(candidate["source"]):
+        return False
+    surfaces = {
+        "catalogs": ["library", "watch"],
+        "other_screens": ["forge", "activity"],
+    }
+    observed = verified_native_cases(data, candidate, proof, surfaces)
+    if observed is None:
+        return False
+    current, natives, rows = observed
+    if any(r["feature"] == "resize_operation" for r in current):
+        return False
+    for case, expected in surfaces.items():
+        trial = natives[case]
+        changes = trial["resize_checks"]
+        if [r["surface"] for r in changes] != expected:
+            return False
+        directory = Path(proof[case]["native"]["path"]).parent
+        previous = datetime.fromisoformat(trial["started_at"])
+        for change in changes:
+            surface = change["surface"]
+            start, end = (
+                datetime.fromisoformat(change[k]) for k in ("from_utc", "to_utc")
+            )
+            before, after = change["before"], change["after"]
+            if not (
+                previous <= start < end <= datetime.fromisoformat(trial["ended_at"])
+                and before == change["restored"]
+                and all(
+                    len(size) == 2 and all(type(v) is int and v > 0 for v in size)
+                    for size in (before, after)
+                )
+                and abs(before[0] - after[0]) >= 90
+            ):
+                return False
+            previous = end
+            scale = None
+            for phase, dimensions, digest in (
+                ("before", before, change["before_sha256"]),
+                ("resized", after, change["after_sha256"]),
+            ):
+                frame = signed_capture(directory, surface + "-" + phase, digest)
+                with Image.open(frame) as image:
+                    if scale is None:
+                        scale = image.width / dimensions[0]
+                    if not (
+                        0.5 <= scale <= 4
+                        and all(
+                            abs(pixel - logical * scale) <= 1
+                            for pixel, logical in zip(
+                                image.size, dimensions, strict=True
+                            )
+                        )
+                    ):
+                        return False
+            if not _resize_observed(
+                rows[case], surface, candidate["source"]["commit"], start, end
+            ):
+                return False
+    return True
+
+
 def signed_visual_actions(data, candidate):
     proof = data.get("visual_evidence")
     if not proof:

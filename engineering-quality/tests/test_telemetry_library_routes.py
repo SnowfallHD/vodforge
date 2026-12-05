@@ -2,16 +2,74 @@
 
 import hashlib
 import json
+from uuid import UUID
 
 import pytest
 from PIL import Image
 from quality_harness import telemetry_library_routes as routes
+from quality_harness.diagnostic_fixtures import diagnostic_context
 
 from yt_downloader.telemetry_features import attempt_identifier
 
 
 def stamp(second):
     return f"2026-01-01T15:00:{second:02d}Z"
+
+
+@pytest.mark.parametrize(
+    "change", ["unchanged", "old_reopened", "late_old", "early_switch", "missing_start"]
+)
+def test_related_playback_retires_only_the_previous_owner(
+    tmp_path, monkeypatch, change
+):
+    monkeypatch.setattr(routes, "_details", lambda *args: True)
+    frame = tmp_path / "related-playing.png"
+    Image.new("RGB", (360, 240)).save(frame)
+    digest = hashlib.sha256(frame.read_bytes()).hexdigest()
+    native = {
+        "source": "a" * 40,
+        "player_content_checks": {
+            "related_selected": digest,
+            "detail_navigation": {
+                "finished_at": stamp(8 if change == "early_switch" else 4)
+            },
+        },
+    }
+    order = [
+        (1, "requested"),
+        (1, "ready"),
+        (1, "started"),
+        (1, "closed"),
+        (2, "requested"),
+        (2, "ready"),
+        (2, "started"),
+    ]
+    if change == "old_reopened":
+        order = [(1, action) for _, action in order]
+    elif change == "late_old":
+        order.append((1, "ready"))
+    elif change == "missing_start":
+        order.pop()
+    rows = []
+    for i, (owner, action) in enumerate(order, 1):
+        detail = dict(
+            diagnostic_context("playback_operation", action),
+            build_revision=native["source"],
+            instrumentation="diagnostics_v1",
+            operation_id=str(UUID(int=owner, version=4)),
+            operation_step=str(i if owner == 1 else i - 4),
+        )
+        rows.append(
+            {
+                "feature": "playback_operation",
+                "action": action,
+                "dimensions": json.dumps(detail),
+                "occurred_at": stamp(i),
+            }
+        )
+    assert routes._playback_handoff(
+        tmp_path, native, rows, {"captures": {"related-playing": digest}}
+    ) is (change == "unchanged")
 
 
 def feature(name, action, second):

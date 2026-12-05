@@ -158,7 +158,7 @@ def source_review(
         ),
         (
             "Player controls and artwork",
-            ARTWORK_ACTIONS | PLAYER_ACTIONS,
+            ARTWORK_ACTIONS | PLAYER_ACTIONS | {("resize_operation", "settled")},
             reviewed_visual_source,
         ),
         ("Player timeline", FORMER_TIMELINE_ACTIONS, reviewed_timeline_source),

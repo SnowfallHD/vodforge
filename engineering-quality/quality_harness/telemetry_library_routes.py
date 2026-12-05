@@ -6,7 +6,11 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from yt_downloader.telemetry_features import attempt_identifier
+from yt_downloader.telemetry_features import (
+    attempt_identifier,
+    validate_dimensions,
+    validate_operation_fields,
+)
 
 from .receipt_composition import read_bound
 from .telemetry_native import reviewed_qt_methods, signed_capture, verified_native_cases
@@ -51,6 +55,31 @@ def reviewed_details(source, *, root=None):
         ),
         "d5fffe204cf3f13d69e06aec8eeea21c5e115bfa1f48f540b390677ccbf77326",
         root=root,
+    )
+
+
+def reviewed_playback_handoff(source, *, root=None):
+    return (
+        "yt_downloader/archive_library_ui.py" not in source["manifest"]["files"]
+        and reviewed_details(source, root=root)
+        and _files_match(
+            source,
+            {
+                "yt_downloader/playback_progress_binding.py": "9463f89ece9f68db549119e7ecf1171f8e1bf1a9697d658c06d76b08cb3aeda2"
+            },
+        )
+        and reviewed_qt_methods(
+            source,
+            (
+                "openLibraryItem",
+                "closePlayback",
+                "observePlayback",
+                "playPlayerRelated",
+                "_observe_playback_phase",
+            ),
+            "ec13fd0000a9634aef52c0584bd20181798f7e85d26472a080bc16af05d5eacb",
+            root=root,
+        )
     )
 
 
@@ -232,6 +261,50 @@ def _details(directory, native, rows, frames):
             },
             frames["captures"],
         )
+    )
+
+
+def _playback_handoff(directory, native, rows, frames):
+    """The Qt player retires one generation before the selected item starts."""
+    checks = native["player_content_checks"]
+    if not _details(directory, native, rows, frames) or not _captures(
+        directory, {"related-playing": checks["related_selected"]}, frames["captures"]
+    ):
+        return False
+    selected = datetime.fromisoformat(checks["detail_navigation"]["finished_at"])
+    changes = []
+    for row in sorted(rows, key=lambda r: datetime.fromisoformat(r["occurred_at"])):
+        if row.get("feature") != "playback_operation":
+            continue
+        fields = validate_dimensions(json.loads(row["dimensions"]))
+        validate_operation_fields("playback_operation", fields, row["action"])
+        if fields.get("build_revision") != native["source"]:
+            return False
+        changes.append(
+            (
+                fields["operation_id"],
+                row["action"],
+                datetime.fromisoformat(row["occurred_at"]),
+            )
+        )
+    requests = [(who, at) for who, action, at in changes if action == "requested"]
+    if len(requests) != 2:
+        return False
+    (former, first), (current, second) = requests
+    if former == current or not first < selected <= second:
+        return False
+    previous = [(action, at) for who, action, at in changes if who == former]
+    next_phases = [
+        action
+        for who, action, _ in changes
+        if who == current and action in {"requested", "ready", "started"}
+    ]
+    return (
+        {who for who, _, _ in changes} == {former, current}
+        and [action for action, _ in previous].count("closed") == 1
+        and previous[-1][0] == "closed"
+        and selected <= previous[-1][1] <= second
+        and next_phases == ["requested", "ready", "started"]
     )
 
 
@@ -486,6 +559,13 @@ def _annotation(directory, native, rows, frame):
 
 # The preflight and the signed release decision must review the same controls.
 LIBRARY_ROUTES = (
+    (
+        "player",
+        "Retiring the previous playback selection",
+        {("playback_operation", "cancelled")},
+        reviewed_playback_handoff,
+        _playback_handoff,
+    ),
     (
         "player",
         "Player detail navigation",

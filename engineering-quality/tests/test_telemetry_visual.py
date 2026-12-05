@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import pytest
@@ -9,9 +10,57 @@ from quality_harness.telemetry_visual import (
     _artwork_frames,
     _artwork_operations,
     _player_actions,
+    _resize_observed,
     _signed_control_recovery,
     _signed_timeline,
 )
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["complete", "absent", "later", "other_id", "wrong_screen", "wrong_source"],
+)
+def test_resize_requires_one_matching_visible_scene_operation(change):
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    end = start + timedelta(seconds=3)
+    revision = "a" * 40
+    rows = []
+    for step, action in enumerate(("observed", "settled"), 1):
+        context = dict(
+            diagnostic_context("presentation_operation", action),
+            build_revision=revision,
+            instrumentation="diagnostics_v1",
+            operation_id=str(UUID(int=1, version=4)),
+            operation_step=str(step),
+            presentation_trigger="resize",
+            presentation_visibility="visible",
+            presentation_surface="library",
+        )
+        when = start + timedelta(seconds=step)
+        if step == 2:
+            if change == "absent":
+                break
+            if change == "later":
+                when = end + timedelta(seconds=1)
+            if change == "other_id":
+                context["operation_id"] = str(UUID(int=2, version=4))
+            if change == "wrong_screen":
+                context["presentation_surface"] = "watch"
+            if change == "wrong_source":
+                context["build_revision"] = "b" * 40
+        rows.append(
+            {
+                "feature": "presentation_operation",
+                "action": action,
+                "occurred_at": when.isoformat(),
+                "dimensions": json.dumps(context),
+            }
+        )
+    assert _resize_observed(rows, "library", revision, start, end) is (
+        change == "complete"
+    )
+    assert not _resize_observed(rows, "forge", revision, start, end)
+    assert _resize_observed([], "activity", revision, start, end)
 
 
 def test_artwork_qualification_requires_both_terminal_outcomes():

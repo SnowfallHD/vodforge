@@ -169,6 +169,82 @@ def test_repair_counts_only_the_two_helper_outcomes(repair_inputs):
 
 
 @pytest.mark.parametrize(
+    ("change", "observed"),
+    [
+        (None, True),
+        ("attempt", False),
+        ("platform", False),
+        ("delay", False),
+        ("interleaved", False),
+        ("duplicate", False),
+        ("revision", False),
+        ("version", False),
+    ],
+)
+def test_usage_handoff_belongs_to_the_verified_repair(repair_inputs, change, observed):
+    packaged, source, result, _, snapshot, files = repair_inputs
+    events = snapshot["events"]
+    for row in events:
+        row["occurred_at"] = "2026-01-01T00:01:00+00:00"
+    attempt = json.loads(events[-1]["dimensions"])["update_attempt"]
+    prior = result["baseline_version"]
+    fields = {
+        "update_attempt": str(uuid.uuid4()) if change == "attempt" else attempt,
+        "update_from": prior,
+        "update_target": result["candidate_version"],
+        "update_stage": "handoff",
+        "update_trigger": "repair",
+        "update_blocker": "none",
+        "build_revision": "0" * 40 if change == "revision" else source,
+    }
+    operation = {
+        "feature": "updater_operation",
+        "action": "handoff",
+        "event_name": "feature_used",
+        "event_id": str(uuid.uuid4()),
+        "platform": "windows",
+        "app_version": prior,
+        "dimensions": json.dumps(fields),
+        "occurred_at": "2026-01-01T00:00:00+00:00",
+    }
+    usage = {
+        **operation,
+        "feature": "updater",
+        "event_id": str(uuid.uuid4()),
+        "dimensions": "{}",
+        "occurred_at": "2026-01-01T00:00:00.020+00:00",
+    }
+    if change == "platform":
+        usage["platform"] = "macos"
+    if change == "version":
+        usage["app_version"] = result["candidate_version"]
+    if change == "delay":
+        usage["occurred_at"] = "2026-01-01T00:00:10+00:00"
+    if change == "interleaved":
+        events.append(
+            {
+                **usage,
+                "action": "other",
+                "event_id": str(uuid.uuid4()),
+                "occurred_at": "2026-01-01T00:00:00.010+00:00",
+            }
+        )
+    if change == "duplicate":
+        for seconds, row in (("01", operation), ("01.020", usage)):
+            events.append(
+                {
+                    **row,
+                    "event_id": str(uuid.uuid4()),
+                    "occurred_at": f"2026-01-01T00:00:{seconds}+00:00",
+                }
+            )
+    events.extend([operation, usage])
+    actions = repair_completion_actions(files(), packaged, "windows", source)
+    assert (("updater", "handoff") in actions) is observed
+    assert {("updater", "relaunched"), ("updater", "repair_completed")} <= actions
+
+
+@pytest.mark.parametrize(
     ("document", "path", "value"),
     [
         ("helper", ["executable_sha256"], "c" * 64),

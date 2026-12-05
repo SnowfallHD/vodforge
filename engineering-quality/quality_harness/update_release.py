@@ -23,6 +23,8 @@ import json
 import re
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -86,13 +88,65 @@ def journey_errors(
     return errors
 
 
+def _observed_repair_handoff(
+    events, attempt, platform, source, prior, version, completed
+):
+    """Find the usage event immediately following this helper's install operation."""
+    expected = {
+        "update_attempt": attempt,
+        "update_from": prior,
+        "update_target": version,
+        "update_stage": "handoff",
+        "update_trigger": "repair",
+        "update_blocker": "none",
+        "build_revision": source,
+    }
+    if not all(row.get("occurred_at") for row in events):
+        return False
+    timeline = sorted(
+        events, key=lambda row: datetime.fromisoformat(row["occurred_at"])
+    )
+    pairs = []
+    for operation, usage in pairwise(timeline):
+        if (operation["feature"], operation["action"]) != (
+            "updater_operation",
+            "handoff",
+        ):
+            continue
+        fields = json.loads(operation["dimensions"])
+        if not isinstance(fields, dict) or any(
+            fields.get(k) != v for k, v in expected.items()
+        ):
+            continue
+        if (usage["feature"], usage["action"]) != ("updater", "handoff"):
+            continue
+        sent, used = (
+            datetime.fromisoformat(row["occurred_at"]) for row in (operation, usage)
+        )
+        if (
+            all(
+                row["event_name"] == "feature_used"
+                and row["app_version"] == prior
+                and row["platform"] == platform
+                for row in (operation, usage)
+            )
+            and json.loads(usage["dimensions"]) == {}
+            and sent.utcoffset() is not None
+            and used.utcoffset() is not None
+            and sent <= used <= sent + timedelta(seconds=1)
+            and used < completed
+        ):
+            pairs.append(usage["event_id"])
+    return len(pairs) == 1
+
+
 def repair_completion_actions(
     evidence: Mapping[str, Mapping[str, str]],
     packaged: Mapping[str, Any],
     platform: str,
     source: str,
 ) -> set[tuple[str, str]]:
-    """Match the two candidate-side events written by a real Repair handoff."""
+    """Match the candidate outcomes and any observed handoff for this exact Repair."""
     from .receipt_composition import read_bound
     from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 
@@ -205,10 +259,21 @@ def repair_completion_actions(
             or fields != dimensions
         ):
             raise ValueError("Preview event disagrees with its native Repair handoff")
-        matched.append(action)
-    if sorted(matched) != sorted(suffixes):
+        matched.append(row)
+    if sorted(row["action"] for row in matched) != sorted(suffixes):
         raise ValueError("Expected exactly one candidate event per Repair outcome")
-    return {("updater", action) for action in matched}
+    actions = {("updater", row["action"]) for row in matched}
+    if all(row.get("occurred_at") for row in matched) and _observed_repair_handoff(
+        events,
+        dimensions["update_attempt"],
+        platform,
+        source,
+        prior,
+        version,
+        min(datetime.fromisoformat(row["occurred_at"]) for row in matched),
+    ):
+        actions.add(("updater", "handoff"))
+    return actions
 
 
 def release_checks(

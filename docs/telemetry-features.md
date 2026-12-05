@@ -340,6 +340,10 @@ reports and reports queued before an upgrade retain that meaning. Filter by
 feature and measurement when comparing versions. A Forge or Activity resize
 has no corresponding Qt scene sample.
 
+The signed release check resizes and restores all four screens. It verifies the
+window dimensions against the captured frames and matches each Library and Watch
+resize to its observed and settled events on the same preview installation.
+
 ## Import lifecycle consent and stored outcomes
 
 Library import binds the existing operation observer before inspection starts.
@@ -587,6 +591,12 @@ resume: a later current-generation snapshot must reach the saved point. Timeout,
 provider failure, cancellation and durable-progress outcomes remain distinct.
 Retired generations cannot complete the current operation. Qt now carries its
 closed native provider error enum; it does not diagnose a GPU cause.
+
+Older widget releases recorded `playback_operation.cancelled` when an outstanding
+file-opening task was discarded. Qt binds the selected file during the open call.
+The signed handoff check switches between two known files, verifies their visible
+identities, and follows the first operation through close and the second through
+ready and started.
 
 Proof: `tests/test_qt_telemetry_coverage.py` exercises real Qt owners and durable
 outbox with controlled provider outcomes, original consent and private sentinels.
