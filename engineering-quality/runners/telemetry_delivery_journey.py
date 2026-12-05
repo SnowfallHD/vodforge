@@ -119,9 +119,7 @@ class DeliveryJourney(rj.Journey):
                 time.sleep(2)
 
         def download():
-            before = self.saved_media()
-            self.submit(self.youtube_url, format_label="MP4")
-            media = self.wait_for_new_media(before, 300, "the YouTube MP4 download")
+            media = self.committed_export(self.youtube_url, "MP4", 300)
             panel = self.driver.find("AXButton", ("Close options",))
             if panel is not None:
                 self.driver.press(panel)

@@ -95,7 +95,7 @@ def run(
             )
             started = time.monotonic()
             driver.press(button)
-            media = journey.wait_for_new_media([], 240, "the resumed export")
+            media = journey.wait_for_export([], url, "MP4", 240)
             probe = journey.probe(media)
             total = wire_bytes(server)
             seconds = time.monotonic() - started

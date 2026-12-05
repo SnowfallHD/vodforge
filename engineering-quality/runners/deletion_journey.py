@@ -145,9 +145,7 @@ class DeletionJourney(rj.Journey):
     def download(self, fmt: str) -> Path:
         self.dismiss_first_run()
         self.go("Forge")
-        before = self.saved_media()
-        self.submit(self.youtube_url, format_label=fmt)
-        media = self.wait_for_new_media(before, 300, f"the YouTube {fmt} download")
+        media = self.committed_export(self.youtube_url, fmt, 300)
         self.probe(media)
         if not self.title:
             self.title = json.loads(

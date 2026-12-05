@@ -253,6 +253,41 @@ class UpdateJourney(rj.Journey):
                 continue
         return None
 
+    def bind_reopened_window(self) -> bool:
+        """Bind the helper's new launch nonce to its actual Windows process."""
+        from quality_harness.e2e_provenance import attested_qt_window
+
+        executable, tmp, previous_nonce, _ = self.driver.qa_window_identity
+        pid = self.driver.process.pid
+        for window in self.driver.windows():
+            if window.process_id() != pid:
+                continue
+            title = window.window_text()
+            if (
+                title == "VODForge"
+                and not (
+                    tmp / f"vodforge-e2e-attestation-{previous_nonce}.json"
+                ).exists()
+            ):
+                # An older release that never produced an attestation uses
+                # the driver's ordinary PID-owned window lookup.
+                return True
+            match = re.fullmatch(
+                r"VODForge \[(VFQ-([0-9a-f]{12})-L[1-9][0-9]*)\]", title
+            )
+            if not match:
+                continue
+            token, prefix = match.groups()
+            matches = []
+            for record in tmp.glob(f"vodforge-e2e-attestation-{prefix}*.json"):
+                nonce = record.stem.removeprefix("vodforge-e2e-attestation-")
+                if attested_qt_window(title, pid, executable, tmp, nonce, token):
+                    matches.append(nonce)
+            if len(matches) == 1:
+                self.driver.qa_window_identity = (executable, tmp, matches[0], token)
+                return True
+        return False
+
     def adopt(self, pid: int) -> None:
         """Drive a VODForge this journey didn't start (reopened after Repair)."""
         import psutil
@@ -277,6 +312,10 @@ class UpdateJourney(rj.Journey):
         if sys.platform == "win32":
             self.driver.app = self.driver.Application(backend="uia")
             rj.wait_for(self.driver._connect, 60, "UI Automation connection")
+            if self.driver.qa_window_identity is not None:
+                rj.wait_for(
+                    self.bind_reopened_window, 60, "the reopened app's window identity"
+                )
         else:
             self.driver.app = self.driver.ax.AXUIElementCreateApplication(pid)
 
@@ -418,20 +457,53 @@ class UpdateJourney(rj.Journey):
     def offer_control(self, object_name: str, labels: tuple[str, ...]):
         if sys.platform != "win32":
             return self.driver.find("AXButton", labels)
+        unnamed = []
         for element in self._windows_elements():
             try:
-                automation_id = element.element_info.automation_id or ""
                 if (
-                    automation_id.rsplit(".", 1)[-1] == object_name
-                    or (
-                        element.element_info.control_type == "Button"
-                        and element.window_text() in labels
-                    )
-                ) and element.is_enabled():
+                    element.element_info.control_type != "Button"
+                    or element.process_id() != self.driver.process.pid
+                    or element.window_text() not in labels
+                    or not element.is_visible()
+                    or not element.is_enabled()
+                ):
+                    continue
+                automation_id = element.element_info.automation_id or ""
+                if automation_id.rsplit(".", 1)[-1] == object_name:
                     return element
+                if not automation_id:
+                    unnamed.append(element)
             except Exception:  # noqa: BLE001, S112 - element went away
                 continue
-        return None
+        return unnamed[0] if len(unnamed) == 1 else None
+
+    def dismiss_update_offer(self) -> None:
+        if sys.platform != "win32":
+            button = rj.wait_for(
+                lambda: self.offer_control("updateDismiss", DISMISS_BUTTONS),
+                10,
+                "Later or Hide",
+            )
+        else:
+            # During a Windows download, Hide changes to Later and moves when
+            # the window changes height. Wait for the final control to settle.
+            previous = None
+
+            def stable_button():
+                nonlocal previous
+                button = self.offer_control("updateDismiss", ("Later",))
+                rect = button.rectangle() if button is not None else None
+                position = (
+                    (rect.left, rect.top, rect.right, rect.bottom) if rect else None
+                )
+                stable = position is not None and position == previous
+                previous = position
+                return button if stable else None
+
+            button = rj.wait_for(
+                stable_button, 90, "the settled Later button", interval=0.25
+            )
+        self.driver.press(button)
 
     def all_texts(self) -> list[str]:
         if sys.platform != "win32":
@@ -631,12 +703,7 @@ class UpdateJourney(rj.Journey):
             shot = self.output / "update-window.png"
             self.driver.screenshot(shot)
             texts = [t for t in self.all_texts() if t]
-            later = rj.wait_for(
-                lambda: self.offer_control("updateDismiss", DISMISS_BUTTONS),
-                10,
-                "Later or Hide",
-            )
-            self.driver.press(later)
+            self.dismiss_update_offer()
             rj.wait_for(lambda: not self.offer_visible(), 10, "the window to close")
             time.sleep(20)  # Let the shown/later observations deliver.
             self.quit()

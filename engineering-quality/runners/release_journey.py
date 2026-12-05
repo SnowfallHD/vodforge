@@ -48,9 +48,12 @@ from typing import Any, ClassVar
 
 HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
+sys.path.insert(0, str(HARNESS.parent))
 
 from quality_harness.fault_server import MIDDLE_SEGMENT_ROUTE, FixtureHTTPServer
 from quality_harness.fixtures import generate_fixtures
+
+from yt_downloader.history import sanitize_durable_url
 
 # Short, public, long-standing YouTube upload used by earlier QA rounds.
 DEFAULT_YOUTUBE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
@@ -195,8 +198,9 @@ class MacDriver:
         ]
 
     def press(self, element) -> None:
-        if self.ax.AXUIElementPerformAction(element, "AXPress") != 0:
-            raise JourneyError("Accessibility press failed")
+        status = self.ax.AXUIElementPerformAction(element, "AXPress")
+        if status != 0:
+            raise JourneyError(f"Accessibility press failed ({status})")
 
     def set_text(self, element, text: str) -> None:
         self.ax.AXUIElementSetAttributeValue(element, "AXFocused", True)
@@ -590,6 +594,11 @@ class Journey:
             "bytes": path.stat().st_size,
             "duration": round(float(data.get("format", {}).get("duration", 0) or 0), 2),
             "streams": streams,
+            "audio_codecs": [
+                stream.get("codec_name", "")
+                for stream in data.get("streams", [])
+                if stream.get("codec_type") == "audio"
+            ],
         }
 
     def history(self) -> list[dict[str, Any]]:
@@ -599,20 +608,10 @@ class Journey:
         data = json.loads(path.read_text("utf-8"))
         return data.get("items", []) if isinstance(data, dict) else data
 
-    def committed_export(self, url: str, label: str) -> Path:
+    def committed_export(self, url: str, label: str, timeout: float = 240) -> Path:
         before = self.saved_media()
         self.submit(url, format_label=label)
-        media = self.wait_for_new_media(before, 240, f"the {label} export")
-        wait_for(
-            lambda: any(
-                Path(row.get("vodforge_output_path", "")) == media
-                and row.get("vodforge_output_type") == label
-                for row in self.history()
-            ),
-            30,
-            f"the {label} export to appear in the Library",
-        )
-        return media
+        return self.wait_for_export(before, url, label, timeout)
 
     def stream_hashes(
         self, path: Path, *, original_audio: bool = False
@@ -895,26 +894,41 @@ class Journey:
             f"{label} to be selected",
         )
 
-    def wait_for_new_media(self, before: list[Path], timeout: float, what: str) -> Path:
-        known = set(before)
-        return wait_for(
-            lambda: next(
-                (p for p in self.saved_media() if p not in known and self._settled(p)),
-                None,
-            ),
-            timeout,
-            what,
-            interval=1.0,
-        )
+    def wait_for_export(
+        self, before: list[Path], url: str, label: str, timeout: float
+    ) -> Path:
+        """Wait for the requested source and format to be committed in this QA Library."""
+        known = {path.resolve() for path in before}
+        root = self.downloads.resolve()
+        source = sanitize_durable_url(url, preserve_youtube_context=True)
+        if not source:
+            raise JourneyError("The requested export has no durable source identity")
 
-    @staticmethod
-    def _settled(path: Path) -> bool:
-        try:
-            first = path.stat().st_size
-            time.sleep(0.5)
-            return first > 0 and path.stat().st_size == first
-        except OSError:
-            return False
+        def saved():
+            for row in self.history():
+                if row.get("vodforge_output_type") != label or source not in (
+                    row.get("webpage_url"),
+                    row.get("original_url"),
+                ):
+                    continue
+                raw = row.get("vodforge_output_path")
+                if not raw:
+                    continue
+                path = Path(raw).resolve()
+                if (
+                    path not in known
+                    and path.is_relative_to(root)
+                    and ".vfstage" not in path.relative_to(root).parts
+                    and path.suffix.lower() in MEDIA_SUFFIXES
+                    and path.is_file()
+                    and path.stat().st_size > 0
+                ):
+                    return path
+            return None
+
+        return wait_for(
+            saved, timeout, f"the requested {label} export in the Library", interval=1.0
+        )
 
     # Steps -------------------------------------------------------------
     def step(self, name: str, action: Callable[[], dict[str, Any] | None]) -> bool:
@@ -1021,8 +1035,9 @@ class Journey:
 
         def not_blocked():
             before = self.saved_media()
-            label = self.submit(self.server.url("/page/normal"))
-            media = self.wait_for_new_media(before, 180, "the new download to finish")
+            url = self.server.url("/page/normal")
+            label = self.submit(url)
+            media = self.wait_for_export(before, url, "MP4", 180)
             return {"pressed": label, "media": self.probe(media)}
 
         def resume():
@@ -1031,22 +1046,24 @@ class Journey:
                 "AXButton", ("Resume", "Retry", "Retry run"), 20, "Resume"
             )
             self.driver.press(button)
-            media = self.wait_for_new_media(
-                before, 240, "the interrupted download to finish"
+            media = self.wait_for_export(
+                before, self.server.url("/slow/page"), "MP4", 240
             )
             return {"media": self.probe(media)}
 
         def youtube(fmt: str):
             def action():
-                before = self.saved_media()
-                self.submit(self.youtube_url, format_label=fmt)
-                media = self.wait_for_new_media(
-                    before, 300, f"the YouTube {fmt} download"
-                )
+                media = self.committed_export(self.youtube_url, fmt, 300)
                 info = self.probe(media)
-                expected = "video" if fmt == "MP4" else "audio"
-                if expected not in info["streams"]:
-                    raise JourneyError(f"{media.name} has no {expected} stream")
+                expected_stream = "video" if fmt == "MP4" else "audio"
+                if (
+                    media.suffix.lower() != "." + fmt.lower()
+                    or expected_stream not in info["streams"]
+                    or (fmt == "MP3" and info["audio_codecs"] != ["mp3"])
+                ):
+                    raise JourneyError(
+                        f"The saved file does not match the requested {fmt} export"
+                    )
                 return {"media": info}
 
             return action

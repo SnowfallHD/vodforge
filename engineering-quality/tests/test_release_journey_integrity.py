@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runners"))
 import release_journey as journey
+import update_journey
 
 
 @pytest.mark.parametrize(
@@ -251,3 +252,170 @@ def test_windows_driver_recognizes_only_its_attested_background_window(
     )
     record.chmod(0o600)
     assert driver.window() is (None if fault else window)
+
+
+@pytest.mark.parametrize(
+    "fault", ["", "old_pid", "other_window", "other_exe", "other_tmp", "ambiguous"]
+)
+def test_repair_adopts_only_the_reopened_windows_app(tmp_path, fault):
+    previous = "a" * 32
+    fresh = "b" * 32
+    token = f"VFQ-{fresh[:12]}-L1"
+    title = f"VODForge [{token}]"
+    executable = tmp_path / "VODForge.exe"
+    executable.touch()
+    run = object.__new__(update_journey.UpdateJourney)
+    window = SimpleNamespace(
+        process_id=lambda: 99 if fault == "other_window" else 48,
+        window_text=lambda: title,
+    )
+    old_identity = (executable, tmp_path, previous, f"VFQ-{previous[:12]}-L1")
+    run.driver = SimpleNamespace(
+        windows=lambda: [window],
+        process=SimpleNamespace(pid=48),
+        qa_window_identity=old_identity,
+    )
+    nonces = [fresh, fresh[:12] + "c" * 20] if fault == "ambiguous" else [fresh]
+    for nonce in nonces:
+        record = {
+            "schema_version": "1.0.0",
+            "renderer": "qt",
+            "telemetry_production": False,
+            "session_nonce": nonce,
+            "pid": 47 if fault == "old_pid" else 48,
+            "window_title": title,
+            "executable": str(
+                tmp_path / "other.exe" if fault == "other_exe" else executable
+            ),
+            "tmp_dir": str(tmp_path.parent if fault == "other_tmp" else tmp_path),
+        }
+        path = tmp_path / f"vodforge-e2e-attestation-{nonce}.json"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        path.chmod(0o600)
+    assert run.bind_reopened_window() is (not fault)
+    assert run.driver.qa_window_identity == (
+        old_identity if fault else (executable, tmp_path, fresh, token)
+    )
+
+
+def test_windows_update_button_needs_the_requested_label_visibility_and_owner(
+    monkeypatch,
+):
+    monkeypatch.setattr(update_journey.sys, "platform", "win32")
+    run = object.__new__(update_journey.UpdateJourney)
+    run.driver = SimpleNamespace(process=SimpleNamespace(pid=42))
+
+    def button(
+        label="Later",
+        object_name="updateDismiss",
+        *,
+        visible=True,
+        enabled=True,
+        pid=42,
+        kind="Button",
+    ):
+        return SimpleNamespace(
+            element_info=SimpleNamespace(automation_id=object_name, control_type=kind),
+            window_text=lambda: label,
+            process_id=lambda: pid,
+            is_visible=lambda: visible,
+            is_enabled=lambda: enabled,
+        )
+
+    unrelated = [
+        button("Hide"),
+        button(object_name="other"),
+        button(visible=False),
+        button(enabled=False),
+        button(pid=43),
+        button(kind="Text"),
+    ]
+    legacy = button(object_name="")
+    exact = button(object_name="VODForge.updateDismiss")
+    for nodes, expected in (
+        (unrelated, None),
+        ([*unrelated, legacy], legacy),
+        ([legacy, exact], exact),
+        ([legacy, button(object_name="")], None),
+    ):
+        run._windows_elements = lambda nodes=nodes: nodes
+        assert run.offer_control("updateDismiss", ("Later",)) is expected
+
+
+def test_windows_update_dismiss_waits_for_settled_location_and_clicks_once(monkeypatch):
+    monkeypatch.setattr(update_journey.sys, "platform", "win32")
+    run = object.__new__(update_journey.UpdateJourney)
+    points = iter([None, 120, 87, None, 87, 87])
+    offered = []
+    pressed = []
+    run.driver = SimpleNamespace(press=pressed.append)
+
+    def button(name, labels):
+        assert (name, labels) == ("updateDismiss", ("Later",))
+        y = next(points)
+        control = (
+            None
+            if y is None
+            else SimpleNamespace(
+                rectangle=lambda: SimpleNamespace(
+                    left=20, top=y, right=80, bottom=y + 30
+                )
+            )
+        )
+        offered.append(control)
+        return control
+
+    def poll(check, timeout, what, interval):
+        assert all(check() is None for _ in range(5))
+        return check()
+
+    run.offer_control = button
+    monkeypatch.setattr(journey, "wait_for", poll)
+    run.dismiss_update_offer()
+    assert pressed == [offered[-1]] and pressed[0] is not None
+
+
+def test_export_waits_for_its_source_format_and_committed_destination(
+    tmp_path, monkeypatch
+):
+    run = object.__new__(journey.Journey)
+    run.downloads = tmp_path / "Downloads"
+    run.downloads.mkdir()
+    staged = run.downloads / ".vfstage"
+    staged.mkdir()
+    wanted = run.downloads / "requested.mp3"
+    prior = run.downloads / "saved.mp3"
+    url = journey.DEFAULT_YOUTUBE_URL
+
+    def record(path, source=url, label="MP3"):
+        path.write_bytes(b"media")
+        return {
+            "vodforge_output_path": str(path),
+            "vodforge_output_type": label,
+            "webpage_url": source,
+        }
+
+    records = [
+        record(prior),
+        record(run.downloads / "previous-step.mp4", label="MP4"),
+        record(
+            run.downloads / "other-video.mp3",
+            source="https://www.youtube.com/watch?v=other",
+        ),
+        record(staged / "still-working.mp3"),
+        record(tmp_path / "outside.mp3"),
+    ]
+    run.history = lambda: records
+
+    def poll(check, timeout, what, interval):
+        assert check() is None
+        records.append(record(wanted))
+        return check()
+
+    monkeypatch.setattr(journey, "wait_for", poll)
+    assert (
+        run.wait_for_export(
+            [prior], "https://youtu.be/jNQXAC9IVRw?si=private", "MP3", 5
+        )
+        == wanted
+    )
