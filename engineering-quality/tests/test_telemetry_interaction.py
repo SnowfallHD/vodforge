@@ -114,24 +114,34 @@ def controls(s):
     )
 
 
-def test_same_website_paths_require_the_case_roster_for_the_enrollment_test(
-    monkeypatch,
-):
+def test_backend_case_roster_matches_both_migrations_and_enrollment_tests(monkeypatch):
     from quality_harness import telemetry_interaction as checks
 
-    test_file = "test/enrolled-telemetry.spec.ts"
-    entry = {"kind": "file", "sha256": ""}
-    files = {test_file: entry}
+    enrollment = {"kind": "file", "sha256": "a" * 64}
+    files = {"test/enrolled-telemetry.spec.ts": enrollment}
     site = {"source_manifest": {"files": files}}
-    reviewed = checks.CATALOG["website_0_3_1"]
-    monkeypatch.setitem(reviewed, "source_paths_sha256", checks._roster_digest(files))
-    observed = []
-    for row in reviewed["enrollment_test_rosters"]:
-        entry["sha256"] = row["test_sha256"]
-        observed.append(checks._backend_roster(site))
-    assert len(set(observed)) == 2
-    assert [count for count, _ in observed] == [697, 703]
-    entry["sha256"] = "0" * 64
+    before = checks._roster_digest(files)
+    migration = "migrations/next.sql"
+    after = checks._roster_digest([*files, migration])
+    old, revised, migrated = (1, "old"), (2, "revised"), (3, "migrated")
+    monkeypatch.setattr(
+        checks,
+        "ENROLLMENT_TEST_CASES",
+        {
+            (before, "a" * 64): old,
+            (before, "b" * 64): revised,
+            (after, "c" * 64): migrated,
+        },
+    )
+
+    assert checks._backend_roster(site) == old
+    enrollment["sha256"] = "b" * 64
+    assert checks._backend_roster(site) == revised
+    files[migration] = {"kind": "file", "sha256": "d" * 64}
+    assert checks._backend_roster(site) is None
+    enrollment["sha256"] = "c" * 64
+    assert checks._backend_roster(site) == migrated
+    del files[migration]
     assert checks._backend_roster(site) is None
 
 
