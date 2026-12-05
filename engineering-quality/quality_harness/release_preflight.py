@@ -26,6 +26,7 @@ from .telemetry_folder import (
     reviewed_folder_source,
     reviewed_storage_source,
 )
+from .telemetry_library_routes import LIBRARY_ROUTES
 from .telemetry_release import (
     QT_CONVERSION_OPERATIONS,
     QT_LEGACY_ACTIONS,
@@ -159,6 +160,7 @@ def source_review(
             reviewed_visual_source,
         ),
         ("Player timeline", FORMER_TIMELINE_ACTIONS, reviewed_timeline_source),
+        *((title, actions, review) for _, title, actions, review, _ in LIBRARY_ROUTES),
     ):
         tied_to_runtime.update(actions_for_rule)
         if runtime_reviewed:

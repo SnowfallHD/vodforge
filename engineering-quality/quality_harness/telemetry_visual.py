@@ -5,7 +5,6 @@ import json
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from struct import unpack
 
 from PIL import Image
 
@@ -15,8 +14,7 @@ from yt_downloader.telemetry_features import (
 )
 
 from .receipt_composition import read_bound
-from .telemetry_native import reviewed_bridge_methods, verified_native_cases
-from .util import sha256_file
+from .telemetry_native import reviewed_qt_methods, signed_capture, verified_native_cases
 
 PLAYER_ACTIONS = {
     ("player", action)
@@ -34,28 +32,6 @@ _PRODUCERS = {
 }
 
 
-def _capture(directory, name, digest):
-    path = directory / (name + ".png")
-    if (
-        path.is_symlink()
-        or not path.is_file()
-        or path.stat().st_size > 32 * 1024 * 1024
-    ):
-        raise ValueError("Missing or invalid signed window capture")
-    if sha256_file(path) != digest:
-        raise ValueError("Signed window capture digest changed")
-    with path.open("rb") as stream:
-        header = stream.read(24)
-    if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
-        raise ValueError("Invalid signed window PNG")
-    width, height = unpack(">II", header[16:])
-    if not (
-        320 <= width <= 8192 and 200 <= height <= 8192 and width * height <= 36_000_000
-    ):
-        raise ValueError("Invalid signed window image dimensions")
-    return path
-
-
 def _artwork_frames(directory, surface, checks):
     if (
         checks["exited_with_asset_offline"] is not True
@@ -67,7 +43,7 @@ def _artwork_frames(directory, surface, checks):
         name = surface.title() + "-" + phase
         if record["image"] != name + ".png":
             return False
-        with Image.open(_capture(directory, name, record["sha256"])) as image:
+        with Image.open(signed_capture(directory, name, record["sha256"])) as image:
             body = image.convert("RGB").crop(
                 (0, image.height // 8, image.width, image.height)
             )
@@ -174,15 +150,15 @@ def _player_actions(directory, native, rows):
         ("returned", True),
     ]:
         for p in pointers:
-            _capture(directory, "overlay-" + p["position"], p["sha256"])
+            signed_capture(directory, "overlay-" + p["position"], p["sha256"])
         if len({p["sha256"] for p in pointers}) == 3:
             qualified.update(
                 {("player", "controls_shown"), ("player", "controls_hidden")}
             )
     enabled = checks["enabled_original_caption_while_framed"]
     disabled = checks["disabled_original_caption"]
-    _capture(directory, "captions-on", enabled)
-    _capture(directory, "captions-off", disabled)
+    signed_capture(directory, "captions-on", enabled)
+    signed_capture(directory, "captions-off", disabled)
     framing = [
         "caption_fit_applied",
         "caption_fill_unavailable",
@@ -218,7 +194,7 @@ def reviewed_visual_source(source, *, root=None):
                 "yt_downloader/media_player_ui.py",
             )
         )
-        and reviewed_bridge_methods(
+        and reviewed_qt_methods(
             source,
             (
                 "_refresh_library_for_artwork",
@@ -258,7 +234,7 @@ def reviewed_timeline_source(source, *, root=None):
     return all(
         files.get("yt_downloader/qt_quick/" + name, {}).get("sha256") == digest
         for name, digest in renderers.items()
-    ) and reviewed_bridge_methods(
+    ) and reviewed_qt_methods(
         source,
         (
             "playbackChapters",
@@ -283,7 +259,9 @@ def _timeline_card(directory, name, observed, measured):
         and measured["unavailable_label"] is unavailable
     ):
         return False
-    with Image.open(_capture(directory, name + "-hover", observed["hover"])) as image:
+    with Image.open(
+        signed_capture(directory, name + "-hover", observed["hover"])
+    ) as image:
         left, top, width, height = observed["window"]
         x, y = observed["point"]
         if width <= 0 or height <= 0:
@@ -342,7 +320,7 @@ def _signed_timeline(directory, native, rows, frames):
         and abs(at - target * duration) <= max(1500, duration * 0.025)
     ):
         return False
-    _capture(directory, "timeline-seek", clicked["frame"])
+    signed_capture(directory, "timeline-seek", clicked["frame"])
     start, end = (
         datetime.fromisoformat(clicked[key]) for key in ("started_at", "ended_at")
     )

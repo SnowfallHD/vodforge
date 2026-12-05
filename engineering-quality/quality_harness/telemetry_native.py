@@ -6,15 +6,18 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
+from struct import unpack
 
 from .receipt_composition import read_bound
 from .source_identity import bound_source_files
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from .util import sha256_file
 
 
-def reviewed_bridge_methods(source, names, expected_digest, *, root=None):
+def reviewed_qt_methods(source, names, expected_digest, *, root=None, runtime=False):
     """Verify the Qt slots covered by a native test, including their decorators."""
-    path = "yt_downloader/qt_quick/main.py"
+    owner = "DownloadRuntime" if runtime else "Bridge"
+    path = "yt_downloader/qt_quick/" + ("runtime.py" if runtime else "main.py")
     try:
         text = bound_source_files(
             root or Path(__file__).resolve().parents[2],
@@ -22,16 +25,16 @@ def reviewed_bridge_methods(source, names, expected_digest, *, root=None):
             (path,),
             source.get("commit"),
         )[path]
-        (bridge,) = [
+        (owner_class,) = [
             n
             for n in ast.parse(text).body
-            if isinstance(n, ast.ClassDef) and n.name == "Bridge"
+            if isinstance(n, ast.ClassDef) and n.name == owner
         ]
     except (OSError, SyntaxError, ValueError):
         return False
     lines = text.splitlines()
     bodies = {}
-    for node in bridge.body:
+    for node in owner_class.body:
         if isinstance(node, ast.FunctionDef) and node.name in names:
             if node.name in bodies:
                 return False
@@ -41,6 +44,28 @@ def reviewed_bridge_methods(source, names, expected_digest, *, root=None):
         return False
     serialized = json.dumps(bodies, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(serialized).hexdigest() == expected_digest
+
+
+def signed_capture(directory, name, digest):
+    path = directory / (name + ".png")
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.stat().st_size > 32 * 1024 * 1024
+    ):
+        raise ValueError("Missing or invalid signed window capture")
+    if sha256_file(path) != digest:
+        raise ValueError("Signed window capture digest changed")
+    with path.open("rb") as stream:
+        header = stream.read(24)
+    if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+        raise ValueError("Invalid signed window PNG")
+    width, height = unpack(">II", header[16:])
+    if not (
+        320 <= width <= 8192 and 200 <= height <= 8192 and width * height <= 36_000_000
+    ):
+        raise ValueError("Invalid signed window image dimensions")
+    return path
 
 
 def verified_native_cases(data, candidate, proof, cases):

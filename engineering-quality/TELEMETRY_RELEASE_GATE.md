@@ -310,6 +310,21 @@ frames and the seek to their events from the same signed process. This verifies
 the current controls for releases that replaced the clickable heatmap and
 preview thumbnails.
 
+Use the same signed player session to open a related video's details, return
+to playback, and view the current video's Library details. Check both titles
+and the return to the player in the window captures. Match the first visit to
+the related-item and Watch detail events. The app records each feature once
+per session.
+
+Exercise both Library scrolling behaviors. Scroll the media catalog until a
+different row is visible. Then scroll All media in My Files past its first page.
+Match the painted titles and the paging event to those visits. For download
+recovery, submit an already active download while its first request is held.
+Verify that the user sees the refusal, the queue stays empty and the original
+attempt completes once. In a separate missing-file recovery, keep the saved
+notes file read-only and reopen the original note on the newly exported item.
+Keep file names, note text and screen captures in local QA evidence.
+
 The release receipt groups pending actions across platforms and shows which
 platforms still need each observation. The JSON field
 `metrics.missing_feature_actions` groups them by feature for each platform.
