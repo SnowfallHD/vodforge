@@ -146,10 +146,10 @@ def test_source_review_reports_only_matching_native_rules_as_reviewed(
     pkg = tmp_path / "yt_downloader"
     pkg.mkdir()
     (pkg / "labels.py").write_text(
-        'labels = ("archive", "volume_selected", "activity")'
+        'labels = ("archive", "volume_selected", "activity", "folder_opened")'
     )
     actions = {
-        "archive": {"volume_selected", "activity"},
+        "archive": {"volume_selected", "activity", "folder_opened"},
         "player": {"controls_hidden", "heatmap", "preview"},
     }
     monkeypatch.setattr(release_preflight, "reviewed_qt_runtime", lambda _: True)
@@ -170,13 +170,16 @@ def test_source_review_reports_only_matching_native_rules_as_reviewed(
         "archive": ["volume_selected"],
         "player": ["heatmap", "preview"],
     }
-    assert report["needs_producer_trace"] == {"player": ["controls_hidden"]}
+    assert report["needs_producer_trace"] == {
+        "archive": ["activity"],
+        "player": ["controls_hidden"],
+    }
     monkeypatch.setattr(
         release_preflight, "reviewed_storage_source", lambda *_, **__: False
     )
     report = source_review(tmp_path, actions, manifest={"files": {}})
     assert report["reviewed_qt_rules"] == {"player": ["heatmap", "preview"]}
-    assert report["needs_producer_trace"]["archive"] == ["volume_selected"]
+    assert report["needs_producer_trace"]["archive"] == ["activity", "volume_selected"]
 
 
 def test_preflight_shows_worktree_review_and_push_outcome_separately(

@@ -1,6 +1,7 @@
 """Match retired Library and player actions to their current signed user journeys."""
 
 import hashlib
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from .telemetry_native import reviewed_qt_methods, signed_capture, verified_nati
 # requires another source review before a signed journey can cover an old name.
 _MAIN = "34016ce0f85f40cf73e9e99b40794cda1f88fd6e94f415e5d5e336c44e9ed716"
 _QT = "yt_downloader/qt_quick/"
+_FOLDERS = "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b"
 
 
 def _files_match(source, expected):
@@ -56,8 +58,7 @@ def reviewed_catalog(source, *, root=None):
     return _files_match(
         source,
         {
-            _QT
-            + "LibraryFolders.qml": "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b",
+            _QT + "LibraryFolders.qml": _FOLDERS,
             _QT
             + "LibraryScene.qml": "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565",
             _QT
@@ -74,6 +75,49 @@ def reviewed_catalog(source, *, root=None):
             "select",
         ),
         "49581676d1f2a512203787aaa6093323e8af6a75d1bfd08eea0949f26420d905",
+        root=root,
+    )
+
+
+def reviewed_file_browser(source, *, root=None):
+    return _files_match(
+        source,
+        {
+            _QT + "LibraryFolders.qml": _FOLDERS,
+            _QT
+            + "LibraryFolderInspector.qml": "d28cfc84c3dc0c61ac60e79777d7dae6d4e3fa70a12c8c1c6b48f5537dfbda22",
+            _QT
+            + "RunDeck.qml": "084e6db5d287a34aafd043d85af2242aad1b01ea357ea7f8cdc6534543df5831",
+            "yt_downloader/library_state.py": "6fd99e16e639bb4b706cb8849a00c3087693a03e76795ef9d0d5b668415524db",
+        },
+    ) and reviewed_qt_methods(
+        source,
+        (
+            "_record_update_feature",
+            "libraryFolderInspector",
+            "openLibraryFolderComponent",
+            "selectLibraryFolderComponent",
+            "navigateLibraryFolders",
+            "_build_run_deck",
+        ),
+        "2ab4089fbcc3c8af48845baaed8a28dee05cfadafa9475395a58d1189c3cb979",
+        root=root,
+    )
+
+
+def reviewed_relink(source, *, root=None):
+    return _files_match(
+        source,
+        {
+            _QT + "Main.qml": _MAIN,
+            _QT
+            + "relink.py": "a3182e3454ae3cc7c3010b5f90415a8e3e680cb28629ce1094c9f57228b6b091",
+            "yt_downloader/archive_relink.py": "295c232a5989f025cb3ccace3aaf81990dd32069a198f4436404110373ca2f55",
+        },
+    ) and reviewed_qt_methods(
+        source,
+        ("_pump", "beginRelink", "acceptRelink", "relinkInfo", "cancelRelink"),
+        "7d42273e27df89ba5898acfe3e478372413e86d91fcd51e609e5c37a8aca0b70",
         root=root,
     )
 
@@ -255,6 +299,109 @@ def _catalog(directory, native, rows, frames):
     )
 
 
+def _file_browser(directory, native, rows, frames):
+    route = native["browse_pages"].get("file_and_recovery_views")
+    if not route or not frames.get("routes"):
+        return False
+    start, selected, opened, issues, end = _times(
+        route,
+        "started_at",
+        "file_selected_at",
+        "file_opened_at",
+        "issues_at",
+        "finished_at",
+    )
+    if not (_in_trial(native, start, end) and start < selected < opened < issues < end):
+        return False
+    for action, first, last in (
+        ("inspector_opened", selected, opened),
+        ("issues", opened, issues),
+    ):
+        # The receiver stores milliseconds. Both actions happen inside the signed visit.
+        first = first.replace(microsecond=first.microsecond // 1000 * 1000)
+        if not any(
+            r["event_name"] == "feature_used"
+            and r.get("feature") == "archive"
+            and r.get("action") == action
+            and first <= datetime.fromisoformat(r["occurred_at"]) <= last
+            for r in rows
+        ):
+            return False
+    return (
+        route["file_and_history_preserved"] is True
+        and route["completed_files_excluded_from_issues"] is True
+        and route["completed_entry_visible_in_forge"] is True
+        and route["file_hash"]
+        == hashlib.sha256(b"VODForge QA file details\n").hexdigest()
+        and _captures(
+            directory,
+            {
+                "local-file-list": route["list_frame"],
+                "local-file-inspector": route["inspector_frame"],
+                "library-recovery-list": route["issues_frame"],
+                "forge-run-list": route["deck_frame"],
+            },
+            frames["routes"],
+        )
+    )
+
+
+def _relink_conflicts(directory, native, rows, frames):
+    checks = native["relink_checks"]
+    if not frames.get("captures") or not checks.get(
+        "committed_selected_location_for_same_media"
+    ):
+        return False
+    operations = set()
+    for case in ("history_changed", "destination_changed"):
+        changed = checks.get(case, {})
+        if not changed.get("started_at"):
+            return False
+        start, end = _times(changed, "started_at", "ended_at")
+        if not _in_trial(native, start, end):
+            return False
+        events = sorted(
+            (
+                r
+                for r in rows
+                if r["event_name"] == "feature_used"
+                and r.get("feature") == "archive_relink_operation"
+                and start <= datetime.fromisoformat(r["occurred_at"]) <= end
+            ),
+            key=lambda r: int(json.loads(r["dimensions"])["operation_step"]),
+        )
+        if [r["action"] for r in events] != [
+            "requested",
+            "verified",
+            "commit_requested",
+            "failed",
+        ]:
+            return False
+        dimensions = [json.loads(r["dimensions"]) for r in events]
+        ids = {d["operation_id"] for d in dimensions}
+        if (
+            len(ids) != 1
+            or operations & ids
+            or [int(d["operation_step"]) for d in dimensions] != [1, 2, 3, 4]
+            or any(d["build_revision"] != native["source"] for d in dimensions)
+            or json.loads(events[-1]["failure_detail"]).get("stage") != "commit"
+            or changed["initial"] == changed["external_edit_preserved"]
+            or not all(
+                re.fullmatch("[a-f0-9]{64}", changed[key])
+                for key in ("initial", "external_edit_preserved")
+            )
+            or not _captures(directory, {case: changed["refusal"]}, frames["captures"])
+        ):
+            return False
+        operations.update(ids)
+    return (
+        checks["history_changed"]["initial"]
+        == checks["missing_parent"]["history_sha256"]
+        and checks["destination_changed"]["initial"]
+        == checks["stopped_pending_update"]["media_sha256"]
+    )
+
+
 def _run_attempts(rows, event):
     return [r.get("attempt_id") for r in rows if r["event_name"] == event]
 
@@ -367,6 +514,20 @@ LIBRARY_ROUTES = (
         reviewed_annotation,
         _annotation,
     ),
+    (
+        "catalog",
+        "Local file inspection and recovery views",
+        {("archive", "file_opened"), ("archive", "activity")},
+        reviewed_file_browser,
+        _file_browser,
+    ),
+    (
+        "relink",
+        "Changed files during Library relinking",
+        {("archive_relink_operation", "stale")},
+        reviewed_relink,
+        _relink_conflicts,
+    ),
 )
 
 
@@ -380,7 +541,7 @@ def signed_library_actions(data, candidate):
     if not applicable:
         return set()
     verified = verified_native_cases(
-        data, candidate, proof, [case for case, _, _ in applicable]
+        data, candidate, proof, dict.fromkeys(case for case, _, _ in applicable)
     )
     if verified is None:
         return set()

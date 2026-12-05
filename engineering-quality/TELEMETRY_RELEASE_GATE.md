@@ -325,6 +325,18 @@ attempt completes once. In a separate missing-file recovery, keep the saved
 notes file read-only and reopen the original note on the newly exported item.
 Keep file names, note text and screen captures in local QA evidence.
 
+In My Files, select a local file and verify that its inspector shows the
+correct file and byte count. Open Issues & Recovery with only completed
+entries, then find those entries in the Forge Run Deck. Check the four
+window captures and match the inspector and recovery visits to their preview
+events.
+
+Verify relinking with two independent edits after the preview. Change the
+saved Library in one attempt and the proposed media file in another. Each
+attempt must show the refusal, preserve the external edit and record a
+separate failed commit. Restore the test inputs and confirm that a fresh
+selection updates the saved location.
+
 The release receipt groups pending actions across platforms and shows which
 platforms still need each observation. The JSON field
 `metrics.missing_feature_actions` groups them by feature for each platform.

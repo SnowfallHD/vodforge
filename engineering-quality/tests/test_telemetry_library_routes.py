@@ -1,6 +1,7 @@
 """Regression tests for matching current signed journeys to former event names."""
 
 import hashlib
+import json
 
 import pytest
 from PIL import Image
@@ -20,6 +21,112 @@ def feature(name, action, second):
         "action": action,
         "occurred_at": stamp(second),
     }
+
+
+def test_file_inspection_recovery_and_run_deck_require_their_own_views(
+    tmp_path, captures
+):
+    names = (
+        "local-file-list",
+        "local-file-inspector",
+        "library-recovery-list",
+        "forge-run-list",
+    )
+    images = captures(*names)
+    visit = {
+        "started_at": stamp(1),
+        "file_selected_at": stamp(2),
+        "file_opened_at": stamp(4),
+        "issues_at": stamp(7),
+        "finished_at": stamp(8),
+        "file_and_history_preserved": True,
+        "completed_files_excluded_from_issues": True,
+        "completed_entry_visible_in_forge": True,
+        "file_hash": hashlib.sha256(b"VODForge QA file details\n").hexdigest(),
+        **dict(
+            zip(
+                ("list_frame", "inspector_frame", "issues_frame", "deck_frame"),
+                images.values(),
+                strict=True,
+            )
+        ),
+    }
+    native = {
+        "started_at": stamp(0),
+        "ended_at": stamp(9),
+        "browse_pages": {"file_and_recovery_views": visit},
+    }
+    rows = [feature("archive", "inspector_opened", 3), feature("archive", "issues", 6)]
+    frames = {"routes": images}
+    assert routes._file_browser(tmp_path, native, rows, frames)
+    assert not routes._file_browser(tmp_path, native, rows, {})
+    assert not routes._file_browser(
+        tmp_path, native, [feature("archive", "inspector_opened", 1), rows[1]], frames
+    )
+    assert not routes._file_browser(
+        tmp_path,
+        native,
+        rows,
+        {"routes": dict(images, **{"forge-run-list": images[names[0]]})},
+    )
+    visit["completed_files_excluded_from_issues"] = False
+    assert not routes._file_browser(tmp_path, native, rows, frames)
+
+
+def test_relink_conflicts_need_two_distinct_failed_commits_and_preserved_edits(
+    tmp_path, captures
+):
+    images = captures("history_changed", "destination_changed")
+    history, media = "3" * 64, "4" * 64
+    checks = {
+        "committed_selected_location_for_same_media": True,
+        "missing_parent": {"history_sha256": history},
+        "stopped_pending_update": {"media_sha256": media},
+    }
+    rows = []
+    source = "c" * 40
+    for index, (case, original) in enumerate(
+        (("history_changed", history), ("destination_changed", media))
+    ):
+        start = 1 + index * 10
+        checks[case] = {
+            "initial": original,
+            "external_edit_preserved": "5" * 64,
+            "started_at": stamp(start),
+            "ended_at": stamp(start + 6),
+            "refusal": images[case],
+        }
+        for step, action in enumerate(
+            ("requested", "verified", "commit_requested", "failed"), 1
+        ):
+            row = feature("archive_relink_operation", action, start + step)
+            row["dimensions"] = json.dumps(
+                {
+                    "operation_id": f"qa-{index}",
+                    "operation_step": str(step),
+                    "build_revision": source,
+                }
+            )
+            row["failure_detail"] = json.dumps(
+                {"stage": "commit"} if action == "failed" else {}
+            )
+            rows.append(row)
+    native = {
+        "source": source,
+        "started_at": stamp(0),
+        "ended_at": stamp(20),
+        "relink_checks": checks,
+    }
+    frames = {"captures": images}
+    assert routes._relink_conflicts(tmp_path, native, list(reversed(rows)), frames)
+    assert not routes._relink_conflicts(tmp_path, native, rows[:-1], frames)
+    rows[-1]["failure_detail"] = json.dumps({"stage": "validation"})
+    assert not routes._relink_conflicts(tmp_path, native, rows, frames)
+    rows[-1]["failure_detail"] = json.dumps({"stage": "commit"})
+    for row in rows[4:]:
+        value = json.loads(row["dimensions"])
+        row["dimensions"] = json.dumps({**value, "operation_id": "qa-0"})
+    assert not routes._relink_conflicts(tmp_path, native, rows, frames)
 
 
 @pytest.fixture
