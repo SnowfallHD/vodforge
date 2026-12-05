@@ -230,6 +230,11 @@ def _parser() -> argparse.ArgumentParser:
         help="Verify the signed window resize and the matching preview events",
     )
     telemetry.add_argument(
+        "--browser-refusal",
+        type=Path,
+        help="Verify a Windows browser refusal in the signed app with sharing on and off",
+    )
+    telemetry.add_argument(
         "--clipboard-evidence",
         type=Path,
         help="Verify native clipboard values and their counters on a separate enrolled desktop",

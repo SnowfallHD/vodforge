@@ -376,6 +376,15 @@ then starts the signed replacement. Pass the original observations and the
 two installation-scoped preview reads using `--active-work-update`. The
 blocked event must belong to that click and the helper's update attempt.
 
+When a Windows QA desktop has a working browser, a disposable Windows desktop
+can cover the refusal case with the same signed package. Check that Windows
+can open a link, temporarily refuses it on the test account, and opens it again
+after restoration. Press **Download page** and **Close** in the signed app with
+sharing on and again after withdrawing consent. Pass the two signed window
+records and their installation-scoped preview reads using `--browser-refusal`.
+The opted-in click must match one original failure event. The second click must
+leave the optional queue empty and add no optional preview event.
+
 Use synthetic files, tags, notes and URLs for clipboard checks. Start with an
 empty QA clipboard or get permission to replace its contents. Check the copied
 values locally, clear the test content, and pass their expected hashes and

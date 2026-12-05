@@ -259,3 +259,125 @@ def signed_clipboard_actions(data, candidate, proof):
         if len(matching) != 1 or json.loads(matching[0]["dimensions"]) != {}:
             raise ValueError("Missing, ambiguous or content-bearing clipboard event")
     return set(labels.values())
+
+
+def _browser_trial(refs, choice, snapshot, data):
+    native = read_bound(refs["native"])
+    launch = read_bound(refs["attestation"])
+    start, click, returned, end = (
+        datetime.fromisoformat(native[key])
+        for key in ("started", "pressed_at", "linkReturnedAt", "finished")
+    )
+    package = data["packaged_e2e"]
+    if not (
+        start
+        <= datetime.fromisoformat(launch["recorded_at"])
+        <= click
+        <= returned
+        <= end
+        <= datetime.fromisoformat(snapshot["read_at"])
+        and native["source"] == data["source_commit"]
+        and native["install_id"] == snapshot["install_id"]
+        and native["exe_sha256"] == package["artifact_receipt"]["executable_sha256"]
+        and native["attestation_sha256"] == refs["attestation"]["sha256"]
+        and native["pid"] == launch["pid"] > 0
+        and launch["renderer"] == "qt"
+        and launch["app_version"] == package["candidate_binding"]["candidate_version"]
+        and launch["telemetry_preview"] is True
+        and launch["telemetry_production"] is False
+        and re.fullmatch("[0-9a-f]{32}", launch["session_nonce"])
+        and native["consent"] == choice
+        and native["pressed"][-2:] == ["Download page", "Close"]
+        and all(
+            native[key] is True
+            for key in (
+                "success",
+                "userConsentControlUsed",
+                "sameWindow",
+                "verifiedFeed503",
+                "browserRestricted",
+                "browserPolicyRestored",
+            )
+        )
+    ):
+        raise ValueError("The signed button, consent or launch could not be verified")
+    directory = Path(refs["native"]["path"]).parent
+    for name, key in (
+        ("before", "beforeImage"),
+        ("after-link", "afterImage"),
+        ("after-close", "closedImage"),
+    ):
+        signed_capture(directory, name, native[key])
+    return native, launch["session_nonce"], click, returned
+
+
+def signed_browser_refusal(data, candidate, proof):
+    """Qualify a refused Windows shell handoff on a separate test installation."""
+    from yt_downloader.telemetry_features import validate_dimensions
+
+    granted, denied = (read_bound(proof[key]) for key in ("granted", "denied"))
+    additions = new_preview_events(granted, denied, "windows")
+    if (
+        data["platform"] != "windows"
+        or verified_native_cases(data, candidate, proof, (), snapshot=granted) is None
+    ):
+        raise ValueError("Browser refusal does not match the signed Windows package")
+    shell = read_bound(proof["shell"])
+    if not (
+        shell["healthy"] > 32
+        and 0 <= shell["restricted"] <= 32
+        and shell["restored"] is True
+        and shell["healthyAfter"] > 32
+    ):
+        raise ValueError("Windows did not demonstrate a reversible shell refusal")
+
+    on, first_session, click, returned = _browser_trial(
+        proof["granted_trial"], "granted", granted, data
+    )
+    off, second_session, off_click, _ = _browser_trial(
+        proof["denied_trial"], "denied", denied, data
+    )
+    if (
+        first_session == second_session
+        or datetime.fromisoformat(off["started"])
+        < datetime.fromisoformat(granted["read_at"])
+        or off["localObservations"]
+        or off["unsentOptionalEvents"] != 0
+        or any(datetime.fromisoformat(e["occurred_at"]) >= off_click for e in additions)
+    ):
+        raise ValueError(
+            "Consent withdrawal or optional activity after withdrawal could not be verified"
+        )
+
+    (local,) = on["localObservations"]
+    local_time = datetime.fromisoformat(local["occurred_at"])
+    # The receiver records milliseconds. Compare each timestamp at its own precision.
+    precision = click.replace(microsecond=(click.microsecond // 1000) * 1000)
+    outcomes = [
+        row
+        for row in granted["events"]
+        if row.get("feature") == "updater_operation"
+        and row.get("action") in ("manual_opened", "manual_failed")
+        and precision <= datetime.fromisoformat(row["occurred_at"]) <= returned
+    ]
+    if len(outcomes) != 1 or not click <= local_time <= returned:
+        raise ValueError("Expected one original browser outcome from the signed click")
+    row = outcomes[0]
+    dimensions = validate_dimensions(json.loads(row["dimensions"]))
+    if not (
+        row["event_id"] == local["event_id"]
+        and row["action"] == local["action"] == "manual_failed"
+        and row["event_name"] == "feature_used"
+        and row["platform"] == "windows"
+        and row["app_version"]
+        == data["packaged_e2e"]["candidate_binding"]["candidate_version"]
+        and row.get("failure_detail") is None
+        and dimensions.get("build_revision") == data["source_commit"]
+        and dimensions.get("update_trigger") == "manual"
+        and datetime.fromisoformat(row["occurred_at"])
+        == local_time.replace(microsecond=(local_time.microsecond // 1000) * 1000)
+    ):
+        raise ValueError(
+            "Browser event did not match the signed installation and preview"
+        )
+    return {("updater_operation", "manual_failed")}

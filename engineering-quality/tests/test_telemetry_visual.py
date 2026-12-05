@@ -493,3 +493,158 @@ def test_clipboard_requires_the_correct_native_value_and_a_fresh_empty_payload(
     else:
         with pytest.raises(ValueError):
             telemetry_native.signed_clipboard_actions({"platform": "macos"}, {}, proof)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "wrong_package",
+        "wrong_install",
+        "healthy_shell",
+        "missing_close",
+        "changed_capture",
+        "same_session",
+        "other_event",
+        "unbounded_data",
+        "early_event",
+        "locally_queued",
+        "delivered_after_withdrawal",
+    ],
+)
+def test_signed_windows_browser_refusal_observes_both_consent_choices(
+    tmp_path, monkeypatch, change
+):
+    from quality_harness import telemetry_native
+    from quality_harness.aggregate_observation import ref
+    from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+
+    def at(second):
+        return f"2026-01-01T00:00:{second:02d}+00:00"
+
+    def saved(path, value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return ref(path)
+
+    revision, exe = "a" * 40, "b" * 64
+    data = {
+        "source_commit": revision,
+        "platform": "windows",
+        "packaged_e2e": {
+            "artifact_receipt": {"executable_sha256": exe},
+            "candidate_binding": {"candidate_version": "1.0"},
+        },
+    }
+    proof = {
+        "shell": saved(
+            tmp_path / "shell.json",
+            {
+                "healthy": 42,
+                "restricted": 42 if change == "healthy_shell" else 5,
+                "restored": True,
+                "healthyAfter": 42,
+            },
+        )
+    }
+    dimensions = {"build_revision": revision, "update_trigger": "manual"}
+    if change == "unbounded_data":
+        dimensions["url"] = "https://example.invalid/private"
+    event = {
+        "event_name": "feature_used",
+        "feature": "updater_operation",
+        "action": "manual_failed",
+        "event_id": "original",
+        "platform": "windows",
+        "app_version": "1.0",
+        "dimensions": json.dumps(dimensions),
+        "occurred_at": at(5),
+    }
+    common = {
+        "worker": PREVIEW_WORKER,
+        "database_id": PREVIEW_DATABASE_ID,
+        "clients": 1,
+        "rows_written": 0,
+        "install_id": "guest",
+        "installations": [{"install_id": "guest", "platform": "windows"}],
+    }
+    for choice, offset in (("granted", 0), ("denied", 20)):
+        directory = tmp_path / choice
+        directory.mkdir()
+        on = choice == "granted"
+        rows = [event]
+        if not on and change == "delivered_after_withdrawal":
+            rows.append(dict(event, event_id="later", occurred_at=at(25)))
+        proof[choice] = saved(
+            directory / "preview.json",
+            dict(common, read_at=at(offset + 10), events=rows),
+        )
+        launch = saved(
+            directory / "launch.json",
+            {
+                "session_nonce": ("d" if on or change == "same_session" else "e") * 32,
+                "pid": 123,
+                "renderer": "qt",
+                "app_version": "1.0",
+                "recorded_at": at(offset + 1),
+                "telemetry_preview": True,
+                "telemetry_production": False,
+            },
+        )
+        native = {
+            "source": revision,
+            "exe_sha256": exe,
+            "attestation_sha256": launch["sha256"],
+            "pid": 123,
+            "install_id": "other" if change == "wrong_install" else "guest",
+            "consent": choice,
+            "pressed": ["Download page"]
+            if change == "missing_close"
+            else ["Download page", "Close"],
+            "started": at(offset),
+            "pressed_at": at(offset + 4),
+            "linkReturnedAt": at(offset + 6),
+            "finished": at(offset + 7),
+            "success": True,
+            "userConsentControlUsed": True,
+            "sameWindow": True,
+            "verifiedFeed503": True,
+            "browserRestricted": True,
+            "browserPolicyRestored": True,
+            "unsentOptionalEvents": int(not on and change == "locally_queued"),
+            "localObservations": [
+                {
+                    "event_id": "other" if change == "other_event" else "original",
+                    "occurred_at": at(3 if change == "early_event" else 5),
+                    "action": "manual_failed",
+                }
+            ]
+            if on
+            else [],
+        }
+        for name, key, color in (
+            ("before", "beforeImage", "red"),
+            ("after-link", "afterImage", "blue"),
+            ("after-close", "closedImage", "green"),
+        ):
+            path = directory / (name + ".png")
+            Image.new("RGB", (320, 200), color).save(path)
+            native[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if not on and change == "changed_capture":
+            (directory / "before.png").write_bytes(b"changed")
+        proof[choice + "_trial"] = {
+            "native": saved(directory / "native.json", native),
+            "attestation": launch,
+        }
+
+    monkeypatch.setattr(
+        telemetry_native,
+        "verified_native_cases",
+        lambda *a, **kw: None if change == "wrong_package" else ([], {}, {}),
+    )
+    if change == "none":
+        assert telemetry_native.signed_browser_refusal(data, {}, proof) == {
+            ("updater_operation", "manual_failed")
+        }
+    else:
+        with pytest.raises(ValueError):
+            telemetry_native.signed_browser_refusal(data, {}, proof)

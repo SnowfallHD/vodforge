@@ -845,8 +845,11 @@ def validate_journey(
             )
         except (KeyError, OSError, TypeError, ValueError) as error:
             errors.append(f"Invalid signed Repair observation: {error}")
-    if "active_work_update" in data or "clipboard_evidence" in data:
-        from .telemetry_native import signed_clipboard_actions
+    if any(
+        key in data
+        for key in ("active_work_update", "clipboard_evidence", "browser_refusal")
+    ):
+        from .telemetry_native import signed_browser_refusal, signed_clipboard_actions
         from .update_release import active_work_actions
 
         try:
@@ -860,6 +863,10 @@ def validate_journey(
                         platform,
                         candidate["source"]["commit"],
                     )
+                )
+            if "browser_refusal" in data:
+                observed_actions.update(
+                    signed_browser_refusal(data, candidate, data["browser_refusal"])
                 )
             if "clipboard_evidence" in data:
                 observed_actions.update(
@@ -1286,6 +1293,7 @@ def verify_command(args) -> int:
         "resize_evidence",
         "active_work_update",
         "clipboard_evidence",
+        "browser_refusal",
     ):
         path = getattr(args, key, None)
         if path:
