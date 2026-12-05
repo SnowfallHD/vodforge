@@ -9,6 +9,7 @@ from quality_harness.telemetry_visual import (
     _artwork_frames,
     _artwork_operations,
     _player_actions,
+    _signed_control_recovery,
     _signed_timeline,
 )
 
@@ -138,6 +139,116 @@ def test_player_qualification_distinguishes_hover_from_caption_behavior(tmp_path
     assert not _player_actions(tmp_path, native, rows)
 
 
+def test_control_failure_needs_guarded_crop_and_separate_native_recovery(tmp_path):
+    def at(second):
+        return f"2026-01-01T15:00:{second:02d}Z"
+
+    def event(feature, action, second, **dimensions):
+        return {
+            "feature": feature,
+            "action": action,
+            "occurred_at": at(second),
+            "dimensions": json.dumps({"build_revision": "a" * 40, **dimensions}),
+        }
+
+    image = tmp_path / "resume-failed.png"
+    Image.new("RGB", (320, 200)).save(image)
+    sha = hashlib.sha256(image.read_bytes()).hexdigest()
+    identity = {
+        "source": "a" * 40,
+        "install_id": "test-install",
+        "executable_sha256": "b" * 64,
+    }
+    frame = tmp_path / "frame.json"
+    frame.write_text(
+        json.dumps({**identity, "error_frame": sha, "message_visible": True})
+    )
+    proof = {
+        "failed_playback": {
+            "native": {"path": str(tmp_path / "native.json")},
+            "frames": {
+                "path": str(frame),
+                "sha256": hashlib.sha256(frame.read_bytes()).hexdigest(),
+            },
+        }
+    }
+    crop = {"started_at": at(1), "ended_at": at(3)}
+    fault = {
+        "started_at": at(12),
+        "restored_at": at(17),
+        "ended_at": at(25),
+        "error_frame_sha256": sha,
+        "saved_before_and_after_failure": True,
+        "saved_seconds": 10,
+        "restored_media_sha256": "c" * 64,
+        "elapsed_seconds": 1,
+        "recovered_ms": 10200,
+        "advanced_ms": 11300,
+    }
+    native = {
+        "player": {
+            "started_at": at(0),
+            "ended_at": at(8),
+            "player_content_checks": {
+                "guarded_crop": crop,
+                "chapter_seek_ms": [6000, 25000],
+            },
+        },
+        "failed_playback": {
+            **identity,
+            "started_at": at(10),
+            "ended_at": at(28),
+            "playback_checks": {
+                "failed_resume_retained_position": fault,
+                "changed_duration_started_at_valid_position": {
+                    "previous_sha256": "c" * 64
+                },
+            },
+        },
+    }
+    error = event(
+        "playback_operation", "failed", 14, operation_id="first", operation_step="2"
+    )
+    error["failure_detail"] = json.dumps({"stage": "playback"})
+    rows = {
+        "player": [
+            event("player", "caption_fill_unavailable", 2),
+            event("player", "chapter", 5),
+        ],
+        "failed_playback": [
+            error,
+            event(
+                "playback_operation",
+                "resume_failed",
+                15,
+                operation_id="first",
+                operation_step="3",
+                resume_reason="provider_failed",
+            ),
+            event(
+                "playback_operation",
+                "resume_completed",
+                20,
+                operation_id="second",
+                operation_step="4",
+            ),
+        ],
+    }
+    assert _signed_control_recovery(proof, native, rows)
+    assert not _signed_control_recovery(
+        proof, native, dict(rows, player=rows["player"][:1])
+    )
+    rows["failed_playback"][-1]["dimensions"] = json.dumps(
+        {"build_revision": "a" * 40, "operation_id": "first", "operation_step": "4"}
+    )
+    assert not _signed_control_recovery(proof, native, rows)
+    rows["failed_playback"][-1]["dimensions"] = json.dumps(
+        {"build_revision": "a" * 40, "operation_id": "second", "operation_step": "4"}
+    )
+    fault["advanced_ms"] = fault["recovered_ms"]
+    assert not _signed_control_recovery(proof, native, rows)
+
+
 def test_timeline_qualification_requires_a_click_and_both_rendered_states(tmp_path):
     def frame(name, color):
         path = tmp_path / (name + ".png")
@@ -152,38 +263,38 @@ def test_timeline_qualification_requires_a_click_and_both_rendered_states(tmp_pa
         ("changed", (30, 30, 30), 220),
     ):
         digest = frame(name + "-hover", color)
-        observed[name] = dict(
-            same_media_hash=True,
-            input_mtime_changed=name == "changed",
-            paused_ms=500,
-            after_ms=500,
-            before="d" * 64,
-            hover=digest,
-            point=[x, 160],
-            window=[0, 0, 320, 200],
-            hover_fraction=0.3,
-        )
-        frames["frames"][name] = dict(
-            image_sha256=digest,
-            unavailable_label=name == "changed",
-            box=[x - 60, 40, x + 60, 82],
-            colored_fraction=float(name == "stable"),
-        )
+        observed[name] = {
+            "same_media_hash": True,
+            "input_mtime_changed": name == "changed",
+            "paused_ms": 500,
+            "after_ms": 500,
+            "before": "d" * 64,
+            "hover": digest,
+            "point": [x, 160],
+            "window": [0, 0, 320, 200],
+            "hover_fraction": 0.3,
+        }
+        frames["frames"][name] = {
+            "image_sha256": digest,
+            "unavailable_label": name == "changed",
+            "box": [x - 60, 40, x + 60, 82],
+            "colored_fraction": float(name == "stable"),
+        }
 
     def stamp(second):
         return f"2026-01-01T12:00:0{second}Z"
 
-    clicked = dict(
-        started_at=stamp(2),
-        ended_at=stamp(4),
-        from_ms=500,
-        to_ms=25500,
-        duration_ms=85000,
-        fraction=0.3,
-        point=[120, 160],
-        paused=True,
-        frame=frame("timeline-seek", (20, 60, 20)),
-    )
+    clicked = {
+        "started_at": stamp(2),
+        "ended_at": stamp(4),
+        "from_ms": 500,
+        "to_ms": 25500,
+        "duration_ms": 85000,
+        "fraction": 0.3,
+        "point": [120, 160],
+        "paused": True,
+        "frame": frame("timeline-seek", (20, 60, 20)),
+    }
     native = dict(
         source,
         seek_preview=observed,
@@ -193,7 +304,7 @@ def test_timeline_qualification_requires_a_click_and_both_rendered_states(tmp_pa
         ended_at=stamp(6),
     )
     events = [
-        dict(feature="player", action=action, occurred_at=stamp(second))
+        {"feature": "player", "action": action, "occurred_at": stamp(second)}
         for action, second in (
             ("hover_preview_shown", 1),
             ("seek", 3),

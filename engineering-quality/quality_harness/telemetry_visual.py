@@ -22,6 +22,10 @@ PLAYER_ACTIONS = {
 }
 ARTWORK_ACTIONS = {(feature, "artwork_unavailable") for feature in ("archive", "watch")}
 FORMER_TIMELINE_ACTIONS = {("player", "heatmap"), ("player", "preview")}
+FORMER_CONTROL_FAILURES = {
+    ("player", "control_failed"),
+    ("playback_operation", "control_failed"),
+}
 
 # Source-bound to the producers and the QML renderers used in the signed trials.
 _PRODUCERS = {
@@ -345,6 +349,131 @@ def _signed_timeline(directory, native, rows, frames):
     )
 
 
+def reviewed_playback_failures(source, *, root=None):
+    files = source["manifest"]["files"]
+    return (
+        "yt_downloader/player_presentation_ui.py" not in files
+        and files.get("yt_downloader/playback_progress_binding.py", {}).get("sha256")
+        == "9463f89ece9f68db549119e7ecf1171f8e1bf1a9697d658c06d76b08cb3aeda2"
+        and reviewed_visual_source(source, root=root)
+        and reviewed_qt_methods(
+            source,
+            ("observePlayback", "_observe_playback_phase", "_record_player_feature"),
+            "d277b2d1fd63eb1efcc7c91c902a5a6ef02b4260dd5919cc701c1719db8469c9",
+            root=root,
+        )
+    )
+
+
+def _signed_control_recovery(proof, native, coverage):
+    player = native["player"]
+    controls = player["player_content_checks"]
+    crop = controls.get("guarded_crop")
+    failed = native["failed_playback"]
+    fault = failed["playback_checks"].get("failed_resume_retained_position")
+    if not crop or not fault or not fault.get("restored_at"):
+        return False
+    before, after = (
+        datetime.fromisoformat(crop[key]) for key in ("started_at", "ended_at")
+    )
+    if (
+        not datetime.fromisoformat(player["started_at"])
+        <= before
+        < after
+        <= datetime.fromisoformat(player["ended_at"])
+    ):
+        return False
+    player_rows = [
+        (r["action"], datetime.fromisoformat(r["occurred_at"]))
+        for r in coverage["player"]
+        if r["feature"] == "player"
+    ]
+    first, second = controls["chapter_seek_ms"]
+    if not (
+        any(
+            a == "caption_fill_unavailable" and before <= t <= after
+            for a, t in player_rows
+        )
+        and any(a == "chapter" and t >= after for a, t in player_rows)
+        and 0 <= first < 24000
+        and 24500 <= second <= 34000
+    ):
+        return False
+    start, restored, end = (
+        datetime.fromisoformat(fault[k])
+        for k in ("started_at", "restored_at", "ended_at")
+    )
+    if (
+        not datetime.fromisoformat(failed["started_at"])
+        <= start
+        < restored
+        < end
+        <= datetime.fromisoformat(failed["ended_at"])
+    ):
+        return False
+    rows = [
+        (r, datetime.fromisoformat(r["occurred_at"]), json.loads(r["dimensions"]))
+        for r in coverage["failed_playback"]
+        if r["feature"] == "playback_operation"
+    ]
+    operation = [
+        (r, d) for r, t, d in rows if start <= t < restored and r["action"] == "failed"
+    ]
+    if len(operation) != 1:
+        return False
+    error, dimensions = operation[0]
+    related = [
+        (r["action"], d)
+        for r, t, d in rows
+        if start <= t < restored and d["operation_id"] == dimensions["operation_id"]
+    ]
+    if not (
+        dimensions["build_revision"] == failed["source"]
+        and json.loads(error["failure_detail"]).get("stage") == "playback"
+        and any(
+            a == "resume_failed"
+            and d.get("resume_reason") == "provider_failed"
+            and int(d["operation_step"]) > int(dimensions["operation_step"])
+            for a, d in related
+        )
+        and not any(a in ("resume_completed", "progress_saved") for a, _ in related)
+        and any(
+            r["action"] == "resume_completed"
+            and restored <= t <= end
+            and d["operation_id"] != dimensions["operation_id"]
+            and d["build_revision"] == failed["source"]
+            for r, t, d in rows
+        )
+    ):
+        return False
+    recorded = proof["failed_playback"]
+    frame = read_bound(recorded["frames"])
+    if not (
+        frame["message_visible"] is True
+        and all(
+            frame[k] == failed[k] for k in ("source", "install_id", "executable_sha256")
+        )
+        and frame["error_frame"] == fault["error_frame_sha256"]
+    ):
+        return False
+    signed_capture(
+        Path(recorded["native"]["path"]).parent, "resume-failed", frame["error_frame"]
+    )
+    return (
+        fault["saved_before_and_after_failure"] is True
+        and fault["restored_media_sha256"]
+        == failed["playback_checks"]["changed_duration_started_at_valid_position"][
+            "previous_sha256"
+        ]
+        and fault["advanced_ms"]
+        > fault["recovered_ms"]
+        > fault["elapsed_seconds"] * 1000 + 2600
+        and (fault["saved_seconds"] - 2) * 1000
+        <= fault["recovered_ms"]
+        <= (fault["saved_seconds"] + 8) * 1000
+    )
+
+
 def signed_visual_actions(data, candidate):
     proof = data.get("visual_evidence")
     if not proof:
@@ -355,14 +484,22 @@ def signed_visual_actions(data, candidate):
         cases.extend(case for case in ("player", "artwork") if case in proof)
     if "timeline" in proof and reviewed_timeline_source(source):
         cases.append("timeline")
+    if (
+        "player" in cases
+        and "failed_playback" in proof
+        and reviewed_playback_failures(source)
+    ):
+        cases.append("failed_playback")
     if not cases:
         return set()
     observed = verified_native_cases(data, candidate, proof, cases)
     if observed is None:
         return set()
-    _, native, rows = observed
+    current, native, rows = observed
     qualified = set()
     for case in cases:
+        if case == "failed_playback":
+            continue
         directory = Path(proof[case]["native"]["path"]).parent
         old = {
             "player": PLAYER_ACTIONS,
@@ -386,4 +523,14 @@ def signed_visual_actions(data, candidate):
                     directory, surface, native[case]["artwork_checks"][surface]
                 ):
                     qualified.add((feature, "artwork_unavailable"))
+    if "failed_playback" in cases:
+        if any(
+            (r.get("feature"), r.get("action")) in FORMER_CONTROL_FAILURES
+            for r in current
+        ):
+            raise ValueError("The current player emitted a retired control failure")
+        if ("player", "captions_selected") in qualified and _signed_control_recovery(
+            proof, native, rows
+        ):
+            qualified.update(FORMER_CONTROL_FAILURES)
     return qualified

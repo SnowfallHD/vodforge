@@ -37,8 +37,10 @@ from .telemetry_release import (
 )
 from .telemetry_visual import (
     ARTWORK_ACTIONS,
+    FORMER_CONTROL_FAILURES,
     FORMER_TIMELINE_ACTIONS,
     PLAYER_ACTIONS,
+    reviewed_playback_failures,
     reviewed_timeline_source,
     reviewed_visual_source,
 )
@@ -160,6 +162,11 @@ def source_review(
             reviewed_visual_source,
         ),
         ("Player timeline", FORMER_TIMELINE_ACTIONS, reviewed_timeline_source),
+        (
+            "Player control refusal and recovery",
+            FORMER_CONTROL_FAILURES,
+            reviewed_playback_failures,
+        ),
         *((title, actions, review) for _, title, actions, review, _ in LIBRARY_ROUTES),
     ):
         tied_to_runtime.update(actions_for_rule)

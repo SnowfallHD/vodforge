@@ -337,6 +337,13 @@ attempt must show the refusal, preserve the external edit and record a
 separate failed commit. Restore the test inputs and confirm that a fresh
 selection updates the saved location.
 
+The former player reported two events from the same control-error callback.
+To qualify the current player, request Fill with captions on, confirm the
+captions remain on, and seek to a chapter. On the same signed installation,
+try resuming an unreadable file. Verify the playback error message and the
+failed resume belong to that attempt. Restore the playable file and verify
+that a separate attempt resumes at the saved position and continues playing.
+
 The release receipt groups pending actions across platforms and shows which
 platforms still need each observation. The JSON field
 `metrics.missing_feature_actions` groups them by feature for each platform.
