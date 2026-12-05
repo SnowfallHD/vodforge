@@ -367,6 +367,22 @@ and handoff token and requires one `updater.relaunched` and one
 `updater.repair_completed` for the candidate. Consent counts and the original
 public upgrade retain their own installation and checkpoints.
 
+To check a restart during an active export, select **Install now** on a verified
+update while a media request is still open. Record the signed window before
+and after the click. On macOS, native accessibility can identify the buttons
+and their owning process when screen capture is unavailable. Verify that the
+same export finishes, its saved bytes match its Library record, and the updater
+then starts the signed replacement. Pass the original observations and the
+two installation-scoped preview reads using `--active-work-update`. The
+blocked event must belong to that click and the helper's update attempt.
+
+Use synthetic files, tags, notes and URLs for clipboard checks. Start with an
+empty QA clipboard or get permission to replace its contents. Check the copied
+values locally, clear the test content, and pass their expected hashes and
+the signed observations using `--clipboard-evidence`. The verifier matches
+each reported action to its preview event and checks that its dimensions are
+empty. A queued event can be verified when it reaches the receiver.
+
 The current Qt desktop saves Library edits synchronously. Older clients could
 stage writes and leave a pending Library operation for the next launch. For a
 verified candidate with the synchronous writer, the preview must show two

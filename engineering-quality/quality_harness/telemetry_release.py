@@ -845,6 +845,30 @@ def validate_journey(
             )
         except (KeyError, OSError, TypeError, ValueError) as error:
             errors.append(f"Invalid signed Repair observation: {error}")
+    if "active_work_update" in data or "clipboard_evidence" in data:
+        from .telemetry_native import signed_clipboard_actions
+        from .update_release import active_work_actions
+
+        try:
+            if candidate is None:
+                raise ValueError("Supplemental observations need the signed candidate")
+            if "active_work_update" in data:
+                observed_actions.update(
+                    active_work_actions(
+                        data["active_work_update"],
+                        data["packaged_e2e"],
+                        platform,
+                        candidate["source"]["commit"],
+                    )
+                )
+            if "clipboard_evidence" in data:
+                observed_actions.update(
+                    signed_clipboard_actions(
+                        data, candidate, data["clipboard_evidence"]
+                    )
+                )
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            errors.append(f"Invalid signed feature observation: {error}")
     required_actions = {
         (feature, action)
         for feature, actions in FEATURE_ACTIONS.items()
@@ -1256,14 +1280,16 @@ def verify_command(args) -> int:
         data["feedback_request_id_evidence"] = json.loads(
             args.feedback_request_id_evidence.read_text()
         )
-    if getattr(args, "folder_handoff_evidence", None):
-        data["folder_handoff_evidence"] = json.loads(
-            args.folder_handoff_evidence.read_text(encoding="utf-8")
-        )
-    if getattr(args, "visual_evidence", None):
-        data["visual_evidence"] = json.loads(
-            args.visual_evidence.read_text(encoding="utf-8")
-        )
+    for key in (
+        "folder_handoff_evidence",
+        "visual_evidence",
+        "resize_evidence",
+        "active_work_update",
+        "clipboard_evidence",
+    ):
+        path = getattr(args, key, None)
+        if path:
+            data[key] = json.loads(path.read_text(encoding="utf-8"))
     if getattr(args, "repair_completion", None):
         from .util import sha256_file
 

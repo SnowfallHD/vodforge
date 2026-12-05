@@ -389,3 +389,107 @@ def test_timeline_qualification_requires_a_click_and_both_rendered_states(tmp_pa
     frames["frames"]["changed"]["box"][0] += 1
     observed["stable"]["after_ms"] += 1100
     assert not _signed_timeline(tmp_path, native, events, frames)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "wrong_install",
+        "changed_event",
+        "duplicate",
+        "private_value",
+        "wrong_clipboard",
+        "early",
+    ],
+)
+def test_clipboard_requires_the_correct_native_value_and_a_fresh_empty_payload(
+    tmp_path, monkeypatch, change
+):
+    import hashlib
+
+    from quality_harness import telemetry_native
+    from quality_harness.aggregate_observation import ref
+    from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+
+    def at(second):
+        return f"2026-01-01T00:00:{second:02d}+00:00"
+
+    def saved(name, value):
+        p = tmp_path / name
+        p.write_text(json.dumps(value), encoding="utf-8")
+        return ref(p)
+
+    labels = {
+        "Copy tags to clipboard": ("library", "personal_tags_copied"),
+        "Copy displayed note to clipboard": ("library", "personal_note_copied"),
+        "Copy original description": ("library", "source_description_copied"),
+        "Copy source tags": ("library", "source_tags_copied"),
+        "Copy thumbnail URL": ("library", "thumbnail_url_copied"),
+        "Copy media path": ("archive", "location_copied"),
+        "Player source URL": ("library", "youtube_url_copied"),
+    }
+    expected = {
+        label: hashlib.sha256(label.encode()).hexdigest()
+        for label in [*labels, "Copy saved location"]
+    }
+    expected["Copy source URL"] = expected["Player source URL"]
+    checks = {
+        label: {"at": at(6), "matched_sha256": value}
+        for label, value in expected.items()
+    }
+    checks.update(
+        clipboard_after={"empty": True}, all_values_verified={"media_sha256": "a" * 64}
+    )
+    events = [
+        {
+            "event_id": str(i),
+            "feature": f,
+            "action": a,
+            "occurred_at": at(5),
+            "dimensions": "{}",
+        }
+        for i, (f, a) in enumerate(labels.values())
+    ]
+    previous = {"event_id": "old", "feature": "archive"}
+    common = {
+        "install_id": "test",
+        "installations": [{"install_id": "test", "platform": "macos"}],
+        "worker": PREVIEW_WORKER,
+        "database_id": PREVIEW_DATABASE_ID,
+        "clients": 1,
+        "rows_written": 0,
+    }
+    before = dict(common, events=[dict(previous)], read_at=at(0))
+    if change == "wrong_install":
+        before["install_id"] = "different"
+    if change == "changed_event":
+        previous["feature"] = "library"
+    if change == "duplicate":
+        events.append(events[0])
+    if change == "private_value":
+        events[0]["dimensions"] = json.dumps({"text": "private"})
+    if change == "wrong_clipboard":
+        checks["Copy media path"]["matched_sha256"] = expected["Copy saved location"]
+    if change == "early":
+        events[0]["occurred_at"] = at(0)
+    proof = {
+        "before": saved("before.json", before),
+        "after": saved(
+            "after.json", dict(common, events=[previous, *events], read_at=at(9))
+        ),
+        "expected_value_hashes": expected,
+    }
+    native = {"copy_checks": checks, "started_at": at(2)}
+    monkeypatch.setattr(
+        telemetry_native,
+        "verified_native_cases",
+        lambda *args, **kwargs: ([], {"copy": native}, {"copy": events}),
+    )
+    if change == "none":
+        assert telemetry_native.signed_clipboard_actions(
+            {"platform": "macos"}, {}, proof
+        ) == set(labels.values())
+    else:
+        with pytest.raises(ValueError):
+            telemetry_native.signed_clipboard_actions({"platform": "macos"}, {}, proof)

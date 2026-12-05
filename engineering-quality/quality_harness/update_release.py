@@ -276,6 +276,154 @@ def repair_completion_actions(
     return actions
 
 
+def active_work_actions(proof, packaged, platform, source):
+    """Match a real deferred restart to the preserved export and its signed successor."""
+    from .receipt_composition import read_bound
+    from .telemetry_native import new_preview_events, signed_capture
+
+    trial, launch, helper, baseline, before, after = (
+        read_bound(proof[k])
+        for k in ("native", "launch", "helper", "baseline", "before", "after")
+    )
+    binding = packaged["candidate_binding"]
+    version = binding["candidate_version"]
+    executable = packaged["artifact_receipt"]["executable_sha256"]
+    prior = launch["app_version"]
+    if platform == "windows":
+        signed = baseline["verified"]
+        prior_verified = len(signed) == 2 and all(
+            b["sha"] == trial["baseline_exe"]
+            and b["status"] == "Valid"
+            and b["timestamp"]
+            for b in signed
+        )
+    else:
+        prior_verified = (
+            baseline["notary"]["status"] == "Accepted"
+            and baseline["qa_executable_sha256"] == trial["baseline_exe"]
+        )
+    if not (
+        prior_verified
+        and baseline["version"] == prior
+        and _version(prior) is not None
+        and _version(version) is not None
+        and _version(prior) < _version(version)
+        and binding["verified"] is True
+        and binding["artifact_policy"] == "release"
+        and source == trial["source"] == baseline["source"] == binding["source_commit"]
+        and trial["passed"] is True
+        and trial["platform"]
+        in {"macos": ("apple", "intel"), "windows": ("windows",)}[platform]
+        and trial["install_id"] == after["install_id"]
+        and trial["pid"] == launch["pid"]
+        and trial["pid"] > 0
+        and trial["successor_pid"] > 0
+        and trial["successor_pid"] != trial["pid"]
+        and trial["attestation_sha"] == proof["launch"]["sha256"]
+        and launch["renderer"] == "qt"
+        and launch["telemetry_preview"] is True
+        and launch["telemetry_production"] is False
+        and trial["version"] == version
+        and trial["target_exe"] == helper["executable_sha256"].lower() == executable
+        and trial["helper_sha"] == proof["helper"]["sha256"]
+        and trial["helper"] == Path(proof["helper"]["path"]).name
+        and helper["status"] in {"installed", "relaunched"}
+        and helper["repair"] is False
+        and helper["telemetry_permitted"] is True
+        and not helper.get("error")
+        and trial["handoffs_while_active"] == 0
+        and re.fullmatch("[a-f0-9]{32}", trial["active_run_id"])
+        and trial["export"]["bytes"] > 0
+        and re.fullmatch("[a-f0-9]{64}", trial["export"]["sha256"])
+    ):
+        raise ValueError(
+            "Active-work upgrade does not match the signed packages and export"
+        )
+    name = re.fullmatch(r"handoff-([a-f0-9]{32})\.json", trial["helper"])
+    if not name:
+        raise ValueError("Invalid signed updater handoff identity")
+    attempt = str(uuid.UUID(hex=name[1]))
+    times = [
+        datetime.fromisoformat(t)
+        for t in (
+            before["read_at"],
+            trial["started_at"],
+            launch["recorded_at"],
+            trial["active_confirmed_at"],
+            trial["install_requested_at"],
+            trial["still_busy_at"],
+            trial["ended_at"],
+            after["read_at"],
+        )
+    ]
+    if any(t.utcoffset() is None for t in times) or times != sorted(times):
+        raise ValueError("Active upgrade observations are out of order")
+    directory = Path(proof["native"]["path"]).parent
+    for phase, labels, start, end in (
+        (
+            "verified-update-during-download",
+            ("Install now", "Later"),
+            times[3],
+            times[4],
+        ),
+        ("deferred-by-active-work", ("Hide",), times[4], times[5]),
+    ):
+        if phase in trial:
+            signed_capture(directory, phase, trial[phase])
+            continue
+        if platform != "macos" or phase not in trial.get("accessibility", {}):
+            raise ValueError("Missing updater window observation")
+        controls = read_bound(
+            {
+                "path": str(directory / (phase + "-controls.json")),
+                "sha256": trial["accessibility"][phase],
+            }
+        )
+        if not (
+            controls["phase"] == phase
+            and controls["owner_pid"] == trial["pid"]
+            and controls["executable_sha256"] == trial["baseline_exe"]
+            and start <= datetime.fromisoformat(controls["recorded_at"]) <= end
+            and controls["controls"]
+            == [
+                {"role": "AXButton", "label": label, "pid": trial["pid"]}
+                for label in labels
+            ]
+        ):
+            raise ValueError(
+                "Updater controls do not belong to the active signed window"
+            )
+    matching = []
+    for row in new_preview_events(before, after, platform):
+        if (
+            row["event_name"] != "feature_used"
+            or row.get("feature") != "updater_operation"
+            or row["platform"] != platform
+            or row["app_version"] != prior
+        ):
+            continue
+        fields = json.loads(row["dimensions"])
+        if fields.get("update_attempt") == attempt and row.get("action") == "blocked":
+            matching.append((row, fields))
+    if len(matching) != 1:
+        raise ValueError(
+            "Expected exactly one new blocked event for this signed handoff"
+        )
+    row, fields = matching[0]
+    if not (
+        fields.get("build_revision") == source
+        and fields.get("update_from") == prior
+        and fields.get("update_target") == version
+        and fields.get("update_trigger") == "manual"
+        and fields.get("update_blocker") == "active_work"
+        and times[4] <= datetime.fromisoformat(row["occurred_at"]) <= times[5]
+    ):
+        raise ValueError(
+            "Preview did not observe this explicit restart during active work"
+        )
+    return {("updater_operation", "blocked")}
+
+
 def release_checks(
     results: Sequence[Mapping[str, Any]], candidate: Mapping[str, Any]
 ) -> list[dict[str, Any]]:

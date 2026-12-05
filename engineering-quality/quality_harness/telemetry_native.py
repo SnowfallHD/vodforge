@@ -68,7 +68,40 @@ def signed_capture(directory, name, digest):
     return path
 
 
-def verified_native_cases(data, candidate, proof, cases):
+def new_preview_events(before, after, platform):
+    """Read only additions to one enrolled QA installation on the requested platform."""
+    for snapshot in (before, after):
+        if (
+            snapshot["worker"] != PREVIEW_WORKER
+            or snapshot["database_id"] != PREVIEW_DATABASE_ID
+            or snapshot["rows_written"] != 0
+            or snapshot["clients"] != 1
+            or len(snapshot["installations"]) != 1
+            or snapshot["installations"][0]["install_id"] != snapshot["install_id"]
+            or snapshot["installations"][0]["platform"] != platform
+        ):
+            raise ValueError(
+                "Expected an enrolled installation on the isolated preview"
+            )
+    start, end = (datetime.fromisoformat(s["read_at"]) for s in (before, after))
+    if (
+        start.utcoffset() is None
+        or end.utcoffset() is None
+        or before["install_id"] != after["install_id"]
+        or start >= end
+    ):
+        raise ValueError("Preview readbacks must bracket one installation")
+    first, last = ({r["event_id"]: r for r in s["events"]} for s in (before, after))
+    if (
+        len(first) != len(before["events"])
+        or len(last) != len(after["events"])
+        or any(last.get(k) != v for k, v in first.items())
+    ):
+        raise ValueError("Preview readback lost, changed or repeated an event")
+    return [row for key, row in last.items() if key not in first]
+
+
+def verified_native_cases(data, candidate, proof, cases, *, snapshot=None):
     source = candidate["source"]
     platform = data["platform"]
     if (
@@ -79,7 +112,8 @@ def verified_native_cases(data, candidate, proof, cases):
     machine = {"windows": "win32", "macos": "darwin"}[platform]
     journey = data["packaged_e2e"]
     binding = journey["candidate_binding"]
-    snapshot = data["update"]["after"]
+    if snapshot is None:
+        snapshot = data["update"]["after"]
     exe = journey["artifact_receipt"]["executable_sha256"]
     version = binding["candidate_version"]
     if not (
@@ -170,3 +204,58 @@ def verified_native_cases(data, candidate, proof, cases):
             and start <= datetime.fromisoformat(r["occurred_at"]) <= end
         ]
     return current, checks, coverage
+
+
+def signed_clipboard_actions(data, candidate, proof):
+    """Verify the actual copied values and the content-free counters on a signed QA desktop."""
+    before, after = (read_bound(proof[key]) for key in ("before", "after"))
+    new_ids = {
+        e["event_id"] for e in new_preview_events(before, after, data["platform"])
+    }
+    verified = verified_native_cases(data, candidate, proof, ("copy",), snapshot=after)
+    if verified is None:
+        raise ValueError("Clipboard observation does not match the signed package")
+    _, natives, events = verified
+    native = natives["copy"]
+    checks = native["copy_checks"]
+    labels = {
+        "Copy tags to clipboard": ("library", "personal_tags_copied"),
+        "Copy displayed note to clipboard": ("library", "personal_note_copied"),
+        "Copy original description": ("library", "source_description_copied"),
+        "Copy source tags": ("library", "source_tags_copied"),
+        "Copy thumbnail URL": ("library", "thumbnail_url_copied"),
+        "Copy media path": ("archive", "location_copied"),
+        "Player source URL": ("library", "youtube_url_copied"),
+    }
+    expected = proof["expected_value_hashes"]
+    if (
+        set(expected) != set(labels) | {"Copy saved location", "Copy source URL"}
+        or len(set(expected.values())) != len(expected) - 1
+        or expected["Copy source URL"] != expected["Player source URL"]
+        or any(
+            not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or checks[name]["matched_sha256"] != digest
+            for name, digest in expected.items()
+        )
+        or checks["clipboard_after"]["empty"] is not True
+        or not re.fullmatch(
+            r"[a-f0-9]{64}", checks["all_values_verified"]["media_sha256"]
+        )
+        or datetime.fromisoformat(before["read_at"])
+        > datetime.fromisoformat(native["started_at"])
+    ):
+        raise ValueError("Clipboard output or original QA state could not be verified")
+    for label, pair in labels.items():
+        read_at = datetime.fromisoformat(checks[label]["at"])
+        matching = [
+            e
+            for e in events["copy"]
+            if (e["feature"], e["action"]) == pair
+            and e["event_id"] in new_ids
+            and 0
+            <= (read_at - datetime.fromisoformat(e["occurred_at"])).total_seconds()
+            <= 5
+        ]
+        if len(matching) != 1 or json.loads(matching[0]["dimensions"]) != {}:
+            raise ValueError("Missing, ambiguous or content-bearing clipboard event")
+    return set(labels.values())

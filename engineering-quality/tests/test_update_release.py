@@ -339,3 +339,185 @@ def test_the_latest_attempt_counts():
     results = complete()
     results.insert(0, journey("win32", "AMD64", "repair", passed=False))
     assert not failed(release_checks(results, CANDIDATE))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "wrong_attempt",
+        "prior_event",
+        "wrong_target",
+        "outside_active",
+        "wrong_baseline",
+        "forged_helper",
+        "native_controls",
+        "controls_wrong_pid",
+        "controls_wrong_phase",
+    ],
+)
+def test_active_restart_belongs_to_the_signed_export(tmp_path, change):
+    from PIL import Image
+    from quality_harness.update_release import active_work_actions
+    from quality_harness.util import sha256_file
+
+    def at(second):
+        return f"2026-01-01T00:00:{second:02d}+00:00"
+
+    def saved(name, data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return ref(path)
+
+    source, exe, old = "a" * 40, "b" * 64, "c" * 64
+    token = uuid.uuid4()
+    helper_name = f"handoff-{token.hex}.json"
+    install = str(uuid.uuid4())
+    version = "0.3.1"
+    launch = saved(
+        "launch.json",
+        {
+            "pid": 21,
+            "renderer": "qt",
+            "app_version": "0.3.0",
+            "recorded_at": at(2),
+            "telemetry_preview": True,
+            "telemetry_production": False,
+        },
+    )
+    helper = saved(
+        helper_name,
+        {
+            "executable_sha256": exe,
+            "status": "relaunched",
+            "repair": False,
+            "telemetry_permitted": True,
+        },
+    )
+    trial = {
+        "source": source,
+        "platform": "windows",
+        "pid": 21,
+        "successor_pid": 23,
+        "install_id": install,
+        "active_run_id": uuid.uuid4().hex,
+        "baseline_exe": old,
+        "target_exe": exe,
+        "passed": True,
+        "version": version,
+        "helper": helper_name,
+        "helper_sha": helper["sha256"],
+        "attestation_sha": launch["sha256"],
+        "started_at": at(1),
+        "active_confirmed_at": at(3),
+        "install_requested_at": at(4),
+        "still_busy_at": at(6),
+        "ended_at": at(9),
+        "export": {"bytes": 1024, "sha256": "d" * 64},
+        "handoffs_while_active": 0,
+    }
+    mac_controls = change in {
+        "native_controls",
+        "controls_wrong_pid",
+        "controls_wrong_phase",
+    }
+    platform = "macos" if mac_controls else "windows"
+    if mac_controls:
+        trial["platform"] = "intel"
+    for name, second, labels in (
+        ("verified-update-during-download", 3, ["Install now", "Later"]),
+        ("deferred-by-active-work", 5, ["Hide"]),
+    ):
+        if mac_controls:
+            controls = {
+                "phase": name,
+                "recorded_at": at(second),
+                "owner_pid": trial["pid"],
+                "executable_sha256": old,
+                "controls": [
+                    {"role": "AXButton", "pid": trial["pid"], "label": label}
+                    for label in labels
+                ],
+            }
+            if change == "controls_wrong_pid":
+                controls["controls"][0]["pid"] += 1
+            if change == "controls_wrong_phase" and second == 5:
+                controls["controls"][0]["label"] = "Install now"
+            record = saved(name + "-controls.json", controls)
+            trial.setdefault("accessibility", {})[name] = record["sha256"]
+        else:
+            path = tmp_path / (name + ".png")
+            Image.new("RGB", (640, 360)).save(path)
+            trial[name] = sha256_file(path)
+    baseline = {
+        "version": "0.3.0",
+        "source": source,
+        "verified": [{"status": "Valid", "timestamp": "timestamp", "sha": old}] * 2,
+    }
+    if mac_controls:
+        baseline.update(notary={"status": "Accepted"}, qa_executable_sha256=old)
+    fields = {
+        "build_revision": source,
+        "update_from": "0.3.0",
+        "update_target": version,
+        "update_trigger": "manual",
+        "update_blocker": "active_work",
+        "update_attempt": str(token),
+    }
+    event = {
+        "event_id": str(uuid.uuid4()),
+        "platform": platform,
+        "event_name": "feature_used",
+        "app_version": "0.3.0",
+        "feature": "updater_operation",
+        "action": "blocked",
+        "occurred_at": at(5),
+    }
+    if change == "wrong_attempt":
+        fields["update_attempt"] = str(uuid.uuid4())
+    if change == "wrong_target":
+        fields["update_target"] = "0.3.2"
+    if change == "outside_active":
+        event["occurred_at"] = at(8)
+    if change == "wrong_baseline":
+        baseline["source"] = "0" * 40
+    if change == "forged_helper":
+        trial["helper_sha"] = "0" * 64
+    event["dimensions"] = json.dumps(fields)
+    common = {
+        "database_id": PREVIEW_DATABASE_ID,
+        "worker": PREVIEW_WORKER,
+        "rows_written": 0,
+        "clients": 1,
+        "install_id": install,
+        "installations": [{"install_id": install, "platform": platform}],
+    }
+    evidence = {
+        "native": saved("native.json", trial),
+        "launch": launch,
+        "helper": helper,
+        "baseline": saved("baseline.json", baseline),
+        "before": saved(
+            "before.json",
+            dict(
+                common, events=[event] if change == "prior_event" else [], read_at=at(0)
+            ),
+        ),
+        "after": saved("after.json", dict(common, events=[event], read_at=at(10))),
+    }
+    package = {
+        "candidate_binding": {
+            "candidate_version": version,
+            "source_commit": source,
+            "artifact_policy": "release",
+            "verified": True,
+        },
+        "artifact_receipt": {"executable_sha256": exe},
+    }
+    if change in {"none", "native_controls"}:
+        assert active_work_actions(evidence, package, platform, source) == {
+            ("updater_operation", "blocked")
+        }
+    else:
+        with pytest.raises(ValueError):
+            active_work_actions(evidence, package, platform, source)

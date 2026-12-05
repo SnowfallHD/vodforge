@@ -220,6 +220,21 @@ def _parser() -> argparse.ArgumentParser:
         help="Reviewed source and signed form record for the 0.3.1 request-ID fault",
     )
     telemetry.add_argument(
+        "--active-work-update",
+        type=Path,
+        help="Verify a deferred restart, completed export and signed updater handoff",
+    )
+    telemetry.add_argument(
+        "--resize-evidence",
+        type=Path,
+        help="Verify the signed window resize and the matching preview events",
+    )
+    telemetry.add_argument(
+        "--clipboard-evidence",
+        type=Path,
+        help="Verify native clipboard values and their counters on a separate enrolled desktop",
+    )
+    telemetry.add_argument(
         "--folder-handoff-evidence",
         type=Path,
         help="Verify the signed Library's native folder action and missing-folder recovery",
