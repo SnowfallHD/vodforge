@@ -986,10 +986,6 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
         shadow = background.findChild(QObject, "popupElevationShadow")
         assert shadow is not None
         assert shadow.property("sourceSize").width() > 0
-        bounds = (popup.property("width"), popup.property("height"))
-        origin = background.mapToItem(window.contentItem(), 0, 0)
-        x = round(origin.x() + background.width() + 6)
-        y = round(origin.y() + background.height() / 2)
         # Compare a few shadow-on/off frame pairs: content behind the popup can
         # still change between two grabs (seen once on Ubuntu, where the flat
         # frame came out darker). A missing shadow can never darken the pixel,
@@ -997,11 +993,19 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
         samples = []
         for _ in range(4):
             elevated = window.grabWindow()
+            # A hidden menu's rows can complete layout during its first render.
+            # Compare the input bounds in the two frames we actually sample.
+            bounds = (popup.property("width"), popup.property("height"))
+            assert popup.property("availableHeight") > 0
+            origin = background.mapToItem(window.contentItem(), 0, 0)
+            x = round(origin.x() + background.width() + 6)
+            y = round(origin.y() + background.height() / 2)
             assert 0 <= x < elevated.width() and 0 <= y < elevated.height()
             shadow.setProperty("visible", False)
             QTest.qWait(50)
             flat = window.grabWindow()
             assert popup.property("visible")
+            assert bounds == (popup.property("width"), popup.property("height"))
             shadow.setProperty("visible", True)
             samples.append(
                 (
@@ -1013,7 +1017,6 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
                 break
             QTest.qWait(100)
         assert any(on < off for on, off in samples), samples
-        assert bounds == (popup.property("width"), popup.property("height"))
         popup.close()
         app.processEvents()
         _assert_popup_closed(popup)
