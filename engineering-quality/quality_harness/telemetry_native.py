@@ -23,7 +23,7 @@ _REVIEWED_SCROLL_RENDERERS = {
     # LibraryFolderInspector.qml
     "d28cfc84c3dc0c61ac60e79777d7dae6d4e3fa70a12c8c1c6b48f5537dfbda22": "ce417efede48796b1650109fbdfe520df1ce9f09a302a71f61adafd6c0c1e074",
     # LibraryScene.qml
-    "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565": "2f98441e9984edf128791c852f20ccea18d9bb6cd31c62a85ef3a1a58a098d6b",
+    "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565": "b38e4981d757da7ff13ac6ebb9126b6f840ac0d37acd0b016f19caae4dacd57d",
     # Main.qml
     "34016ce0f85f40cf73e9e99b40794cda1f88fd6e94f415e5d5e336c44e9ed716": "1fb9342a2eab153778306dc6dc33360c1677fed1242ebb34bb7dd70d75da953d",
     # PlayerScene.qml

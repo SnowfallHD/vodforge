@@ -7,13 +7,13 @@ from PySide6.QtCore import Property, QEventLoop, QObject, Qt, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtQuick import QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_qt_floating_player_chrome import (
     player_scene as presentation_fixture,  # noqa: F401
 )
 from tests.test_qt_player_hover_aspect import flush
-from tests.test_qt_scene_port import saved, settle_popups
+from tests.test_qt_scene_port import saved
 
 
 @pytest.fixture
@@ -176,11 +176,13 @@ def test_external_menu_escape_dismisses_menu_before_player(
     floating.requestActivate()
     flush(app)
     menu = window.findChild(QObject, menu_name)
+    opened = QSignalSpy(menu.opened)
     menu.open()
-    settle_popups(window)
+    assert opened.count() or opened.wait(5000)
     assert menu.property("opened")
+    closed = QSignalSpy(menu.closed)
     QTest.keyClick(floating, Qt.Key_Escape)
-    settle_popups(window)
+    assert closed.count() or closed.wait(5000)
     assert not menu.property("visible")
     assert scene.property("presentationMode") == mode
     assert floating.isVisible()
