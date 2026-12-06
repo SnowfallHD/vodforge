@@ -22,28 +22,25 @@ FORMER_DRIVE_SELECTION = ("archive", "volume_selected")
 
 def reviewed_folder_source(source, *, root=None):
     files = source["manifest"]["files"]
-    return (
-        "yt_downloader/archive_library_ui.py" not in files
-        and reviewed_source_files(
-            source,
-            {
-                "yt_downloader/qt_quick/LibraryDetail.qml": "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
-            },
-        )
-        and reviewed_qt_methods(
-            source,
-            (
-                "openLibraryCurrentFolder",
-                "openSelectedFolderFileLocation",
-                "openInspectorLocation",
-                "inspectorRecoveryActions",
-                "openLibraryFolderComponent",
-                "openLibraryFolder",
-            ),
-            "6da35958ac9043814dfb2ac57fec5efc3d3b704e8ef4f9ff9399fe17606b06ab",
-            root=root,
-        )
+    detail = "yt_downloader/qt_quick/LibraryDetail.qml"
+    original = "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
+    if "yt_downloader/archive_library_ui.py" in files or not reviewed_source_files(
+        source, {detail: original}
+    ):
+        return False
+    methods = (
+        "openLibraryCurrentFolder",
+        "openSelectedFolderFileLocation",
+        "openInspectorLocation",
+        "inspectorRecoveryActions",
+        "openLibraryFolderComponent",
+        "openLibraryFolder",
     )
+    digest = "6da35958ac9043814dfb2ac57fec5efc3d3b704e8ef4f9ff9399fe17606b06ab"
+    if files[detail]["sha256"] != original:
+        methods += ("readFolderView", "_inspector_recovery_actions")
+        digest = "75086a953efa19caa00566b442cd03af2756d3993406a508d3c322411554ce4f"
+    return reviewed_qt_methods(source, methods, digest, root=root)
 
 
 def reviewed_storage_source(source, *, root=None):

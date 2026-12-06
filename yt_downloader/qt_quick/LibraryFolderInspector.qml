@@ -6,10 +6,10 @@ Column {
     id: inspector
     objectName: "libraryFolderInspector"
     property var appBridge
-    readonly property var item: appBridge.libraryFolderInspector
-    readonly property var folders: appBridge.libraryFolders
+    required property var item
+    required property var folders
     readonly property var issueSettings: item.settings || ({})
-    readonly property var recoveryActions: appBridge.inspectorRecoveryActions || ({})
+    required property var recoveryActions
     property string section: "Item"
     onRecoveryActionsChanged: {
         if (retrySettingsToggle.selectionKey !== (recoveryActions.selectionKey || "")) {

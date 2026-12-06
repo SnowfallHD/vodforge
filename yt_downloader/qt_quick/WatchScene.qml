@@ -37,7 +37,7 @@ Item {
     onProjectionChanged: refreshHeroProgress()
     function refreshProjection() {
         if (visible && appBridge && projectionDirty) {
-            projection = appBridge.watchScene
+            projection = appBridge.readWatchScene()
             projectionDirty = false
         }
     }

@@ -1221,10 +1221,12 @@ class Bridge(QObject):
 
     @Property(_QVARIANT_MAP, notify=libraryViewChanged)
     def inspectorRecoveryActions(self) -> dict[str, Any]:
-        """Offer actions for the exact displayed owner, not a mutable list index."""
+        return self._inspector_recovery_actions(self.libraryFolderInspector)
+
+    def _inspector_recovery_actions(self, item: dict[str, Any]) -> dict[str, Any]:
+        """Offer actions for the exact displayed owner."""
         if self._library_scene_route != "folders" or not self._folder_inspector_key:
             return {}
-        item = self.libraryFolderInspector
         job = self._issue_job(self._issue_run_id) if self._issue_run_id else None
         location = (
             str(job.output_dir) if job is not None else str(item.get("location") or "")
@@ -2116,6 +2118,12 @@ class Bridge(QObject):
     def savedCount(self) -> int:
         return len(self._runtime.history)
 
+    # A map returned by a slot is a value. QML can read a map property twice
+    # when copying its live reference into a scene, rebuilding the whole view.
+    @Slot(result=_QVARIANT_MAP)
+    def readLibraryScene(self) -> dict[str, Any]:
+        return self.libraryScene
+
     @Property(_QVARIANT_MAP, notify=librarySceneChanged)
     def libraryScene(self) -> dict[str, Any]:
         return library_scene(
@@ -2214,6 +2222,16 @@ class Bridge(QObject):
             (160, 160) if kind == "channel" else (480, 200),
             "avatar" if kind == "channel" else "playlist",
         )
+
+    @Slot(result=_QVARIANT_MAP)
+    def readFolderView(self) -> dict[str, Any]:
+        model = self.libraryFolders
+        item = self.libraryFolderInspector
+        return {
+            "model": model,
+            "item": item,
+            "recoveryActions": self._inspector_recovery_actions(item),
+        }
 
     @Property(_QVARIANT_MAP, notify=libraryViewChanged)
     def libraryFolders(self) -> dict[str, Any]:
@@ -2427,6 +2445,10 @@ class Bridge(QObject):
 
         if self._availability_work.submit(kind, check) is None:
             self._availability_requests.insert(0, (kind, rows))
+
+    @Slot(result=_QVARIANT_MAP)
+    def readWatchScene(self) -> dict[str, Any]:
+        return self.watchScene
 
     @Property(_QVARIANT_MAP, notify=watchSceneChanged)
     def watchScene(self) -> dict[str, Any]:

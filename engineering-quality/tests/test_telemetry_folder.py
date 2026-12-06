@@ -80,6 +80,9 @@ def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
         original.replace("def openLibraryFolder(", "def changedFolderAction(")
     ) == (False, True)
     assert review(
+        original.replace("def _inspector_recovery_actions(", "def changedActions(")
+    ) == (False, True)
+    assert review(
         original.replace("def recordPresentation(", "def changedPlayerAction(")
     ) == (True, False)
     assert reviewed_storage_source(source, root=tmp_path)
@@ -125,29 +128,24 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
         "d" * 64,
         "e" * 64,
     )
+    qt_root = Path(__file__).resolve().parents[2] / "yt_downloader/qt_quick"
     source = {
         "commit": revision,
         "manifest_sha256": manifest,
         "manifest": {
             "files": {
-                "yt_downloader/qt_quick/main.py": {
+                f"yt_downloader/qt_quick/{name}": {
                     "kind": "file",
                     "sha256": hashlib.sha256(
-                        (
-                            Path(__file__).resolve().parents[2]
-                            / "yt_downloader/qt_quick/main.py"
-                        ).read_bytes()
+                        (qt_root / name).read_text(encoding="utf-8").encode()
                     ).hexdigest(),
-                },
-                "yt_downloader/qt_quick/LibraryDetail.qml": {
-                    "sha256": "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
-                },
-                "yt_downloader/qt_quick/LibraryScene.qml": {
-                    "sha256": "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565"
-                },
-                "yt_downloader/qt_quick/LibraryFolders.qml": {
-                    "sha256": "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b"
-                },
+                }
+                for name in (
+                    "main.py",
+                    "LibraryDetail.qml",
+                    "LibraryScene.qml",
+                    "LibraryFolders.qml",
+                )
             }
         },
     }

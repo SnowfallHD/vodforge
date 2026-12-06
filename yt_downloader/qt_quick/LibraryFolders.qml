@@ -7,9 +7,27 @@ Item {
     id: browser
     objectName: "libraryFolderBrowser"
     property var appBridge
-    readonly property var model: appBridge.libraryFolders
-    // Read each bridge projection once per change; every read recomputes it.
-    readonly property var inspectorItem: appBridge.libraryFolderInspector
+    property var model: ({mode: "", path: "", canGoUp: false, count: 0})
+    property var inspectorItem: ({})
+    property var recoveryActions: ({})
+    property bool projectionDirty: true
+    function refreshProjection() {
+        if (!visible || !appBridge || !projectionDirty) return
+        projectionDirty = false
+        const view = appBridge.readFolderView()
+        model = view.model
+        inspectorItem = view.item
+        recoveryActions = view.recoveryActions
+    }
+    Component.onCompleted: refreshProjection()
+    onVisibleChanged: refreshProjection()
+    Connections {
+        target: browser.appBridge
+        function onLibraryViewChanged() {
+            browser.projectionDirty = true
+            browser.refreshProjection()
+        }
+    }
     readonly property bool showInspector: Window.window && Window.window.width >= 920 && Window.window.height >= 740
     // Viewport geometry owns column widths; metadata must never widen a column.
     readonly property real inspectorColumnWidth: Math.min(680, Math.max(
@@ -359,6 +377,9 @@ Item {
             // Track their actual sibling/child positions through layout settlement.
             targetPanelBottom: contentColumn.y + viewport.y + viewport.height - selectedInspector.y
             appBridge: browser.appBridge
+            folders: browser.model
+            item: browser.inspectorItem
+            recoveryActions: browser.recoveryActions
         }
     }
     AnchoredPopup {
@@ -414,6 +435,9 @@ Item {
             anchors.fill: parent
             anchors.margins: 12
             appBridge: browser.appBridge
+            folders: browser.model
+            item: browser.inspectorItem
+            recoveryActions: browser.recoveryActions
         }
     }
     AnchoredPopup {

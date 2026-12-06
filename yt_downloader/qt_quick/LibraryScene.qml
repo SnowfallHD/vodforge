@@ -97,7 +97,7 @@ Item {
     property bool projectionDirty: true
     function refreshProjection() {
         if (visible && appBridge && projectionDirty) {
-            projection = appBridge.libraryScene
+            projection = appBridge.readLibraryScene()
             projectionDirty = false
             Qt.callLater(scene.reconcileSelection)
         }

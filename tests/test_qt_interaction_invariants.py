@@ -5,11 +5,12 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF, Slot
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_qt_scene_port import qt_app, saved
 from tests.test_run_identity import make_job
@@ -694,6 +695,94 @@ def test_player_back_restores_origin_and_mini_close_keeps_that_route(
         _close(bridge, engine, window)
 
 
+@pytest.mark.parametrize(
+    ("page", "producer", "changed"),
+    [
+        ("Library", "library_scene", "librarySceneChanged"),
+        ("Watch", "watch_scene", "watchSceneChanged"),
+    ],
+)
+def test_catalog_refresh_builds_once_on_screen(
+    tmp_path, monkeypatch, page, producer, changed
+):
+    app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "First", "MP4")]
+    )
+    try:
+        bridge.selectHome(page)
+        app.processEvents()
+        signal = getattr(bridge, changed)
+        with patch.object(
+            qt_main, producer, wraps=getattr(qt_main, producer)
+        ) as builder:
+            signal.emit()
+            assert builder.call_count == 1
+            bridge.select("Forge")
+            app.processEvents()
+            builder.reset_mock()
+            signal.emit()
+            builder.assert_not_called()
+            bridge.select(page)
+            app.processEvents()
+            assert builder.call_count == 1
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_folder_views_share_one_projection_and_refresh_after_hidden_changes(
+    tmp_path, monkeypatch
+):
+    calls = []
+    reconcile = qt_main.Bridge._reconcile_folder_browser
+
+    def observe(bridge):
+        calls.append(bridge._library_scene_route)
+        return reconcile(bridge)
+
+    monkeypatch.setattr(qt_main.Bridge, "_reconcile_folder_browser", observe)
+    app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "First", "MP4")]
+    )
+    try:
+        browser = window.findChild(QObject, "libraryFolderBrowser")
+        bridge.selectHome("Library")
+        bridge.navigateLibrary("all")
+        bridge.historyChanged.emit()
+        app.processEvents()
+        assert not browser.isVisible()
+        assert not calls
+
+        bridge.navigateLibrary("folders")
+        bridge.navigateLibraryFolders("all")
+        app.processEvents()
+        assert browser.isVisible()
+        first = browser.property("model")["components"][0]["key"]
+        assert bridge.selectLibraryFolderComponent(first)
+        app.processEvents()
+        calls.clear()
+        bridge.libraryViewChanged.emit()
+        assert len(calls) == 1
+        bridge.select("Activity")
+        app.processEvents()
+        calls.clear()
+        bridge._runtime.history.append(saved(tmp_path, "Second", "MP4"))
+        bridge.historyChanged.emit()
+        app.processEvents()
+        assert not calls
+
+        changes = QSignalSpy(bridge.libraryViewChanged)
+        bridge.select("Library")
+        app.processEvents()
+        model = browser.property("model")
+        # Reopening consumes the hidden changes once. A folder scan can also
+        # finish during processEvents and deliver a new visible update.
+        assert 1 <= len(calls) <= 1 + changes.count()
+        assert model["count"] == 2 and model["selectedKey"] == first
+        assert browser.property("inspectorItem")["title"] == "First"
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_all_media_loads_more_by_scrolling_without_losing_selected_item(
     tmp_path, monkeypatch
 ):
@@ -872,6 +961,7 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
         assert not bridge._folder_listing_pending
         QTest.qWait(350)
         popup = window.findChild(QObject, popup_name)
+        opened = QSignalSpy(popup.opened)
         if popup_name == "libraryFolderAncestorsPopup":
             from tests.test_qt_scene_port import visual_item
 
@@ -880,11 +970,8 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
             ).activated.emit()
         else:
             popup.open()
-        # A popup's first open in a window also builds its border and shadow,
-        # which can take over a second with software rendering (Windows CI).
-        from tests.test_qt_popup_toggle_order import settle_liquid
-
-        settle_liquid(window)
+        assert popup.property("opened") or opened.wait(3000)
+        assert popup.property("opened") and popup.property("reveal") == 1
         # The Options menu also animates its height after opening.
         size = None
         deadline = time.monotonic() + 3
