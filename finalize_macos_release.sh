@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 version="${1:-}"
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Usage: ./finalize_macos_release.sh 1.2.3"
+run_id="${2:-}"
+if [[ $# != 2 || ! "$run_id" =~ ^[1-9][0-9]*$ || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Usage: ./finalize_macos_release.sh 1.2.3 <approved-run-id>"
   exit 1
 fi
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -70,6 +71,7 @@ fi
 mac_dir="$finalize_dir/mac"
 "$python_bin" -m scripts.finalize_universal_macos \
   --identity "$MAC_SIGN_IDENTITY" --profile "$MAC_NOTARY_PROFILE" \
+  --approved-run "$run_id" \
   --unsigned-zip "$finalize_dir/$universal_unsigned" \
   --output "$mac_dir" \
   --version "$version"

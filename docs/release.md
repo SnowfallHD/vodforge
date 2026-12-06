@@ -193,10 +193,12 @@ waive it by rerunning until it passes.
    environment installed (`./install_macos_dependencies.sh`):
 
    ```sh
-   ./finalize_macos_release.sh <version>
+   ./finalize_macos_release.sh <version> <approved-run-id>
    ```
 
-   It downloads the unsigned universal app and runs
+   Use the numeric ID from the approved **Build Release Draft** run URL. Configure a required reviewer on the GitHub `release` environment before dispatch. For a personal repository, its owner must approve. The Mac checks that GitHub recorded that approval on a successful release workflow for the local commit on main. It hashes the downloaded unsigned ZIP and checks its name and SHA-256 against the checksum saved separately by the universal build in that run. Missing or expired evidence stops signing.
+
+   After verification it runs
    `scripts/finalize_universal_macos.py`, which:
    - signs the app with Developer ID (no entitlements on either architecture),
      notarizes and staples it, and smoke-tests it natively and under Rosetta;
