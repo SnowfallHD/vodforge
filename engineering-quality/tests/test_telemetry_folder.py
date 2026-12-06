@@ -39,7 +39,8 @@ def test_reviewed_renderers_require_one_complete_reviewed_revision(monkeypatch):
     assert not telemetry_native.reviewed_source_files({"manifest": {"files": {}}}, expected)
 
 
-def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path, newline):
     root = Path(__file__).resolve().parents[2]
     manifest = {"files": {}}
     for filename in (
@@ -67,7 +68,7 @@ def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):
     source = {"manifest": manifest}
 
     def review(text):
-        bridge.write_bytes(text.encode())
+        bridge.write_bytes(text.replace("\n", newline).encode())
         manifest["files"][name]["sha256"] = hashlib.sha256(
             bridge.read_bytes()
         ).hexdigest()
@@ -129,25 +130,23 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
         "e" * 64,
     )
     qt_root = Path(__file__).resolve().parents[2] / "yt_downloader/qt_quick"
+    # Model the reviewed QML in the package and bind the Python methods to the
+    # exact bridge file this fixture supplies, including its checkout line endings.
+    files = {}
+    for name in ("LibraryDetail.qml", "LibraryScene.qml", "LibraryFolders.qml"):
+        content = (qt_root / name).read_text(encoding="utf-8").encode()
+        files[f"yt_downloader/qt_quick/{name}"] = {
+            "kind": "file",
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+    files["yt_downloader/qt_quick/main.py"] = {
+        "kind": "file",
+        "sha256": hashlib.sha256((qt_root / "main.py").read_bytes()).hexdigest(),
+    }
     source = {
         "commit": revision,
         "manifest_sha256": manifest,
-        "manifest": {
-            "files": {
-                f"yt_downloader/qt_quick/{name}": {
-                    "kind": "file",
-                    "sha256": hashlib.sha256(
-                        (qt_root / name).read_text(encoding="utf-8").encode()
-                    ).hexdigest(),
-                }
-                for name in (
-                    "main.py",
-                    "LibraryDetail.qml",
-                    "LibraryScene.qml",
-                    "LibraryFolders.qml",
-                )
-            }
-        },
+        "manifest": {"files": files},
     }
     package = {
         "publish_eligible": True,
