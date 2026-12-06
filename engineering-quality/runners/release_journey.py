@@ -50,6 +50,7 @@ HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 sys.path.insert(0, str(HARNESS.parent))
 
+from quality_harness.e2e_provenance import same_windows_hwnd
 from quality_harness.fault_server import MIDDLE_SEGMENT_ROUTE, FixtureHTTPServer
 from quality_harness.fixtures import generate_fixtures
 
@@ -352,7 +353,7 @@ class WindowsDriver:
         windows = self.windows()
         foreground = GetForegroundWindow()
         for window in windows:
-            if window.handle == foreground:
+            if same_windows_hwnd(window.handle, foreground):
                 return window
         if (
             self.qa_window_identity
@@ -434,19 +435,21 @@ class WindowsDriver:
             raise JourneyError("The control does not belong to the running QA app")
         window.set_focus()
         wait_for(
-            lambda: GetForegroundWindow() == window.handle,
+            lambda: same_windows_hwnd(GetForegroundWindow(), window.handle),
             5,
             "the owned QA window to come to the foreground",
         )
         desktop = Desktop(backend="uia")
 
         def owned_point():
-            if GetForegroundWindow() != window.handle:
+            if not same_windows_hwnd(GetForegroundWindow(), window.handle):
                 return None
             rect = element.rectangle()
             point = rect.mid_point()
             target = (point.x, point.y)
-            if GetAncestor(WindowFromPoint(target), 2) != window.handle:
+            if not same_windows_hwnd(
+                GetAncestor(WindowFromPoint(target), 2), window.handle
+            ):
                 return None
             # A modal, animation or DPI transition can leave the old rectangle
             # over a different control in the same HWND.
@@ -474,7 +477,7 @@ class WindowsDriver:
             raise JourneyError("The edit control is unavailable in the tested app")
         window.set_focus()
         wait_for(
-            lambda: GetForegroundWindow() == window.handle,
+            lambda: same_windows_hwnd(GetForegroundWindow(), window.handle),
             5,
             "the active QA edit window",
         )

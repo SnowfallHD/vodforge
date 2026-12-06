@@ -194,6 +194,33 @@ def test_observing_startup_leaves_consent_for_the_journey_to_choose(url_field_vi
 
 
 @pytest.mark.parametrize(
+    ("foreground", "owned"),
+    [
+        (-458619298, True),
+        (0xE4AA065E, True),
+        (0xFFFFFFFFE4AA065E, True),
+        (0xFFFFFFFFE4AA0C5E, False),
+        (0x11111111E4AA065E, False),
+        (0, False),
+        (None, False),
+    ],
+)
+def test_windows_driver_compares_native_and_uia_window_handles(
+    monkeypatch, foreground, owned
+):
+    driver = object.__new__(journey.WindowsDriver)
+    window = SimpleNamespace(
+        handle=0xFFFFFFFFE4AA065E, window_text=lambda: "Other title"
+    )
+    driver.windows = lambda: [window]
+    driver.qa_window_identity = None
+    monkeypatch.setitem(
+        sys.modules, "win32gui", SimpleNamespace(GetForegroundWindow=lambda: foreground)
+    )
+    assert driver.window() is (window if owned else None)
+
+
+@pytest.mark.parametrize(
     "fault",
     [
         "",

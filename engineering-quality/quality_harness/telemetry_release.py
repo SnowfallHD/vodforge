@@ -191,6 +191,10 @@ QT_LOADED_ARTWORK = {("archive", "artwork_loaded"), ("watch", "artwork_loaded")}
 # Reviewed records for the specific 0.3.1 feedback request-ID fault, by signed source.
 # Each contains both source trials and the native observation for one package.
 FEEDBACK_REQUEST_ID_EVIDENCE = {
+    "184eba5f726deeb6e0098da2ee57e8fde7b3197e": {
+        "macos": "37a05bb84a58223afa167052078eaaf6e1eeac5ba6866f2be1fca902f31ade1a",
+        "windows": "716b4b8cf4da286e848155b1d62c16e64d802057b184a652ed754640e019a817",
+    },
     "62dd14806bfd73914911b2fd8f9ef5d02d777a2b": {
         "macos": "ca219bc797820f9a23859c933aa5354aec301d666460c9701b20198e1f928b1c",
         "windows": "ef53fad4637d52b24bfc6361e30c9216ff3105124f9104c2fb8e7379fb869139",

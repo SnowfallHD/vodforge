@@ -510,17 +510,36 @@ def capture_windows_window(
     pixels.save(path)
 
 
+def _windows_hwnd_value(handle: int | None) -> int:
+    """Return the shared Win32 handle value for its signed or unsigned representation."""
+    if handle is not None and (
+        -(1 << 31) <= handle <= 0xFFFFFFFF
+        or 0xFFFFFFFF80000000 <= handle <= 0xFFFFFFFFFFFFFFFF
+    ):
+        return handle & 0xFFFFFFFF
+    return 0
+
+
+def same_windows_hwnd(first: int | None, second: int | None) -> bool:
+    value = _windows_hwnd_value(first)
+    return value != 0 and value == _windows_hwnd_value(second)
+
+
 def verify_native_window_identity(
     *, window_id: int, expected_pid: int, expected_title: str, allow_modal: bool = False
 ) -> dict[str, Any]:
     """Verify the OS window identity independently of the UI input driver."""
-    if window_id <= 0 or expected_pid <= 0 or not expected_title:
+    handle = _windows_hwnd_value(window_id) if sys.platform == "win32" else window_id
+    if handle <= 0 or expected_pid <= 0 or not expected_title:
         return {
             "verified": False,
             "errors": ["native window identity inputs are invalid"],
         }
     if sys.platform == "win32":
-        return _verify_windows_window_identity(window_id, expected_pid, expected_title)
+        # Keep the positive identifier recorded by UI Automation in the receipt.
+        return _verify_windows_window_identity(
+            window_id if window_id > 0 else handle, expected_pid, expected_title
+        )
     try:
         import Quartz
     except ImportError:
@@ -620,7 +639,7 @@ def _verify_windows_window_identity(
     user32.GetWindowTextW(window_id, title, len(title))
     measured = bool(user32.GetWindowRect(window_id, ctypes.byref(bounds)))
     errors = []
-    if not exists or user32.GetAncestor(window_id, 2) != window_id:
+    if not exists or not same_windows_hwnd(user32.GetAncestor(window_id, 2), window_id):
         errors.append("native window is not a live top-level window")
     if owner.value != expected_pid:
         errors.append("native window owner PID mismatch")
