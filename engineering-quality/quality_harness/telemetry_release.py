@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.product_telemetry import PRODUCT_EVENT_NAMES
 from yt_downloader.telemetry_features import (
     FEATURE_ACTIONS,
@@ -33,7 +34,12 @@ from .telemetry_folder import (
     signed_storage_navigation,
 )
 from .telemetry_library_routes import signed_library_actions
-from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from .telemetry_target import (
+    PREVIEW_DATABASE_ID,
+    PREVIEW_DATABASE_NAME,
+    PREVIEW_REPOSITORY,
+    PREVIEW_WORKER,
+)
 from .telemetry_visual import signed_resize, signed_visual_actions
 
 CHECKPOINTS = (
@@ -646,6 +652,10 @@ def _history_startup_outcomes(snapshot, revision, platform):
 
 def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
     install_id = str(uuid.UUID(install_id))
+    if PREVIEW_REPOSITORY.casefold() != GITHUB_REPOSITORY.casefold():
+        raise ValueError(
+            "Set this distribution’s independent QA readback target before accessing the receiver"
+        )
     config = json.loads((site / "wrangler.preview.jsonc").read_text())
     databases = config.get("d1_databases", [])
     if (
@@ -653,7 +663,7 @@ def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
         or config.get("routes") != []
         or len(databases) != 1
         or databases[0].get("database_id") != PREVIEW_DATABASE_ID
-        or databases[0].get("database_name") != "vodforge_preview"
+        or databases[0].get("database_name") != PREVIEW_DATABASE_NAME
     ):
         raise ValueError("Preview Worker/database isolation configuration mismatch")
     # The only interpolated value is a parsed UUID. Never select bearer secrets,
@@ -668,7 +678,7 @@ def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
         str(site / "node_modules/wrangler/bin/wrangler.js"),
         "d1",
         "execute",
-        "vodforge_preview",
+        PREVIEW_DATABASE_NAME,
         "--remote",
         "--config",
         "wrangler.preview.jsonc",

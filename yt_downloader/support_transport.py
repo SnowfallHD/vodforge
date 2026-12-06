@@ -14,10 +14,11 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
+from .distribution import SITE_ORIGIN
 from .private_json import create_private_json_once, read_private_json
 from .tls import https_handler
 
-ENDPOINT = "https://getvodforge.com/api/support/"
+ENDPOINT = SITE_ORIGIN + "/api/support/"
 _LOCK = threading.Lock()
 
 
@@ -123,7 +124,7 @@ class SupportTransport:
         verification_url = enrollment.get("verification_url")
         if verification_url:
             if not isinstance(verification_url, str) or not re.fullmatch(
-                r"https://getvodforge\.com/support/verify/#[A-Za-z0-9_-]{43}",
+                re.escape(SITE_ORIGIN) + r"/support/verify/#[A-Za-z0-9_-]{43}",
                 verification_url,
             ):
                 raise SubmissionError("Untrusted verification destination.")

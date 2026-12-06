@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from yt_downloader.distribution import MACOS_TEAM_ID
+
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Native macOS filesystem/API test")
 def test_compiled_installer_transactions_in_owned_temporary_directory(tmp_path):
@@ -15,6 +17,7 @@ def test_compiled_installer_transactions_in_owned_temporary_directory(tmp_path):
         [
             "/usr/bin/clang",
             "-fobjc-arc",
+            f'-DVF_TEAM_ID="{MACOS_TEAM_ID}"',
             "-framework",
             "AppKit",
             "-framework",

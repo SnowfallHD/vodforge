@@ -11,6 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from yt_downloader.distribution import SITE_HOST
+
 from .pipeline_interaction import _number, load_observation
 from .source_suite_interaction import _read
 from .transaction_interaction import _trace
@@ -545,9 +547,9 @@ def _isolation(raw, root, check):
         return
     observed = json.loads(command.get("stdout", "null"))
     specs = [
-        ("urllib.Request", "https://getvodforge.com/api/telemetry/v2/events"),
+        ("urllib.Request", f"https://{SITE_HOST}/api/telemetry/v2/events"),
         ("urllib.Request", "https://events.heycatch.ai/ingest"),
-        ("socket.getaddrinfo", "GETVODFORGE.COM"),
+        ("socket.getaddrinfo", SITE_HOST.upper()),
         ("socket.getaddrinfo", "sub.heycatch.ai"),
         ("urllib.Request", "http://127.0.0.1:1/fixture"),
         ("socket.getaddrinfo", "example.invalid"),

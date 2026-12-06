@@ -22,11 +22,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from .distribution import GITHUB_REPOSITORY, MACOS_TEAM_ID, SITE_HOST, WINDOWS_PUBLISHER
 from .platforms.windows.update_recovery import RECOVERY_FUNCTIONS
 from .private_files import replace_file
 from .tls import new_trusted_ssl_context
 
-GITHUB_REPOSITORY = "SnowfallHD/vodforge"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{GITHUB_REPOSITORY}/releases/latest"
 MAX_RELEASE_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -34,9 +34,7 @@ MAX_UPDATE_ASSET_BYTES = 4 * 1024 * 1024 * 1024
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 SHA256_RE = re.compile(r"^([0-9a-fA-F]{64})\s+[ *](.+)$")
 MACOS_BUNDLE_ID = "com.snowfallhd.vodforge"
-MACOS_TEAM_ID = "76G5W4954G"
 MACOS_GATEKEEPER_SOURCE = "source=Notarized Developer ID"
-WINDOWS_PUBLISHER = "Kryden Ventures, LLC"
 # A PowerShell 7 -> Python -> Windows PowerShell launch can inherit incompatible
 # PS7 modules. Update scripts need only the selected runtime's built-in modules.
 WINDOWS_POWERSHELL_MODULE_PATH = "$env:PSModulePath = $PSHOME + '/Modules';"
@@ -334,7 +332,7 @@ def fetch_latest_release(*, timeout: float = 15) -> ReleaseInfo:
         raise RuntimeError(
             f"VODForge could not reach GitHub to check for updates ({type(exc.reason).__name__}). "
             "Check your connection and system date, then retry. "
-            "You can also download VODForge from getvodforge.com."
+            f"You can also download VODForge from {SITE_HOST}."
         ) from exc
     if len(raw) > MAX_RELEASE_RESPONSE_BYTES:
         raise UpdateError(
@@ -617,7 +615,7 @@ def verify_macos_app(
         or fields.get("TeamIdentifier") != MACOS_TEAM_ID
     ):
         raise UpdateError(
-            "The macOS update is not signed for VODForge by Kryden Ventures.",
+            f"The macOS update is not signed for the configured team ({MACOS_TEAM_ID}).",
             reason="validation",
         )
     # Only programs every Mac has: stapler and xcrun need Apple's developer
@@ -904,7 +902,7 @@ def verify_windows_authenticode(
         WINDOWS_POWERSHELL_MODULE_PATH
         + f"$signature=Get-AuthenticodeSignature -LiteralPath '{literal_path}';"
         "$result=[pscustomobject]@{Status=[string]$signature.Status;"
-        "Subject=[string]$signature.SignerCertificate.Subject;"
+        "Subject=if($signature.SignerCertificate){$signature.SignerCertificate.SubjectName.Decode('UseNewLines, DoNotUseQuotes')};"
         "Timestamp=[string]$signature.TimeStamperCertificate.Subject};"
         "$result | ConvertTo-Json -Compress"
     )
@@ -919,17 +917,17 @@ def verify_windows_authenticode(
             "Windows could not read the update's publisher signature.",
             reason="validation",
         ) from exc
-    subject = str(payload.get("Subject") or "")
+    subject = str(payload.get("Subject") or "").splitlines()
     if str(payload.get("Status") or "") != "Valid":
         raise UpdateError(
             "Windows rejected the update's Authenticode signature.", reason="validation"
         )
     if (
-        f'CN="{WINDOWS_PUBLISHER}"' not in subject
-        or f'O="{WINDOWS_PUBLISHER}"' not in subject
+        f"CN={WINDOWS_PUBLISHER}" not in subject
+        or f"O={WINDOWS_PUBLISHER}" not in subject
     ):
         raise UpdateError(
-            "The Windows update was not published by Kryden Ventures, LLC.",
+            f"The Windows update was not published by {WINDOWS_PUBLISHER}.",
             reason="validation",
         )
     if not str(payload.get("Timestamp") or "").strip():
@@ -1044,7 +1042,9 @@ def windows_update_script(
             $installerVersion = ([string]((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion)).Trim()
             if ($installerVersion -ne $expectedVersion) {{ throw 'Staged installer version mismatch.' }}
             $signature = Get-AuthenticodeSignature -LiteralPath $installer
-            if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or !$signature.SignerCertificate.Subject.Contains('CN="Kryden Ventures, LLC"') -or !$signature.SignerCertificate.Subject.Contains('O="Kryden Ventures, LLC"')) {{ throw 'Installer signature verification failed. Download a fresh installer from the official release.' }}
+            if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {{ throw 'Installer signature verification failed. Download a fresh installer from the official release.' }}
+            $subject = $signature.SignerCertificate.SubjectName.Decode('UseNewLines, DoNotUseQuotes') -split '[\\r\\n]+'
+            if ($subject -cnotcontains {literal("CN=" + WINDOWS_PUBLISHER)} -or $subject -cnotcontains {literal("O=" + WINDOWS_PUBLISHER)}) {{ throw 'Installer publisher verification failed.' }}
             $directory = Split-Path -Parent $executable
             $arguments = @('/SP-', '/SILENT', '/NORESTART', '/NOCLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS', '/VODFORGEHANDOFF=1', ('/DIR="' + $directory + '"'), ('/LOG="' + $receipt + '.install.log"'))
             $stage = 'installing'

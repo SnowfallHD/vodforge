@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from yt_downloader.distribution import MACOS_TEAM_ID, WINDOWS_PUBLISHER
 from yt_downloader.updates import windows_update_script
 
 
@@ -79,7 +80,7 @@ def test_windows_helper_runtime(tmp_path, outcome):
     prefix = (
         r"""
 function Get-Process { param($Id, $ErrorAction) $p=New-Object PSObject; $p | Add-Member ScriptMethod WaitForExit { param($ms) PARENT_EXIT }; return $p }
-function Get-AuthenticodeSignature { return [pscustomobject]@{Status='SIGNATURE_STATUS'; TimeStamperCertificate='trusted'; SignerCertificate=[pscustomobject]@{Subject='CN="Kryden Ventures, LLC", O="Kryden Ventures, LLC"'}} }
+function Get-AuthenticodeSignature { $dn = [System.Security.Cryptography.X509Certificates.X500DistinguishedName]::new('CN="FIXTURE_PUBLISHER", O="FIXTURE_PUBLISHER"'); return [pscustomobject]@{Status='SIGNATURE_STATUS'; TimeStamperCertificate='trusted'; SignerCertificate=[pscustomobject]@{SubjectName=$dn}} }
 function Get-Item { param($LiteralPath) if ($LiteralPath -like '*Setup*') { return [pscustomobject]@{VersionInfo=[pscustomobject]@{ProductVersion=$(if ($LiteralPath -like '*v1.2.4.exe') {'1.2.4'} else {'1.2.3'})}} }; if ($LiteralPath -like '*VODForge.exe') { return [pscustomobject]@{VersionInfo=[pscustomobject]@{ProductVersion='INSTALLED_VERSION'}} }; return Microsoft.PowerShell.Management\Get-Item -LiteralPath $LiteralPath }
 
 function Start-Process {
@@ -90,7 +91,8 @@ function Start-Process {
  else { $p | Add-Member ScriptMethod WaitForExit {param($ms) return APP_EXIT} }
  return $p
 }
-""".replace("PARENT_EXIT", "$false" if outcome == "parent_timeout" else "$true")
+""".replace("FIXTURE_PUBLISHER", WINDOWS_PUBLISHER)
+        .replace("PARENT_EXIT", "$false" if outcome == "parent_timeout" else "$true")
         .replace(
             "INSTALLED_VERSION",
             "0.1.8"
@@ -342,7 +344,7 @@ def test_macos_swap_executes_relaunch_and_rollback(tmp_path, outcome):
         + (
             "exit 1\n"
             if outcome == "signature_failure"
-            else "echo 'Identifier=com.snowfallhd.vodforge'\necho 'TeamIdentifier=76G5W4954G'\n"
+            else f"echo 'Identifier=com.snowfallhd.vodforge'\necho 'TeamIdentifier={MACOS_TEAM_ID}'\n"
         )
     )
     verifier.chmod(0o755)
@@ -422,7 +424,7 @@ def test_macos_qa_update_relaunch_keeps_isolated_profile(tmp_path):
     verifier.write_text(
         "#!/bin/bash\n"
         "echo 'Identifier=com.snowfallhd.vodforge'\n"
-        "echo 'TeamIdentifier=76G5W4954G'\n"
+        f"echo 'TeamIdentifier={MACOS_TEAM_ID}'\n"
     )
     verifier.chmod(0o755)
     path = write_macos_swap_script(

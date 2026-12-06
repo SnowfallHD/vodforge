@@ -21,7 +21,14 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-repo="SnowfallHD/vodforge"
+repo="$(python3 -m scripts.release_repository)"
+: "${MAC_SIGN_IDENTITY:?Set the Developer ID Application certificate name}"
+: "${MAC_NOTARY_PROFILE:?Set the notarytool keychain profile}"
+team="$(python3 -c 'from yt_downloader.distribution import MACOS_TEAM_ID; print(MACOS_TEAM_ID)')"
+if [[ "$MAC_SIGN_IDENTITY" != "Developer ID Application: "*" ($team)" ]]; then
+  echo "The signing identity must match the packaged Apple team." >&2
+  exit 1
+fi
 tag="v${version}"
 head_sha="$(git rev-parse HEAD)"
 release_json="$(gh release view "$tag" --repo "$repo" --json isDraft,targetCommitish)"
@@ -62,6 +69,7 @@ if [[ ! -x "$python_bin" ]]; then
 fi
 mac_dir="$finalize_dir/mac"
 "$python_bin" -m scripts.finalize_universal_macos \
+  --identity "$MAC_SIGN_IDENTITY" --profile "$MAC_NOTARY_PROFILE" \
   --unsigned-zip "$finalize_dir/$universal_unsigned" \
   --output "$mac_dir" \
   --version "$version"

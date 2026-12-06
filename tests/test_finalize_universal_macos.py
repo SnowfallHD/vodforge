@@ -156,7 +156,9 @@ def test_finalize_builds_every_file_in_order_and_legacy_names_match(
     monkeypatch.setattr(finalize_module, "minimum_errors", fake_minimums)
 
     output = tmp_path / "out"
-    receipt = finalize(unsigned, output, "0.2.6")
+    receipt = finalize(
+        unsigned, output, "0.2.6", identity="Test Identity", profile="test"
+    )
 
     steps = [e[0] for e in events if e[0] != "run"]
     assert steps == [
@@ -185,11 +187,23 @@ def test_finalize_builds_every_file_in_order_and_legacy_names_match(
     mismatches.append("VODForge.app: states macOS 26.0 for arm64")
     events.clear()
     with pytest.raises(ValueError, match="states macOS 26.0"):
-        finalize(unsigned, tmp_path / "out2", "0.2.6")
+        finalize(
+            unsigned,
+            tmp_path / "out2",
+            "0.2.6",
+            identity="Test Identity",
+            profile="test",
+        )
     assert "sign installer" not in [e[0] for e in events]
 
 
 def test_finalize_refuses_an_existing_output(tmp_path):
     (tmp_path / "out").mkdir()
     with pytest.raises(ValueError, match="Refusing existing output"):
-        finalize(tmp_path / "review.zip", tmp_path / "out", "0.2.6")
+        finalize(
+            tmp_path / "review.zip",
+            tmp_path / "out",
+            "0.2.6",
+            identity="Test Identity",
+            profile="test",
+        )

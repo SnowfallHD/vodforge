@@ -26,10 +26,7 @@ try {
   $env:APPDATA = Join-Path $run 'roaming'
   $env:PYTHONPATH = $SourceRoot
   $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
-  foreach ($file in @($BaselineInstaller, $CandidateInstaller)) {
-    $signature = Get-AuthenticodeSignature -LiteralPath $file
-    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or !$signature.SignerCertificate.Subject.Contains('O="Kryden Ventures, LLC"')) { throw 'QA requires real signed installers' }
-  }
+  & (Join-Path $SourceRoot 'verify_windows_signatures.ps1') -Python $Python -Files @($BaselineInstaller, $CandidateInstaller)
   $setup = Start-Process $BaselineInstaller -ArgumentList @('/VERYSILENT','/NORESTART','/VODFORGEHANDOFF=1',('/DIR="'+$installRoot+'"')) -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw 'Baseline installation failed' }
   $exe = Join-Path $installRoot 'VODForge.exe'

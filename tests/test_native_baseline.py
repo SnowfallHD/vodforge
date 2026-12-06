@@ -9,6 +9,7 @@ from yt_downloader import analytics_consent as consent
 from yt_downloader import product_telemetry as product
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.cloud_funnel import load_or_create_installation_state
+from yt_downloader.distribution import SITE_HOST
 
 
 class Policy:
@@ -205,7 +206,7 @@ def test_baseline_http_request_contains_no_identifier_or_credential(
     assert telemetry.shutdown(2)
     assert len(requests) == 1
     request = requests[0]
-    assert request.full_url == "https://getvodforge.com/api/telemetry/baseline"
+    assert request.full_url == f"https://{SITE_HOST}/api/telemetry/baseline"
     assert set(json.loads(request.data)) == {
         "schema_version",
         "platform",

@@ -19,6 +19,7 @@ from .cloud_funnel import (
     installation_platform,
     load_or_create_installation_state,
 )
+from .distribution import SITE_ORIGIN
 from .failure_diagnostics import (
     FAILURE_REASONS,
     FailureDiagnostic,
@@ -39,7 +40,7 @@ from .telemetry_features import (
 from .telemetry_policy import telemetry_collection_allowed
 from .telemetry_transport import telemetry_urlopen
 
-PRODUCT_TELEMETRY_ENDPOINT = "https://getvodforge.com/api/telemetry/events"
+PRODUCT_TELEMETRY_ENDPOINT = SITE_ORIGIN + "/api/telemetry/events"
 PRODUCT_TELEMETRY_SCHEMA_VERSION = 2
 PRODUCT_TELEMETRY_STATE_VERSION = 1
 PRODUCT_TELEMETRY_STATE_FILENAME = "product-telemetry.json"
@@ -456,7 +457,7 @@ class ProductTelemetryOwner:
         if not telemetry_collection_allowed() or not self._baseline_permitted():
             return False
         request = urllib.request.Request(
-            "https://getvodforge.com/api/telemetry/baseline",
+            SITE_ORIGIN + "/api/telemetry/baseline",
             data=json.dumps(payload, separators=(",", ":")).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",

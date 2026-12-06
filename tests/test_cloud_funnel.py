@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from yt_downloader.distribution import SITE_HOST
+
 pytestmark = pytest.mark.usefixtures("production_telemetry_contract")
 
 
@@ -167,6 +169,6 @@ def test_cloud_actions_use_the_current_credential_and_installation(
     ]
     assert (
         cloud_page_url(state.install_id)
-        == f"https://getvodforge.com/pro?iid={state.install_id}"
+        == f"https://{SITE_HOST}/pro?iid={state.install_id}"
     )
-    assert cloud_page_url(None) == "https://getvodforge.com/pro"
+    assert cloud_page_url(None) == f"https://{SITE_HOST}/pro"

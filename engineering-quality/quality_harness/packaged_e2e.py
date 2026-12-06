@@ -19,6 +19,7 @@ from types import TracebackType
 from typing import Any, Self
 from urllib.parse import urlsplit
 
+from yt_downloader.distribution import MACOS_TEAM_ID
 from yt_downloader.quality_e2e import (
     QUALITY_E2E_LIBRARY_BOTTOM_ALIGNMENT_TOLERANCE_PX,
     QUALITY_E2E_LIBRARY_VISIBILITY_PREFIX,
@@ -46,7 +47,7 @@ from .metrics import ResourceSampler
 from .util import create_quality_workspace, json_dump, run_command, sha256_file, utc_now
 
 EXPECTED_BUNDLE_IDENTIFIER = "com.snowfallhd.vodforge"
-EXPECTED_TEAM_IDENTIFIER = "76G5W4954G"
+EXPECTED_TEAM_IDENTIFIER = MACOS_TEAM_ID
 
 SMOKE_UI_EVENT_ORDER = (
     "app_visible",

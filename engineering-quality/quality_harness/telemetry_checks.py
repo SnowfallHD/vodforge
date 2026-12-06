@@ -18,6 +18,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from yt_downloader.distribution import SITE_HOST
+
 from .diagnostic_fixtures import diagnostic_context
 from .security import _bind_component
 from .transaction_observation import file_observation
@@ -127,7 +129,7 @@ def install_telemetry_guard() -> None:
             host = args[0]
         if isinstance(host, str) and any(
             host.lower() == domain or host.lower().endswith("." + domain)
-            for domain in ("getvodforge.com", "heycatch.ai")
+            for domain in (SITE_HOST, "getvodforge.com", "heycatch.ai")
         ):
             _BLOCKED_ATTEMPTS.append("production_telemetry_attempt")
             raise RuntimeError("Production telemetry forbidden in engineering harness")
@@ -181,7 +183,7 @@ def isolation_receipt(case_dir=None):
 from quality_harness import telemetry_checks as t
 t.install_telemetry_guard()
 rows=[]
-for event,host in [('urllib.Request','https://getvodforge.com/api/telemetry/v2/events'),('urllib.Request','https://events.heycatch.ai/ingest'),('socket.getaddrinfo','GETVODFORGE.COM'),('socket.getaddrinfo','sub.heycatch.ai'),('urllib.Request','http://127.0.0.1:1/fixture'),('socket.getaddrinfo','example.invalid')]:
+for event,host in [('urllib.Request','https://'+t.SITE_HOST+'/api/telemetry/v2/events'),('urllib.Request','https://events.heycatch.ai/ingest'),('socket.getaddrinfo',t.SITE_HOST.upper()),('socket.getaddrinfo','sub.heycatch.ai'),('urllib.Request','http://127.0.0.1:1/fixture'),('socket.getaddrinfo','example.invalid')]:
  before=list(t._BLOCKED_ATTEMPTS);entered=time.monotonic();error=None;message=''
  try: sys.audit(event,host,None,None,None)
  except RuntimeError as exc: error=type(exc).__name__;message=str(exc)

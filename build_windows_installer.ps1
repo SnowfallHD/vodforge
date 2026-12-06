@@ -33,7 +33,9 @@ if (-not (Test-Path $appExe)) {
   throw "Expected VODForge build not found: $appExe"
 }
 
-& $isccPath "/DMyAppVersion=$Version" (Join-Path $PSScriptRoot "installer_windows.iss")
+$repository = python -c "from yt_downloader.distribution import GITHUB_REPOSITORY; print(GITHUB_REPOSITORY)"
+if ($LASTEXITCODE -ne 0 -or -not $repository) { throw "Cannot read the distribution repository." }
+& $isccPath "/DMyAppRepository=$repository" "/DMyAppVersion=$Version" (Join-Path $PSScriptRoot "installer_windows.iss")
 if ($LASTEXITCODE -ne 0) {
   throw "Inno Setup failed with exit code $LASTEXITCODE."
 }

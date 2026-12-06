@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
+from yt_downloader.distribution import SITE_HOST
 from yt_downloader.private_files import write_private_bytes
 from yt_downloader.qt_quick.analytics import QtAnalyticsSession
 from yt_downloader.telemetry_credentials import TelemetryCredentialOwner
@@ -34,7 +35,7 @@ class Response:
             "request_id": REQUEST,
             "request_kind": "deletion",
             "state": "awaiting_confirmation",
-            "request_url": f"https://getvodforge.com/privacy/request/#token={TOKEN}",
+            "request_url": f"https://{SITE_HOST}/privacy/request/#token={TOKEN}",
             "expires_at": (
                 datetime.now(timezone.utc) + timedelta(minutes=15)
             ).isoformat(),
@@ -59,7 +60,7 @@ def test_rights_action_works_with_optional_off_but_never_creates_identity(tmp_pa
 
     def opener(request, **kwargs):
         calls.append(json.loads(request.data))
-        assert request.full_url == "https://getvodforge.com/api/privacy/requests/issue"
+        assert request.full_url == f"https://{SITE_HOST}/api/privacy/requests/issue"
         assert request.get_header("Authorization") == "Bearer " + "a" * 43
         assert kwargs["timeout"] == 4.0
         return Response()
@@ -73,7 +74,7 @@ def test_rights_action_works_with_optional_off_but_never_creates_identity(tmp_pa
     before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
     assert (
         owner.issue_privacy_request("deletion", permitted=lambda: True)
-        == f"https://getvodforge.com/privacy/request/#token={TOKEN}"
+        == f"https://{SITE_HOST}/privacy/request/#token={TOKEN}"
     )
     assert calls == [
         {"schema_version": 1, "credential_id": CREDENTIAL, "request_kind": "deletion"}
@@ -90,9 +91,7 @@ def test_rights_action_works_with_optional_off_but_never_creates_identity(tmp_pa
         {"request_kind": "access"},
         {"request_id": "bad"},
         {"request_url": f"https://evil.example/privacy/request/#token={TOKEN}"},
-        {
-            "request_url": f"https://getvodforge.com/privacy/request/#token={TOKEN}&extra=x"
-        },
+        {"request_url": f"https://{SITE_HOST}/privacy/request/#token={TOKEN}&extra=x"},
         {"expires_at": "2000-01-01T00:00:00Z"},
         {"expires_at": "2100-01-01T00:00:00Z"},
         {"expires_at": 123},
@@ -131,7 +130,7 @@ def test_help_rights_fallback_does_not_enroll_or_expose_install_id(
     assert session.request_privacy_action(
         "deletion", lambda url: opened.append(url) or True
     )
-    assert opened == ["https://getvodforge.com/privacy/"]
+    assert opened == [f"https://{SITE_HOST}/privacy/"]
     assert not (tmp_path / "telemetry-credential.json").exists()
     assert not session.request_privacy_action(
         "unsupported", lambda url: pytest.fail("invalid action")
@@ -201,7 +200,7 @@ def test_fresh_rights_capability_is_independent_from_usage_choice(
     def issue(owner, kind, *, permitted):
         assert threading.get_ident() != gui
         assert kind == "deletion" and permitted()
-        return f"https://getvodforge.com/privacy/request/#token={TOKEN}"
+        return f"https://{SITE_HOST}/privacy/request/#token={TOKEN}"
 
     monkeypatch.setattr(TelemetryCredentialOwner, "issue_privacy_request", issue)
     opened = []
@@ -217,7 +216,7 @@ def test_fresh_rights_capability_is_independent_from_usage_choice(
     while session._privacy_work is not None and time.monotonic() < deadline:
         session.poll_first_launch_delivery()
         time.sleep(0.005)
-    assert opened == [f"https://getvodforge.com/privacy/request/#token={TOKEN}"]
+    assert opened == [f"https://{SITE_HOST}/privacy/request/#token={TOKEN}"]
     assert policy_requests == [True]  # asked once, because the user asked
     assert not session.allowed and not (tmp_path / "telemetry-credential.json").exists()
     session.close()

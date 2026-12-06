@@ -12,6 +12,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuickControls2 import QQuickStyle
 
+from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.qt_quick.main import Bridge, create_engine
 from yt_downloader.qt_quick.presentation import QtPresentationProbe
 
@@ -296,7 +297,7 @@ def qt_coverage_case(
                     "0.2.3",
                     "v0.2.3",
                     "VODForge",
-                    "https://github.com/SnowfallHD/vodforge/releases/latest",
+                    f"https://github.com/{GITHUB_REPOSITORY}/releases/latest",
                     "",
                     (),
                 )

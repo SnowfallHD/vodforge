@@ -13,6 +13,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtTest import QTest
 
 from tests.test_qt_update_check_guidance import update_click, update_notice_scene
+from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.qt_quick import update_session
 from yt_downloader.updates import ReleaseInfo
 
@@ -24,7 +25,7 @@ def release(version: str) -> ReleaseInfo:
         version=version,
         tag_name=f"v{version}",
         name="VODForge",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/latest",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/latest",
         notes="",
         assets=(),
     )

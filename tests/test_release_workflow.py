@@ -106,9 +106,7 @@ def test_universal_app_is_smoke_tested_on_both_architectures_before_packaging():
     assert steps.index("Smoke-test both architectures") < steps.index(
         "Package the universal review application"
     )
-    assert (
-        "VODForge-macOS-universal2-v${{ inputs.version }}-unsigned-review.zip" in runs
-    )
+    assert "VODForge-macOS-universal2-v${RELEASE_VERSION}-unsigned-review.zip" in runs
 
 
 def test_release_draft_builds_qt_on_both_platforms(tmp_path):

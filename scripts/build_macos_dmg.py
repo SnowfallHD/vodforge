@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 from scripts.macos_native_closure import audit_payload
+from yt_downloader.distribution import MACOS_TEAM_ID
 
 
 def command(args):
@@ -72,7 +73,7 @@ def require_installer_app(app: Path, run=command):
         raise ValueError("Installer native dependency closure is incomplete")
     requirement = (
         'anchor apple generic and identifier "com.snowfallhd.vodforge.installer" '
-        'and certificate leaf[subject.OU] = "76G5W4954G"'
+        f'and certificate leaf[subject.OU] = "{MACOS_TEAM_ID}"'
     )
     run(
         [

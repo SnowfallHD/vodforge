@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from yt_downloader import updates
+from yt_downloader.distribution import GITHUB_REPOSITORY
 
 
 @pytest.fixture
@@ -125,7 +126,7 @@ def test_real_qa_feed_download(isolated_qa, monkeypatch, fault, entrypoint):
     base = f"http://127.0.0.1:{server.server_port}{token}"
     payload = {
         "tag_name": "v1.2.3",
-        "html_url": "https://github.com/SnowfallHD/vodforge/releases",
+        "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases",
         "assets": [
             {
                 "name": n,

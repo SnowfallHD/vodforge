@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
 
+from yt_downloader.distribution import GITHUB_REPOSITORY
+
 
 class _LoopbackUpdateServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
@@ -80,7 +82,7 @@ def serve(version: str, assets: list[Path], output: Path) -> None:
                         "prerelease": False,
                         "name": "Isolated QA release " + version,
                         "body": "Local signed-artifact QA fixture; not a public release.",
-                        "html_url": "https://github.com/SnowfallHD/vodforge/releases",
+                        "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases",
                         "assets": [
                             {
                                 "name": name,

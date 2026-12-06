@@ -23,6 +23,8 @@ from quality_harness.e2e_provenance import (
 )
 from quality_harness.util import CommandResult
 
+from yt_downloader.distribution import WINDOWS_PUBLISHER
+
 
 def test_windows_state_is_contained_and_uses_actual_platform_directories(
     tmp_path, monkeypatch
@@ -189,7 +191,7 @@ def test_windows_release_identity_fails_closed_on_each_boundary(
         "timestamp": defect != "timestamp",
         "subject": 'O="Other"'
         if defect == "publisher"
-        else 'CN="Kryden Ventures, LLC", O="Kryden Ventures, LLC"',
+        else f"CN={WINDOWS_PUBLISHER}\nO={WINDOWS_PUBLISHER}",
         "version": "9.9.9" if defect == "version" else "1.2.3",
     }
 

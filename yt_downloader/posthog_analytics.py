@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .distribution import POSTHOG_PROJECT_ID
 from .failure_diagnostics import FAILURE_CODES, FAILURE_REASONS, FAILURE_STAGES
 from .telemetry_features import (
     DIMENSION_CHOICES,
@@ -90,7 +91,7 @@ class PosthogConfig:
             "VODFORGE_POSTHOG_HOST", public.get("ingest_host", "")
         ).rstrip("/")
         enabled = (
-            public.get("project_id") == 664300
+            public.get("project_id") == POSTHOG_PROJECT_ID
             and public.get("capture_enabled") is True
             and environment.get("VODFORGE_POSTHOG_ENABLED", "true") == "true"
             and not qa_transport_requested(environment)

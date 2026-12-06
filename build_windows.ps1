@@ -39,6 +39,8 @@ $versionParts = $buildVersion.Split("-")[0].Split(".")
 $numericVersion = "$($versionParts[0]), $($versionParts[1]), $($versionParts[2]), 0"
 $displayVersion = $buildVersion.Replace("'", "''")
 $versionResourceFile = Join-Path $buildMetadataDir "VODForge_version_info.txt"
+$publisherLiteral = python -c "from yt_downloader.distribution import WINDOWS_PUBLISHER; print(repr(WINDOWS_PUBLISHER))"
+if ($LASTEXITCODE -ne 0) { throw "Cannot read the distribution publisher." }
 $versionResource = @"
 VSVersionInfo(
   ffi=FixedFileInfo(
@@ -55,11 +57,11 @@ VSVersionInfo(
     StringFileInfo([
       StringTable(
         '040904B0',
-        [StringStruct('CompanyName', 'Kryden Ventures, LLC'),
+        [StringStruct('CompanyName', $publisherLiteral),
          StringStruct('FileDescription', 'VODForge'),
          StringStruct('FileVersion', '$displayVersion'),
          StringStruct('InternalName', 'VODForge'),
-         StringStruct('LegalCopyright', 'Copyright (c) Kryden Ventures, LLC'),
+         StringStruct('LegalCopyright', 'Copyright (c) ' + $publisherLiteral),
          StringStruct('OriginalFilename', 'VODForge.exe'),
          StringStruct('ProductName', 'VODForge'),
          StringStruct('ProductVersion', '$displayVersion')]

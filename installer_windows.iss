@@ -3,8 +3,8 @@
 #endif
 
 #define MyAppName "VODForge"
-#define MyAppPublisher "SnowfallHD"
-#define MyAppURL "https://github.com/SnowfallHD/vodforge"
+#define MyAppPublisher Copy(MyAppRepository, 1, Pos("/", MyAppRepository) - 1)
+#define MyAppURL "https://github.com/" + MyAppRepository
 #define MyAppExeName "VODForge.exe"
 
 [Setup]

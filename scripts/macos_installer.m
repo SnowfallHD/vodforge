@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 static NSString *const VFIdentifier = @"com.snowfallhd.vodforge";
-static NSString *const VFRequirement = @"anchor apple generic and identifier \"com.snowfallhd.vodforge\" and certificate leaf[subject.OU] = \"76G5W4954G\"";
+static NSString *const VFRequirement = @"anchor apple generic and identifier \"com.snowfallhd.vodforge\" and certificate leaf[subject.OU] = \"" VF_TEAM_ID "\"";
 
 static NSError *Failure(NSString *message) {
     return [NSError errorWithDomain:@"VODForgeInstaller" code:1

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from scripts.build_macos_dmg import require_universal_app
 from scripts.build_macos_fullscreen import FLOORS
+from yt_downloader.distribution import MACOS_TEAM_ID
 
 
 def run(args):
@@ -34,6 +35,7 @@ def compile_helper(output: Path):
             [
                 "/usr/bin/clang",
                 "-fobjc-arc",
+                f'-DVF_TEAM_ID="{MACOS_TEAM_ID}"',
                 "-arch",
                 arch,
                 "-mmacosx-version-min=" + minimum,

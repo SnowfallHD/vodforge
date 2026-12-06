@@ -8,6 +8,8 @@ import pytest
 from quality_harness import windows_e2e_platform as windows
 from quality_harness.util import CommandResult, run_command
 
+from yt_downloader.distribution import WINDOWS_PUBLISHER
+
 
 def git(repo, *args):
     result = run_command(["git", *args], cwd=repo, timeout=15)
@@ -50,7 +52,7 @@ def frozen_source(tmp_path, monkeypatch):
     facts = {
         "status": "Valid",
         "timestamp": True,
-        "subject": 'CN="Kryden Ventures, LLC", O="Kryden Ventures, LLC"',
+        "subject": f"CN={WINDOWS_PUBLISHER}\nO={WINDOWS_PUBLISHER}",
         "version": "1.2.3",
     }
 

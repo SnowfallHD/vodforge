@@ -8,6 +8,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from .distribution import SITE_HOST
 from .telemetry_policy import PREVIEW_ORIGIN, preview_telemetry_allowed
 from .tls import https_handler, trusted_urlopen
 
@@ -35,7 +36,7 @@ def telemetry_urlopen(
     url = urllib.parse.urlsplit(request.full_url)
     if (
         url.scheme != "https"
-        or url.netloc != "getvodforge.com"
+        or url.netloc != SITE_HOST
         or not url.path.startswith("/api/")
     ):
         raise OSError("QA telemetry destination forbidden")

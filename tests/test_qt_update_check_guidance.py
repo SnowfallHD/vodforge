@@ -9,6 +9,7 @@ from PySide6.QtTest import QTest
 
 from tests.test_qt_scene_port import polish_scene, qt_app
 from yt_downloader import updates
+from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick.update_session import QtUpdateSession
 
@@ -117,7 +118,7 @@ def test_failed_check_popup_retries_and_clears_failure(
             session.current_version,
             "v" + session.current_version,
             "VODForge",
-            "https://github.com/SnowfallHD/vodforge/releases/latest",
+            f"https://github.com/{GITHUB_REPOSITORY}/releases/latest",
             "",
             (),
         )

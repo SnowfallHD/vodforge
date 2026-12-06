@@ -127,9 +127,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--identity",
-        default="Developer ID Application: Kryden Ventures, LLC (76G5W4954G)",
+        required=True,
     )
-    parser.add_argument("--profile", default="kryden")
+    parser.add_argument("--profile", required=True)
     args = parser.parse_args()
     sign(
         args.app.resolve(),

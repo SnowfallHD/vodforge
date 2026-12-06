@@ -6,7 +6,13 @@ from __future__ import annotations
 import argparse
 import re
 
-REPOSITORY = "SnowfallHD/vodforge"
+# Invoked by path from CI and the Mac finalizer.
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from yt_downloader.distribution import GITHUB_REPOSITORY as REPOSITORY  # noqa: E402
+
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$")
 
 # Highlights per public version. Add an entry before rendering a new release so

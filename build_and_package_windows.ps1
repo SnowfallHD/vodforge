@@ -12,6 +12,14 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+if ($Sign) {
+  $releaseRepo = python -m scripts.release_repository
+  if ($LASTEXITCODE -ne 0) { throw "Release repository check failed." }
+  foreach ($name in @("AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_CERTIFICATE_PROFILE")) {
+    if (-not [Environment]::GetEnvironmentVariable($name)) { throw "Set $name for your signing account." }
+  }
+}
+
 $env:VODFORGE_BUILD_VERSION = if ($Version) { $Version } else { "0.1.0-dev" }
 & (Join-Path $PSScriptRoot "build_windows.ps1")
 
@@ -25,15 +33,15 @@ function Invoke-VODForgeTrustedSigning {
 
   Import-Module TrustedSigning -ErrorAction Stop
   $params = @{
-    Endpoint = "https://eus.codesigning.azure.net/"
-    CodeSigningAccountName = "Kryden"
-    CertificateProfileName = "kryden-public-signing"
+    Endpoint = $env:AZURE_SIGNING_ENDPOINT
+    CodeSigningAccountName = $env:AZURE_SIGNING_ACCOUNT
+    CertificateProfileName = $env:AZURE_CERTIFICATE_PROFILE
     Files = ($Files -join ",")
     FileDigest = "SHA256"
     TimestampRfc3161 = "http://timestamp.acs.microsoft.com"
     TimestampDigest = "SHA256"
     Description = "VODForge"
-    DescriptionUrl = "https://github.com/SnowfallHD/vodforge"
+    DescriptionUrl = "https://github.com/$releaseRepo"
     ExcludeEnvironmentCredential = $true
     ExcludeWorkloadIdentityCredential = $true
     ExcludeManagedIdentityCredential = $true

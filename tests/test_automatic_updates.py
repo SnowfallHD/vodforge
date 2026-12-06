@@ -15,6 +15,7 @@ from tests.test_qt_update_check_guidance import (
 )
 from tests.test_updates import _write_mac_app
 from yt_downloader import updates
+from yt_downloader.distribution import GITHUB_REPOSITORY, MACOS_TEAM_ID
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick import update_session
 from yt_downloader.settings_store import (
@@ -255,12 +256,12 @@ def test_staged_cache_reuse_requires_fresh_manifest_and_exact_bytes(
         (
             updates.ReleaseAsset(
                 name,
-                f"https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/{name}",
+                f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/{name}",
                 len(content),
             ),
             updates.ReleaseAsset(
                 "SHA256SUMS.txt",
-                "https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/SHA256SUMS.txt",
+                f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/SHA256SUMS.txt",
                 100,
             ),
         ),
@@ -408,7 +409,7 @@ def test_auto_helper_defers_to_reopened_app_then_installs_without_relaunch(tmp_p
     gatekeeper.write_text("#!/bin/sh\necho 'source=Notarized Developer ID' >&2\n")
     gatekeeper.chmod(0o755)
     verify.write_text(
-        "#!/bin/bash\nprintf '%s\\n' 'Identifier=com.snowfallhd.vodforge' 'TeamIdentifier=76G5W4954G'\n"
+        f"#!/bin/bash\nprintf '%s\\n' 'Identifier=com.snowfallhd.vodforge' 'TeamIdentifier={MACOS_TEAM_ID}'\n"
     )
     verify.chmod(0o700)
     plan = updates.MacUpdatePlan(source, target, source.parent)

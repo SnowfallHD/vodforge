@@ -17,6 +17,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from yt_downloader.distribution import WINDOWS_PUBLISHER
+
 from .util import run_command, sha256_file
 
 
@@ -107,7 +109,7 @@ def windows_artifact_receipt(
     script = (
         "$ErrorActionPreference='Stop';$p="
         + literal
-        + ";$s=Get-AuthenticodeSignature -LiteralPath $p;@{status=[string]$s.Status;subject=$s.SignerCertificate.Subject;timestamp=($null -ne $s.TimeStamperCertificate);version=(Get-Item -LiteralPath $p).VersionInfo.ProductVersion}|ConvertTo-Json -Compress"
+        + ";$s=Get-AuthenticodeSignature -LiteralPath $p;@{status=[string]$s.Status;subject=if($s.SignerCertificate){$s.SignerCertificate.SubjectName.Decode('UseNewLines, DoNotUseQuotes')};timestamp=($null -ne $s.TimeStamperCertificate);version=(Get-Item -LiteralPath $p).VersionInfo.ProductVersion}|ConvertTo-Json -Compress"
     )
     powershell = (
         Path(os.environ["SystemRoot"])
@@ -126,7 +128,7 @@ def windows_artifact_receipt(
     facts = json.loads(check.stdout) if check.returncode == 0 else {}
     version = version_path.read_text(encoding="utf-8").strip()
     revision = revision_path.read_text(encoding="utf-8").strip()
-    publisher = 'O="Kryden Ventures, LLC"' in str(facts.get("subject") or "")
+    publisher = f"O={WINDOWS_PUBLISHER}" in str(facts.get("subject") or "").splitlines()
     signature = (
         facts.get("status") == "Valid" and facts.get("timestamp") is True and publisher
     )

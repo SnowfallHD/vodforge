@@ -4,6 +4,7 @@ import pytest
 
 from yt_downloader import telemetry_policy as policy
 from yt_downloader import telemetry_transport as transport
+from yt_downloader.distribution import SITE_HOST
 
 
 @pytest.fixture
@@ -57,7 +58,7 @@ def test_fixed_preview_transport_preserves_payload(preview, monkeypatch):
 
     monkeypatch.setattr(transport.urllib.request, "build_opener", lambda *_: Opener())
     req = urllib.request.Request(
-        "https://getvodforge.com/api/funnel/launch",
+        f"https://{SITE_HOST}/api/funnel/launch",
         data=b"{}",
         headers={"Authorization": "Bearer test"},
     )
@@ -72,9 +73,9 @@ def test_fixed_preview_transport_preserves_payload(preview, monkeypatch):
     "url",
     [
         "https://in.heycatch.ai/capture/",
-        "http://getvodforge.com/api/funnel/launch",
-        "https://getvodforge.com.evil/api/funnel/launch",
-        "https://getvodforge.com/pro",
+        f"http://{SITE_HOST}/api/funnel/launch",
+        f"https://{SITE_HOST}.evil/api/funnel/launch",
+        f"https://{SITE_HOST}/pro",
     ],
 )
 def test_preview_rejects_every_other_destination(preview, url):
@@ -85,7 +86,7 @@ def test_preview_rejects_every_other_destination(preview, url):
 def test_preview_forbids_redirects(preview):
     with pytest.raises(OSError):
         transport._NoRedirect().redirect_request(
-            None, None, 302, "", {}, "https://getvodforge.com"
+            None, None, 302, "", {}, f"https://{SITE_HOST}"
         )
 
 

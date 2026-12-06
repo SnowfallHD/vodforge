@@ -10,6 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from yt_downloader.distribution import (
+    GITHUB_REPOSITORY,
+    MACOS_TEAM_ID,
+    WINDOWS_PUBLISHER,
+)
 from yt_downloader.updates import (
     MacUpdatePlan,
     ReleaseAsset,
@@ -31,7 +36,7 @@ from yt_downloader.version import DEFAULT_VERSION, read_app_version
 
 
 def _release_download_url(tag_name: str, asset_name: str) -> str:
-    return f"https://github.com/SnowfallHD/vodforge/releases/download/{tag_name}/{asset_name}"
+    return f"https://github.com/{GITHUB_REPOSITORY}/releases/download/{tag_name}/{asset_name}"
 
 
 def test_semantic_versions_treat_stable_release_as_newer_than_dev_build():
@@ -45,14 +50,14 @@ def test_release_payload_accepts_only_public_stable_github_release():
         {
             "tag_name": "v1.2.3",
             "name": "VODForge 1.2.3",
-            "html_url": "https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+            "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
             "body": "Release notes",
             "draft": False,
             "prerelease": False,
             "assets": [
                 {
                     "name": "VODForge-Windows-Setup-v1.2.3.exe",
-                    "browser_download_url": "https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/VODForge-Windows-Setup-v1.2.3.exe",
+                    "browser_download_url": f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/VODForge-Windows-Setup-v1.2.3.exe",
                     "size": 123,
                 }
             ],
@@ -70,7 +75,7 @@ def test_release_payload_rejects_asset_outside_the_canonical_release_path():
             {
                 "tag_name": "v1.2.3",
                 "name": "VODForge 1.2.3",
-                "html_url": "https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+                "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
                 "body": "Release notes",
                 "draft": False,
                 "prerelease": False,
@@ -99,19 +104,19 @@ def test_release_payload_rejects_asset_outside_the_canonical_release_path():
         },
         {
             "tag_name": "latest",
-            "html_url": "https://github.com/SnowfallHD/vodforge/releases/latest",
+            "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases/latest",
             "draft": False,
             "prerelease": False,
         },
         {
             "tag_name": "v1.2.3-beta.1",
-            "html_url": "https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3-beta.1",
+            "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3-beta.1",
             "draft": False,
             "prerelease": False,
         },
         {
             "tag_name": "v1.2.3",
-            "html_url": "https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+            "html_url": f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
             "draft": True,
             "prerelease": False,
         },
@@ -138,7 +143,7 @@ def test_platform_asset_selection_is_exact():
         version="1.2.3",
         tag_name="v1.2.3",
         name="VODForge 1.2.3",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
         notes="",
         assets=(
             ReleaseAsset(
@@ -197,7 +202,7 @@ def test_verified_update_requires_matching_checksum(
         version="1.2.3",
         tag_name="v1.2.3",
         name="VODForge 1.2.3",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
         notes="",
         assets=(
             ReleaseAsset(
@@ -250,7 +255,7 @@ def test_verified_update_deletes_tampered_partial_file(
         version="1.2.3",
         tag_name="v1.2.3",
         name="VODForge 1.2.3",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
         notes="",
         assets=(
             ReleaseAsset(asset_name, _release_download_url("v1.2.3", asset_name), 8),
@@ -301,53 +306,53 @@ def test_verified_update_deletes_tampered_partial_file(
         (
             "checksum",
             (
-                "https://github.com.evil.example/SnowfallHD/vodforge/releases/download/"
+                f"https://github.com.evil.example/{GITHUB_REPOSITORY}/releases/download/"
                 "v1.2.3/SHA256SUMS.txt"
             ),
         ),
         (
             "payload",
-            "https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/other.exe",
+            f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/other.exe",
         ),
         (
             "payload",
             (
-                "https://github.com/SnowfallHD/vodforge/releases/download/v9.9.9/"
+                f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v9.9.9/"
                 "VODForge-Windows-Setup-v1.2.3.exe"
             ),
         ),
         (
             "payload",
             (
-                "https://token@github.com/SnowfallHD/vodforge/releases/download/v1.2.3/"
+                f"https://token@github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/"
                 "VODForge-Windows-Setup-v1.2.3.exe"
             ),
         ),
         (
             "payload",
             (
-                "https://github.com:443/SnowfallHD/vodforge/releases/download/v1.2.3/"
+                f"https://github.com:443/{GITHUB_REPOSITORY}/releases/download/v1.2.3/"
                 "VODForge-Windows-Setup-v1.2.3.exe"
             ),
         ),
         (
             "payload",
             (
-                "https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/"
+                f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/"
                 "VODForge-Windows-Setup-v1.2.3.exe?token=secret"
             ),
         ),
         (
             "payload",
             (
-                "https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/"
+                f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/"
                 "VODForge-Windows-Setup-v1.2.3.exe#unexpected"
             ),
         ),
         (
             "payload",
             (
-                "https://github.com/SnowfallHD/vodforge/releases/download/v1.2.3/"
+                f"https://github.com/{GITHUB_REPOSITORY}/releases/download/v1.2.3/"
                 "VODForge-Windows-Setup-v1.2.3.exe;token=secret"
             ),
         ),
@@ -370,7 +375,7 @@ def test_verified_update_revalidates_asset_urls_before_network_access(
         version="1.2.3",
         tag_name="v1.2.3",
         name="VODForge 1.2.3",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/tag/v1.2.3",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v1.2.3",
         notes="",
         assets=(
             ReleaseAsset(asset_name, payload_url, 8),
@@ -406,7 +411,7 @@ def test_verified_update_rejects_incoherent_release_version_before_network_acces
         version="1.2.3",
         tag_name="v9.9.9",
         name="VODForge 1.2.3",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/tag/v9.9.9",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/v9.9.9",
         notes="",
         assets=(
             ReleaseAsset(asset_name, _release_download_url("v9.9.9", asset_name), 8),
@@ -454,7 +459,7 @@ DEVELOPER_TOOL_PROGRAMS = {"/usr/bin/xcrun", "/usr/bin/stapler", "/usr/bin/xcode
 
 
 def _mac_verification_runner(
-    *, team_id: str = "76G5W4954G", source: str = "Notarized Developer ID"
+    *, team_id: str = MACOS_TEAM_ID, source: str = "Notarized Developer ID"
 ):
     """Behave like a stock Mac: no developer tools, only system programs."""
 
@@ -488,7 +493,7 @@ def test_macos_update_requires_exact_bundle_and_team_identity(tmp_path: Path):
     _write_mac_app(app_path)
     verify_macos_app(app_path, runner=_mac_verification_runner())
 
-    with pytest.raises(RuntimeError, match="Kryden Ventures"):
+    with pytest.raises(RuntimeError, match="configured team"):
         verify_macos_app(app_path, runner=_mac_verification_runner(team_id="WRONGTEAM"))
 
     _write_mac_app(app_path, bundle_id="com.example.impostor")
@@ -548,7 +553,7 @@ def test_macos_swap_script_reverifies_and_rolls_back(tmp_path: Path):
     script = write_macos_swap_script(MacUpdatePlan(source, target, staging)).read_text()
 
     assert "codesign --verify --deep --strict" in script
-    assert "TeamIdentifier=76G5W4954G" in script
+    assert f"TeamIdentifier={MACOS_TEAM_ID}" in script
     assert "stapler" not in script and "xcrun" not in script
     assert "source=Notarized Developer ID" in script
     assert "spctl --assess" in script
@@ -589,9 +594,12 @@ def test_windows_update_requires_valid_owned_timestamped_signature(tmp_path: Pat
     installer.write_bytes(b"signed installer")
 
     def valid_runner(command, **_kwargs):
-        payload = (
-            '{"Status":"Valid","Subject":"CN=\\"Kryden Ventures, LLC\\", '
-            'O=\\"Kryden Ventures, LLC\\", C=US","Timestamp":"CN=Microsoft Time Stamp"}'
+        payload = json.dumps(
+            {
+                "Status": "Valid",
+                "Subject": f"CN={WINDOWS_PUBLISHER}\nO={WINDOWS_PUBLISHER}",
+                "Timestamp": "CN=Microsoft Time Stamp",
+            }
         )
         return subprocess.CompletedProcess(command, 0, stdout=payload, stderr="")
 
@@ -618,7 +626,7 @@ def test_windows_update_requires_valid_owned_timestamped_signature(tmp_path: Pat
         )
         return subprocess.CompletedProcess(command, 0, stdout=payload, stderr="")
 
-    with pytest.raises(RuntimeError, match="Kryden Ventures"):
+    with pytest.raises(RuntimeError, match="not published by"):
         verify_windows_authenticode(installer, runner=wrong_publisher_runner)
 
 
@@ -753,7 +761,7 @@ def test_windows_verification_does_not_open_console(monkeypatch, tmp_path):
             json.dumps(
                 {
                     "Status": "Valid",
-                    "Subject": 'CN="Kryden Ventures, LLC", O="Kryden Ventures, LLC"',
+                    "Subject": f"CN={WINDOWS_PUBLISHER}\nO={WINDOWS_PUBLISHER}",
                     "Timestamp": "trusted",
                 }
             ),

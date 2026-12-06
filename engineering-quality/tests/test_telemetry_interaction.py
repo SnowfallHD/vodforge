@@ -396,7 +396,11 @@ def mutate(s, a, name, root):
 
 
 @pytest.mark.parametrize("i", range(len(FIXTURES)))
-def test_actual_telemetry_shapes_qualify(tmp_path, i):
+def test_actual_telemetry_shapes_qualify(tmp_path, i, monkeypatch):
+    # The retained observations were captured against the upstream distribution.
+    monkeypatch.setattr(
+        "quality_harness.telemetry_interaction.SITE_HOST", "getvodforge.com"
+    )
     s, _, _ = materialize(tmp_path, FIXTURES[i])
     q = interaction_coverage(s)
     assert q["status"] == "passed", q

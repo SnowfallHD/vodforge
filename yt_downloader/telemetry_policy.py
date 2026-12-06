@@ -12,7 +12,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-PREVIEW_ORIGIN = "https://vodforge-preview.little-mountain-f558.workers.dev"
+from .distribution import PREVIEW_ORIGIN, SITE_ORIGIN
 
 
 def qa_transport_requested(environment: Mapping[str, str] = os.environ) -> bool:
@@ -58,7 +58,7 @@ def telemetry_collection_allowed() -> bool:
 
 
 def telemetry_site_origin() -> str:
-    return PREVIEW_ORIGIN if preview_telemetry_allowed() else "https://getvodforge.com"
+    return PREVIEW_ORIGIN if preview_telemetry_allowed() else SITE_ORIGIN
 
 
 def production_telemetry_allowed() -> bool:

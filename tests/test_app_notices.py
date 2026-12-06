@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import pytest
 
 from yt_downloader import app_notices as notices
+from yt_downloader.distribution import SITE_HOST
 
 NOW = datetime(2026, 11, 15, tzinfo=timezone.utc)
 VALID = {
@@ -142,7 +143,7 @@ def test_fetch_sends_no_identifiers_and_reads_the_list():
     (notice,) = notices.fetch_notices(opener=opener)
     assert notice.id == "discord-open"
     (request,) = requests
-    assert request.full_url == "https://getvodforge.com/api/notices"
+    assert request.full_url == f"https://{SITE_HOST}/api/notices"
     assert request.get_method() == "GET"
     assert request.data is None
     assert {name.lower() for name, _ in request.header_items()} == {"accept"}

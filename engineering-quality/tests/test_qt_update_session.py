@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.qt_quick import update_session as qt_updates
 from yt_downloader.updates import (
     MacUpdatePlan,
@@ -24,7 +25,7 @@ def _release(version: str) -> ReleaseInfo:
         version=version,
         tag_name=f"v{version}",
         name="VODForge",
-        html_url="https://github.com/SnowfallHD/vodforge/releases/latest",
+        html_url=f"https://github.com/{GITHUB_REPOSITORY}/releases/latest",
         notes="",
         assets=(),
     )

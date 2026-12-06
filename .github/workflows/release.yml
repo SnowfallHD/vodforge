@@ -33,9 +33,11 @@ on:
         default: false
         type: boolean
 
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   # FAST's blocking style, type, security and dependency checks. A release is
@@ -54,6 +56,8 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
+      - name: Verify release repository
+        run: python -m scripts.release_repository
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt -r engineering-quality/requirements.txt
       - name: Verify the desktop push before packaging
@@ -72,6 +76,9 @@ jobs:
         run: python scripts/fast_static_checks.py
 
   windows:
+    permissions:
+      contents: read
+      id-token: write
     needs: fast-static
     if: ${{ !cancelled() && needs.fast-static.result != 'failure' && !(inputs.artifacts_only && inputs.qa_macos_only) }}
     runs-on: windows-latest
@@ -89,10 +96,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.WINDOWS_SOURCE_REVISION }}
+          fetch-depth: 0
+      - name: Verify pinned signing source belongs to main
+        if: ${{ inputs.artifacts_only && inputs.qa_windows_only && inputs.qa_source_commit != '' }}
+        shell: pwsh
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'QA signing requires a commit from this repository main branch.' }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
+      - name: Verify release repository
+        run: python -m scripts.release_repository
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
@@ -132,7 +148,7 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
           description: VODForge
-          description-url: https://github.com/SnowfallHD/vodforge
+          description-url: https://github.com/${{ github.repository }}
       - name: Verify packaged Windows application signatures
         shell: pwsh
         run: .\verify_windows_signatures.ps1 -Files @("${{ github.workspace }}\dist\VODForge\VODForge.exe")
@@ -147,7 +163,7 @@ jobs:
           if ($smoke.ExitCode -ne 0) { throw ('Signed application runtime smoke failed: ' + $smoke.ExitCode) }
       - name: Build Windows installer
         shell: pwsh
-        run: .\build_windows_installer.ps1 -Version "${{ inputs.version }}"
+        run: .\build_windows_installer.ps1 -Version "$env:RELEASE_VERSION"
       - name: Sign Windows installer
         uses: azure/artifact-signing-action@v2
         with:
@@ -159,13 +175,13 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
           description: VODForge Installer
-          description-url: https://github.com/SnowfallHD/vodforge
+          description-url: https://github.com/${{ github.repository }}
       - name: Verify installer and package signed portable application
         shell: pwsh
         run: |
-          $installer = "${{ github.workspace }}\dist\release\VODForge-Windows-Setup-v${{ inputs.version }}.exe"
+          $installer = "${{ github.workspace }}\dist\release\VODForge-Windows-Setup-v$env:RELEASE_VERSION.exe"
           .\verify_windows_signatures.ps1 -Files @($installer)
-          Compress-Archive -Path .\dist\VODForge -DestinationPath ".\dist\release\VODForge-Windows-Portable-v${{ inputs.version }}.zip" -Force
+          Compress-Archive -Path .\dist\VODForge -DestinationPath ".\dist\release\VODForge-Windows-Portable-v$env:RELEASE_VERSION.zip" -Force
       - name: Execute Windows updater fault cases
         shell: pwsh
         run: .\.venv\Scripts\python.exe -m pytest engineering-quality/tests/test_update_handoff_runtime.py engineering-quality/tests/test_windows_update_visibility.py engineering-quality/tests/test_windows_update_diagnostics.py -q
@@ -184,14 +200,24 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP_TAG: ${{ vars.BOOTSTRAP_WINDOWS_BASELINE_TAG }}
+          BOOTSTRAP_SHA256: ${{ vars.BOOTSTRAP_WINDOWS_BASELINE_SHA256 }}
         run: |
           $baselineDir = "$PWD\build\update-baseline"
-          gh release download --repo SnowfallHD/vodforge --pattern 'VODForge-Windows-Setup-*.exe' --dir $baselineDir
+          $baselineTag = @()
+          if ($env:BOOTSTRAP_TAG -or $env:BOOTSTRAP_SHA256) {
+            if ($env:BOOTSTRAP_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$' -or $env:BOOTSTRAP_SHA256 -notmatch '^[a-f0-9]{64}$') { throw 'Set a baseline version tag and its SHA-256 together.' }
+            $stable = gh release list --repo "$env:GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName'
+            if ($LASTEXITCODE -ne 0 -or $stable) { throw 'A bootstrap installer is only for repositories without a stable release.' }
+            $baselineTag = @($env:BOOTSTRAP_TAG)
+          }
+          gh release download @baselineTag --repo "$env:GITHUB_REPOSITORY" --pattern 'VODForge-Windows-Setup-*.exe' --dir $baselineDir
           if ($LASTEXITCODE -ne 0) { throw 'No published baseline installer available for upgrade proof' }
           $baseline = @(Get-ChildItem $baselineDir -Filter *.exe)
           if ($baseline.Count -ne 1) { throw 'Expected exactly one baseline installer' }
-          .\engineering-quality\runners\windows-update-qa.ps1 -BaselineInstaller $baseline[0].FullName -CandidateInstaller "$PWD\dist\release\VODForge-Windows-Setup-v${{ inputs.version }}.exe" -CandidateExecutable "$PWD\dist\VODForge\VODForge.exe" -SourceRoot "$PWD" -Python "$PWD\.venv\Scripts\python.exe" -OutputDirectory "$PWD\build\update-journeys"
-          .\engineering-quality\runners\windows-update-qa.ps1 -BaselineInstaller $baseline[0].FullName -CandidateInstaller "$PWD\dist\release\VODForge-Windows-Setup-v${{ inputs.version }}.exe" -CandidateExecutable "$PWD\dist\VODForge\VODForge.exe" -SourceRoot "$PWD" -Python "$PWD\.venv\Scripts\python.exe" -OutputDirectory "$PWD\build\update-journeys" -LegacyHandoff
+          if ($env:BOOTSTRAP_TAG -and (Get-FileHash -Algorithm SHA256 $baseline[0].FullName).Hash -ne $env:BOOTSTRAP_SHA256) { throw 'Bootstrap installer digest mismatch.' }
+          .\engineering-quality\runners\windows-update-qa.ps1 -BaselineInstaller $baseline[0].FullName -CandidateInstaller "$PWD\dist\release\VODForge-Windows-Setup-v$env:RELEASE_VERSION.exe" -CandidateExecutable "$PWD\dist\VODForge\VODForge.exe" -SourceRoot "$PWD" -Python "$PWD\.venv\Scripts\python.exe" -OutputDirectory "$PWD\build\update-journeys"
+          .\engineering-quality\runners\windows-update-qa.ps1 -BaselineInstaller $baseline[0].FullName -CandidateInstaller "$PWD\dist\release\VODForge-Windows-Setup-v$env:RELEASE_VERSION.exe" -CandidateExecutable "$PWD\dist\VODForge\VODForge.exe" -SourceRoot "$PWD" -Python "$PWD\.venv\Scripts\python.exe" -OutputDirectory "$PWD\build\update-journeys" -LegacyHandoff
       - name: Preserve Windows update evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -231,6 +257,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify release repository
+        run: python3 -m scripts.release_repository
       - name: Install build dependencies
         run: |
           if ! brew install python@3.13 ffmpeg deno; then
@@ -276,7 +304,7 @@ jobs:
           VODFORGE_UI: qt
           VODFORGE_UNSIGNED_REVIEW: "1"
           VODFORGE_BUILD_TELEMETRY: production
-        run: ./build_and_package_macos.sh "${{ inputs.version }}"
+        run: ./build_and_package_macos.sh "${RELEASE_VERSION}"
       # The single-architecture app stays a workflow artifact for QA; releases
       # publish the universal app built below.
       - uses: actions/upload-artifact@v4
@@ -333,7 +361,7 @@ jobs:
             --tools build/universal-helpers \
             --output build/universal \
             --report build/universal-preflight.json \
-            --version "${{ inputs.version }}"
+            --version "${RELEASE_VERSION}"
       - name: Smoke-test both architectures
         run: |
           app=build/universal/dist/VODForge.app/Contents/MacOS/VODForge
@@ -363,7 +391,7 @@ jobs:
         run: |
           mkdir -p dist/release
           ditto -c -k --sequesterRsrc --keepParent build/universal/dist/VODForge.app \
-            "dist/release/VODForge-macOS-universal2-v${{ inputs.version }}-unsigned-review.zip"
+            "dist/release/VODForge-macOS-universal2-v${RELEASE_VERSION}-unsigned-review.zip"
       - name: Preserve universal build receipts
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -382,6 +410,8 @@ jobs:
           if-no-files-found: error
 
   draft:
+    permissions:
+      contents: write
     if: ${{ !inputs.artifacts_only }}
     needs: [windows, macos-universal]
     runs-on: ubuntu-latest
@@ -392,6 +422,8 @@ jobs:
           path: release
           pattern: vodforge-*
           merge-multiple: true
+      - name: Verify release repository
+        run: python3 -m scripts.release_repository
       - name: Create checksums
         working-directory: release
         run: |
@@ -402,10 +434,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 .github/scripts/render_release_notes.py "${{ inputs.version }}" --draft > release-notes.md
-          gh release create "v${{ inputs.version }}" release/* \
+          python3 .github/scripts/render_release_notes.py "${RELEASE_VERSION}" --draft > release-notes.md
+          gh release create "v${RELEASE_VERSION}" release/* \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "VODForge v${{ inputs.version }}" \
+            --title "VODForge v${RELEASE_VERSION}" \
             --notes-file release-notes.md \
             --draft

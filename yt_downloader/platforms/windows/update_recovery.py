@@ -1,6 +1,8 @@
 """Detached Windows recovery functions embedded in the verified updater helper."""
 
-RECOVERY_FUNCTIONS = r"""
+from ...distribution import GITHUB_REPOSITORY
+
+_FUNCTIONS = r"""
 function Save-VODForgeData {
     param($DataRoot, $BackupRoot)
     $manifest = @{}
@@ -55,14 +57,14 @@ function Read-VODForgeQaText {
 function Get-VODForgeRepairInstaller {
     param($Destination, $QaFeed = '')
     # Fixed official endpoints; never execute a URL supplied by an error or receipt.
-    $root = 'https://github.com/SnowfallHD/vodforge/releases/download/'
+    $root = "https://github.com/$VODForgeRepository/releases/download/"
     if ($QaFeed) {
         # Passed by the already isolated Python owner, never read from a receipt.
         if ($QaFeed -cnotmatch '^http://127\.0\.0\.1:[0-9]{1,5}/[0-9a-f]{32}/release\.json$') { throw 'Invalid QA update feed.' }
         $root = $QaFeed.Substring(0, $QaFeed.Length - 'release.json'.Length)
         $release = (Read-VODForgeQaText $QaFeed) | ConvertFrom-Json
     } else {
-        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/SnowfallHD/vodforge/releases/latest' -TimeoutSec 30
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$VODForgeRepository/releases/latest" -TimeoutSec 30
     }
     if ($release.draft -or $release.prerelease -or $release.tag_name -notmatch '^v\d+\.\d+\.\d+$') { throw 'The latest stable release could not be identified.' }
     $name = 'VODForge-Windows-Setup-' + $release.tag_name + '.exe'
@@ -213,8 +215,8 @@ function Show-VODForgeRecovery {
     $download.SetBounds(255, 350, 180, 34)
     $download.Add_Click({
         $label.Text = "On the release page, expand Assets and download VODForge-Windows-Setup. Close VODForge, open that downloaded file, keep the app folder below selected, and click Install. Do not uninstall first.`r`n`r`nApp folder: " + $Directory
-        try { Start-Process 'https://github.com/SnowfallHD/vodforge/releases/latest' }
-        catch { $label.Text += "`r`nOpen your browser and go to github.com/SnowfallHD/vodforge/releases/latest." }
+        try { Start-Process "https://github.com/$VODForgeRepository/releases/latest" }
+        catch { $label.Text += "`r`nOpen your browser and go to github.com/$VODForgeRepository/releases/latest." }
     })
     $form.Controls.Add($download)
     $later = New-Object Windows.Forms.Button
@@ -240,3 +242,7 @@ function Show-VODForgeRecovery {
     return $choice
 }
 """
+
+RECOVERY_FUNCTIONS = "\n".join(
+    (f"$VODForgeRepository = '{GITHUB_REPOSITORY}'", _FUNCTIONS)
+)

@@ -21,9 +21,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from .distribution import SITE_ORIGIN
 from .telemetry_transport import telemetry_urlopen
 
-NOTICES_URL = "https://getvodforge.com/api/notices"
+NOTICES_URL = SITE_ORIGIN + "/api/notices"
 MAX_RESPONSE_BYTES = 64 * 1024
 MAX_NOTICES = 10
 MAX_SEEN = 100

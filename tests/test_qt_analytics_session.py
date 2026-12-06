@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
+from yt_downloader.distribution import SITE_HOST
 from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
 from yt_downloader.qt_quick import analytics
 
@@ -360,8 +361,8 @@ def test_the_same_use_does_send_for_a_default_on_user(
     owner, asked, pro_page = _use_every_sending_path(tmp_path)
     assert owner.allowed and not owner.declined
     assert asked == [False, False, False]
-    assert "https://getvodforge.com/api/analytics/policy" in release_build
-    assert "https://getvodforge.com/api/telemetry/baseline" in release_build
+    assert f"https://{SITE_HOST}/api/analytics/policy" in release_build
+    assert f"https://{SITE_HOST}/api/telemetry/baseline" in release_build
     assert any("/api/telemetry/v2/" in url for url in release_build)
     assert "iid=" in pro_page
     # A new installation with analytics on, in a region the server still marks
@@ -461,8 +462,8 @@ def test_a_privacy_request_after_a_refusal_asks_only_what_it_needs(
         session.poll_first_launch_delivery()
         time.sleep(0.01)
     assert release_build == [
-        "https://getvodforge.com/api/analytics/policy",
-        "https://getvodforge.com/api/privacy/requests/issue",
+        f"https://{SITE_HOST}/api/analytics/policy",
+        f"https://{SITE_HOST}/api/privacy/requests/issue",
     ]
     assert len(pages) == 1  # the request page, or the privacy page as a fallback
     # The answer said everything is enabled; the refusal still stands.

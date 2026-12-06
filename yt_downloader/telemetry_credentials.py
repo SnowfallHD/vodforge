@@ -20,6 +20,7 @@ from typing import Any
 
 from .analytics_consent import analytics_allowed
 from .cloud_funnel import load_or_create_installation_state
+from .distribution import SITE_ORIGIN
 from .private_files import write_private_bytes
 from .private_json import create_private_json_once as _create_once
 from .private_json import read_private_json as _read
@@ -27,7 +28,7 @@ from .telemetry_policy import telemetry_collection_allowed
 from .telemetry_transport import telemetry_urlopen
 from .version import __version__
 
-ENDPOINT = "https://getvodforge.com/api/telemetry/v2/"
+ENDPOINT = SITE_ORIGIN + "/api/telemetry/v2/"
 SECRET_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -62,7 +63,7 @@ class TelemetryCredentialOwner:
             if uuid.UUID(credential_id).version != 4 or not SECRET_RE.fullmatch(secret):
                 return None
             request = urllib.request.Request(
-                "https://getvodforge.com/api/privacy/requests/issue",
+                SITE_ORIGIN + "/api/privacy/requests/issue",
                 data=json.dumps(
                     {
                         "schema_version": 1,
@@ -101,7 +102,7 @@ class TelemetryCredentialOwner:
             ):
                 return None
             url = value["request_url"]
-            prefix = "https://getvodforge.com/privacy/request/#token="
+            prefix = SITE_ORIGIN + "/privacy/request/#token="
             if not isinstance(url, str) or not url.startswith(prefix):
                 return None
             if not SECRET_RE.fullmatch(url[len(prefix) :]):
@@ -112,7 +113,7 @@ class TelemetryCredentialOwner:
                 return None
             from .telemetry_policy import telemetry_site_origin
 
-            return telemetry_site_origin() + url[len("https://getvodforge.com") :]
+            return telemetry_site_origin() + url[len(SITE_ORIGIN) :]
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             return None
 

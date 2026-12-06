@@ -31,8 +31,6 @@ from scripts.build_macos_installer import build_installer
 from scripts.check_macos_minimum import minimum_errors
 from scripts.sign_universal_macos import sign as sign_app
 
-IDENTITY = "Developer ID Application: Kryden Ventures, LLC (76G5W4954G)"
-PROFILE = "kryden"
 LEGACY_ARCHITECTURES = ("arm64", "x64")
 
 
@@ -198,8 +196,8 @@ def finalize(
     output: Path,
     version: str,
     *,
-    identity: str = IDENTITY,
-    profile: str = PROFILE,
+    identity: str,
+    profile: str,
     logo: Path = Path("assets/brand/vf-mark.png"),
 ) -> dict:
     if output.exists():
@@ -253,8 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--unsigned-zip", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--identity", default=IDENTITY)
-    parser.add_argument("--profile", default=PROFILE)
+    parser.add_argument("--identity", required=True)
+    parser.add_argument("--profile", required=True)
     args = parser.parse_args(argv)
     receipt = finalize(
         args.unsigned_zip.resolve(),

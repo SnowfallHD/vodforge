@@ -15,12 +15,13 @@ from .cloud_funnel import (
     load_or_create_installation_state,
     update_onboarding,
 )
+from .distribution import SITE_ORIGIN
 from .history import application_data_dir
 from .settings_store import SettingsError, load_settings, update_analytics_settings
 from .telemetry_policy import telemetry_collection_allowed
 from .telemetry_transport import telemetry_urlopen
 
-POLICY_URL = "https://getvodforge.com/api/analytics/policy"
+POLICY_URL = SITE_ORIGIN + "/api/analytics/policy"
 _LOCK = threading.RLock()
 _ONBOARDING_KEYS = (
     "mode",

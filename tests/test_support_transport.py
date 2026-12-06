@@ -6,6 +6,7 @@ from email.message import Message
 
 import pytest
 
+from yt_downloader.distribution import SITE_HOST
 from yt_downloader.support_transport import SubmissionError, SupportTransport
 
 
@@ -58,7 +59,7 @@ def test_rate_limit_stops_immediate_retry(tmp_path, monkeypatch):
     class Opener:
         def open(self, *args, **kwargs):
             raise urllib.error.HTTPError(
-                "https://getvodforge.com", 429, "limited", headers, None
+                f"https://{SITE_HOST}", 429, "limited", headers, None
             )
 
     monkeypatch.setattr("urllib.request.build_opener", lambda *args: Opener())
@@ -80,7 +81,7 @@ def test_browser_challenge_is_trusted_explicit_and_never_delivery(
     transport = SupportTransport(tmp_path)
     opened = []
     monkeypatch.setattr("webbrowser.open", opened.append)
-    target = "https://getvodforge.com/support/verify/#" + "a" * 43
+    target = f"https://{SITE_HOST}/support/verify/#" + "a" * 43
     monkeypatch.setattr(
         transport, "_post", lambda *args: {"ok": True, "verification_url": target}
     )
