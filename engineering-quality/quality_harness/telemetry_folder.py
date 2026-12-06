@@ -6,7 +6,11 @@ from datetime import datetime
 from pathlib import Path
 
 from .receipt_composition import read_bound
-from .telemetry_native import reviewed_qt_methods, verified_native_cases
+from .telemetry_native import (
+    reviewed_qt_methods,
+    reviewed_source_files,
+    verified_native_cases,
+)
 from .util import sha256_file
 
 FORMER_FOLDER_OPERATIONS = {
@@ -20,8 +24,12 @@ def reviewed_folder_source(source, *, root=None):
     files = source["manifest"]["files"]
     return (
         "yt_downloader/archive_library_ui.py" not in files
-        and files.get("yt_downloader/qt_quick/LibraryDetail.qml", {}).get("sha256")
-        == "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
+        and reviewed_source_files(
+            source,
+            {
+                "yt_downloader/qt_quick/LibraryDetail.qml": "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e"
+            },
+        )
         and reviewed_qt_methods(
             source,
             (
@@ -39,23 +47,22 @@ def reviewed_folder_source(source, *, root=None):
 
 
 def reviewed_storage_source(source, *, root=None):
-    files = source["manifest"]["files"]
-    return (
-        files.get("yt_downloader/qt_quick/LibraryScene.qml", {}).get("sha256")
-        == "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565"
-        and files.get("yt_downloader/qt_quick/LibraryFolders.qml", {}).get("sha256")
-        == "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b"
-        and reviewed_qt_methods(
-            source,
-            (
-                "storageSummary",
-                "openLibraryStorage",
-                "navigateLibrary",
-                "navigateLibraryFolders",
-            ),
-            "2be51fa9d09a65a80ee49ab7ba1d5a7772c672e44085e8f59e1873231aa8c795",
-            root=root,
-        )
+    return reviewed_source_files(
+        source,
+        {
+            "yt_downloader/qt_quick/LibraryScene.qml": "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565",
+            "yt_downloader/qt_quick/LibraryFolders.qml": "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b",
+        },
+    ) and reviewed_qt_methods(
+        source,
+        (
+            "storageSummary",
+            "openLibraryStorage",
+            "navigateLibrary",
+            "navigateLibraryFolders",
+        ),
+        "2be51fa9d09a65a80ee49ab7ba1d5a7772c672e44085e8f59e1873231aa8c795",
+        root=root,
     )
 
 

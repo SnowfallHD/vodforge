@@ -13,7 +13,12 @@ from yt_downloader.telemetry_features import (
 )
 
 from .receipt_composition import read_bound
-from .telemetry_native import reviewed_qt_methods, signed_capture, verified_native_cases
+from .telemetry_native import (
+    reviewed_qt_methods,
+    reviewed_source_files,
+    signed_capture,
+    verified_native_cases,
+)
 
 # These are the reviewed slots and renderers for the actual controls. A change
 # requires another source review before a signed journey can cover an old name.
@@ -22,15 +27,8 @@ _QT = "yt_downloader/qt_quick/"
 _FOLDERS = "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b"
 
 
-def _files_match(source, expected):
-    files = source["manifest"]["files"]
-    return all(
-        files.get(path, {}).get("sha256") == digest for path, digest in expected.items()
-    )
-
-
 def reviewed_details(source, *, root=None):
-    return _files_match(
+    return reviewed_source_files(
         source,
         {
             _QT + "Main.qml": _MAIN,
@@ -62,7 +60,7 @@ def reviewed_playback_handoff(source, *, root=None):
     return (
         "yt_downloader/archive_library_ui.py" not in source["manifest"]["files"]
         and reviewed_details(source, root=root)
-        and _files_match(
+        and reviewed_source_files(
             source,
             {
                 "yt_downloader/playback_progress_binding.py": "9463f89ece9f68db549119e7ecf1171f8e1bf1a9697d658c06d76b08cb3aeda2"
@@ -84,7 +82,7 @@ def reviewed_playback_handoff(source, *, root=None):
 
 
 def reviewed_catalog(source, *, root=None):
-    return _files_match(
+    return reviewed_source_files(
         source,
         {
             _QT + "LibraryFolders.qml": _FOLDERS,
@@ -109,7 +107,7 @@ def reviewed_catalog(source, *, root=None):
 
 
 def reviewed_file_browser(source, *, root=None):
-    return _files_match(
+    return reviewed_source_files(
         source,
         {
             _QT + "LibraryFolders.qml": _FOLDERS,
@@ -135,7 +133,7 @@ def reviewed_file_browser(source, *, root=None):
 
 
 def reviewed_relink(source, *, root=None):
-    return _files_match(
+    return reviewed_source_files(
         source,
         {
             _QT + "Main.qml": _MAIN,
@@ -153,7 +151,7 @@ def reviewed_relink(source, *, root=None):
 
 def reviewed_duplicate(source, *, root=None):
     return (
-        _files_match(
+        reviewed_source_files(
             source,
             {
                 "yt_downloader/run_identity.py": "8efd879880646b74f7eb7938299f3efb93bed095ec524b52e7f93263138681e7",
@@ -178,7 +176,7 @@ def reviewed_duplicate(source, *, root=None):
 
 def reviewed_annotation(source, *, root=None):
     return (
-        _files_match(
+        reviewed_source_files(
             source,
             {
                 _QT + "Main.qml": _MAIN,

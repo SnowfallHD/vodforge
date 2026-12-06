@@ -117,6 +117,14 @@ Item {
                 readOnly: true
                 selectByMouse: true
                 textFormat: TextEdit.PlainText
+                onSelectedTextChanged: {
+                    // The native editing menu also calls selectAll() directly.
+                    if (!scene.editingDocument && length && selectionStart === 0 &&
+                            selectionEnd === length && scene.firstOffset > scene.appBridge.activityLogStart) {
+                        scene.loadEarlier(true)
+                        selectAll()
+                    }
+                }
                 Keys.onShortcutOverride: function(event) {
                     if (event.matches(StandardKey.SelectAll)) event.accepted = true
                 }

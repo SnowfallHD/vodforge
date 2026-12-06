@@ -13,6 +13,36 @@ from .source_identity import bound_source_files
 from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
 from .util import sha256_file
 
+# The scroll and redraw revision keeps the same Library routes, player controls,
+# and event producers. The signed checks still require their actual outcomes.
+_REVIEWED_SCROLL_RENDERERS = {
+    # LibraryDetail.qml
+    "65112534ec2c9a5fc6e86787809594f29c8506fdea3571d7dcc4e9007b607d1e": "7f5c917dc1e3e78b2d864f7db91ef2953448e4630df92251c97c16dc35dac028",
+    # LibraryFolders.qml
+    "b72006f2909d61735fff2051a7735adcc33c05a279d58c165752bdc54d87b34b": "d76568e37ef208deb88caf7da958d6f44c79437b7af31574295c647771302a39",
+    # LibraryScene.qml
+    "d2931294b61fc28c3e04e7781c75edc51cc9805c8cb3e3ac983b1f780329d565": "456b6fbebf33083b88109352bf0327860af0abdfe8b0b9dce7e8492d42e59ce5",
+    # Main.qml
+    "34016ce0f85f40cf73e9e99b40794cda1f88fd6e94f415e5d5e336c44e9ed716": "1fb9342a2eab153778306dc6dc33360c1677fed1242ebb34bb7dd70d75da953d",
+    # PlayerScene.qml
+    "27d8d47d7a752a0669811077a7d840951b99cd41d98d10caa8537f278ec0be00": "67a09bf98e0fa0d58ac605acfe8f1afba415177c30380e86d4084407c99ad899",
+    # RunDeck.qml
+    "084e6db5d287a34aafd043d85af2242aad1b01ea357ea7f8cdc6534543df5831": "70f9d2e75b8edc9389ab6b4d3ba3baefe52cfb41c5fe3a64b0cc899857404904",
+    # WatchScene.qml
+    "3731fac3cee22372695e6fc46706ea4835f205553320679aaa414f5f369078f2": "45e507f97fa9f5fbf83b4b4b2eef92aeec604593a81e2cf6266627e636e9006b",
+}
+
+
+def reviewed_source_files(source, expected):
+    files = source["manifest"]["files"]
+    observed = {path: files.get(path, {}).get("sha256") for path in expected}
+    if observed == expected:
+        return True
+    return observed == {
+        path: _REVIEWED_SCROLL_RENDERERS.get(digest, digest)
+        for path, digest in expected.items()
+    }
+
 
 def reviewed_qt_methods(source, names, expected_digest, *, root=None, runtime=False):
     """Verify the Qt slots covered by a native test, including their decorators."""

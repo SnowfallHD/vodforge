@@ -14,7 +14,12 @@ from yt_downloader.telemetry_features import (
 )
 
 from .receipt_composition import read_bound
-from .telemetry_native import reviewed_qt_methods, signed_capture, verified_native_cases
+from .telemetry_native import (
+    reviewed_qt_methods,
+    reviewed_source_files,
+    signed_capture,
+    verified_native_cases,
+)
 
 PLAYER_ACTIONS = {
     ("player", action)
@@ -187,9 +192,12 @@ def reviewed_visual_source(source, *, root=None):
     # The signed source uses a pointer-driven QML overlay, the subtitle session
     # and presentation_operation. Earlier Qt clients had different producers.
     return (
-        all(
-            files.get("yt_downloader/qt_quick/" + name, {}).get("sha256") == digest
-            for name, digest in _PRODUCERS.items()
+        reviewed_source_files(
+            source,
+            {
+                "yt_downloader/qt_quick/" + name: digest
+                for name, digest in _PRODUCERS.items()
+            },
         )
         and all(
             name not in files
@@ -228,16 +236,18 @@ def reviewed_visual_source(source, *, root=None):
 
 def reviewed_timeline_source(source, *, root=None):
     """The Qt timeline uses a chapter track, hover frames and a slider to seek."""
-    files = source["manifest"]["files"]
     renderers = {
         "PlayerOverlay.qml": _PRODUCERS["PlayerOverlay.qml"],
         "PlayerScene.qml": _PRODUCERS["PlayerScene.qml"],
         "ChapterSeekTrack.qml": "25b1502a5243ebc8d57ce2e2b25467c1d47a2ba63da1464d7ba1f65d692ce746",
         "previews.py": "c00da5726b6ca47bdeaff3ff30b139472ea1cbcaa4acda15bd8781f6e15ce9ab",
     }
-    return all(
-        files.get("yt_downloader/qt_quick/" + name, {}).get("sha256") == digest
-        for name, digest in renderers.items()
+    return reviewed_source_files(
+        source,
+        {
+            "yt_downloader/qt_quick/" + name: digest
+            for name, digest in renderers.items()
+        },
     ) and reviewed_qt_methods(
         source,
         (

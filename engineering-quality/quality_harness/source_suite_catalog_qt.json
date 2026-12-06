@@ -432,7 +432,7 @@
       "tests/test_qt_vertical_scroll_chain.py",
       "tests/test_qt_activity_scrolling.py"
     ],
-    "minimum": 42,
+    "minimum": 43,
     "required_nodeids": [
       "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once",
       "tests/test_qt_vertical_scroll_chain.py::test_no_overflow_and_horizontal_trackpad",
@@ -490,7 +490,8 @@
       "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[1]",
       "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[3]",
       "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[7]",
-      "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position",
+      "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position[True]",
+      "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position[False]",
       "tests/test_qt_activity_scrolling.py::test_log_rotation_tracks_utf16_offsets"
     ]
   },

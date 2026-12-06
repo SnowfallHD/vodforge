@@ -1,15 +1,17 @@
 """Activity keeps its native selection while large logs are read and extended."""
 
 import pytest
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject
+from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
 from yt_downloader.qt_quick import main as qt_main
 
 
+@pytest.mark.parametrize("select_from_menu", [True, False])
 def test_large_activity_log_keeps_history_selection_and_scroll_position(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, select_from_menu
 ):
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
@@ -42,12 +44,10 @@ def test_large_activity_log_keeps_history_selection_and_scroll_position(
         assert log.property("selectedText") == selected
         assert view.property("contentY") == pytest.approx(top, abs=1)
         log.forceActiveFocus()
-        modifier = (
-            Qt.MetaModifier
-            if qt_main.sys.platform == "darwin" and app.platformName() == "cocoa"
-            else Qt.ControlModifier
-        )
-        QTest.keyClick(window, Qt.Key_A, modifier)
+        if select_from_menu:
+            log.selectAll()
+        else:
+            QTest.keySequence(window, QKeySequence(QKeySequence.StandardKey.SelectAll))
         assert lines[0] in log.property("selectedText")
         assert log.property("selectedText").endswith("new event")
     finally:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from quality_harness import telemetry_native
 from quality_harness.telemetry_folder import (
     reviewed_folder_source,
     reviewed_storage_source,
@@ -17,6 +18,25 @@ from quality_harness.telemetry_visual import (
     reviewed_timeline_source,
     reviewed_visual_source,
 )
+
+
+def test_reviewed_renderers_require_one_complete_reviewed_revision(monkeypatch):
+    expected = {"Library.qml": "previous-library", "Watch.qml": "previous-watch"}
+    monkeypatch.setattr(
+        telemetry_native,
+        "_REVIEWED_SCROLL_RENDERERS",
+        {"previous-library": "current-library", "previous-watch": "current-watch"},
+    )
+
+    def reviewed(library, watch):
+        files = {"Library.qml": {"sha256": library}, "Watch.qml": {"sha256": watch}}
+        return telemetry_native.reviewed_source_files({"manifest": {"files": files}}, expected)
+
+    assert reviewed("previous-library", "previous-watch")
+    assert reviewed("current-library", "current-watch")
+    assert not reviewed("previous-library", "current-watch")
+    assert not reviewed("current-library", "unknown-watch")
+    assert not telemetry_native.reviewed_source_files({"manifest": {"files": {}}}, expected)
 
 
 def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path):

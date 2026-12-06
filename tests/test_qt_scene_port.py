@@ -4727,17 +4727,30 @@ def test_qt_library_home_shows_all_recent_downloads_without_phantom_rows(
         for _ in range(3):
             app.processEvents()
         repeater = window.findChild(QObject, "libraryMediaRepeater")
-        assert len(bridge.libraryScene["media"]) == 9
-        assert repeater.property("count") == 9
-        window.setWidth(820)
-        for _ in range(3):
-            app.processEvents()
-        assert 0 < repeater.property("count") <= 9
-        window.setWidth(1400)
-        for _ in range(3):
-            app.processEvents()
-        assert repeater.property("count") == 9
+        viewport = window.findChild(QObject, "libraryViewport").property("contentItem")
         flow = window.findChild(QObject, "libraryMediaFlow")
+        owners = {row["owner"] for row in bridge.libraryScene["media"]}
+        assert len(owners) == 9
+        for width in (window.width(), 820, 1400):
+            window.setWidth(width)
+            seen = set()
+            for fraction in (0, 0.5, 1):
+                for _ in range(3):
+                    app.processEvents()
+                maximum = max(0, viewport.property("contentHeight") - viewport.height())
+                viewport.setProperty("contentY", maximum * fraction)
+                for _ in range(3):
+                    app.processEvents()
+                for child in flow.childItems():
+                    row = child.property("modelData")
+                    if row is not None:
+                        seen.add(
+                            row.toVariant()["owner"]
+                            if hasattr(row, "toVariant")
+                            else row["owner"]
+                        )
+                assert repeater.property("count") <= len(owners)
+            assert seen == owners
         assert flow.property("totalRows") == 2
         assert abs(flow.height() - (2 * flow.property("rowStride") - 14)) < 1
         bridge.navigateLibrary("all")

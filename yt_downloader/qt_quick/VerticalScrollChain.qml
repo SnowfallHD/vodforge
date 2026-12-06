@@ -55,5 +55,8 @@ WheelHandler {
         // Overflowing inner fields own both edges. A delta is delivered exactly once.
         wheel.accepted = true
     }
-    onWheel: function(wheel) { routeWheel(wheel) }
+    onWheel: function(wheel) {
+        if (!wheel.pixelDelta.y && !wheel.angleDelta.y) wheel.accepted = false
+        else routeWheel(wheel)
+    }
 }
