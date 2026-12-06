@@ -409,7 +409,7 @@ It does not require an external player or shell `PATH` configuration for package
 
 In short, the **Build Release Draft** GitHub Actions workflow builds and signs the
 Windows files, builds the unsigned universal Mac app and creates a draft release;
-`./finalize_macos_release.sh <version>` signs and notarizes the Mac app, installer
+`./finalize_macos_release.sh <version> <approved-run-id>` signs and notarizes the Mac app, installer
 and DMG on the signing Mac; the exact draft files are
 tested; then the draft is published. Packaged apps check the latest public release
 at startup and every six hours (plus **Check for updates**), and verify size,

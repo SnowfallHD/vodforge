@@ -106,6 +106,9 @@ def test_finalize_builds_every_file_in_order_and_legacy_names_match(
     with zipfile.ZipFile(unsigned, "w") as archive:
         archive.writestr("VODForge.app/Contents/MacOS/VODForge", b"app")
     events = []
+    monkeypatch.setattr(
+        finalize_module, "verify_approved_input", lambda *args: {"sha256": "test"}
+    )
 
     def run(args):
         events.append(("run", Path(args[0]).name, *args[1:2]))
@@ -157,7 +160,12 @@ def test_finalize_builds_every_file_in_order_and_legacy_names_match(
 
     output = tmp_path / "out"
     receipt = finalize(
-        unsigned, output, "0.2.6", identity="Test Identity", profile="test"
+        unsigned,
+        output,
+        "0.2.6",
+        approved_run=42,
+        identity="Test Identity",
+        profile="test",
     )
 
     steps = [e[0] for e in events if e[0] != "run"]
@@ -191,6 +199,7 @@ def test_finalize_builds_every_file_in_order_and_legacy_names_match(
             unsigned,
             tmp_path / "out2",
             "0.2.6",
+            approved_run=42,
             identity="Test Identity",
             profile="test",
         )
@@ -204,6 +213,94 @@ def test_finalize_refuses_an_existing_output(tmp_path):
             tmp_path / "review.zip",
             tmp_path / "out",
             "0.2.6",
+            approved_run=42,
             identity="Test Identity",
             profile="test",
         )
+
+
+@pytest.mark.parametrize(
+    "case,expected_error",
+    [
+        ("match", None),
+        ("wrong commit", "checked-out main commit"),
+        ("changed package", "differs from the approved run"),
+        ("no approval", "release environment approval"),
+        ("other reviewer", "release environment approval"),
+        ("other environment", "release environment approval"),
+        ("failed run", "checked-out main commit"),
+    ],
+)
+def test_approved_run_guards_signing(tmp_path, monkeypatch, case, expected_error):
+    from hashlib import sha256
+
+    name = "VODForge-macOS-universal2-v1.2.3-unsigned-review.zip"
+    package = tmp_path / name
+    original = b"unsigned review package"
+    package.write_bytes(b"replacement" if case == "changed package" else original)
+    commit = "a" * 40
+    repo = finalize_module.GITHUB_REPOSITORY
+    metadata = {
+        "id": 42,
+        "repository": {"id": 10, "full_name": repo, "owner": {"type": "User", "id": 7}},
+        "head_repository": {"id": 10},
+        "event": "workflow_dispatch",
+        "path": ".github/workflows/release.yml",
+        "head_branch": "main",
+        "head_sha": "b" * 40 if case == "wrong commit" else commit,
+        "conclusion": "failure" if case == "failed run" else "success",
+    }
+    review = {
+        "state": "approved",
+        "user": {"id": 8 if case == "other reviewer" else 7, "login": "owner"},
+        "environments": [
+            {"name": "preview" if case == "other environment" else "release"}
+        ],
+    }
+    endpoint = f"repos/{repo}/actions/runs/42"
+    digest = sha256(original).hexdigest()
+
+    def read_fixture(args):
+        if args == ["git", "rev-parse", "HEAD"]:
+            return commit
+        if args == ["gh", "api", "--hostname", "github.com", endpoint]:
+            return json.dumps(metadata)
+        if args == ["gh", "api", "--hostname", "github.com", endpoint + "/approvals"]:
+            return json.dumps([] if case == "no approval" else [review])
+        if args[:-1] == [
+            "gh",
+            "run",
+            "download",
+            "42",
+            "--repo",
+            f"github.com/{repo}",
+            "--name",
+            "macos-universal-receipts",
+            "--dir",
+        ]:
+            (Path(args[-1]) / "unsigned-mac.sha256").write_text(
+                f"{digest}  {name}\n", encoding="ascii"
+            )
+            return ""
+        pytest.fail(f"Unexpected operation: {args}")
+
+    monkeypatch.setattr(finalize_module, "_run", read_fixture)
+    if expected_error is None:
+        assert finalize_module.verify_approved_input(package, "1.2.3", 42) == {
+            "run_id": 42,
+            "commit": commit,
+            "approvers": ["owner"],
+            "sha256": digest,
+        }
+    else:
+        output = tmp_path / "signing"
+        with pytest.raises(ValueError, match=expected_error):
+            finalize(
+                package,
+                output,
+                "1.2.3",
+                approved_run=42,
+                identity="unused",
+                profile="unused",
+            )
+        assert not output.exists()

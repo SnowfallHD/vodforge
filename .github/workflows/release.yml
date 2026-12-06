@@ -392,6 +392,7 @@ jobs:
           mkdir -p dist/release
           ditto -c -k --sequesterRsrc --keepParent build/universal/dist/VODForge.app \
             "dist/release/VODForge-macOS-universal2-v${RELEASE_VERSION}-unsigned-review.zip"
+          (cd dist/release && shasum -a 256 "VODForge-macOS-universal2-v${RELEASE_VERSION}-unsigned-review.zip") > build/unsigned-mac.sha256
       - name: Preserve universal build receipts
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -402,6 +403,7 @@ jobs:
             build/universal-helpers/universal-helper-closure.json
             build/universal/*.json
             build/universal-preflight.json
+            build/unsigned-mac.sha256
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
