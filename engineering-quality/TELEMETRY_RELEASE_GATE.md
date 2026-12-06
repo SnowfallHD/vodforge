@@ -23,11 +23,7 @@ and isolated state, retaining native PID/executable/signature and archive receip
 Do not use a user's normal profile. The existing Windows consent-only driver is
 not an all-event release journey and cannot substitute for this gate.
 
-Verify the preview config binds Worker `vodforge-preview`, no production routes,
-and D1 `924640fb-3be3-47ca-992c-1c7745bd8469`. Apply the same site migrations to
-preview and deploy its current handlers through the site's guarded preview script.
-Record the site commit/deployment version alongside the report. Do not copy
-production users or change production data to create test fixtures.
+Check that the receiver hostname and database match the isolated test deployment you control. Verify that it has no production routes and has the schema required by the candidate. The shipped harness pins the official preview. In a fork, replace the pinned identities in the client, harness and receiver together, and verify that a production or mismatched target is rejected. Record the receiver revision with the report. Use synthetic test data.
 
 For a Qt candidate, run `normal --ui qt` so the presentation contract observes
 QML image status and the Qt native surface suite. The five Qt presentation
@@ -35,7 +31,7 @@ producer cases send bounded roles and counts through the existing telemetry
 owner to a migrated **local** D1. They exercise shared controls, Library
 artwork, the full-cover surface, and resize, including fault recovery with one
 operation identity. This source-tier gate does not replace the signed macOS and
-desktop-genesis preview-D1 journey below. Image status cannot explain arbitrary
+signed Windows preview journey below. Image status cannot explain arbitrary
 pixel defects; retain screenshot and native visual acceptance for those.
 
 ## Required observed journey
@@ -425,7 +421,7 @@ While each packaged session runs, capture its scoped rows (SELECT only):
 
 ```sh
 ./engineering-quality/run telemetry-snapshot \
-  --site ../vodforge-site \
+  --site "$RECEIVER_CHECKOUT" \
   --session engineering-quality/reports/<journey>/session.json \
   --output engineering-quality/reports/<journey>/snapshots/first_launch.json
 ```

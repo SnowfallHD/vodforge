@@ -405,12 +405,7 @@ It does not require an external player or shell `PATH` configuration for package
 
 ## Release workflow
 
-[Releasing VODForge](docs/release.md) is the full guide: what a release publishes,
-the checks that must pass first (CI, the engineering-quality harness, telemetry
-journeys, and hands-on testing on an Apple silicon Mac, an Intel Mac and a Windows
-PC), and the steps to draft, sign, test and publish. FAST's blocking style, type, security
-and dependency checks (`scripts/fast_static_checks.py`) run on every push and
-again before the draft workflow builds anything.
+[Releasing VODForge](docs/release.md) explains how to prepare an independently branded fork, configure its publisher identities and update feed, and qualify the exact signed packages before publication.
 
 In short, the **Build Release Draft** GitHub Actions workflow builds and signs the
 Windows files, builds the unsigned universal Mac app and creates a draft release;

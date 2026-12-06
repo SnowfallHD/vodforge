@@ -24,8 +24,7 @@ under Rosetta and fails unless macOS reports the process as translated
 (`P_TRANSLATED`); the result records `app_arch` and, at launch, `rosetta`.
 
 `mac-remote-journey.sh <tailscale-machine> <user> <app> <folder>` runs the
-journey on another Mac, such as the Intel test Mac (its Tailscale machine name and
-login user). It pins the host key Tailscale reports, keeps everything on the
+journey on a Mac you control using its machine name and login user. It pins the host key Tailscale reports, keeps everything on the
 remote side in `~/VODForgeQA` (app copy, harness, a uv-managed Python 3.13 with
 pyobjc, the run), stops early if SSH sessions there lack Accessibility
 permission, and copies `journey-result.json` back. The remote Mac's own
@@ -72,10 +71,9 @@ Windows test PC the way CI does (offscreen, software Qt). It fails with exit 2
 if the account's real VODForge folder changed during the run: tests on that PC
 run as its real user, so restore the profile first if that ever happens.
 
-## Windows Genesis probes
+## Windows test desktop probes
 
-The `windows-*.ps1` / `windows-*-probe.py` runners use `E:\VODForgeQA` and
-explicit source/run identities. Bootstrap accepts an exact Git archive plus
+The `windows-*.ps1` / `windows-*-probe.py` runners use `E:\VODForgeQA` by default or as a fixed scratch path, depending on the runner. Check the selected script before running it on your QA machine. They use explicit source/run identities. Bootstrap accepts an exact Git archive plus
 SHA-256, builds a telemetry-disabled development executable, and records its
 hash. The installer runner requires authorization to replace the machine's
 existing VODForge registration; it must not be used on an ordinary user's PC.

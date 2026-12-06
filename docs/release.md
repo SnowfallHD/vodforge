@@ -8,6 +8,19 @@ A release is one source commit on `main`, built once, signed once, tested as the
 exact signed files, and published unchanged. Rebuilding or re-signing after testing
 creates new files and restarts testing.
 
+## Preparing an independent fork
+
+An independent distribution needs its own application identity, update feed and signing credentials. The checked-in workflow and scripts target the official product. Adapt and commit the following in your fork before running its first draft.
+
+- Give the fork its own name, icons, macOS bundle identifiers, Windows installer AppId and application data directories so it can coexist with an official installation. See the [trademark policy](../TRADEMARKS.md) and [Windows installer definition](../installer_windows.iss).
+- Point the [updater](../yt_downloader/updates.py), [draft workflow](../.github/workflows/release.yml), [Mac finalizer](../finalize_macos_release.sh), release notes and release checks at your repository. Replace the expected Mac team and Windows publisher in the updater **and its embedded installation helpers**. Preserve signature, timestamp, notarization and checksum verification. Test that your updater accepts your signed package and rejects a package signed by another publisher.
+- In your GitHub `release` environment, configure Azure Artifact Signing for your own publisher. Set the workflow's `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_CERTIFICATE_PROFILE` variables. Configure the Azure federated identity for your repository and environment and grant it permission to sign with that profile.
+- On your Mac, install your Developer ID Application certificate and private key in the signing keychain, and create your own notarytool keychain profile. In your fork’s shell wrapper, add `--identity "$MAC_SIGN_IDENTITY" --profile "$MAC_NOTARY_PROFILE"` to the invocation of the [Python finalizer](../scripts/finalize_universal_macos.py). Set those two variables locally to your certificate name and keychain profile. Update publisher checks in the packaging and QA tools to match your certificate.
+- Review the desktop's network destinations, including feedback, announcements, privacy requests and updates. The workflow explicitly enables production telemetry when packaging. Disable integrations you do not operate in your fork, or configure and test them against your own services. A private QA profile alone does not redirect every service.
+- The workflow downloads a previous Windows installer for upgrade testing. Point that step at your own signed baseline. For a first release, create a lower-version signed test baseline with your identifiers and test the upgrade from it. Once you have a published predecessor, also test the actual public upgrade.
+
+Search the fork for upstream repository URLs, product domains, app identifiers and certificate identities before signing. Build and launch the unsigned packages first using the [Windows](../README.md#build-the-windows-app) and [macOS](../README.md#build-the-macos-app) build instructions. Then follow the draft and signing steps below with the adapted scripts.
+
 ## What a release publishes
 
 | File | Who uses it |
@@ -25,7 +38,7 @@ files are attached to the release for in-app updates only; the notes mention the
 but don't link them.
 
 The universal app needs macOS 15 or newer on both Apple silicon and Intel
-(`src/lib/platform-requirements.ts` in the website repo). Don't lower that claim
+for the current official release. Don't lower that claim
 without testing on the older OS, and never declare a minimum above what the files
 inside need: until 0.2.9 the Apple silicon minimum was 26 for no technical reason,
 and macOS refused to open the app or its installer on older Apple silicon Macs.
@@ -44,25 +57,14 @@ team, notarized and accepted by Gatekeeper. It doesn't check the architecture, a
 it accepts files up to 4 GB. After one such update the user is on the universal
 app, and its updater asks for the universal file from then on.
 
-**When to stop publishing the legacy names:** when the CRM's version breakdown shows
-essentially no active Macs on 0.2.5 or earlier over the last 30 days. After that,
-anyone still on an old version sees "This release does not include an update for
-this computer" and can install the DMG from the website, which replaces the old app
-normally. At the same time, remove the architecture-name fallback in
-`release_asset_for_platform` (`yt_downloader/updates.py`), which only exists for
-releases that predate the universal file.
+Maintain compatibility names while you support installed clients that request them. Verify the oldest supported updater can select, authenticate and install the replacement before retiring an asset.
 
 ## Before a release
 
 Run these on the exact commit being released. A failure blocks the release; don't
 waive it by rerunning until it passes.
 
-1. **Website and backend first.** Deploy any website/Worker change the app depends
-   on, apply its D1 migrations, and register the new version in
-   `released_app_versions` (one migration per release, for example
-   `migrations/0026_release_0_2_6.sql` in the website repo). Without this, the server
-   rejects the new version's telemetry. See the website repo's
-   `docs/telemetry-operations.md`.
+1. **Connected services.** If your distribution ships a receiver, qualify its version registration, schema compatibility, consent refusal and retry behavior in your own test environment before rollout.
 2. **CI.** The **Tests** workflow passes on all six test jobs (macOS, Windows and
    Linux, Python 3.11 and 3.13) and its **fast-static** job. That job runs
    `python scripts/fast_static_checks.py`: FAST's blocking style, type, security
@@ -85,7 +87,7 @@ waive it by rerunning until it passes.
 3. **Engineering-quality harness.** Run FAST before starting the draft, not after:
    it takes about 30 minutes, and a failure found once the files are signed means
    rebuilding, re-signing and testing again (0.3.0's FAST failed only after
-   signing, on formatting and a scanner warning). On the signing Mac:
+   signing, on formatting and a scanner warning). On your build Mac:
 
    ```sh
    ./engineering-quality/run fast
@@ -99,7 +101,7 @@ waive it by rerunning until it passes.
    against it, and bind everything with `release-receipt`. The exact commands are in
    [the release gate](../engineering-quality/RELEASE_GATE.md). The receipt must report
    every required check as passed.
-4. **Telemetry journeys.** Run the preview-D1 telemetry journey on the final signed
+4. **Telemetry journeys.** Run the isolated telemetry journey on the final signed
    Mac and Windows builds, plus the consent-denied and telemetry-off checks
    ([telemetry release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md)).
    FAST writes `telemetry-source-review.json` before it starts the test suite.
@@ -130,20 +132,8 @@ waive it by rerunning until it passes.
      `python engineering-quality/runners/release_journey.py --app /Applications/VODForge.app --output <folder>`
      (the terminal needs Accessibility permission; Screen Recording too for window
      images).
-   - **Intel Mac:** the same, from the same DMG. Over Tailscale, from this Mac:
-     `engineering-quality/runners/mac-remote-journey.sh <intel-mac> <user> <VODForge.app> <folder>`
-     copies the app and harness to `~/VODForgeQA` there, runs the journey with a
-     private Python and copies the result back (the Intel Mac must be awake and
-     logged in; it already grants Accessibility to SSH sessions). If no Intel Mac is available, add
-     `--arch x86_64` on an Apple silicon Mac to run the app's Intel code under
-     Rosetta (the run fails unless macOS reports the app as translated). That
-     exercises the Intel build but not Intel hardware or macOS 15 on Intel, so
-     run it on a real Intel Mac before release when you can.
-   - **Windows PC:** `engineering-quality/runners/windows-release-journey.ps1` over the
-     established SSH route, once with the extracted portable ZIP (`-App`) and once
-     with `-Installer` pointing at the signed installer. The installer run backs up and
-     restores the PC's own VODForge uninstall entry and shortcuts. Runs use the
-     QA folder `E:\VODForgeQA` (see `engineering-quality/runners/README.md`).
+   - **Intel Mac:** install the same DMG and run the same journey on Intel hardware. For supplementary coverage, use `--arch x86_64` on Apple silicon and record that the test used Rosetta.
+   - **Windows:** use the [Windows runner](../engineering-quality/runners/README.md) on a dedicated test desktop. Run once with the extracted portable application and once with the signed installer. The installer test temporarily changes uninstall registration and shortcuts.
 
    Then run `engineering-quality/runners/deletion_journey.py` the same way on each
    machine (Library deletion through the app's buttons, checked against the real
@@ -225,25 +215,4 @@ waive it by rerunning until it passes.
    attached to the draft, not local rebuilds.
 4. **Publish.** Publish the draft in GitHub. It becomes the latest release, and
    installed apps see the update within six hours or on **Check for updates**.
-5. **Website.** In the website repo run
-   `npm run sync:release && npm run sync:changelog`, commit the two updated files
-   under `src/data/`, and push `main`. The build asks GitHub for the latest
-   release again and refuses to build if the DMG, Windows files or checksums are
-   missing; if GitHub will not answer, it builds with those committed files
-   instead, which is why they must already name the new release. The same build adds the release to the website changelog from the
-   "What’s new" bullets of its GitHub notes (`npm run sync:changelog`), and fails
-   if they're missing, so check the rendered notes say what changed. Apply any
-   pending D1 migrations first, in the order given in the
-   website README ("Pending production migrations"). Confirm the live site offers
-   the new version's DMG and Windows downloads, and that the old
-   `/download/mac-arm` and `/download/mac-intel` links land on the DMG. Then
-   regenerate the session-replay text allowlist from that build
-   (`python3 scripts/generate-replay-public-content.py`) and commit it.
-6. **Afterwards.** Watch the CRM for `client_update` events and updater failures over
-   the next days. Check that downloads from the website start correctly.
-
-## After the release
-
-- Record what shipped and what was tested in the private change log.
-- Keep the legacy Mac ZIP names in every release until the retirement condition
-  above is met.
+5. **Public readback.** Follow each published download, verify the checksums against the tested files and confirm your updater discovers the intended version. Update your distribution page and changelog. Review privacy disclosures for any changes to data handling.

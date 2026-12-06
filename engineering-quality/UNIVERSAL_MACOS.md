@@ -12,23 +12,7 @@ opens both through LaunchServices on a macOS 15 Apple silicon runner, and
 `scripts/check_macos_minimum.py` fails when a stated minimum differs from what the
 files need.
 
-## Current status (November 2026)
-
-- **In the release pipeline.** The **Build Release Draft** workflow builds the
-  unsigned universal app (`macos-universal` job), and `finalize_macos_release.sh`
-  signs it, builds the installer and DMG, and uploads all Mac files. The steps
-  are described in [Releasing VODForge](../docs/release.md).
-- **Not yet run end to end in CI.** The pipeline was assembled in November 2026
-  from the scripts used for the private builds of Oct 17–18, 2026 (universal app
-  and installer DMG Developer ID signed, notarized and stapled; Apple submission
-  for the DMG `1722a79b-db9b-4cfe-a397-e9921ae19c21`). Helper collection and wheel
-  fusing were exercised locally on Apple silicon. The first draft run is the
-  first time the whole chain runs together; watch its `macos-universal` job.
-- **Not yet verified end to end:** updating a signed 0.2.5 install to the
-  universal app on both architectures (including Repair). Signed universal builds
-  passed the packaged smoke test under Rosetta on Oct 19–20 after the Intel
-  startup fix below; an Intel Mac ran the app normally.
-
+The draft workflow builds the unsigned universal app. The Mac finalizer signs and notarizes the app, installer and DMG. Verify each release on Apple silicon and Intel using the [release guide](../docs/release.md).
 
 ## How the release builds it
 

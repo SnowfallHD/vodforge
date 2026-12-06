@@ -68,11 +68,7 @@ because the tests were skipped on a Mac.
 ## Deployment boundary (0.2.1 history)
 
 This section describes the 0.2.1 release. These changes shipped in 0.2.1 after signed-artifact and running-upgrade gates.
-They do not retrofit an installer already downloaded by users. Genesis was diagnosed separately: earlier QA registration directed its successful
-update into the other installed copy. The new helper was then observed updating
-the actual running directory, correcting registration and reopening the app
-without a visible PowerShell console. That demonstration used the signed public
-0.2.0 installer; it does not publish these newer recovery changes.
+Previously downloaded installers keep their original behavior. With two installations present, verify the updater replaces and reopens the running copy and restores its uninstall registration.
 
 ## Actionable recovery and repair
 
@@ -110,13 +106,6 @@ refusal, original-backup preservation, and text/byte checksum responses.
 `test_windows_recovery_surface_owns_frame_and_centers_on_app` in
 `engineering-quality/tests/test_update_handoff_runtime.py` runs a Windows Forms
 check of owned chrome, bounded buttons, and placement centered on the app.
-
-Genesis visible demonstrations use real recovery code with explicit OS/download
-doubles and disposable files. Test repairs succeeded in cases 1–4; layout
-feedback from those runs drove the owned chrome and app-relative placement.
-A separate real download check fetched signed public 0.2.0, SHA-256
-`bf7117a864c34cf2ed45d603572c390c9d5919b217278cab2629442f40b09ded`, without
-executing it. This is not a newly packaged full repair-installation receipt.
 
 ## Automatic updates (shipped in 0.2.6)
 

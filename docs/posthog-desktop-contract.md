@@ -4,11 +4,11 @@ This is the desktop analytics contract. Shipped in 0.2.6; 0.2.5 and earlier send
 
 ## Identity and traffic classification
 
-Project 664300, US ingestion; `surface=desktop`, `schema_version='2'`, `environment=production` (ingestion environment), `app_version`, `os`, `architecture`, existing `release_channel=production|development|test`. Preserve this existing channel taxonomy rather than renaming production to stable. Default `measurement_scope=production`; `is_test` is true for nonproduction channels. An explicitly supplied valid UUID4 `VODFORGE_POSTHOG_QA_RUN` makes provider traffic `release_channel=test`, `measurement_scope=qa`, `is_test=true`, with `qa_run_id` and `validation_id` equal to that controlled label. The original channel becomes `build_release_channel`. Invalid nonempty QA labels disable the configured provider. This label never grants consent or enables telemetry.
+The US ingestion endpoint receives `surface=desktop`, `schema_version='2'`, `environment=production` (ingestion environment), `app_version`, `os`, `architecture`, existing `release_channel=production|development|test`. Preserve this existing channel taxonomy rather than renaming production to stable. Default `measurement_scope=production`; `is_test` is true for nonproduction channels. An explicitly supplied valid UUID4 `VODFORGE_POSTHOG_QA_RUN` makes provider traffic `release_channel=test`, `measurement_scope=qa`, `is_test=true`, with `qa_run_id` and `validation_id` equal to that controlled label. The original channel becomes `build_release_channel`. Invalid nonempty QA labels disable the configured provider. This label never grants consent or enables telemetry.
 
 Dashboard exclusion: `is_test=true OR measurement_scope=qa OR release_channel=test`, also excluding historical test events without new fields. Controlled QA is technical verification, never adoption. Installation distinct ID is `vf_install_` + SHA256(`vodforge:posthog:installation:` + installation UUID); raw installation IDs never enter PostHog. Website identity remains separate. No alias or guessed browser-to-install/person/cross-device join. Person profiles off, IP override0.0.0.0/GeoIP off. Transport still necessarily reaches the configured provider.
 
-Those QA properties apply to the provider projection, not the first-party D1 envelope. The two controlled production runs on October15 created30 D1 rows still labeled `release_channel=production`. All30 UUIDs and event/feature/action metadata match the retained QA receipts exactly. Their exact-ID anti-join is recorded in `build/posthog-comprehensive-20261015/source/first-party-qa-reconciliation/exclude-owned-qa.sql`; health/adoption queries must apply it without deleting or relabeling rows. Never exclude an entire version, platform or time window. Before another production QA run, register exact event exclusions with the first-party health owner, or implement and verify a supported first-party QA-marker contract. Provider QA filtering alone cannot qualify first-party metrics.
+First-party event storage and provider analytics identify QA traffic independently. Exclude verified QA event IDs from first-party adoption counts when the receiver does not carry a QA marker.
 
 $screen and $exception companions have distinct deterministic UUID5s derived from the custom event UUID; retries reuse those IDs.
 
@@ -35,8 +35,6 @@ First-party additive validator must be deployed before the candidate sends lifec
 ## Bounded replay investigation and actual production proof
 
 The ignored synthetic investigation at `build/posthog-comprehensive-20261015/replay-investigation/report.md` demonstrates both semantic and Qt-JPEG streams in the actual installed rrweb player, plus a separate-storage viewer. Thirteen fail-closed cases and private-value pixel-invariance/negative controls pass. These are public-only mirrors, not original VODForge window captures. No provider recording was uploaded, no storage provisioned, and PostHog ingestion/UI playback remains unproved. Native original-window/GPU/dialog privacy and supported import decisions remain necessary before rollout.
-
-The signed/notarized dc4c610 ARM candidate ran offscreen with a fictional explicitly consented profile. Exact QA label `62f703a9-a27f-42b7-ba9e-be2f7dbe929e` produced15 canonical D1 events matching15 provider UUIDs exactly once, plus three provider-only rows (first-run mirror, screen, exception), all18 in one session. Provider exception has an issue ID and empty stack frames. The denied fixture refused delivery and an independent exact-label provider query returned zero rows. Receipts are under `build/posthog-comprehensive-20261015/dc4c610/arm64/`. These prove bounded production transport for this real frozen app, not adoption, media activation, physical native consent or all event vocabulary.
 
 Historical (widget-era, pre-0.2.6): Qt source f37eb71 (September23) retained a non-opening attribution adapter and omitted the Tk automatic welcome/ticket handoff. September3 source74ec786 automatically opened a claim URL; September7 source3cd7aa6 moved automatic opening into AnalyticsStartup's ticket welcome while delaying ticket authorization for app consent. Public0.2.5 source850e19e still contains that Tk code, but the maintained Qt entry does not use it. These are inspected source facts, not a verified historical production automatic-completion journey. The later manual914 fixture proved actual canonical browser/app confirmation, but introduced an unwanted manual prerequisite.
 
@@ -141,8 +139,7 @@ The server runs scheduled closed UTC-day aggregate exports to PostHog: vf_baseli
 (a dataset label, never a user), UUIDv5 per day/dimension cell, count for SUM,
 and closed surface/metric/route/platform/app_version/status_class/duration_bucket.
 No country, source, individual IDs/IP/client timing/raw rows; profiles/GeoIP off,
-no aliases/replay. Preview never exports. The exporter is deployed (see the
-activation receipt below); client transport stays first-party-only. D1 keeps30UTCdays;
+no aliases/replay. Preview never exports. This describes the October 2026 exporter. Client transport for these reports was first-party only. D1 keeps30UTCdays;
 actual provider event retention is unverified, not a30day deletion guarantee. Counts are bounded in
 memory, sent once, never persisted or automatically retried after an ambiguous
 result; loss/repeated process launches/producer callbacks prevent unique-user,
@@ -159,31 +156,3 @@ owned by their existing functionality. Optional Off still revokes/blocks rich
 first-party/provider events and queues; desktop replay is absent in every mode.
 Backend deployment and exact packaged/native verification are separate gates;
 source/intercepted tests do not certify activation or production delivery.
-
-Activation receipt: website ac029116 is deployed on Worker
-9912dee6-d4cb-4e03-8530-d12227cbef8c at100% since2026-10-16T01:19:38.819933Z;
-migration0030, both baseline flags, fetch/scheduled handlers and04:17UTCcron
-are verified by the website owner. Actual policy returns the matched positive
-fields; GPC/DNT cases disable it. No synthetic production POST was performed.
-The exporter timestamps each event at closed UTC-day00:00:00Z and adds
-schema_version1, measurement_mode daily_aggregate, scope/environment production
-and is_testfalse. Oct16 cells first qualify for Oct17 04:17UTC export; no provider
-ingestion receipt is claimed. Preview was initially held after automatic approval
-review rejected missing prerequisites. Subsequent explicit approval covered exact
-0027–0030 plus ledger records; Worker49fd6e70 is deployed with0.2.6 enabled and
-production exports disabled. Existing order14 registry drift is preserved.
-Exact runtime8159164 is privately signed,
-notarized/stapled, source-bound, with224 frozen-module and16 packaged-QML tests;
-native UI, platform and public-release gates remain separate.
-
-Bounded8159164 Mac acceptance subsequently passed two corrected native launches:
-one control, both choices saved together, cold Off/settings/UUID persistence and
-normal exits. Independent preview counters observed app_started0→1→2; a separate
-five-POST HTTP contract probe then produced3/1/1/1/1 totals. Those extra requests
-are not native download/conversion coverage. The previously rejected fictional-ID handoff was
-later approved. Scoped preview readback at
-2026-10-16T04:20:04Z returned12 unique optional events(1app_opened,11feature_used),
-one client and one first-launch acknowledgment. No event occurred or was received
-at/after the durable Off cutoff03:28:27.546067Z or cold birth03:29:18.262601Z
-through that snapshot. This is accepted-row absence for the exact fixture/window,
-not proof of zero HTTP attempts, provider/production delivery or every producer.

@@ -9,10 +9,10 @@ own evidence; these observations cannot be relabeled as successor acceptance.
 ## Run and inspect
 
 ```sh
-PYTHONPATH=engineering-quality /Users/coop/Dev/vodforge/.venv/bin/python -m quality_harness.workflow_coverage --summary
-PYTHONPATH=engineering-quality /Users/coop/Dev/vodforge/.venv/bin/python -m quality_harness.workflow_coverage > /tmp/vodforge-workflow-matrix.json
-VODFORGE_WORKFLOW_EVIDENCE=/tmp/vodforge-workflow-observation.json QT_QPA_PLATFORM=offscreen /Users/coop/Dev/vodforge/.venv/bin/python -m pytest tests/test_workflow_coverage.py -q
-PYTHONPATH=engineering-quality /Users/coop/Dev/vodforge/.venv/bin/python -m quality_harness.workflow_coverage --evidence /tmp/vodforge-workflow-observation.json --summary
+PYTHONPATH=engineering-quality .venv/bin/python -m quality_harness.workflow_coverage --summary
+PYTHONPATH=engineering-quality .venv/bin/python -m quality_harness.workflow_coverage > /tmp/vodforge-workflow-matrix.json
+VODFORGE_WORKFLOW_EVIDENCE=/tmp/vodforge-workflow-observation.json QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest tests/test_workflow_coverage.py -q
+PYTHONPATH=engineering-quality .venv/bin/python -m quality_harness.workflow_coverage --evidence /tmp/vodforge-workflow-observation.json --summary
 ```
 
 Optional `--native-observations <owner-manifest.json>` imports hash-verified historical
