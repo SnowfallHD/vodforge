@@ -52,19 +52,26 @@ Item {
         if (control.interactive && control.enabled) control.activated()
     }
 
-    Image {
+    BorderImage {
+        // All bevel and shadow detail is inside the outer 32 pixels. Share one
+        // raster across larger cards and stretch only its uniform centre.
+        readonly property int faceWidth: Math.min(65, Math.max(1, Math.round(control.width)))
+        readonly property int faceHeight: Math.min(65, Math.max(1, Math.round(control.height)))
+        border.left: faceWidth === 65 ? 32 : 0
+        border.right: border.left
+        border.top: faceHeight === 65 ? 32 : 0
+        border.bottom: border.top
         opacity: Window.window && Window.window.glassControlOpacity !== undefined
                  ? Window.window.glassControlOpacity : 1.0
         property string presentationRole: "control"
         anchors.fill: parent
         visible: !control.customFace && (!control.quiet || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
-        source: control.customFace ? "" : "image://vodforge/button/" + Math.max(1, Math.round(control.width))
-                + "/" + Math.max(1, Math.round(control.height)) + "/"
+        source: control.customFace ? "" : "image://vodforge/button/" + faceWidth
+                + "/" + faceHeight + "/"
                 + (!control.transientMaterial || !control.enabled ? "normal" : mouse.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
                 + "/" + (!control.primary && control.emphasized ? "1" : "0")
                 + (control.primary ? "/outlined" : "")
                 + "/r" + bridge.themeRevision
-        fillMode: Image.Stretch
         cache: true
         smooth: true
     }

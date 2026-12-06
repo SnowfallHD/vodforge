@@ -61,6 +61,7 @@ FocusScope {
     }
     Flickable {
         id: content
+        VerticalScrollChain { scrolledItem: content }
         anchors { left: header.left; right: header.right; top: header.bottom; bottom: footer.top; bottomMargin: 7 }
         clip: true
         contentWidth: width

@@ -15,7 +15,7 @@ Item {
     readonly property string itemOwner: item.owner || ""
     onItemOwnerChanged: showUnrecordedFacts = false
 
-    ScrollView {
+    PageScrollView {
         id: viewport
         objectName: "libraryDetailViewport"
         anchors.fill: parent

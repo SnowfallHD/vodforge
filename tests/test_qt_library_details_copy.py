@@ -189,7 +189,7 @@ def test_tag_bursts_retain_unrelated_chips_and_preserve_real_press_feedback(deta
     face = next(
         item
         for item in chip.childItems()
-        if item.metaObject().className().startswith("QQuickImage")
+        if item.property("presentationRole") == "control"
     )
     QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
     app.processEvents()

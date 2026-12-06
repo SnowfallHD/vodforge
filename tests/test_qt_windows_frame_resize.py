@@ -247,3 +247,40 @@ def test_one_fixed_axis_keeps_other_axis_resize(
     _, point, edge = allowed
     QTest.mouseClick(window, Qt.LeftButton, pos=QPoint(*point))
     assert owner.requests == [edge]
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
+def test_redraw_policy_precedes_first_gui_application(platform, monkeypatch):
+    import os
+    from types import SimpleNamespace
+
+    from yt_downloader.qt_quick import main as qt_main
+
+    class ReachedApplication(Exception):
+        pass
+
+    def create_application(_arguments):
+        assert os.environ.get("QT_D3D_NO_VBLANK_THREAD") == (
+            "1" if platform == "win32" else None
+        )
+        raise ReachedApplication
+
+    monkeypatch.delenv("QT_D3D_NO_VBLANK_THREAD", raising=False)
+    monkeypatch.setattr(
+        qt_main, "sys", SimpleNamespace(platform=platform, argv=["vodforge"])
+    )
+    monkeypatch.setattr(
+        qt_main,
+        "_argument_parser",
+        lambda: SimpleNamespace(
+            parse_args=lambda: SimpleNamespace(
+                runtime_smoke=False, analytics_qa_receipt=None
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        qt_main, "QQuickStyle", SimpleNamespace(setStyle=lambda _style: None)
+    )
+    monkeypatch.setattr(qt_main, "QGuiApplication", create_application)
+    with pytest.raises(ReachedApplication):
+        qt_main.main()

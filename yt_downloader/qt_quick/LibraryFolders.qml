@@ -223,7 +223,7 @@ Item {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
-            ScrollView {
+            PageScrollView {
                 id: viewport
                 objectName: "libraryFolderViewport"
                 Layout.fillWidth: true
@@ -368,7 +368,7 @@ Item {
         width: Math.min(320, browser.width - 24)
         height: Math.min(300, ancestorList.implicitHeight + topPadding + bottomPadding)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        ScrollView {
+        PageScrollView {
             anchors.fill: parent
             clip: true
             contentWidth: availableWidth

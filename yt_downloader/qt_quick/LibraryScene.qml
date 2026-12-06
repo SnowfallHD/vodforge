@@ -291,7 +291,7 @@ Item {
             color: theme.border
         }
 
-        ScrollView {
+        PageScrollView {
             id: viewport
             objectName: "libraryViewport"
             Layout.fillWidth: true
@@ -465,7 +465,7 @@ Item {
                     readonly property int firstRow: scene.route === "home" ? 0 :
                         Math.max(0, Math.min(totalRows, Math.floor(scrollTop / rowStride) - 1))
                     readonly property int lastRow: scene.route === "home" ? totalRows :
-                        Math.min(totalRows, firstRow + Math.ceil(viewport.height / rowStride) + 3)
+                        Math.max(firstRow, Math.min(totalRows, Math.ceil((scrollTop + viewport.height) / rowStride) + 1))
                     readonly property var windowItems: items.slice(firstRow * columns, lastRow * columns)
                     function updateWindow() { groupWindow.replace(windowItems) }
                     onWindowItemsChanged: Qt.callLater(updateWindow)
@@ -735,9 +735,7 @@ Item {
                             viewport.contentItem.contentY = Math.max(0, Math.min(target,
                                 viewport.contentItem.contentHeight - viewport.contentItem.height))
                         }
-                        // Within 80px of an extra column, warm at most two more
-                        // rows. Admission stays capped at (viewport rows + 5)
-                        // * columns, independently of history size or scroll depth.
+                        // Warm an extra row close to a column change during resizing.
                         neighborPrewarm = visible && windowColumns > 0 && columns < 5 &&
                             Math.floor((width + 14 + 80) / 200) > columns
                         windowColumns = columns
@@ -746,7 +744,13 @@ Item {
                     }
                     onRowStrideChanged: preserveResizeAnchor()
                     readonly property int firstRow: Math.max(0, Math.min(totalRows, Math.floor(scrollTop / rowStride) - 1))
-                    readonly property int lastRow: Math.min(totalRows, firstRow + Math.ceil(viewport.height / rowStride) + (neighborPrewarm ? 5 : 3))
+                    // The grid starts below the home sections. Intersect its actual
+                    // rows with the viewport before admitting thumbnails and controls.
+                    readonly property real viewportBottom: scrollTop + viewport.height
+                    readonly property int rowsAhead: viewportBottom <= 0 ? 1 : (neighborPrewarm ? 4 : 3)
+                    readonly property int lastRow: Math.max(firstRow, Math.min(totalRows,
+                        Math.ceil(viewportBottom / rowStride) + rowsAhead,
+                        firstRow + Math.ceil(viewport.height / rowStride) + (neighborPrewarm ? 5 : 3)))
                     readonly property var windowItems: scene.media.slice(firstRow * columns, lastRow * columns)
                     function updateWindow() { mediaWindow.replace(windowItems) }
                     onWindowItemsChanged: Qt.callLater(updateWindow)

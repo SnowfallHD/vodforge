@@ -429,9 +429,10 @@
   },
   "unit_static.scene_shared_scroll_ownership": {
     "selectors": [
-      "tests/test_qt_vertical_scroll_chain.py"
+      "tests/test_qt_vertical_scroll_chain.py",
+      "tests/test_qt_activity_scrolling.py"
     ],
-    "minimum": 36,
+    "minimum": 42,
     "required_nodeids": [
       "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once",
       "tests/test_qt_vertical_scroll_chain.py::test_no_overflow_and_horizontal_trackpad",
@@ -443,15 +444,32 @@
       "tests/test_qt_vertical_scroll_chain.py::test_fast_long_momentum_and_pause_never_escape_field",
       "tests/test_qt_vertical_scroll_chain.py::test_moving_pointer_outside_field_scrolls_page",
       "tests/test_qt_vertical_scroll_chain.py::test_content_growing_gains_local_scroll_ownership",
-      "tests/test_qt_vertical_scroll_chain.py::test_keyboard_scroll_still_reaches_focused_field"
+      "tests/test_qt_vertical_scroll_chain.py::test_keyboard_scroll_still_reaches_focused_field",
+      "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position",
+      "tests/test_qt_activity_scrolling.py::test_log_rotation_tracks_utf16_offsets",
+      "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance"
     ],
     "executed_nodeids": [
-      "tests/test_qt_vertical_scroll_chain.py::test_content_growing_gains_local_scroll_ownership",
-      "tests/test_qt_vertical_scroll_chain.py::test_fast_long_momentum_and_pause_never_escape_field",
-      "tests/test_qt_vertical_scroll_chain.py::test_keyboard_scroll_still_reaches_focused_field",
-      "tests/test_qt_vertical_scroll_chain.py::test_mouse_pause_and_reversal_stay_local",
-      "tests/test_qt_vertical_scroll_chain.py::test_moving_pointer_outside_field_scrolls_page",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[100--80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[100--80-False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[360--80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[360--80-False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380--80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380--80-False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[20-80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[20-80-False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0-80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0-80-False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380-80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380-80-False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0--80-True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0--80-False]",
       "tests/test_qt_vertical_scroll_chain.py::test_no_overflow_and_horizontal_trackpad",
+      "tests/test_qt_vertical_scroll_chain.py::test_production_vertical_seams",
+      "tests/test_qt_vertical_scroll_chain.py::test_outer_edge_does_not_replay_delta",
+      "tests/test_qt_vertical_scroll_chain.py::test_phase_gesture_and_new_begin_stay_in_overflowing_field[False]",
+      "tests/test_qt_vertical_scroll_chain.py::test_phase_gesture_and_new_begin_stay_in_overflowing_field[True]",
+      "tests/test_qt_vertical_scroll_chain.py::test_mouse_pause_and_reversal_stay_local",
       "tests/test_qt_vertical_scroll_chain.py::test_nonoverflow_after_prior_scroll_passes_without_bump[0-False-False]",
       "tests/test_qt_vertical_scroll_chain.py::test_nonoverflow_after_prior_scroll_passes_without_bump[0-False-True]",
       "tests/test_qt_vertical_scroll_chain.py::test_nonoverflow_after_prior_scroll_passes_without_bump[0-True-False]",
@@ -464,24 +482,16 @@
       "tests/test_qt_vertical_scroll_chain.py::test_nonoverflow_after_prior_scroll_passes_without_bump[120-False-True]",
       "tests/test_qt_vertical_scroll_chain.py::test_nonoverflow_after_prior_scroll_passes_without_bump[120-True-False]",
       "tests/test_qt_vertical_scroll_chain.py::test_nonoverflow_after_prior_scroll_passes_without_bump[120-True-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_outer_edge_does_not_replay_delta",
-      "tests/test_qt_vertical_scroll_chain.py::test_phase_gesture_and_new_begin_stay_in_overflowing_field[False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_phase_gesture_and_new_begin_stay_in_overflowing_field[True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_production_vertical_seams",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0--80-80-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0--80-80-0-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0-80-0-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[0-80-0-0-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[100--80-180-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[100--80-180-0-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[20-80-0-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[20-80-0-0-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[360--80-380-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[360--80-380-0-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380--80-380-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380--80-380-0-True]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380-80-300-0-False]",
-      "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[380-80-300-0-True]"
+      "tests/test_qt_vertical_scroll_chain.py::test_fast_long_momentum_and_pause_never_escape_field",
+      "tests/test_qt_vertical_scroll_chain.py::test_moving_pointer_outside_field_scrolls_page",
+      "tests/test_qt_vertical_scroll_chain.py::test_content_growing_gains_local_scroll_ownership",
+      "tests/test_qt_vertical_scroll_chain.py::test_keyboard_scroll_still_reaches_focused_field",
+      "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[0]",
+      "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[1]",
+      "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[3]",
+      "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance[7]",
+      "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position",
+      "tests/test_qt_activity_scrolling.py::test_log_rotation_tracks_utf16_offsets"
     ]
   },
   "unit_static.scene_shared_keyboard_ownership": {
@@ -628,16 +638,18 @@
   },
   "unit_static.scene_window_chrome": {
     "selectors": [
-      "tests/test_qt_player_frame_handoff.py"
+      "tests/test_qt_player_frame_handoff.py",
+      "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application"
     ],
-    "minimum": 11,
+    "minimum": 14,
     "required_nodeids": [
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart",
       "tests/test_qt_player_frame_handoff.py::test_late_native_show_is_retired_after_embedded_return",
       "tests/test_qt_player_frame_handoff.py::test_pending_retirement_cannot_hide_new_floating_owner",
       "tests/test_qt_player_frame_handoff.py::test_same_owner_new_generation_cannot_restore_old_frame",
       "tests/test_qt_player_frame_handoff.py::test_unknown_sink_changed_source_and_close_reject_frame_reuse",
-      "tests/test_qt_player_frame_handoff.py::test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame"
+      "tests/test_qt_player_frame_handoff.py::test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame",
+      "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application"
     ],
     "executed_nodeids": [
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart[floating]",
@@ -650,7 +662,10 @@
       "tests/test_qt_player_frame_handoff.py::test_native_exit_reconciles_hidden_qt_window_without_hiding_latest_intent[embedded]",
       "tests/test_qt_player_frame_handoff.py::test_native_exit_reconciles_hidden_qt_window_without_hiding_latest_intent[floating]",
       "tests/test_qt_player_frame_handoff.py::test_native_exit_reconciles_hidden_qt_window_without_hiding_latest_intent[fullscreen]",
-      "tests/test_qt_player_frame_handoff.py::test_native_retirement_rejects_foreign_windows_and_scene"
+      "tests/test_qt_player_frame_handoff.py::test_native_retirement_rejects_foreign_windows_and_scene",
+      "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application[win32]",
+      "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application[darwin]",
+      "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application[linux]"
     ]
   },
   "unit_static.scene_channel_membership": {
@@ -783,9 +798,11 @@
   "unit_static.scene_artwork_fidelity": {
     "selectors": [
       "tests/test_library_artwork_source.py",
-      "tests/test_qt_artwork_image.py"
+      "tests/test_qt_artwork_image.py",
+      "tests/test_qt_card_material_bounds.py::test_shared_border_slice_preserves_original_card_pixels",
+      "tests/test_qt_library_window_model.py::test_library_home_admits_only_rows_near_the_visible_media_section"
     ],
-    "minimum": 14,
+    "minimum": 18,
     "required_nodeids": [
       "tests/test_library_artwork_source.py::test_hero_selects_original_resolution_instead_of_first_small_preview",
       "tests/test_library_artwork_source.py::test_imported_video_extracts_once_and_shares_usable_frame_across_roles",
@@ -798,23 +815,29 @@
       "tests/test_library_artwork_source.py::test_frame_timeout_kills_process_without_publishing",
       "tests/test_library_artwork_source.py::test_low_resolution_thumbnail_is_replaced_by_better_actual_frame",
       "tests/test_library_artwork_source.py::test_same_owner_cancel_then_retry_launches_fresh_extraction",
-      "tests/test_qt_artwork_image.py::test_artwork_fits_with_even_margins_and_channel_is_circular"
+      "tests/test_qt_artwork_image.py::test_artwork_fits_with_even_margins_and_channel_is_circular",
+      "tests/test_qt_card_material_bounds.py::test_shared_border_slice_preserves_original_card_pixels",
+      "tests/test_qt_library_window_model.py::test_library_home_admits_only_rows_near_the_visible_media_section"
     ],
     "executed_nodeids": [
-      "tests/test_library_artwork_source.py::test_cancellation_kills_owned_frame_process_and_publishes_nothing[owner]",
-      "tests/test_library_artwork_source.py::test_cancellation_kills_owned_frame_process_and_publishes_nothing[request]",
+      "tests/test_library_artwork_source.py::test_hero_selects_original_resolution_instead_of_first_small_preview",
+      "tests/test_library_artwork_source.py::test_imported_video_extracts_once_and_shares_usable_frame_across_roles",
       "tests/test_library_artwork_source.py::test_channel_profile_roles_do_not_swap_avatar_and_banner[avatar-channel_avatar_path]",
       "tests/test_library_artwork_source.py::test_channel_profile_roles_do_not_swap_avatar_and_banner[banner-channel_banner_path]",
       "tests/test_library_artwork_source.py::test_cover_art_audio_uses_attached_image_without_a_time_seek",
+      "tests/test_library_artwork_source.py::test_modified_media_gets_a_new_frame_identity",
+      "tests/test_library_artwork_source.py::test_media_changed_during_extraction_cannot_publish_stale_frame",
+      "tests/test_library_artwork_source.py::test_cancellation_kills_owned_frame_process_and_publishes_nothing[request]",
+      "tests/test_library_artwork_source.py::test_cancellation_kills_owned_frame_process_and_publishes_nothing[owner]",
       "tests/test_library_artwork_source.py::test_failed_or_coverless_media_is_negatively_cached",
       "tests/test_library_artwork_source.py::test_frame_timeout_kills_process_without_publishing",
-      "tests/test_library_artwork_source.py::test_hero_selects_original_resolution_instead_of_first_small_preview",
-      "tests/test_library_artwork_source.py::test_imported_video_extracts_once_and_shares_usable_frame_across_roles",
       "tests/test_library_artwork_source.py::test_low_resolution_thumbnail_is_replaced_by_better_actual_frame",
-      "tests/test_library_artwork_source.py::test_media_changed_during_extraction_cannot_publish_stale_frame",
-      "tests/test_library_artwork_source.py::test_modified_media_gets_a_new_frame_identity",
       "tests/test_library_artwork_source.py::test_same_owner_cancel_then_retry_launches_fresh_extraction",
-      "tests/test_qt_artwork_image.py::test_artwork_fits_with_even_margins_and_channel_is_circular"
+      "tests/test_qt_artwork_image.py::test_artwork_fits_with_even_margins_and_channel_is_circular",
+      "tests/test_qt_card_material_bounds.py::test_shared_border_slice_preserves_original_card_pixels[normal]",
+      "tests/test_qt_card_material_bounds.py::test_shared_border_slice_preserves_original_card_pixels[hover]",
+      "tests/test_qt_card_material_bounds.py::test_shared_border_slice_preserves_original_card_pixels[pressed]",
+      "tests/test_qt_library_window_model.py::test_library_home_admits_only_rows_near_the_visible_media_section"
     ]
   },
   "unit_static.scene_artwork_latency": {

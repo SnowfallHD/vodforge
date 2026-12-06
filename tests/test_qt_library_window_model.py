@@ -99,6 +99,13 @@ def test_row_window_retains_surviving_cards_and_responsive_buffer(
         )
         flickable = viewport.property("contentItem")
         before = cards(engine, repeater)
+        initial_rows = (
+            flow.property("firstRow"),
+            flow.property("lastRow"),
+            flow.y(),
+            viewport.height(),
+            flow.property("rowStride"),
+        )
         changes = []
         repeater.itemRemoved.connect(lambda *_: changes.append(True))
         start = flickable.property("contentY")
@@ -109,7 +116,13 @@ def test_row_window_retains_surviving_cards_and_responsive_buffer(
             app.processEvents()
         after = cards(engine, repeater)
         survivors = set(before) & set(after)
-        assert survivors
+        assert survivors, (
+            initial_rows,
+            flow.property("firstRow"),
+            flow.property("lastRow"),
+            len(before),
+            len(after),
+        )
         assert all(before[owner] == after[owner] for owner in survivors)
         assert len(changes) < len(before)
         columns = flow.property("columns")
@@ -198,3 +211,30 @@ def test_watch_horizontal_window_is_responsive_bounded_and_retains_cards(
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         bridge.close()
+
+
+def test_library_home_admits_only_rows_near_the_visible_media_section(
+    tmp_path, monkeypatch
+):
+    from tests.test_qt_interaction_invariants import _close, _launch
+
+    rows = [saved(tmp_path, f"Item {i}", "MP4") for i in range(96)]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
+    try:
+        window.resize(1100, 650)
+        bridge.selectHome("Library")
+        for _ in range(8):
+            app.processEvents()
+        viewport = window.findChild(QObject, "libraryViewport")
+        flow = window.findChild(QObject, "libraryMediaFlow")
+        repeater = window.findChild(QObject, "libraryMediaRepeater")
+        below_fold = flow.y() - viewport.height()
+        assert below_fold > 0
+        assert repeater.property("count") <= flow.property("columns")
+        viewport.property("contentItem").setProperty("contentY", flow.y())
+        for _ in range(5):
+            app.processEvents()
+        assert repeater.property("count") > flow.property("columns")
+        assert len(cards(engine, repeater)) == repeater.property("count")
+    finally:
+        _close(bridge, engine, window)

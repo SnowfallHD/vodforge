@@ -27,7 +27,7 @@ def gesture(window, point, *, dx=0, dy=-100, touchpad=False, phase=Qt.ScrollUpda
         point,
         point,
         QPoint(dx, dy) if touchpad else QPoint(),
-        QPoint() if touchpad else QPoint(dx * 120 // 80, dy * 120 // 80),
+        QPoint() if touchpad else QPoint(dx * 120 // 100, dy * 120 // 100),
         Qt.NoButton,
         Qt.NoModifier,
         phase,
@@ -91,7 +91,11 @@ def test_watch_scroll_reaches_channels_with_mouse_or_trackpad(
         previous = page.property("contentY")
         gesture(window, point, touchpad=touchpad, phase=Qt.ScrollUpdate)
         assert page.property("contentY") == pytest.approx(
-            min(previous + 100, page.property("contentHeight") - viewport.height())
+            min(
+                previous
+                + (100 if touchpad else 24 * _app.styleHints().wheelScrollLines()),
+                page.property("contentHeight") - viewport.height(),
+            )
         )
         for _ in range(20):
             gesture(

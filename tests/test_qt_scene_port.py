@@ -363,8 +363,7 @@ def test_qt_activity_opens_at_latest_and_tracks_new_lines(tmp_path, monkeypatch)
             )
             <= 2
         )
-        bridge._activity_log_text += "\nevent 200"
-        bridge.activityChanged.emit()
+        bridge._append_activity_line("event 200")
         for _ in range(10):
             app.processEvents()
         assert log.property("text").endswith("event 200")

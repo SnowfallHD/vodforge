@@ -458,6 +458,7 @@ Item {
         }
         ListView {
             id: allRunsList
+            VerticalScrollChain { scrolledItem: allRunsList }
             objectName: "allRunsScrollView"
             anchors.fill: parent
             clip: true

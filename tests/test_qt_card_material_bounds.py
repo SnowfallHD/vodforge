@@ -25,3 +25,31 @@ def test_card_material_remains_bounded(width, height):
         Materials().requestImage(
             f"button/{width}/{height}/normal/0/r0", QSize(), QSize()
         )
+
+
+@pytest.mark.parametrize("state", ["normal", "hover", "pressed"])
+def test_shared_border_slice_preserves_original_card_pixels(state):
+    from PIL import Image
+
+    from yt_downloader.visual_chrome import action_button_image
+
+    kwargs = {"accent": False, "outlined": True, "state": state}
+    small = action_button_image(65, 65, **kwargs)
+    width, height = 284, 198
+    expected = action_button_image(width, height, **kwargs)
+    rendered = Image.new("RGBA", (width, height))
+
+    def bands(length):
+        return (
+            (0, 32, 0, 32),
+            (32, 33, 32, length - 32),
+            (33, 65, length - 32, length),
+        )
+
+    for left, right, x, x_end in bands(width):
+        for top, bottom, y, y_end in bands(height):
+            segment = small.crop((left, top, right, bottom))
+            rendered.paste(
+                segment.resize((x_end - x, y_end - y), Image.Resampling.NEAREST), (x, y)
+            )
+    assert rendered.tobytes() == expected.tobytes()

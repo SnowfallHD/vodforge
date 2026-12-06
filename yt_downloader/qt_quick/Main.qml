@@ -263,7 +263,7 @@ Window {
                 counts.rendered += item.count
             if (typeof item.source !== "undefined"
                     && typeof item.status !== "undefined"
-                    && typeof item.paintedWidth !== "undefined"
+                    && (typeof item.paintedWidth !== "undefined" || item.presentationRole === "control")
                     && item.width > 0 && item.height > 0) {
                 const source = String(item.source || "")
                 if (source.length > 0) {
@@ -480,7 +480,7 @@ Window {
         padding: 20
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        ScrollView {
+        PageScrollView {
             objectName: "forgeOutputDetailsScroll"
             anchors.fill: parent
             clip: true
@@ -779,7 +779,7 @@ Window {
                 color: theme.muted; font.pixelSize: 14
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
-            ScrollView {
+            PageScrollView {
                 id: supportBody
                 objectName: "supportBody"
                 Layout.fillWidth: true
@@ -988,7 +988,7 @@ Window {
         ColumnLayout {
             anchors.fill: parent
             Text { text: "Review diagnostics"; color: theme.text; font.pixelSize: 22; font.bold: true }
-            ScrollView {
+            PageScrollView {
                 id: diagnosticsBody
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 Text {
@@ -2453,7 +2453,7 @@ Window {
                                 if (value) bridge.openTechnicalDetails()
                             }
                         }
-                        ScrollView {
+                        PageScrollView {
                             id: forgeActivityViewport
                             objectName: "forgeActivityViewport"
                             Layout.fillWidth: true
@@ -2506,7 +2506,7 @@ Window {
                     Layout.preferredWidth: 1
                     color: theme.border
                 }
-                ScrollView {
+                PageScrollView {
                     id: forgeSourceDetailsViewport
                     objectName: "forgeSourceDetailsViewport"
                     visible: window.forgeDensity !== "compact"
@@ -2924,7 +2924,7 @@ Window {
                 font.pixelSize: 21
                 font.bold: true
             }
-            ScrollView {
+            PageScrollView {
                 id: fileActionBody
                 objectName: "fileActionBodyScroll"
                 Layout.fillWidth: true
@@ -3225,6 +3225,7 @@ Window {
             }
             ListView {
                 id: collectionPickerList
+                VerticalScrollChain { scrolledItem: collectionPickerList }
                 objectName: "collectionPickerList"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -3313,6 +3314,7 @@ Window {
             Text { text: collectionTargetPopup.selectedOwners.length + " selected item(s)"; color: theme.muted; font.pixelSize: 13 }
             ListView {
                 id: collectionTargetList
+                VerticalScrollChain { scrolledItem: collectionTargetList }
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -3401,7 +3403,7 @@ Window {
                 }
             }
             Text { visible: (bridge.annotationValues.sourceTags || []).length > 0; text: "Source tags (read-only)"; color: theme.muted; font.pixelSize: 13 }
-            ScrollView {
+            PageScrollView {
                 objectName: "annotationSourceTagsScroll"
                 visible: (bridge.annotationValues.sourceTags || []).length > 0
                 Layout.fillWidth: true
@@ -3475,7 +3477,7 @@ Window {
         parent: window.contentItem
         width: fieldWidth(200)
         height: Math.min(250, rowsHeight(window.libraryCategories.slice(1).length))
-        ScrollView {
+        PageScrollView {
             anchors.fill: parent
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -3541,7 +3543,7 @@ Window {
                 }
             }
             Text { objectName: "settingsSubtitle"; Layout.minimumWidth: 0; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "These choices apply to new downloads and are saved as you change them."; color: theme.muted; font.pixelSize: 14 }
-            ScrollView {
+            PageScrollView {
                 id: settingsBody
                 objectName: "settingsBodyViewport"
                 Layout.minimumWidth: 0

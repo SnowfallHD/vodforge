@@ -380,7 +380,7 @@ Item {
         }
     }
 
-    ScrollView {
+    PageScrollView {
         id: viewport
         objectName: "playerViewport"
         anchors.fill: parent

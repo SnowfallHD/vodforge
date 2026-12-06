@@ -135,7 +135,7 @@ Item {
         }
     }
 
-    ScrollView {
+    PageScrollView {
         id: viewport
         objectName: "watchViewport"
         y: browseHeader.visible ? browseHeader.height + 12 : 0
@@ -143,24 +143,7 @@ Item {
         height: parent.height - y
         clip: true
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        WheelHandler {
-            target: null
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: function(wheel) {
-                const page = viewport.contentItem
-                const dy = wheel.pixelDelta.y || wheel.angleDelta.y / 120 * 80
-                if (!page || dy === 0) {
-                    wheel.accepted = false
-                    return
-                }
-                const previous = page.contentY
-                page.contentY = Math.max(0, Math.min(page.contentHeight - viewport.height,
-                                                    previous - dy))
-                if (scene.visible && page.contentY !== previous)
-                    scene.appBridge.recordWatchScroll(false)
-                wheel.accepted = true
-            }
-        }
+        onWheelScrolled: { if (scene.visible) scene.appBridge.recordWatchScroll(false) }
         Connections {
             target: viewport.contentItem
             function onContentYChanged() {

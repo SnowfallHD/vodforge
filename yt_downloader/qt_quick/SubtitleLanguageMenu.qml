@@ -9,7 +9,7 @@ AnchoredPopup {
     readonly property string selectedLabel: choices.find(choice => choice.code === selectedCode)?.label || "Off"
     signal chosen(string code)
     width: fieldWidth(270); height: Math.min(320, parent.height - 48, rowsHeight(menu.choices.length))
-    ScrollView {
+    PageScrollView {
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth

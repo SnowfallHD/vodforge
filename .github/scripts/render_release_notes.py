@@ -14,6 +14,8 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$
 HIGHLIGHTS = {
     "0.3.1": """- Choose which videos to save from a playlist. VODForge remembers your selection and the original playlist positions when you resume or retry.
 - Supported downloads can fetch up to four parts at once. When you resume a supported HLS download, VODForge can reuse the completed parts after verifying that the source still matches.
+- Activity opens at the latest entries in long logs, and Library draws fewer offscreen cards. Scrolling follows the same mouse-wheel setting across tabs and preserves precise trackpad movement.
+- On Windows, VODForge schedules redraws independently of the display driver's refresh notifications so the window can keep updating after a driver restart.
 - Removing a retry from the queue preserves the paused download’s progress. If the server cannot supply a required part after retries, VODForge marks the download as failed and keeps the incomplete export out of your Library.
 - When a translated subtitle causes a download to fail, open **Retry → Change settings** to choose another language or turn translation off for that download.
 - A failed download can now offer **Report…** or **Dismiss**. You choose whether to attach diagnostics or the video link. With usage analytics enabled, failure reports can distinguish an empty list of formats from a list without a usable match. Usage analytics never include the video link.

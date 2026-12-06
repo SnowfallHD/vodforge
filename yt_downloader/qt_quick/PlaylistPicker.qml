@@ -65,6 +65,7 @@ StonePopup {
         }
         ListView {
             id: videoList
+            VerticalScrollChain { scrolledItem: videoList }
             objectName: "playlistChoicesList"
             Layout.fillWidth: true
             Layout.fillHeight: true

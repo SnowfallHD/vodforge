@@ -95,6 +95,7 @@ from yt_downloader.cookie_inputs import (
 )
 from yt_downloader.download_error_presentation import download_error_message
 from yt_downloader.download_service import (
+    ACTIVITY_LOG_RENDER_CHARS,
     DIAGNOSTICS_LOG_PATH,
     DownloadWorkerCore,
     ProviderNetworkCoordinator,
@@ -499,6 +500,7 @@ class Bridge(QObject):
     # Library route/selection only. History changes emit it too (below).
     libraryViewChanged = Signal()
     activityChanged = Signal()
+    activityLogChanged = Signal()
     runDeckChanged = Signal()
     forgePreviewChanged = Signal()
     playlistChoicesChanged = Signal()
@@ -615,6 +617,7 @@ class Bridge(QObject):
         self._activity_log_path = diagnostics_dir() / "activity.log"
         prepare_activity_log(self._activity_log_path)
         self._activity_log_text = load_activity_log_tail(self._activity_log_path)
+        self._activity_log_start = 0
         self._forge_activity = ForgeActivityProjection()
         self._forge_run_id = ""
         self._forge_technical = ""
@@ -3264,9 +3267,14 @@ class Bridge(QObject):
     def activity(self) -> list[dict[str, str]]:
         return self._runtime.activity
 
-    @Property(str, notify=activityChanged)
+    @Property(str, notify=activityLogChanged)
     def activityLog(self) -> str:
         return self._activity_log_text
+
+    @Property(float, notify=activityLogChanged)
+    def activityLogStart(self) -> float:
+        """Offset of the retained text in Qt's UTF-16 document coordinates."""
+        return self._activity_log_start
 
     @Property(_QVARIANT_MAP, notify=activityChanged)
     def forgeActivity(self) -> dict[str, str]:
@@ -3326,12 +3334,17 @@ class Bridge(QObject):
         combined = (
             self._activity_log_text + ("\n" if self._activity_log_text else "") + line
         )
-        if len(combined) > 500_000:
-            combined = combined[-500_000:]
-            newline = combined.find("\n")
+        if len(combined) > ACTIVITY_LOG_RENDER_CHARS:
+            cut = len(combined) - ACTIVITY_LOG_RENDER_CHARS
+            newline = combined.find("\n", cut)
             if newline >= 0:
-                combined = combined[newline + 1 :]
+                cut = newline + 1
+            self._activity_log_start += (
+                len(combined[:cut].encode("utf-16-le", "surrogatepass")) // 2
+            )
+            combined = combined[cut:]
         self._activity_log_text = combined
+        self.activityLogChanged.emit()
         self._emit_activity()
 
     @Slot()
@@ -8756,6 +8769,10 @@ def _configure_application(application: QGuiApplication) -> None:
 
 def main() -> int:
     args = _argument_parser().parse_args()
+    if sys.platform == "win32":
+        # Keep Direct3D. A display-driver restart can strand an outstanding
+        # vblank callback, so let the Windows event loop schedule redraws.
+        os.environ["QT_D3D_NO_VBLANK_THREAD"] = "1"
 
     def smoke_phase(stage: str) -> None:
         # Explicit dependency-smoke diagnostics only: fixed stage names, no

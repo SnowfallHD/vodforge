@@ -66,20 +66,18 @@ Window {
 
 @pytest.mark.parametrize("pixels", [True, False])
 @pytest.mark.parametrize(
-    "start,delta,expected_inner,expected_outer",
+    "start,delta",
     [
-        (100, -80, 180, 0),  # inner can still move
-        (360, -80, 380, 0),  # edge-reaching gesture stays inner
-        (380, -80, 380, 0),  # overflowing field keeps pointer ownership
-        (20, 80, 0, 0),  # edge-reaching gesture stays inner
-        (0, 80, 0, 0),  # overflowing field keeps pointer ownership
-        (380, 80, 300, 0),  # reversal at bottom stays inner
-        (0, -80, 80, 0),  # reversal at top stays inner
+        (100, -80),  # inner can still move
+        (360, -80),  # edge-reaching gesture stays inner
+        (380, -80),  # overflowing field keeps pointer ownership
+        (20, 80),  # edge-reaching gesture stays inner
+        (0, 80),  # overflowing field keeps pointer ownership
+        (380, 80),  # reversal at bottom stays inner
+        (0, -80),  # reversal at top stays inner
     ],
 )
-def test_vertical_event_routes_once(
-    scroll_scene, pixels, start, delta, expected_inner, expected_outer
-):
+def test_vertical_event_routes_once(scroll_scene, pixels, start, delta):
     app, window, outer, inner_view, inner = scroll_scene
     # Keep the nested view under the pointer while giving the page room both ways.
     outer.setProperty("contentY", 0)
@@ -103,8 +101,13 @@ def test_vertical_event_routes_once(
     event.setTimestamp(next(_WHEEL_TIMESTAMPS))
     QGuiApplication.sendEvent(window, event)
     app.processEvents()
-    assert inner.property("contentY") == pytest.approx(expected_inner)
-    assert outer.property("contentY") - before == pytest.approx(expected_outer)
+    distance = (
+        delta if pixels else delta / 80 * 24 * app.styleHints().wheelScrollLines()
+    )
+    assert inner.property("contentY") == pytest.approx(
+        max(0, min(380, start - distance))
+    )
+    assert outer.property("contentY") == before
 
 
 def test_no_overflow_and_horizontal_trackpad(scroll_scene):
@@ -238,7 +241,7 @@ def test_mouse_pause_and_reversal_stay_local(scroll_scene):
     send(-80)
     assert outer.property("contentY") == 0
     send(80)
-    assert inner.property("contentY") == 300
+    assert inner.property("contentY") == 380 - 24 * app.styleHints().wheelScrollLines()
     send(-80)
     from PySide6.QtTest import QTest
 
@@ -280,7 +283,10 @@ def test_nonoverflow_after_prior_scroll_passes_without_bump(
     inner_view.setProperty("contentHeight", content_height)
     app.processEvents()
     send(Qt.ScrollUpdate)
-    assert outer.property("contentY") == pytest.approx(100 - delta)
+    distance = (
+        delta if pixels else delta / 80 * 24 * app.styleHints().wheelScrollLines()
+    )
+    assert outer.property("contentY") == pytest.approx(100 - distance)
 
 
 def test_fast_long_momentum_and_pause_never_escape_field(scroll_scene):
@@ -381,3 +387,32 @@ def test_keyboard_scroll_still_reaches_focused_field(scroll_scene):
     app.processEvents()
     assert inner.property("contentY") > 0
     assert outer.property("contentY") == 0
+
+
+@pytest.mark.parametrize("lines", [0, 1, 3, 7])
+def test_high_resolution_wheel_accumulates_system_distance(scroll_scene, lines):
+    app, window, _outer, inner_view, inner = scroll_scene
+    hints = app.styleHints()
+    original = hints.wheelScrollLines()
+    try:
+        hints.setWheelScrollLines(lines)
+        point = inner_view.mapToScene(QPointF(40, 40))
+        for _ in range(4):
+            event = QWheelEvent(
+                point,
+                point,
+                QPoint(),
+                QPoint(0, -30),
+                Qt.NoButton,
+                Qt.NoModifier,
+                Qt.NoScrollPhase,
+                False,
+            )
+            event.setTimestamp(next(_WHEEL_TIMESTAMPS))
+            QGuiApplication.sendEvent(window, event)
+        # On some platforms setting zero restores Qt's platform preference.
+        assert inner.property("contentY") == pytest.approx(
+            24 * hints.wheelScrollLines()
+        )
+    finally:
+        hints.setWheelScrollLines(original)

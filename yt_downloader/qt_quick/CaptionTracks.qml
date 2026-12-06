@@ -10,7 +10,7 @@ AnchoredPopup {
     alignRight: true
     width: Math.min(245, parent.width - 24)
     height: Math.min(250, captionChoices.implicitHeight + topPadding + bottomPadding)
-    ScrollView {
+    PageScrollView {
         anchors.fill: parent
         clip: true
         contentWidth: menu.availableWidth

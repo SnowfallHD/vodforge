@@ -1,52 +1,59 @@
 import QtQuick
 
 WheelHandler {
+    id: handler
     property var nestedScrollView
+    property var scrolledItem: nestedScrollView ? nestedScrollView.contentItem : null
+    property var horizontalView: null
+    signal scrolled(bool horizontal)
     target: null
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
 
-    function hasVerticalOverflow(view) {
-        return view.contentHeight > view.height
+    function travel(wheel, horizontal, extent) {
+        // Keep both axes in the same units, including momentum and fractional notches.
+        if (wheel.pixelDelta.x || wheel.pixelDelta.y)
+            return horizontal ? wheel.pixelDelta.x : wheel.pixelDelta.y
+        const angle = horizontal ? wheel.angleDelta.x : wheel.angleDelta.y
+        const lines = Qt.styleHints.wheelScrollLines
+        return angle / 120 * (lines < 0 || lines === 0x7fffffff ? extent : lines * 24)
     }
-
-    function consume(view, delta) {
-        const minimum = view.originY || 0
-        const maximum = minimum + Math.max(0, view.contentHeight - view.height)
-        const before = Math.max(minimum, Math.min(maximum, view.contentY))
-        view.contentY = Math.max(minimum, Math.min(maximum, before - delta))
+    function move(view, delta, horizontal) {
+        const origin = horizontal ? view.originX : view.originY
+        const extent = horizontal ? view.contentWidth - view.width : view.contentHeight - view.height
+        const before = horizontal ? view.contentX : view.contentY
+        const after = Math.max(origin, Math.min(origin + Math.max(0, extent), before - delta))
+        if (horizontal) view.contentX = after
+        else view.contentY = after
+        return after !== before
     }
-
-    onWheel: function(wheel) {
-        const dx = wheel.pixelDelta.x || wheel.angleDelta.x / 120 * 80
-        const dy = wheel.pixelDelta.y || wheel.angleDelta.y / 120 * 80
-        // Horizontal input remains available to the existing horizontal handlers.
-        if (!nestedScrollView || !nestedScrollView.contentItem || dy === 0 ||
-                Math.abs(dy) < Math.abs(dx) * 0.2) {
+    function routeWheel(wheel) {
+        if (!scrolledItem) {
             wheel.accepted = false
             return
         }
-        const inner = nestedScrollView.contentItem
-        if (hasVerticalOverflow(inner)) {
-            // An overflowing field owns vertical input under its pointer,
-            // including at either edge. Move outside the field to scroll the page.
-            consume(inner, dy)
-        } else {
-            // Content may shrink while input is in flight. Clear an obsolete
-            // offset and route immediately to the nearest scrollable ancestor.
-            consume(inner, 0)
-            let ancestor = inner.parent
-            while (ancestor) {
-                if (typeof ancestor.contentY === "number" &&
-                        typeof ancestor.contentHeight === "number" &&
-                        typeof ancestor.originY === "number" &&
-                        hasVerticalOverflow(ancestor)) {
-                    consume(ancestor, dy)
-                    break
-                }
-                ancestor = ancestor.parent
+        const rail = horizontalView ? horizontalView.contentItem : null
+        const dx = travel(wheel, true, rail ? rail.width : scrolledItem.width)
+        const dy = travel(wheel, false, scrolledItem.height)
+        if (dy && Math.abs(dy) >= Math.abs(dx) * 0.2) {
+            let view = scrolledItem
+            if (view.contentHeight <= view.height && !rail) {
+                // A field that fits gives its nearest overflowing ancestor the event.
+                move(view, 0, false)
+                view = view.parent
+                while (view && !(typeof view.originY === "number" && view.contentHeight > view.height))
+                    view = view.parent
             }
+            if (view && move(view, dy, false)) scrolled(false)
+        } else if (dx && rail) {
+            if (move(rail, dx, true)) scrolled(true)
+        } else {
+            // A disabled wheel preference must not fall through to native acceleration.
+            wheel.accepted = !wheel.pixelDelta.x && !wheel.pixelDelta.y &&
+                             Qt.styleHints.wheelScrollLines === 0
+            return
         }
-        // Prevent default handling from replaying the original delta.
+        // Overflowing inner fields own both edges. A delta is delivered exactly once.
         wheel.accepted = true
     }
+    onWheel: function(wheel) { routeWheel(wheel) }
 }
