@@ -206,8 +206,46 @@ def probe(output: Path, count: int, scroll: int) -> None:
         scene.setProperty("selectedOwners", [owner])
         scene.setProperty("selectionMode", True)
         pump(100)
+
+        def sample_artwork(frame, step, width):
+            current_cards, frame_bad, visible_faces = {}, [], 0
+            for item in descendants(window.contentItem()):
+                if (
+                    item.objectName() != "libraryMediaArtworkImage"
+                    or not item.isVisible()
+                ):
+                    continue
+                source = item.property("source").toString()
+                current_cards[source] = getCppPointer(item.parentItem())[0]
+                point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+                if not 64 < point.y() < window.height() - 20:
+                    continue
+                visible_faces += 1
+                pixel = frame.pixelColor(
+                    round(point.x() * frame.width() / window.width()),
+                    round(point.y() * frame.height() / window.height()),
+                ).name()
+                if pixel != expected[source]:
+                    frame_bad.append([step, width, source.rsplit("/", 1)[-1], pixel])
+            return current_cards, frame_bad, visible_faces
+
+        # Reflow starts with actual painted artwork. A distant scroll admits cold
+        # thumbnails asynchronously even when their files are already on disk.
+        cold_start = time.monotonic()
         flickable.setProperty("contentY", scroll)
-        pump(500)
+        while True:
+            pump(16)
+            _, missing, visible_faces = sample_artwork(
+                window.grabWindow(), -1, window.width()
+            )
+            if visible_faces and not missing:
+                break
+            assert time.monotonic() - cold_start < 5, (
+                "Initial thumbnails did not paint",
+                visible_faces,
+                missing,
+            )
+        cold_ready_ms = (time.monotonic() - cold_start) * 1000
         phase("viewport_warmed")
         initial_scroll = flickable.property("contentY")
         counter.counts.clear()
@@ -237,24 +275,7 @@ def probe(output: Path, count: int, scroll: int) -> None:
             ) * flow.property("columns")
             assert delegates <= cap
             max_delegates, max_cap = max(max_delegates, delegates), max(max_cap, cap)
-            current_cards, frame_bad = {}, []
-            for item in descendants(window.contentItem()):
-                if (
-                    item.objectName() != "libraryMediaArtworkImage"
-                    or not item.isVisible()
-                ):
-                    continue
-                source = item.property("source").toString()
-                current_cards[source] = getCppPointer(item.parentItem())[0]
-                point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
-                if not 64 < point.y() < window.height() - 20:
-                    continue
-                pixel = frame.pixelColor(
-                    round(point.x() * frame.width() / window.width()),
-                    round(point.y() * frame.height() / window.height()),
-                ).name()
-                if pixel != expected[source]:
-                    frame_bad.append([step, width, source.rsplit("/", 1)[-1], pixel])
+            current_cards, frame_bad, _ = sample_artwork(frame, step, width)
             for source in set(before_cards) & set(current_cards):
                 replaced += before_cards[source] != current_cards[source]
             before_cards = current_cards
@@ -289,6 +310,7 @@ def probe(output: Path, count: int, scroll: int) -> None:
             "scroll": scroll,
             "frames": frames,
             "blank_faces": blank_faces,
+            "first_visible_thumbnails_ready_ms": cold_ready_ms,
             "max_delegates": max_delegates,
             "max_cap": max_cap,
             "selection_retained": selection_retained,

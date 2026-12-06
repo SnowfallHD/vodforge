@@ -13,7 +13,7 @@ from tests.test_qt_floating_player_chrome import (
     player_scene as presentation_fixture,  # noqa: F401
 )
 from tests.test_qt_player_hover_aspect import flush
-from tests.test_qt_scene_port import saved
+from tests.test_qt_scene_port import saved, settle_popups
 
 
 @pytest.fixture
@@ -177,10 +177,10 @@ def test_external_menu_escape_dismisses_menu_before_player(
     flush(app)
     menu = window.findChild(QObject, menu_name)
     menu.open()
-    QTest.qWait(200)
-    assert menu.property("visible")
+    settle_popups(window)
+    assert menu.property("opened")
     QTest.keyClick(floating, Qt.Key_Escape)
-    QTest.qWait(200)
+    settle_popups(window)
     assert not menu.property("visible")
     assert scene.property("presentationMode") == mode
     assert floating.isVisible()
