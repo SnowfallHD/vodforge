@@ -53,6 +53,7 @@ def test_library_column_reflow_keeps_painted_owners_bounded(tmp_path, count, scr
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
     proof = json.loads((tmp_path / "proof.json").read_text())
     assert not proof["blank_faces"], proof["blank_faces"]
+    assert not proof["evicted_visible_thumbnails"], proof["evicted_visible_thumbnails"]
     assert proof["max_delegates"] <= proof["max_cap"] < count
     assert proof["selection_retained"]
     assert proof["scroll_return_error"] < 1
@@ -208,7 +209,7 @@ def probe(output: Path, count: int, scroll: int) -> None:
         pump(100)
 
         def sample_artwork(frame, step, width):
-            current_cards, frame_bad, visible_faces = {}, [], 0
+            current_cards, frame_bad, visible_sources = {}, [], set()
             for item in descendants(window.contentItem()):
                 if (
                     item.objectName() != "libraryMediaArtworkImage"
@@ -220,14 +221,14 @@ def probe(output: Path, count: int, scroll: int) -> None:
                 point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
                 if not 64 < point.y() < window.height() - 20:
                     continue
-                visible_faces += 1
+                visible_sources.add(source)
                 pixel = frame.pixelColor(
                     round(point.x() * frame.width() / window.width()),
                     round(point.y() * frame.height() / window.height()),
                 ).name()
                 if pixel != expected[source]:
                     frame_bad.append([step, width, source.rsplit("/", 1)[-1], pixel])
-            return current_cards, frame_bad, visible_faces
+            return current_cards, frame_bad, visible_sources
 
         # Reflow starts with actual painted artwork. A distant scroll admits cold
         # thumbnails asynchronously even when their files are already on disk.
@@ -235,14 +236,14 @@ def probe(output: Path, count: int, scroll: int) -> None:
         flickable.setProperty("contentY", scroll)
         while True:
             pump(16)
-            _, missing, visible_faces = sample_artwork(
+            _, missing, initially_visible = sample_artwork(
                 window.grabWindow(), -1, window.width()
             )
-            if visible_faces and not missing:
+            if initially_visible and not missing:
                 break
             assert time.monotonic() - cold_start < 5, (
                 "Initial thumbnails did not paint",
-                visible_faces,
+                len(initially_visible),
                 missing,
             )
         cold_ready_ms = (time.monotonic() - cold_start) * 1000
@@ -251,6 +252,7 @@ def probe(output: Path, count: int, scroll: int) -> None:
         counter.counts.clear()
         max_delegates = max_cap = replaced = 0
         blank_faces, timings, frames = [], [], []
+        evicted_visible = set()
         cpu_start = time.process_time()
         before_cards = {}
         widths = (
@@ -276,6 +278,9 @@ def probe(output: Path, count: int, scroll: int) -> None:
             assert delegates <= cap
             max_delegates, max_cap = max(max_delegates, delegates), max(max_cap, cap)
             current_cards, frame_bad, _ = sample_artwork(frame, step, width)
+            # These adjacent column counts fit the initially visible owners
+            # within the delegate cap. Fast reloads can hide their eviction.
+            evicted_visible.update(initially_visible - current_cards.keys())
             for source in set(before_cards) & set(current_cards):
                 replaced += before_cards[source] != current_cards[source]
             before_cards = current_cards
@@ -310,6 +315,9 @@ def probe(output: Path, count: int, scroll: int) -> None:
             "scroll": scroll,
             "frames": frames,
             "blank_faces": blank_faces,
+            "evicted_visible_thumbnails": sorted(
+                source.rsplit("/", 1)[-1] for source in evicted_visible
+            ),
             "first_visible_thumbnails_ready_ms": cold_ready_ms,
             "max_delegates": max_delegates,
             "max_cap": max_cap,

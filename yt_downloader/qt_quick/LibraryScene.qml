@@ -719,25 +719,32 @@ Item {
                     // Keep the same owner through column reflow. Otherwise a fixed
                     // contentY admits a different, unpainted delegate window.
                     property int windowColumns: 0
-                    property bool neighborPrewarm: false
+                    property int resizeVisibleEnd: 0
                     property real windowStride: 0
                     property int resizeAnchorOwner: 0
                     property real resizeAnchorFraction: 0
                     property real resizeAnchorScroll: -1
                     function preserveResizeAnchor() {
-                        if (visible && windowColumns > 0 && windowStride > 0 && scrollTop > 0) {
-                            if (Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) > 0.5) {
-                                const oldRow = Math.floor(scrollTop / windowStride)
-                                resizeAnchorOwner = oldRow * windowColumns
-                                resizeAnchorFraction = scrollTop / windowStride - oldRow
+                        const continuing = Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) <= 0.5
+                        if (visible && viewportBottom > 0 && windowStride > 0) {
+                            // Keep already visible owners through a resize so widening
+                            // the grid again does not need to reload their artwork.
+                            const previousRows = Math.max(0, Math.ceil((scrollTop + viewport.height) / windowStride))
+                            const previousEnd = previousRows * windowColumns
+                            resizeVisibleEnd = continuing ? Math.max(resizeVisibleEnd, previousEnd) : previousEnd
+                            if (scrollTop > 0) {
+                                if (!continuing) {
+                                    const oldRow = Math.floor(scrollTop / windowStride)
+                                    resizeAnchorOwner = oldRow * windowColumns
+                                    resizeAnchorFraction = scrollTop / windowStride - oldRow
+                                }
+                                const target = y + (Math.floor(resizeAnchorOwner / columns) + resizeAnchorFraction) * rowStride
+                                viewport.contentItem.contentY = Math.max(0, Math.min(target,
+                                    viewport.contentItem.contentHeight - viewport.contentItem.height))
                             }
-                            const target = y + (Math.floor(resizeAnchorOwner / columns) + resizeAnchorFraction) * rowStride
-                            viewport.contentItem.contentY = Math.max(0, Math.min(target,
-                                viewport.contentItem.contentHeight - viewport.contentItem.height))
+                        } else {
+                            resizeVisibleEnd = 0
                         }
-                        // Warm an extra row close to a column change during resizing.
-                        neighborPrewarm = visible && windowColumns > 0 && columns < 5 &&
-                            Math.floor((width + 14 + 80) / 200) > columns
                         windowColumns = columns
                         windowStride = rowStride
                         resizeAnchorScroll = viewport.contentItem.contentY
@@ -747,10 +754,12 @@ Item {
                     // The grid starts below the home sections. Intersect its actual
                     // rows with the viewport before admitting thumbnails and controls.
                     readonly property real viewportBottom: scrollTop + viewport.height
-                    readonly property int rowsAhead: viewportBottom <= 0 ? 1 : (neighborPrewarm ? 4 : 3)
-                    readonly property int lastRow: Math.max(firstRow, Math.min(totalRows,
-                        Math.ceil(viewportBottom / rowStride) + rowsAhead,
-                        firstRow + Math.ceil(viewport.height / rowStride) + (neighborPrewarm ? 5 : 3)))
+                    readonly property int visibleRows: Math.ceil(viewport.height / rowStride)
+                    readonly property int scrollEndRow: Math.min(Math.ceil(viewportBottom / rowStride) + (viewportBottom <= 0 ? 1 : 3),
+                        firstRow + visibleRows + 3)
+                    readonly property int resizeEndRow: viewportBottom > 0 && Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) <= 0.5 ?
+                        Math.min(Math.ceil(resizeVisibleEnd / columns), firstRow + visibleRows + 5) : 0
+                    readonly property int lastRow: Math.max(firstRow, Math.min(totalRows, Math.max(scrollEndRow, resizeEndRow)))
                     readonly property var windowItems: scene.media.slice(firstRow * columns, lastRow * columns)
                     function updateWindow() { mediaWindow.replace(windowItems) }
                     onWindowItemsChanged: Qt.callLater(updateWindow)
