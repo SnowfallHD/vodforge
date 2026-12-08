@@ -55,9 +55,10 @@ separates native implementations while keeping one shared product UI and behavio
 ### Forge: save and follow every run
 
 Paste a video URL or load a list, choose **MP4**, **MP3**, or **Original audio**, and
-choose where to save it. The development version adds **Choose videos** for
-YouTube playlists. It shows titles and durations. Check the entries you want and select **Download selected** or **Queue
-selected**. The run remembers those videos and their original playlist positions.
+choose where to save it. For YouTube playlists, select **Choose videos** to see
+titles and durations. Check the entries you want, then select **Download selected**
+or **Queue selected**. When you resume or retry, VODForge remembers your selection
+and the videos' original playlist positions.
 **Options** holds output modes, quality ceilings and access
 settings. Custom reveals its controls directly below the choice. Use **Create video**
 to turn local audio and a still image into an MP4.
