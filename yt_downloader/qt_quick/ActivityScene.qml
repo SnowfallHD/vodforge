@@ -1,10 +1,56 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 Item {
     id: scene
     property var appBridge
+    property string searchResult: ""
+    function findEntry(backwards) {
+        if (!query.text.length) return
+        syncLog()
+        loadEarlier(true)
+        // A literal search keeps UTF-16 indices aligned with the Qt selection
+        // even for Unicode case mappings that change the string's length.
+        const expression = new RegExp(query.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")
+        const text = logText.text
+        const edge = backwards ? logText.selectionStart : logText.selectionEnd
+        let match
+        let chosen = -1
+        let count = 0
+        let first = -1
+        let last = -1
+        let ordinal = 0
+        while ((match = expression.exec(text)) !== null) {
+            if (!count) first = match.index
+            last = match.index
+            count++
+            if (backwards ? last < edge : (chosen < 0 && last >= edge)) {
+                chosen = last
+                ordinal = count
+            }
+        }
+        if (!count) {
+            searchResult = "No matches"
+            return
+        }
+        if (chosen < 0) {
+            chosen = backwards ? last : first
+            ordinal = backwards ? count : 1
+        }
+        logText.select(chosen, chosen + query.text.length)
+        searchResult = ordinal + " of " + count
+        const view = logViewport.contentItem
+        const limit = Math.max(0, view.contentHeight - view.height)
+        view.contentY = view.originY + Math.min(limit, Math.max(0,
+            logText.positionToRectangle(chosen).y - view.height / 3))
+    }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: scene.visible && scene.Window.window.menuNavigationAllowed
+        onActivated: { query.forceActiveFocus(); query.selectAll() }
+    }
     // Lay out a screenful of recent history first. Keep the selectable native
     // document and prepend earlier entries only when the reader reaches them.
     readonly property int pageCharacters: 8192
@@ -92,6 +138,7 @@ Item {
         target: scene.appBridge
         function onActivityLogChanged() {
             scene.logDirty = true
+            scene.searchResult = ""
             if (scene.visible) Qt.callLater(scene.syncLog)
         }
     }
@@ -102,20 +149,111 @@ Item {
         spacing: 8
         RowLayout {
             Layout.fillWidth: true
-            width: parent.width
+            spacing: 10
             ColumnLayout {
-                spacing: 8
-                Text { text: "Activity"; color: theme.text; font.pixelSize: 40; font.bold: true }
-                Text { text: scene.appBridge.status; color: theme.muted; font.pixelSize: 17; font.bold: true }
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 4
+                Text { text: "Technical log"; color: theme.text; font.pixelSize: 30; font.bold: true }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    readonly property string status: scene.appBridge.status
+                    text: status && status !== "Ready" ? status : "Recent events on this computer. Review entries before sharing."
+                    textFormat: Text.PlainText
+                    color: theme.muted
+                    font.pixelSize: 14
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
             }
-            Item { Layout.fillWidth: true }
             StoneButton {
+                objectName: "activityRecovery"
+                label: "Issues & Recovery"
+                size: "compact"
+                Layout.preferredWidth: 161
+                Layout.preferredHeight: 41
+                onActivated: {
+                    scene.appBridge.select("Library")
+                    scene.appBridge.navigateLibraryFolders("issues")
+                }
+            }
+            StoneButton {
+                objectName: "activityOpenFolder"
                 label: "Open log folder"
-                Layout.preferredWidth: 160
-                Layout.preferredHeight: 40
+                sceneIcon: "folder"
+                size: "compact"
+                Layout.preferredWidth: 171
+                Layout.preferredHeight: 41
                 onActivated: scene.appBridge.openActivityLogFolder()
             }
         }
+        Item { Layout.preferredHeight: 2 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 5
+            TextField {
+                id: query
+                objectName: "activityFindInput"
+                Layout.preferredWidth: 245
+                Layout.preferredHeight: 38
+                leftPadding: 14
+                rightPadding: 12
+                maximumLength: 256
+                color: theme.text
+                font.pixelSize: 14
+                placeholderText: "Find in log…"
+                placeholderTextColor: theme.muted
+                selectionColor: theme.accent
+                selectedTextColor: theme.primary_text
+                Accessible.name: "Find in technical log"
+                background: StoneField { focused: query.activeFocus }
+                onTextChanged: scene.searchResult = ""
+                Keys.onReturnPressed: function(event) { scene.findEntry(!!(event.modifiers & Qt.ShiftModifier)) }
+                Keys.onEnterPressed: function(event) { scene.findEntry(!!(event.modifiers & Qt.ShiftModifier)) }
+                Keys.onEscapePressed: { text = ""; logText.forceActiveFocus() }
+            }
+            StoneButton {
+                objectName: "activityFindPrevious"
+                label: "Previous"
+                enabled: query.text.length > 0
+                size: "compact"
+                flat: true
+                Layout.preferredWidth: 84
+                onActivated: scene.findEntry(true)
+            }
+            StoneButton {
+                objectName: "activityFindNext"
+                label: "Next"
+                enabled: query.text.length > 0
+                size: "compact"
+                flat: true
+                Layout.preferredWidth: 65
+                onActivated: scene.findEntry(false)
+            }
+            Text {
+                objectName: "activityFindResult"
+                Layout.fillWidth: true
+                text: scene.searchResult
+                font.pixelSize: 13
+                color: theme.muted
+            }
+            StoneButton {
+                objectName: "activityGoToEnd"
+                label: "Jump to latest"
+                size: "compact"
+                flat: true
+                visible: !logViewport.contentItem.atYEnd || logText.selectionEnd !== logText.selectionStart
+                onActivated: {
+                    logText.cursorPosition = logText.length
+                    scene.searchResult = ""
+                    const view = logViewport.contentItem
+                    view.contentY = view.originY + Math.max(0, view.contentHeight - view.height)
+                }
+            }
+        }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.border }
         PageScrollView {
             id: logViewport
             objectName: "activityLogViewport"
@@ -137,6 +275,10 @@ Item {
                 objectName: "activityLogText"
                 readOnly: true
                 selectByMouse: true
+                persistentSelection: true
+                selectionColor: theme.accent
+                selectedTextColor: theme.primary_text
+                Accessible.name: "Technical log entries"
                 textFormat: TextEdit.PlainText
                 onSelectedTextChanged: {
                     // The native editing menu also calls selectAll() directly.

@@ -40,6 +40,33 @@ Item {
                "  •  " + parts.join("  •  ")
     }
     property int hoverFence: 0
+    property string keyboardRun: ""
+    function browseRuns(last) {
+        if (!hoverAdmissible || actionsPopup.visible || !allRunsRecords.length) return
+        hoverClose.stop()
+        allRunsPopup.triggerItem = allRunsButton
+        allRunsPopup.open()
+        focusRun(last ? allRunsRecords.length - 1 : 0)
+    }
+    function focusRun(index) {
+        const row = allRunsRecords[index]
+        if (!row || !row.selectionKey) return
+        keyboardRun = row.selectionKey
+        allRunsList.currentIndex = index
+        allRunsList.positionViewAtIndex(index, ListView.Contain)
+        allRunsList.forceActiveFocus(Qt.TabFocusReason)
+    }
+    onAllRunsRecordsChanged: {
+        if (!keyboardRun) return
+        // Finishing or reordering a download must not move keyboard focus
+        // onto a different run while the user is choosing it.
+        const index = allRunsRecords.findIndex(row => row.selectionKey === keyboardRun)
+        if (index < 0) allRunsPopup.close()
+        else if (index !== allRunsList.currentIndex) {
+            allRunsList.currentIndex = index
+            allRunsList.positionViewAtIndex(index, ListView.Contain)
+        }
+    }
     function retireHover() {
         hoverFence = deck.appBridge.pointerMotionSequence()
         allRunsButton.liveHover = false
@@ -155,6 +182,7 @@ Item {
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: label
+                Accessible.description: "Use the arrow keys to browse runs or press Enter to open Library."
                 Accessible.focusable: true
                 Accessible.focused: activeFocus
                 Accessible.onPressAction: activated()
@@ -188,6 +216,17 @@ Item {
                         if (!containsMouse) allRunsButton.liveHover = false
                     }
                 }
+                Rectangle {
+                    visible: allRunsButton.activeFocus
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    radius: 8
+                    color: "transparent"
+                    border.width: 2
+                    border.color: theme.focus
+                }
+                Keys.onDownPressed: deck.browseRuns(false)
+                Keys.onUpPressed: deck.browseRuns(true)
                 Keys.onReturnPressed: activated()
                 Keys.onSpacePressed: activated()
                 onHoveredChanged: {
@@ -413,6 +452,9 @@ Item {
         objectName: "allRunsPopup"
         onClosed: {
             deck.hoverFence = deck.appBridge.pointerMotionSequence()
+            if (deck.keyboardRun && allRunsButton.visible && deck.hoverAdmissible && !actionsPopup.visible)
+                allRunsButton.forceActiveFocus(Qt.PopupFocusReason)
+            deck.keyboardRun = ""
             hoverClose.stop()
         }
         parent: deck.parent
@@ -440,7 +482,7 @@ Item {
         }
         padding: 9
         modal: false
-        closePolicy: Popup.CloseOnEscape
+        closePolicy: Popup.CloseOnEscape | (deck.keyboardRun && !actionsPopup.visible ? Popup.CloseOnPressOutside : 0)
         HoverHandler {
             id: popupHover
             objectName: "allRunsPopupHover"
@@ -454,6 +496,22 @@ Item {
             id: allRunsList
             VerticalScrollChain { scrolledItem: allRunsList }
             objectName: "allRunsScrollView"
+            function chooseCurrent() {
+                const row = deck.allRunsRecords[currentIndex]
+                if (!row || row.selectionKey !== deck.keyboardRun) return
+                deck.appBridge.selectRunRecord(row.selectionKey)
+                allRunsPopup.close()
+            }
+            Keys.onUpPressed: deck.focusRun(Math.max(0, currentIndex - 1))
+            Keys.onDownPressed: deck.focusRun(Math.min(count - 1, currentIndex + 1))
+            Keys.onPressed: function(event) {
+                if (event.key !== Qt.Key_Home && event.key !== Qt.Key_End) return
+                deck.focusRun(event.key === Qt.Key_Home ? 0 : count - 1)
+                event.accepted = true
+            }
+            Keys.onReturnPressed: chooseCurrent()
+            Keys.onEnterPressed: chooseCurrent()
+            Keys.onSpacePressed: chooseCurrent()
             anchors.fill: parent
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -465,6 +523,7 @@ Item {
                 objectName: "allRunsCard_" + index
                 readonly property var displayedRecord: deck.allRunsRecords[index] || ({})
                 record: displayedRecord
+                focused: !!deck.keyboardRun && deck.keyboardRun === displayedRecord.selectionKey
                 artworkSource: displayedRecord.artwork ||
                     deck.appBridge.runDeckArtwork(displayedRecord.selectionKey || "")
                 showActions: true
@@ -482,7 +541,7 @@ Item {
         id: hoverClose
         interval: 100
         onTriggered: {
-            if (!actionsPopup.visible &&
+            if (!deck.keyboardRun && !actionsPopup.visible &&
                     (deck.appBridge.isPointerPressed() || !deck.appBridge.isPointerOverItem(allRunsButton)) &&
                     !deck.appBridge.isPointerOverItem(allRunsPopup.contentItem.parent)) allRunsPopup.close()
         }

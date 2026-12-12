@@ -383,3 +383,38 @@ def test_pointer_query_reports_a_control_covered_by_an_open_popup(run_scene):
     settle_popups(window)
     QTest.qWait(300)
     assert bridge.isPointerOverItem(button)
+
+
+def test_arrow_keys_hold_a_run_by_identity_and_escape_restores_button(run_scene):
+    app, bridge, window, button, popup = run_scene
+    button.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Down)
+    wait_visible(popup, True)
+    settle_popups(window)
+    listing = window.findChild(QObject, "allRunsScrollView")
+    assert listing.hasActiveFocus()
+    assert listing.property("currentIndex") == 0
+    QTest.keyClick(window, Qt.Key_Down)
+    assert listing.property("currentIndex") == 1
+    deck = window.findChild(QObject, "forgeRunDeck")
+    intended = deck.property("keyboardRun")
+    assert intended
+    # A completed entry moves up when the active run retires.
+    bridge._runtime.active_job = None
+    bridge._emit_run_deck()
+    app.processEvents()
+    assert listing.property("currentIndex") == 0
+    assert deck.property("keyboardRun") == intended
+    QTest.keyClick(window, Qt.Key_Return)
+    settle_popups(window)
+    wait_visible(popup, False)
+    assert bridge.selection == "Forge"
+    assert bridge.forgeSelection["selectionKey"] == intended
+    assert button.hasActiveFocus()
+    QTest.keyClick(window, Qt.Key_Up)
+    wait_visible(popup, True)
+    QTest.keyClick(window, Qt.Key_Escape)
+    settle_popups(window)
+    wait_visible(popup, False)
+    assert button.hasActiveFocus()
+    assert not deck.property("keyboardRun")

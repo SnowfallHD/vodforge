@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
@@ -109,5 +109,52 @@ def test_wide_activity_view_shows_the_latest_entry_and_can_scroll_back(
         app.processEvents()
         assert len(log.property("text")) > len(tail)
         assert view.property("contentY") > view.property("originY")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_log_search_is_literal_wraps_and_keeps_the_original_selection(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.resize(820, 584)
+        bridge._append_activity_line(
+            "İ 🌙 [test].* item\n" + "ordinary event\n" * 1600 + "🪴 [TEST].* end"
+        )
+        bridge.selectHome("Activity")
+        view = _scrollable_tail(window)
+        log = window.findChild(QObject, "activityLogText")
+        query = window.findChild(QObject, "activityFindInput")
+        result = window.findChild(QObject, "activityFindResult")
+        assert "[test]" not in log.property("text")
+        QTest.keySequence(window, QKeySequence(QKeySequence.StandardKey.Find))
+        app.processEvents()
+        assert query.hasActiveFocus()
+        query.setProperty("text", "[test].*")
+        QTest.keyClick(window, Qt.Key_Return)
+        assert log.property("selectedText") == "[test].*"
+        assert result.property("text") == "1 of 2"
+        assert view.property("contentY") < view.height()
+        QTest.keyClick(window, Qt.Key_Return, Qt.ShiftModifier)
+        assert log.property("selectedText") == "[TEST].*"
+        assert result.property("text") == "2 of 2"
+        bridge._append_activity_line("A later line")
+        app.processEvents()
+        assert log.property("selectedText") == "[TEST].*"
+        query.setProperty("text", "(missing)")
+        QTest.keyClick(window, Qt.Key_Return)
+        assert result.property("text") == "No matches"
+        latest = window.findChild(QObject, "activityGoToEnd")
+        latest.activated.emit()
+        app.processEvents()
+        assert not log.property("selectedText")
+        assert view.property("atYEnd")
+        assert log.property("text") == bridge.activityLog
+        window.findChild(QObject, "activityRecovery").activated.emit()
+        app.processEvents()
+        assert bridge.selection == "Library"
+        assert bridge.libraryScene["route"] == "folders"
+        assert bridge.libraryFolders["mode"] == "issues"
     finally:
         _close(bridge, engine, window)
