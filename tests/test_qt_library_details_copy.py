@@ -529,3 +529,17 @@ def test_player_personal_groups_and_selected_chapter_text_do_not_seek(chapter_de
     QTest.keySequence(window, QKeySequence(QKeySequence.StandardKey.Copy))
     assert app.clipboard().text() == "0:00  Chapter 0"
     assert seeks == [] and record["tags"] == ["Original", "Source tag"]
+
+
+def test_organize_refuses_a_note_that_would_be_cut_short(detail):
+    from yt_downloader.library_annotations import MAX_NOTE_CHARS
+
+    _, bridge, owner, _, _ = detail
+    assert bridge.openAnnotationOwner(owner)
+    assert bridge.saveAnnotation("Keep this", "trail", "Study")
+    assert bridge.openAnnotationOwner(owner)
+    assert not bridge.saveAnnotation("A" * (MAX_NOTE_CHARS + 1), "new tag", "Other")
+    assert "10,000" in bridge.status and "note" in bridge.status
+    assert bridge.openAnnotationOwner(owner)
+    assert bridge.annotationValues["note"] == "Keep this"
+    assert bridge.annotationValues["category"] == "Study"

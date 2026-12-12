@@ -155,3 +155,90 @@ def test_malformed_annotation_ledger_fails_closed_without_rewriting(
     with pytest.raises(LibraryAnnotationsError):
         owner.replace("a", LibraryAnnotation(note="keep the original ledger"))
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (
+            LibraryAnnotation(note="n" * (library_annotations.MAX_NOTE_CHARS + 1)),
+            "note",
+        ),
+        (
+            LibraryAnnotation(
+                description="d" * (library_annotations.MAX_NOTE_CHARS + 1)
+            ),
+            "description",
+        ),
+        (
+            LibraryAnnotation(
+                category="c" * (library_annotations.MAX_CATEGORY_CHARS + 1)
+            ),
+            "category",
+        ),
+        (
+            LibraryAnnotation(tags=("t" * (library_annotations.MAX_TAG_CHARS + 1),)),
+            "tag",
+        ),
+        (
+            LibraryAnnotation(
+                tags=tuple(str(i) for i in range(library_annotations.MAX_TAGS + 1))
+            ),
+            "tags",
+        ),
+    ],
+    ids=["note", "description", "category", "tag", "tag-count"],
+)
+def test_oversize_edit_does_not_commit_a_partial_value_or_sibling(
+    tmp_path, edit, message
+):
+    owner = LibraryAnnotationsOwner(tmp_path / "annotations.json")
+    owner.replace("row", LibraryAnnotation(note="Original"))
+    original = owner.path.read_bytes()
+    snapshot = dict(owner.snapshot)
+    with pytest.raises(LibraryAnnotationsError, match=message):
+        owner.replace_many({"other": LibraryAnnotation(note="Pending"), "row": edit})
+    assert dict(owner.snapshot) == load_library_annotations(owner.path) == snapshot
+    assert owner.path.read_bytes() == original
+    with pytest.raises(LibraryAnnotationsError, match=message):
+        save_library_annotations(owner.path, {"row": edit})
+    assert owner.path.read_bytes() == original
+
+
+def test_annotation_bounds_keep_complete_values_and_ignore_duplicate_tags(tmp_path):
+    tags = tuple(str(i) for i in range(library_annotations.MAX_TAGS))
+    row = LibraryAnnotation(
+        note="雪" * library_annotations.MAX_NOTE_CHARS,
+        tags=tags,
+        description="  a description  ",
+        category="c" * library_annotations.MAX_CATEGORY_CHARS,
+    )
+    owner = LibraryAnnotationsOwner(tmp_path / "annotations.json")
+    owner.replace("row", row)
+    assert load_library_annotations(owner.path)["row"] == row
+    assert (
+        sanitize_library_annotation(
+            {
+                "tags": tags
+                + (
+                    "1",
+                    " ",
+                )
+            }
+        ).tags
+        == tags
+    )
+
+
+def test_overlong_legacy_value_stays_intact_on_unrelated_write(tmp_path):
+    owner = LibraryAnnotationsOwner(tmp_path / "annotations.json")
+    original = json.dumps(
+        {
+            "schema_version": 1,
+            "items": {"row": {"note": "n" * (library_annotations.MAX_NOTE_CHARS + 1)}},
+        }
+    ).encode()
+    owner.path.write_bytes(original)
+    with pytest.raises(LibraryAnnotationsError, match="note"):
+        owner.replace("other", LibraryAnnotation(note="Save"))
+    assert owner.path.read_bytes() == original
