@@ -2212,24 +2212,27 @@ Window {
                 Accessible.name: text
             }
 
-            RowLayout {
+            Item {
                 id: forgeSelectedMedia
+                // Size the artwork from the space the page assigns. Feeding its
+                // aspect ratio back into that allocation creates a layout loop.
+                readonly property int gap: window.compactHeight ? 16 : 28
                 readonly property bool prominent: (window.savedSelection && !forgeLivePane.technical) || window.showingForgePreview
                 visible: !window.forgeIdle
                 Layout.fillWidth: true
                 Layout.fillHeight: prominent
-                Layout.minimumHeight: prominent ? (window.compactHeight ? 121 : 162) : 0
+                Layout.minimumHeight: prominent ? (window.compactHeight ? 124 : 164) : (window.compactHeight ? 70 : 96)
                 Layout.preferredHeight: prominent ? 244 : (window.compactHeight ? 70 : 128)
                 Layout.maximumHeight: prominent ? 332 : Number.POSITIVE_INFINITY
                 Layout.topMargin: window.compactHeight ? 6 : 18
-                spacing: window.compactHeight ? 16 : 28
                 Item {
                     objectName: "forgeHeroArtwork"
                     id: forgeArtwork
-                    Layout.preferredWidth: forgeSelectedMedia.prominent ?
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: forgeSelectedMedia.prominent ?
                         Math.min(forgeScene.width * 0.44, 508, Math.max(192, (forgeSelectedMedia.height - 12) * 16 / 9)) :
                         (window.compactHeight ? 120 : 170)
-                    Layout.preferredHeight: width * 9 / 16
+                    height: width * 9 / 16
                     ArtworkImage {
                         objectName: "forgeHeroMediaImage"
                         anchors.fill: parent
@@ -2274,9 +2277,11 @@ Window {
                     }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
+                    anchors.left: forgeArtwork.right
+                    anchors.leftMargin: forgeSelectedMedia.gap
+                    anchors.right: forgePercentage.visible ? forgePercentage.left : parent.right
+                    anchors.rightMargin: forgePercentage.visible ? forgeSelectedMedia.gap : 0
+                    anchors.verticalCenter: parent.verticalCenter
                     spacing: window.compactHeight ? 4 : 8
                     Text {
                         id: forgeSelectedTitle
@@ -2287,7 +2292,7 @@ Window {
                         text: window.selectedForgeRun.title || ""
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        maximumLineCount: forgeSelectedMedia.prominent ? 2 : 1
+                        maximumLineCount: forgeSelectedMedia.prominent && forgeSelectedMedia.height >= (window.compactHeight ? 152 : 192) ? 2 : 1
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
@@ -2366,7 +2371,10 @@ Window {
                     }
                 }
                 Text {
+                    id: forgePercentage
                     objectName: "forgeSelectedProgressLabel"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
                     visible: window.selectedForgeRun.kind === "active" || (window.showingForgePreview && bridge.forgePreview.phase === "failed")
                     text: window.showingForgePreview ?
                           (bridge.forgePreview.phase === "failed" ? "Failed" : "…") :

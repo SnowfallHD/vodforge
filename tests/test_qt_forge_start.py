@@ -279,3 +279,44 @@ def test_saved_summary_uses_measured_file_and_its_own_output_root(
     assert saved_media_summary(item) == "1280 × 720  ·  15 MB  ·  " + expected
     item["vodforge_encoding_summary"].pop("output")
     assert saved_media_summary(item) == expected
+
+
+def test_preview_keeps_artwork_and_controls_in_bounds_after_reflow(scene, monkeypatch):
+    from tests.test_audio_tracks import multitrack
+    from tests.test_qt_scene_port import wait_for_scene_frame
+
+    bridge, window, item = scene
+    info = {**multitrack(), "title": "A long title across several lines " * 8}
+    monkeypatch.setattr(
+        metadata_preview, "fetch_metadata_preview", lambda *a, **kw: info
+    )
+    item("forgeUrlInput").setProperty("text", SINGLE)
+    item("forgePreviewButton").activated.emit()
+    deadline = time.monotonic() + 4
+    while bridge._metadata.phase == "loading" and time.monotonic() < deadline:
+        bridge._pump()
+        QTest.qWait(10)
+    assert bridge.forgeSelection["title"] == info["title"]
+
+    def bounds(name):
+        obj = item(name)
+        assert obj.isVisible()
+        corner = obj.mapToScene(QPointF(0, 0))
+        return (
+            corner.x(),
+            corner.y(),
+            corner.x() + obj.width(),
+            corner.y() + obj.height(),
+        )
+
+    for width, height in [(820, 584), (1120, 744), (1053, 640), (820, 584)]:
+        window.resize(width, height)
+        wait_for_scene_frame(window)
+        x, y, right, bottom = bounds("forgeHeroArtwork")
+        left, top, end, lower = bounds("forgeSelectedTitle")
+        button, above, edge, below = bounds("forgeClosePreview")
+        assert bottom - y == pytest.approx((right - x) * 9 / 16, abs=1)
+        assert 0 < x < right < left < end < width
+        assert 0 < y < bottom < height
+        assert 0 < top < lower < above < below < height
+        assert left <= button < edge < width
