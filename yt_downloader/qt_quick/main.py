@@ -9291,7 +9291,13 @@ def main() -> int:
             )
 
         QTimer.singleShot(300, record_ready)
-    return application.exec()
+    try:
+        return application.exec()
+    finally:
+        # aboutToQuit closes the workers. Retire the QML views while their
+        # Python context objects still exist, before interpreter teardown.
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(engine, cast(Any, QEvent).DeferredDelete)
 
 
 if __name__ == "__main__":

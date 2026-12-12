@@ -103,3 +103,51 @@ def test_preview_can_read_expired_channel_cache_but_never_fetches(
         assert requests == []
     finally:
         owner.close()
+
+
+def test_normal_exit_releases_the_scene_while_its_context_is_alive(tmp_path):
+    """A new process owns the actual Qt event loop and the retained bridge."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    env = dict(
+        os.environ,
+        HOME=str(tmp_path),
+        USERPROFILE=str(tmp_path),
+        LOCALAPPDATA=str(tmp_path),
+        XDG_DATA_HOME=str(tmp_path),
+        QT_QPA_PLATFORM="offscreen",
+        QT_QUICK_BACKEND="software",
+        VODFORGE_DISABLE_TELEMETRY="1",
+    )
+    script = """
+from PySide6.QtCore import QTimer, QCoreApplication
+from shiboken6 import isValid
+from yt_downloader.qt_quick import main as qt
+
+live = []
+create = qt.create_engine
+def capture(bridge, **kwargs):
+    engine = create(bridge, **kwargs)
+    live.append((engine, bridge))
+    QTimer.singleShot(100, QCoreApplication.quit)
+    return engine
+qt.create_engine = capture
+assert qt.main() == 0
+engine, bridge = live[0]
+assert bridge._closed
+assert not isValid(engine), 'The QML scene outlived its event loop'
+"""
+    process = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=40,
+        check=False,
+    )
+    assert process.returncode == 0, process.stderr[:1000]
+    assert "TypeError:" not in process.stderr, process.stderr[:1000]

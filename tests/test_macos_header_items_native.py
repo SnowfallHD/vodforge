@@ -156,8 +156,16 @@ def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(librar
                 } <= controls.keys(), (width, controls.keys())
                 box = controls["search"]
                 assert 124 <= box.frame().size.width <= 285
-                assert box.subviews()[0].stringValue() == text
+                field = box.subviews()[0]
+                assert field.stringValue() == text
+                assert field.accessibilityLabel() == "Search library"
+                hint = field.placeholderAttributedString()
+                assert hint is not None
+                assert hint.size().width <= field.frame().size.width
+                if width == 820:
+                    assert hint.string() == "Search…"
                 if width == 1100:
+                    assert hint.string() == "Search your library..."
                     assert box.frame().size.width == 285
     finally:
         library.vf_toolbar_destroy(handle)

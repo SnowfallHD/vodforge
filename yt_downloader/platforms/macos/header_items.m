@@ -37,7 +37,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     NSTextField *_searchField;
     NSToolbarItem *_searchItem;
     NSLayoutConstraint *_searchWidth;
-    NSString *_selection;
+    NSString *_selection, *_searchHint;
     NSWindowToolbarStyle _oldStyle;
     NSTitlebarSeparatorStyle _oldSeparator;
     int _pipe[2];
@@ -408,7 +408,10 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     for (VFTBButton *button in _buttons.allValues)
         reserved += button.intrinsicContentSize.width;
     CGFloat width = MAX(124, MIN(285, floor(NSWidth(_window.frame) - reserved)));
-    if (_searchWidth.constant != width) _searchWidth.constant = width;
+    if (_searchWidth.constant != width) {
+        _searchWidth.constant = width;
+        [self refreshSearchHint];
+    }
 }
 
 - (instancetype)initWithWindow:(NSWindow *)window assets:(NSString *)assets {
@@ -520,7 +523,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     [_window release]; [_toolbar release]; [_assets release]; [_colors release]; [_materials release];
     [_icons release]; [_events release]; [_buttons release]; [_brand release]; [_searchBox release];
     [_searchField release]; [_searchItem release]; [_backdrop release]; [_selection release];
-    [_searchWidth release];
+    [_searchWidth release]; [_searchHint release];
     [_catcher release]; [_dim release];
     for (int i = 0; i < 2; i++) if (_pipe[i] >= 0) close(_pipe[i]);
     [super dealloc];
@@ -660,15 +663,20 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         [button invalidateIntrinsicContentSize];
         button.needsDisplay = YES;
     }
-    NSColor *text = [self color:@"text"], *muted = [self color:@"muted"];
-    _searchField.textColor = text;
-    if (_searchField.placeholderString) [self setPlaceholder:_searchField.placeholderString muted:muted];
+    _searchField.textColor = [self color:@"text"];
+    [self refreshSearchHint];
 }
 
-- (void)setPlaceholder:(NSString *)text muted:(NSColor *)muted {
-    _searchField.placeholderAttributedString = [[[NSAttributedString alloc] initWithString:text
-        attributes:@{NSFontAttributeName: VFTBFont(15, NO), NSForegroundColorAttributeName: muted}] autorelease];
-    _searchField.placeholderString = text;
+- (void)refreshSearchHint {
+    if (!_searchHint) return;
+    // The field has 27 points of horizontal insets and a small text-cell margin.
+    // Keep the accessibility label and the search text intact across resizes.
+    NSDictionary *attributes = @{NSFontAttributeName: VFTBFont(15, NO),
+                                 NSForegroundColorAttributeName: [self color:@"muted"]};
+    NSString *label = [_searchHint sizeWithAttributes:attributes].width + 34 <= _searchWidth.constant
+        ? _searchHint : @"Search…";
+    _searchField.placeholderAttributedString = [[[NSAttributedString alloc]
+        initWithString:label attributes:attributes] autorelease];
 }
 
 - (void)installBackdrop {
@@ -898,7 +906,14 @@ int vf_toolbar_set_search(void *handle, int visible, const char *placeholder, co
                           const char *accessible) {
     VFTB_GUARD(handle);
     VFTBHeader *header = handle;
-    if (placeholder) [header setPlaceholder:[NSString stringWithUTF8String:placeholder] muted:[header color:@"muted"]];
+    if (placeholder) {
+        NSString *hint = [NSString stringWithUTF8String:placeholder];
+        if (hint && ![hint isEqualToString:header->_searchHint]) {
+            [header->_searchHint release];
+            header->_searchHint = [hint copy];
+            [header refreshSearchHint];
+        }
+    }
     if (accessible) header->_searchField.accessibilityLabel = [NSString stringWithUTF8String:accessible];
     if (text) {
         NSString *value = [NSString stringWithUTF8String:text];
