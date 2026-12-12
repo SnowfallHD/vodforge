@@ -1,7 +1,7 @@
 """An on-demand, exportable view of files already known to the Library.
 
-A report describes this check alone. Only a matching saved export receipt
-establishes verification. A new digest never becomes a trusted receipt.
+A report describes this check alone. Only a matching export receipt
+establishes verification. A manual baseline can demonstrate later changes.
 """
 
 from __future__ import annotations
@@ -12,17 +12,21 @@ import re
 import stat
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .archive_relink import record_fingerprint
 from .history import (
     HISTORY_MEDIA_MISSING,
+    file_baseline,
     history_archive_owner,
     history_media_file_state,
     history_output_path,
     history_output_type,
+    library_file_reference,
+    save_history,
 )
 from .library_import import SUPPORTED_IMPORTS
 from .output_validation import (
@@ -41,6 +45,7 @@ _PLAYABLE = SUPPORTED_IMPORTS | {".webm", ".mkv", ".mka", ".mov"}
 _LABELS = {
     "verified": "Verified",
     "measured": "First checksum",
+    "unchanged": "Unchanged",
     "missing": "Missing",
     "offline": "Inaccessible",
     "unverified": "Unverified",
@@ -54,7 +59,10 @@ _STATS = tuple[int, int, int, int, int]
 
 
 def saved_file_state(
-    record: dict[str, Any], *, check: Callable[[], None] | None = None
+    record: dict[str, Any],
+    *,
+    check: Callable[[], None] | None = None,
+    compare_baseline: bool = False,
 ) -> str:
     """A positive verification always means the exact previously validated bytes."""
     path = history_output_path(record)
@@ -77,6 +85,16 @@ def saved_file_state(
         ):
             return "changed"
         proof = saved_output_integrity(record.get("vodforge_output_integrity"))
+        if (
+            not proof
+            and compare_baseline
+            and (baseline := library_file_reference(record))
+        ):
+            return (
+                "unchanged"
+                if matches_saved_output(path, baseline, check=check)
+                else "changed"
+            )
         if not proof:
             return "unverified"
         return (
@@ -139,12 +157,13 @@ class CheckedFile:
     details: dict[str, Any]
     # Private binding for locating moved files, never part of a public report.
     expected_digest: str = ""
+    measured_record: str = ""
 
     @property
     def playable(self) -> bool:
         return bool(
             self.path is not None
-            and self.state in {"verified", "measured"}
+            and self.state in {"verified", "measured", "unchanged"}
             and self.path.suffix.lower() in _PLAYABLE
         )
 
@@ -157,6 +176,7 @@ class CheckedFile:
             "repeatedFrom": self.details.get("repeatedFrom", 0),
             "state": self.state,
             "label": _LABELS[self.state],
+            "baselineAt": self.details.get("baselineAt", ""),
             "sha256": self.details.get("sha256", ""),
             "format": self.details.get("format", ""),
         }
@@ -168,12 +188,17 @@ def inspect_file(
     """Tie the evidence to this exact file. Discovery never establishes a new digest."""
     path = history_output_path(record)
     proof = saved_output_integrity(record.get("vodforge_output_integrity"))
+    baseline = file_baseline(record) if measure_unknown else None
+    if baseline:
+        proof = saved_output_integrity(baseline)
     expected_digest = proof["sha256"] if proof else ""
     facts: dict[str, Any] = {
         "filename": path.name if path is not None else "",
         "format": history_output_type(record),
         **_media_facts(record),
     }
+    if baseline:
+        facts["baselineAt"] = baseline["checked_at"]
     position = record.get("playlist_index")
     if type(position) is int and 0 < position < 10**8:
         facts["position"] = position
@@ -183,9 +208,10 @@ def inspect_file(
             before = _identity(path)
         except OSError:
             pass
-    state = saved_file_state(record, check=check)
+    state = saved_file_state(record, check=check, compare_baseline=measure_unknown)
     if path is not None and (
-        state == "verified" or (measure_unknown and state == "unverified")
+        state in {"verified", "unchanged"}
+        or (measure_unknown and state == "unverified")
     ):
         try:
             if not proof:
@@ -209,6 +235,7 @@ def inspect_file(
         str(record.get("title") or facts["filename"] or "Saved media")[:500],
         facts,
         expected_digest,
+        record_fingerprint(record) if state == "measured" else "",
     )
 
 
@@ -236,6 +263,7 @@ class FileReport:
             f"{counts[key]:,} {label}"
             for key, label in (
                 ("verified", "verified"),
+                ("unchanged", "unchanged"),
                 ("measured", "measured"),
                 ("changed", "changed"),
                 ("missing", "missing"),
@@ -251,6 +279,12 @@ class FileReport:
             )
             if counts[key]
         )
+
+    @property
+    def measured(self) -> tuple[CheckedFile, ...]:
+        if self.not_listed is not None:
+            return ()
+        return tuple(item for item in self.files if item.state == "measured")
 
     @property
     def to_locate(self) -> tuple[CheckedFile, ...]:
@@ -402,3 +436,70 @@ def verify_files(
         results.append(inspect_file(row, check, measure_unknown=True))
     check()
     return FileReport.completed(results)
+
+
+def remember_measurements(
+    report: FileReport,
+    history_path: Path,
+    records: list[dict[str, Any]],
+    check: Callable[[], None],
+    progress: Callable[[int, int], None],
+) -> tuple[list[dict[str, Any]], FileReport]:
+    """Accept only a first measurement on a reviewed Library row.
+
+    The whole batch is rechecked after confirmation. A different file or
+    history snapshot aborts the write. No data comes from a manifest on disk.
+    """
+    measured = report.measured
+    wanted = {item.owner: item for item in measured}
+    if not wanted or len(wanted) != len(measured):
+        raise ValueError("Check the files again before saving checksums.")
+    updated = list(records)
+    accepted: dict[str, CheckedFile] = {}
+    for index, record in enumerate(records):
+        check()
+        owner = history_archive_owner(record)
+        if owner not in wanted:
+            continue
+        item = wanted[owner]
+        digest = saved_output_integrity(item.details)
+        if (
+            owner in accepted
+            or not digest
+            or item.path is None
+            or history_output_path(record) != item.path
+            or library_file_reference(record)
+            or item.measured_record != record_fingerprint(record)
+        ):
+            raise ValueError("Your Library changed. Check the files again.")
+        progress(len(accepted) + 1, len(measured))
+        if _identity(item.path) != item.identity or not matches_saved_output(
+            item.path, digest, check=check
+        ):
+            raise ValueError("A file changed. Check the files again.")
+        candidate = {
+            **record,
+            "vodforge_file_baseline": {**digest, "checked_at": report.checked_at},
+        }
+        if not file_baseline(candidate):
+            raise ValueError("Check the files again before saving checksums.")
+        updated[index] = candidate
+        accepted[owner] = replace(
+            item,
+            state="unchanged",
+            expected_digest=digest["sha256"],
+            details={**item.details, "baselineAt": report.checked_at},
+            measured_record="",
+        )
+    if accepted.keys() != wanted.keys():
+        raise ValueError("Your Library changed. Check the files again.")
+    for item in measured:
+        check()
+        if item.path is None or _identity(item.path) != item.identity:
+            raise ValueError("A file changed. Check the files again.")
+    new_report = replace(
+        report, files=tuple(accepted.get(item.owner, item) for item in report.files)
+    )
+    check()
+    actual = save_history(history_path, updated, records, require_unchanged=True)
+    return actual, new_report

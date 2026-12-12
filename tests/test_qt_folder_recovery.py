@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
+from threading import Event
 
 import pytest
 from PySide6.QtCore import QEventLoop, QObject, QPointF, Qt, QTimer, QUrl
@@ -21,6 +22,7 @@ from yt_downloader.history import (
 )
 from yt_downloader.library_verification import verify_files
 from yt_downloader.playback_progress import progress_key
+from yt_downloader.qt_quick import file_review
 from yt_downloader.qt_quick.relink import QtRelinkSession
 
 
@@ -171,18 +173,7 @@ def wait(ms):
     loop.exec()
 
 
-@pytest.mark.parametrize("width,height", [(820, 584), (1400, 900)])
-def test_checked_folder_handoff_and_commit(tmp_path, monkeypatch, width, height):
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
-    window.resize(width, height)
-    path = bridge._runtime.history_path
-    rows, old, new = removed_folder(tmp_path, path)
-    before = path.read_bytes()
-    bridge._runtime.history = rows
-    bridge.select("Library")
-    accepted = QUrl.fromLocalFile(str(new))
-
+def review_controls(window, bridge, width, height):
     def item(name):
         return window.findChild(QObject, name)
 
@@ -201,6 +192,23 @@ def test_checked_folder_handoff_and_commit(tmp_path, monkeypatch, width, height)
             if condition():
                 return
         raise AssertionError((bridge.relinkInfo, bridge.fileReview.phase))
+
+    return item, click, until
+
+
+@pytest.mark.parametrize("width,height", [(820, 584), (1400, 900)])
+def test_checked_folder_handoff_and_commit(tmp_path, monkeypatch, width, height):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    window.resize(width, height)
+    path = bridge._runtime.history_path
+    rows, old, new = removed_folder(tmp_path, path)
+    before = path.read_bytes()
+    bridge._runtime.history = rows
+    bridge.select("Library")
+    accepted = QUrl.fromLocalFile(str(new))
+
+    item, click, until = review_controls(window, bridge, width, height)
 
     try:
         assert not bridge.locateCheckedFolder(accepted)
@@ -242,4 +250,87 @@ def test_checked_folder_handoff_and_commit(tmp_path, monkeypatch, width, height)
         until(lambda: bridge.fileReview.phase == "ready")
         assert bridge.fileReview.locateCount == 2
     finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("width,height", [(820, 584), (1240, 760)])
+def test_first_checksum_review_cancel_and_commit(tmp_path, monkeypatch, width, height):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    job = fixture_job(tmp_path)
+    rows = [save_file(job, i) for i in range(1, 11)]
+    for row in rows[1:9]:
+        row.pop("vodforge_output_integrity")
+    history_output_path(rows[9]).unlink()
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    item, click, until = review_controls(window, bridge, width, height)
+    path = bridge._runtime.history_path
+    save_history(path, rows)
+    before = path.read_bytes()
+    bridge._runtime.history = load_history(path)
+    window.resize(width, height)
+    entered, release = Event(), Event()
+    remember = file_review.remember_measurements
+
+    def delay(report, history, records, check, progress):
+        entered.set()
+        if not release.wait(8):
+            raise RuntimeError("Stalled checksum review")
+        check()
+        return remember(report, history, records, check, progress)
+
+    monkeypatch.setattr(file_review, "remember_measurements", delay)
+    report = bridge.fileReview
+    try:
+        bridge.select("Library")
+        bridge.navigateLibrary("all")
+        wait(300)
+        click("libraryVerifyFiles")
+        until(lambda: report.phase == "ready")
+        assert report.summary == "1 verified  ·  8 measured  ·  1 missing"
+        assert report.measuredCount == 8 and report.playlistCount == 9
+        assert item("fileReviewList").property("count") == 10
+        assert (
+            item("closeFileReview")
+            .mapToScene(QPointF(item("closeFileReview").width(), 0))
+            .x()
+            < width
+        )
+        click("fileReviewIssues")
+        assert not item("fileReviewRemember").isVisible()
+        click("fileReviewIssues")
+        click("fileReviewRemember")
+        assert item("fileReviewList").property("count") == 8
+        assert not item("locateReviewedFolder").isVisible()
+        assert (
+            item("fileReviewConfirmBaseline").property("label")
+            == "Remember 8 checksums"
+        )
+        click("fileReviewCancelBaseline")
+        assert item("fileReviewList").property("count") == 10
+        assert path.read_bytes() == before
+        click("fileReviewRemember")
+        click("fileReviewConfirmBaseline")
+        until(entered.is_set)
+        assert report.phase == "remembering"
+        assert not bridge.rememberCheckedFiles()
+        assert not bridge.prepareLibraryRemoval(history_archive_owner(rows[0]))
+        assert item("fileReviewCancelBaseline").property("label") == "Stop check"
+        click("fileReviewCancelBaseline")
+        assert report.phase == "stopping"
+        release.set()
+        until(lambda: report.phase == "ready")
+        assert report.message == "Cancelled. No checksums saved."
+        assert path.read_bytes() == before
+        click("fileReviewConfirmBaseline")
+        until(lambda: report.phase == "ready")
+        assert report.summary == "1 verified  ·  8 unchanged  ·  1 missing"
+        assert not item("fileReviewRemember").isVisible() and not report.measuredCount
+        assert item("fileReviewList").property("count") == 10
+        assert bridge._runtime.history == load_history(path)
+        click("closeFileReview")
+        click("libraryVerifyFiles")
+        until(lambda: report.phase == "ready")
+        assert report.summary == "1 verified  ·  8 unchanged  ·  1 missing"
+    finally:
+        release.set()
         _close(bridge, engine, window)

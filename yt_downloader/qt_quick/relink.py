@@ -19,10 +19,10 @@ from yt_downloader.failure_diagnostics import FailureDiagnostic
 from yt_downloader.history import (
     history_archive_owner,
     history_output_path,
+    library_file_reference,
     load_history,
 )
 from yt_downloader.library_verification import FileReport
-from yt_downloader.output_validation import saved_output_integrity
 
 
 def _content_fingerprints(rows: list[dict[str, Any]]) -> tuple[str, ...]:
@@ -120,7 +120,7 @@ class QtRelinkSession:
             if owner not in wanted:
                 continue
             item = wanted[owner]
-            proof = saved_output_integrity(record.get("vodforge_output_integrity"))
+            proof = library_file_reference(record)
             if (
                 owner in seen
                 or item.path is None
@@ -274,7 +274,7 @@ class QtRelinkSession:
                     else "unavailable"
                 )
                 self.status = {
-                    "identity_mismatch": "The file does not match the saved export. Choose the original file.",
+                    "identity_mismatch": "The file does not match its saved checksum. Choose a matching copy.",
                     "collision": "Another Library entry already points here. Choose a different file.",
                     "unavailable": "The file could not be read. Check the drive and folder permissions.",
                     "missing": "The selected file is missing or empty. Choose a readable file.",
@@ -286,9 +286,9 @@ class QtRelinkSession:
             if self.from_folder:
                 ready = len(self.ready_indices)
                 self.status = (
-                    f"{ready:,} of {self.count:,} verified. Only matching Library paths will change. Files stay in place."
+                    f"{ready:,} of {self.count:,} match saved checksums. Only matching paths will change. Files stay in place."
                     if ready
-                    else "No matching originals found. Choose the folder with the same relative paths as before."
+                    else "No matching files found. Choose the folder with the same relative paths as before."
                 )
             return True
         if result.kind == "commit" and self.phase == "working":
@@ -315,7 +315,7 @@ class QtRelinkSession:
         if not self.from_folder or self.preview is None:
             return []
         labels = {
-            "ready": "Verified",
+            "ready": "Matches",
             "identity_mismatch": "Different file",
             "collision": "Already linked",
             "unchanged": "Same location",

@@ -688,6 +688,7 @@ class Bridge(QObject):
         self._metadata = QtMetadataPreview(provider)
         self._playlist_picker = QtPlaylistPicker(provider)
         self._file_review = FileReview(lambda: self._runtime.history)
+        self._file_review.measurementsFinished.connect(self._measurements_finished)
         self.cookieAccessChanged.connect(self.dismissPlaylistChoices)
         self._metadata.product_telemetry = self._analytics.telemetry
         self._metadata_preview_record: dict[str, Any] = {}
@@ -1201,7 +1202,7 @@ class Bridge(QObject):
                 if owner in relocated:
                     version["owner"] = relocated[owner]
 
-    def _can_begin_relink(self) -> bool:
+    def _can_update_library_files(self) -> bool:
         if (
             self._runtime.active_job is not None
             or self._runtime.busy
@@ -1213,14 +1214,14 @@ class Bridge(QObject):
             or self._files.busy
             or self._runtime.recovery_notice
         ):
-            self._status = "Finish active work before changing saved locations."
+            self._status = "Finish active work before changing your Library."
             self.statusChanged.emit()
             return False
         return True
 
     @Slot(str, QUrl, result=bool)
     def beginRelink(self, owner: str, url: QUrl) -> bool:
-        if not url.isLocalFile() or not self._can_begin_relink():
+        if not url.isLocalFile() or not self._can_update_library_files():
             return False
         started = self._relink.begin(
             owner, Path(url.toLocalFile()), self._runtime.history
@@ -1232,7 +1233,7 @@ class Bridge(QObject):
         report = self._file_review.relocation
         if (
             report is None
-            or not self._can_begin_relink()
+            or not self._can_update_library_files()
             or not url.isLocalFile()
             or url.hasQuery()
             or url.hasFragment()
@@ -1243,6 +1244,24 @@ class Bridge(QObject):
             report, Path(url.toLocalFile()), self._runtime.history
         )
         return self._relink_started(started)
+
+    @Slot(result=bool)
+    def rememberCheckedFiles(self) -> bool:
+        if (
+            self._relink.active
+            or self._files.pending
+            or not self._can_update_library_files()
+            or not self._file_review.remember(self._runtime.history_path)
+        ):
+            return False
+        self._file_action_busy = True
+        return True
+
+    def _measurements_finished(self, updated: list[dict[str, Any]] | None) -> None:
+        self._file_action_busy = self._files.uncertain
+        if updated is not None:
+            self._runtime.history = updated
+            self.historyChanged.emit()
 
     def _relink_started(self, started: bool) -> bool:
         if started:

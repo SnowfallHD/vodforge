@@ -91,15 +91,17 @@ listing never edits an interrupted selection or deletes local files.
 
 Use **Check files** to compare saved media with its recorded size and SHA-256.
 An older file without an export checksum gets a first measurement for this
-report. A checksum match confirms the bytes are unchanged. It cannot guarantee
-the source was complete. Save a JSON report or export an M3U8 playlist into
+report. Choose **Remember checksums** to review those files and save a starting
+point for later comparisons. **Unchanged** means the file still matches that
+measurement. **Verified** means it matches the bytes saved at export. Neither
+can prove the source was complete. Save a JSON report or export an M3U8 playlist into
 a folder that contains the checked files. The playlist uses relative paths.
 Review names before sharing. Copy the checked files or drag the Copy button
 to an editor that accepts local file drops.
 
 If a folder has moved, check those files and choose **Find folder**. Point to
 the new location of the folder shown. VODForge checks the same relative paths
-there and shows which originals match their saved export checksums. Confirm
+there and shows which files match saved or remembered checksums. Confirm
 to update just those Library locations. This leaves the media and any edited
 copies in place. For a renamed file, use **Find this file** on its Library card.
 

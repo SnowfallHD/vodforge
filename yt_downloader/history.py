@@ -650,6 +650,35 @@ def upsert_history(
     )
 
 
+def file_baseline(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Local first measurement, distinct from an export receipt and never a reuse key."""
+    from .output_validation import saved_output_integrity
+
+    value = record.get("vodforge_file_baseline")
+    if not isinstance(value, dict) or record.get("vodforge_output_integrity"):
+        return None
+    digest = saved_output_integrity(value)
+    date = value.get("checked_at")
+    if not digest or not isinstance(date, str) or len(date) != 25:
+        return None
+    try:
+        moment = datetime.fromisoformat(date)
+    except ValueError:
+        return None
+    if moment.tzinfo != timezone.utc or moment.isoformat(timespec="seconds") != date:
+        return None
+    return {**digest, "checked_at": date}
+
+
+def library_file_reference(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Either type of evidence permits recognizing a file at a new path."""
+    from .output_validation import saved_output_integrity
+
+    return saved_output_integrity(
+        record.get("vodforge_output_integrity")
+    ) or saved_output_integrity(file_baseline(record))
+
+
 def upsert_history_records(
     existing: list[dict[str, Any]],
     records: list[dict[str, Any]],
@@ -670,6 +699,16 @@ def upsert_history_records(
     for record in records:
         identity = history_identity(record)
         media_identity = history_media_identity(record)
+        if not record.get("vodforge_output_integrity"):
+            # A second import of the same file must still reveal edits.
+            for item in result:
+                if (
+                    "vodforge_file_baseline" in item
+                    and history_identity(item) == identity
+                    and (baseline := file_baseline(item))
+                ):
+                    record = {**record, "vodforge_file_baseline": baseline}
+                    break
         remaining = [
             item
             for item in result
@@ -762,6 +801,10 @@ def _as_loaded_record(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     recorded_at = str(item.get("vodforge_recorded_at") or "").strip() or None
     record = sanitize_history_record(item, output_dir, recorded_at=recorded_at)
+    # Read this private measurement only from the saved Library. Never import
+    # a reference checksum from a source listing or a downloaded sidecar.
+    if baseline := file_baseline(item):
+        record["vodforge_file_baseline"] = baseline
     if recorded_at is None:
         record.pop("vodforge_recorded_at", None)
     return record

@@ -16,7 +16,11 @@ from yt_downloader.history import (
     history_archive_owner,
     history_output_path,
 )
-from yt_downloader.library_verification import FileReport, verify_files
+from yt_downloader.library_verification import (
+    FileReport,
+    remember_measurements,
+    verify_files,
+)
 
 _LIST = cast(type, "QVariantList")
 
@@ -71,6 +75,7 @@ def _offer_files(data: QMimeData, drag: bool) -> str:
 class FileReview(QObject):
     changed = Signal()
     filesChanged = Signal()
+    measurementsFinished = Signal(object)
 
     def __init__(self, history: Callable[[], list[dict[str, Any]]]) -> None:
         super().__init__()
@@ -122,6 +127,10 @@ class FileReview(QObject):
     @Property(int, notify=filesChanged)
     def locateCount(self) -> int:
         return len(self._report.to_locate) if self._report else 0
+
+    @Property(int, notify=filesChanged)
+    def measuredCount(self) -> int:
+        return len(self._report.measured) if self._report else 0
 
     @Property(QUrl, notify=filesChanged)
     def playlistFolder(self) -> QUrl:
@@ -198,6 +207,38 @@ class FileReview(QObject):
             self._status("error", "The last check is finishing. Try again in a moment.")
             return
         self._status("checking", "Reading saved files…")
+
+    def remember(self, history_path: Path) -> bool:
+        report = self._report
+        if (
+            self._phase != "ready"
+            or not report
+            or not report.measured
+            or not self._work
+        ):
+            return False
+        records = [dict(row) for row in self._history()]
+        progress = self._progress = [0, len(report.measured)]
+        self._count = 0
+
+        def run(cancel: Event) -> tuple[list[dict[str, Any]], FileReport]:
+            def update(index: int, _total: int) -> None:
+                progress[0] = index
+
+            return remember_measurements(
+                report, history_path, records, lambda: _check(cancel), update
+            )
+
+        if self._work.submit("baseline", run) is None:
+            return False
+        self._status("remembering", "Rechecking your files before saving checksums…")
+        return True
+
+    @Slot()
+    def stopRemembering(self) -> None:
+        if self._phase == "remembering" and self._work:
+            self._work.cancel(retire_result=False)
+            self._status("stopping", "Stopping the file check…")
 
     @Slot(QUrl, str)
     def save(self, url: QUrl, kind: str) -> None:
@@ -287,13 +328,34 @@ class FileReview(QObject):
     def poll(self) -> None:
         if not self._work or self._phase not in {
             "checking",
+            "remembering",
+            "stopping",
             "saving",
             "dragging",
             "copying",
         }:
             return
         if result := self._work.poll():
-            if result.kind == "verify" and isinstance(result.value, FileReport):
+            if result.kind == "baseline":
+                if result.error or not isinstance(result.value, tuple):
+                    stopped = self._phase == "stopping"
+                    self.measurementsFinished.emit(None)
+                    self._status(
+                        "ready",
+                        "Cancelled. No checksums saved."
+                        if stopped
+                        else "Could not save checksums. Check your files and Library again.",
+                    )
+                else:
+                    updated, report = result.value
+                    self.measurementsFinished.emit(updated)
+                    self._report = report
+                    self.filesChanged.emit()
+                    self._status(
+                        "ready",
+                        "First checksums saved. Future checks can detect changes to these files.",
+                    )
+            elif result.kind == "verify" and isinstance(result.value, FileReport):
                 self._ready(result.value)
             elif result.kind in {"drag", "copy"} and isinstance(result.value, tuple):
                 self._offer(result.value, drag=result.kind == "drag")
@@ -306,14 +368,20 @@ class FileReview(QObject):
                     "error",
                     "File checking ended early. Check your drives and try again.",
                 )
-        elif self._phase == "checking" and self._progress[0] != self._count:
+        elif (
+            self._phase in {"checking", "remembering"}
+            and self._progress[0] != self._count
+        ):
             self._count = self._progress[0]
+            label = "Rechecking" if self._phase == "remembering" else "Checking"
             self._status(
-                "checking", f"Checking file {self._count:,} of {self._progress[1]:,}…"
+                self._phase, f"{label} file {self._count:,} of {self._progress[1]:,}…"
             )
 
     @Slot()
     def reset(self) -> None:
+        if self._phase in {"remembering", "stopping"}:
+            return
         if self._work:
             self._work.cancel()
         self._report = None

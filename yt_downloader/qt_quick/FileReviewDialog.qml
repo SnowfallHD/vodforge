@@ -9,11 +9,14 @@ StonePopup {
     readonly property var report: bridge.fileReview
     readonly property bool playlist: report.absentCount >= 0
     readonly property bool checking: report.phase === "checking"
-    readonly property bool saving: report.phase === "saving"
+    readonly property bool remembering: ["remembering", "stopping"].includes(report.phase)
+    readonly property bool saving: report.phase === "saving" || remembering
     readonly property bool offering: ["dragging", "copying", "offering"].includes(report.phase)
     readonly property bool hasResults: report.phase === "ready" || saving || offering
     readonly property var files: report.files
-    readonly property var issues: files.filter(item => !["verified", "measured"].includes(item.state))
+    readonly property var issues: files.filter(item => !["verified", "measured", "unchanged"].includes(item.state))
+    readonly property bool confirming: reviewMeasurements && report.measuredCount > 0
+    property bool reviewMeasurements: false
     property bool issuesOnly: false
     property string locationIssue: ""
     signal locationsRequested()
@@ -28,6 +31,7 @@ StonePopup {
     onClosed: {
         report.reset()
         locationIssue = ""
+        reviewMeasurements = false
     }
 
     function locate(folder) {
@@ -86,7 +90,7 @@ StonePopup {
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: dialog.playlist ? "Playlist report" : dialog.checking ? "Checking files" : "File check"
+                text: dialog.confirming ? "Remember first checksums" : dialog.playlist ? "Playlist report" : dialog.checking ? "Checking files" : "File check"
                 color: theme.text
                 Layout.fillWidth: true
                 font.pixelSize: 24
@@ -94,7 +98,7 @@ StonePopup {
             }
             StoneButton {
                 objectName: "fileReviewIssues"
-                visible: dialog.hasResults && dialog.issues.length > 0
+                visible: dialog.hasResults && dialog.issues.length > 0 && !dialog.confirming
                 label: dialog.issuesOnly ? "Show all" : "Needs attention (" + dialog.issues.length + ")"
                 size: "compact"
                 selected: dialog.issuesOnly
@@ -103,7 +107,7 @@ StonePopup {
         }
         Text {
             objectName: "fileReviewSummary"
-            visible: dialog.hasResults
+            visible: dialog.hasResults && !dialog.confirming
             text: dialog.report.summary
             color: theme.text
             font.pixelSize: 16
@@ -111,17 +115,20 @@ StonePopup {
             wrapMode: Text.WordWrap
         }
         Text {
-            text: dialog.playlist ?
+            text: dialog.confirming ?
+                  "Future checks will compare these files with their contents today. " +
+                  "This can reveal later changes, even if a file is already edited or incomplete." : dialog.playlist ?
                   "All " + dialog.files.length + " listed positions, including entries outside the selection." +
                   (dialog.report.absentCount ? " " + dialog.report.absentCount + " saved but no longer listed." : "") :
-                  "Verified files match the SHA-256 saved at export. A first checksum records the file as it is today."
+                  "Verified files match their export. Unchanged files match a checksum you saved." +
+                  (dialog.report.measuredCount ? " Remember first checksums to detect later edits." : "")
             color: theme.muted
             wrapMode: Text.WordWrap
             font.pixelSize: 14
             Layout.fillWidth: true
         }
         Rectangle {
-            visible: dialog.checking
+            visible: dialog.checking || dialog.remembering
             Layout.fillWidth: true
             implicitHeight: 6
             radius: 3
@@ -141,7 +148,8 @@ StonePopup {
             Layout.minimumHeight: 64
             clip: true
             spacing: 3
-            model: dialog.issuesOnly ? dialog.issues : dialog.files
+            model: dialog.confirming ? dialog.files.filter(item => item.state === "measured") :
+                   dialog.issuesOnly ? dialog.issues : dialog.files
             ScrollBar.vertical: ScrollBar {}
             VerticalScrollChain { scrolledItem: list }
             delegate: RowLayout {
@@ -169,6 +177,7 @@ StonePopup {
                     Text {
                         text: [fileRow.item.repeatedFrom ? "Repeat of " + fileRow.item.repeatedFrom : "",
                                fileRow.item.previousPosition ? "Previously " + fileRow.item.previousPosition : "",
+                               fileRow.item.baselineAt ? "Saved " + fileRow.item.baselineAt.slice(0, 10) : "",
                                fileRow.item.filename || fileRow.item.format].filter(Boolean).join("  ·  ")
                         visible: text.length > 0
                         textFormat: Text.PlainText
@@ -180,14 +189,14 @@ StonePopup {
                 }
                 Text {
                     text: fileRow.item.label
-                    color: fileRow.item.state === "verified" ? theme.success :
+                    color: ["verified", "unchanged"].includes(fileRow.item.state) ? theme.success :
                            fileRow.item.state === "measured" ? theme.muted : theme.warning
                     font.pixelSize: 14
                     font.weight: Font.Medium
                 }
                 StoneButton {
                     objectName: "fileReviewOpen_" + fileRow.index
-                    visible: !dialog.playlist
+                    visible: !dialog.playlist && !dialog.confirming
                     label: fileRow.recover ? "Recover" : "Details"
                     accessibilityLabel: label + " for " + fileRow.item.title
                     enabled: !dialog.saving
@@ -198,7 +207,7 @@ StonePopup {
             }
         }
         RowLayout {
-            visible: !!dialog.report.previousFolder
+            visible: !!dialog.report.previousFolder && !dialog.confirming
             Layout.fillWidth: true
             spacing: 12
             StoneButton {
@@ -213,7 +222,7 @@ StonePopup {
             Text {
                 id: previousFolderLabel
                 text: "Look for " + dialog.report.locateCount +
-                      (dialog.report.locateCount === 1 ? " original from " : " originals from ") +
+                      (dialog.report.locateCount === 1 ? " file from " : " files from ") +
                       dialog.report.previousFolder
                 Layout.fillWidth: true
                 color: theme.text
@@ -240,7 +249,8 @@ StonePopup {
         Text {
             visible: dialog.hasResults
             Layout.fillWidth: true
-            text: dialog.playlist ?
+            text: dialog.confirming ?
+                  "VODForge saves these checksums and today’s date in your Library. The files stay untouched." : dialog.playlist ?
                   "The JSON report includes every position and status, plus file names and checksums for verified files. " +
                   "M3U8 includes verified files only, in playlist order with repeats." :
                   "The report includes file names, order, format, status and checksums. M3U8 uses relative paths." +
@@ -251,6 +261,33 @@ StonePopup {
             color: theme.muted
         }
         RowLayout {
+            visible: dialog.confirming
+            Layout.fillWidth: true
+            spacing: 10
+            StoneButton {
+                objectName: "fileReviewConfirmBaseline"
+                label: "Remember " + dialog.report.measuredCount + (dialog.report.measuredCount === 1 ? " checksum" : " checksums")
+                enabled: !dialog.saving
+                primary: true
+                onActivated: {
+                    dialog.locationIssue = bridge.rememberCheckedFiles() ? "" :
+                        "Finish active work and check these files again before saving checksums."
+                }
+            }
+            Item { Layout.fillWidth: true }
+            StoneButton {
+                objectName: "fileReviewCancelBaseline"
+                label: dialog.remembering ? "Stop check" : "Back"
+                enabled: dialog.report.phase !== "stopping"
+                onActivated: {
+                    dialog.locationIssue = ""
+                    if (dialog.remembering) dialog.report.stopRemembering()
+                    else dialog.reviewMeasurements = false
+                }
+            }
+        }
+        RowLayout {
+            visible: !dialog.confirming
             Layout.fillWidth: true
             spacing: 10
             StoneButton {
@@ -259,6 +296,17 @@ StonePopup {
                 enabled: !dialog.saving
                 label: "Save report…"
                 onActivated: saveReport.open()
+            }
+            StoneButton {
+                objectName: "fileReviewRemember"
+                visible: dialog.hasResults && dialog.report.measuredCount > 0 && !dialog.issuesOnly
+                enabled: dialog.report.phase === "ready"
+                label: "Remember checksums…"
+                accessibilityLabel: "Remember first checksums in Library"
+                onActivated: {
+                    dialog.locationIssue = ""
+                    dialog.reviewMeasurements = true
+                }
             }
             StoneButton {
                 objectName: "fileReviewSavePlaylist"

@@ -14,10 +14,10 @@ from threading import Event
 from typing import Any, Literal
 
 from .archive_paths import ArchivePath
+from .history import library_file_reference
 from .output_validation import (
     OutputIntegrityError,
     matches_saved_output,
-    saved_output_integrity,
 )
 from .safe_output import is_regular_file_beneath, is_symlink_or_reparse
 
@@ -343,11 +343,9 @@ def verify_relink(
         elif entry.state != "pending" or entry.destination is None:
             result.append(entry)
         else:
-            proof = saved_output_integrity(
-                records[entry.index].get("vodforge_output_integrity")
-            )
+            proof = library_file_reference(records[entry.index])
             # A folder selection authorizes checks of exact saved paths only.
-            # Only prior receipts qualify for bulk recovery.
+            # Only prior export receipts or explicit file checks qualify.
             if preview.chosen_folder is not None and (
                 not proof
                 or not is_regular_file_beneath(
