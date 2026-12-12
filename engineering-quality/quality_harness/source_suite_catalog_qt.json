@@ -432,7 +432,7 @@
       "tests/test_qt_vertical_scroll_chain.py",
       "tests/test_qt_activity_scrolling.py"
     ],
-    "minimum": 45,
+    "minimum": 46,
     "required_nodeids": [
       "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once",
       "tests/test_qt_vertical_scroll_chain.py::test_no_overflow_and_horizontal_trackpad",
@@ -448,7 +448,8 @@
       "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position",
       "tests/test_qt_activity_scrolling.py::test_log_rotation_tracks_utf16_offsets",
       "tests/test_qt_vertical_scroll_chain.py::test_high_resolution_wheel_accumulates_system_distance",
-      "tests/test_qt_activity_scrolling.py::test_wide_activity_view_shows_the_latest_entry_and_can_scroll_back"
+      "tests/test_qt_activity_scrolling.py::test_wide_activity_view_shows_the_latest_entry_and_can_scroll_back",
+      "tests/test_qt_activity_scrolling.py::test_log_search_is_literal_wraps_and_keeps_the_original_selection"
     ],
     "executed_nodeids": [
       "tests/test_qt_vertical_scroll_chain.py::test_vertical_event_routes_once[100--80-True]",
@@ -495,7 +496,8 @@
       "tests/test_qt_activity_scrolling.py::test_large_activity_log_keeps_history_selection_and_scroll_position[False]",
       "tests/test_qt_activity_scrolling.py::test_log_rotation_tracks_utf16_offsets",
       "tests/test_qt_activity_scrolling.py::test_wide_activity_view_shows_the_latest_entry_and_can_scroll_back[False]",
-      "tests/test_qt_activity_scrolling.py::test_wide_activity_view_shows_the_latest_entry_and_can_scroll_back[True]"
+      "tests/test_qt_activity_scrolling.py::test_wide_activity_view_shows_the_latest_entry_and_can_scroll_back[True]",
+      "tests/test_qt_activity_scrolling.py::test_log_search_is_literal_wraps_and_keeps_the_original_selection"
     ]
   },
   "unit_static.scene_shared_keyboard_ownership": {
@@ -867,7 +869,7 @@
       "tests/test_watch_progress.py",
       "tests/test_qt_runtime_event_ownership.py"
     ],
-    "minimum": 46,
+    "minimum": 47,
     "required_nodeids": [
       "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants",
       "tests/test_watch_progress.py::test_resume_acknowledgement_prevents_startup_zero_overwriting_progress",
@@ -893,7 +895,8 @@
       "tests/test_qt_runtime_event_ownership.py::test_invalid_resume_cursor_is_rejected",
       "tests/test_qt_runtime_event_ownership.py::test_pause_keeps_batch_artwork_only_for_the_same_item",
       "tests/test_qt_runtime_event_ownership.py::test_batch_checkpoint_does_not_skip_output_when_history_save_fails",
-      "tests/test_qt_runtime_event_ownership.py::test_batch_outcome_checkpoint_reopens_and_resumes_prior_issues"
+      "tests/test_qt_runtime_event_ownership.py::test_batch_outcome_checkpoint_reopens_and_resumes_prior_issues",
+      "tests/test_qt_runtime_event_ownership.py::test_frozen_playlist_run_keeps_its_name_while_the_video_changes"
     ],
     "executed_nodeids": [
       "tests/test_qt_runtime_event_ownership.py::test_batch_checkpoint_does_not_skip_output_when_history_save_fails",
@@ -941,7 +944,8 @@
       "tests/test_watch_progress.py::test_resume_acknowledgement_prevents_startup_zero_overwriting_progress",
       "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants",
       "tests/test_qt_runtime_event_ownership.py::test_card_title_is_the_link_until_the_video_title_is_known",
-      "tests/test_qt_runtime_event_ownership.py::test_single_run_retains_redacted_failure_in_technical_view_after_restart"
+      "tests/test_qt_runtime_event_ownership.py::test_single_run_retains_redacted_failure_in_technical_view_after_restart",
+      "tests/test_qt_runtime_event_ownership.py::test_frozen_playlist_run_keeps_its_name_while_the_video_changes"
     ]
   },
   "unit_static.scene_volume_truth": {
