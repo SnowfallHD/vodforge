@@ -2926,6 +2926,10 @@ def build_vod_ffmpeg_command(
         "-i",
         str(source),
         *map_args,
+        # Convert the picture samples, including full-range H.264 (yuvj420p).
+        # Only filter the main video. Attached cover art stays byte-for-byte.
+        "-filter:v:0",
+        "scale=out_range=tv",
         *video_args,
         *software_output_args,
         "-movflags",

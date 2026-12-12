@@ -349,3 +349,92 @@ def test_selected_gpu_reaches_worker_plan_and_changes_reuse_identity(tmp_path, m
     assert job_attempt_signature(job) != job_attempt_signature(gpu_job)
     # Repeating the same intent must still reuse rather than re-encode.
     assert job_attempt_signature(gpu_job) == job_attempt_signature(replace(gpu_job))
+
+
+@pytest.mark.parametrize("full_range", [False, True])
+def test_h264_encodes_preserve_contrast_and_satisfy_output_range(tmp_path, full_range):
+    """Measure the samples too. Changing only a range tag would crush contrast."""
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("Real range verification requires FFmpeg and ffprobe")
+    source, output = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    limited = [16, 43, 71, 126, 181, 235]
+    original = [0, 32, 64, 128, 192, 255] if full_range else limited
+    color_range = "pc" if full_range else "tv"
+    row = b"".join(bytes([sample]) * 32 for sample in original)
+    frame = row * 96 + bytes([128]) * (192 * 48)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-f",
+            "rawvideo",
+            "-video_size",
+            "192x96",
+            "-pixel_format",
+            "yuv420p",
+            "-color_range",
+            color_range,
+            "-framerate",
+            "12",
+            "-i",
+            "pipe:0",
+            "-c:v",
+            "libx264",
+            "-crf",
+            "12",
+            "-color_range",
+            color_range,
+            str(source),
+        ],
+        input=frame * 12,
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    subprocess.run(
+        build_vod_ffmpeg_command(ffmpeg, source, output, video_crf=15),
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    for path, expected in ((source, original), (output, limited)):
+        video = json.loads(
+            subprocess.check_output(
+                [
+                    ffprobe,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_streams",
+                    "-of",
+                    "json",
+                    str(path),
+                ],
+                timeout=30,
+            )
+        )["streams"][0]
+        measured = subprocess.check_output(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-i",
+                str(path),
+                "-an",
+                "-frames:v",
+                "1",
+                "-vcodec",
+                "rawvideo",
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ],
+            timeout=30,
+        )
+        samples = list(measured[16 * 192 + 16 : 16 * 192 + 192 : 32])
+        assert samples == pytest.approx(expected, abs=2)
+        if path == output:
+            assert video["pix_fmt"] == "yuv420p" and video.get("color_range") != "pc"
