@@ -9,7 +9,8 @@ StonePopup {
     readonly property var report: bridge.fileReview
     readonly property bool checking: report.phase === "checking"
     readonly property bool saving: report.phase === "saving"
-    readonly property bool hasResults: report.phase === "ready" || saving
+    readonly property bool offering: ["dragging", "copying", "offering"].includes(report.phase)
+    readonly property bool hasResults: report.phase === "ready" || saving || offering
     readonly property var files: report.files
     readonly property var issues: files.filter(item => !["verified", "measured"].includes(item.state))
     property bool issuesOnly: false
@@ -179,8 +180,9 @@ StonePopup {
         Text {
             visible: dialog.hasResults
             Layout.fillWidth: true
-            text: "The report contains file names, order, format, status and available checksums. The playlist uses relative paths for " +
-                  dialog.report.playlistCount + " accessible " + (dialog.report.playlistCount === 1 ? "file." : "files.")
+            text: "The report includes file names, order, format, status and checksums. M3U8 uses relative paths." +
+                  (dialog.report.playlistCount && !dialog.issuesOnly
+                    ? " Click Copy to paste the checked files elsewhere, or drag the button to your editor." : "")
             wrapMode: Text.WordWrap
             font.pixelSize: 13
             color: theme.muted
@@ -203,6 +205,23 @@ StonePopup {
                 onActivated: {
                     saveList.currentFolder = dialog.report.playlistFolder
                     saveList.open()
+                }
+            }
+            StoneButton {
+                id: offerFiles
+                objectName: "fileReviewOfferFiles"
+                visible: dialog.hasResults && !dialog.issuesOnly && dialog.report.playlistCount > 0
+                enabled: !dialog.saving && (!dialog.offering || dragFiles.active)
+                label: "Copy " + dialog.report.playlistCount + (dialog.report.playlistCount === 1 ? " file" : " files")
+                onActivated: dialog.report.offerFiles(false)
+                DragHandler {
+                    id: dragFiles
+                    target: null
+                    acceptedButtons: Qt.LeftButton
+                    onActiveChanged: {
+                        if (active) dialog.report.offerFiles(true)
+                        else dialog.report.cancelDrag()
+                    }
                 }
             }
             Item { Layout.fillWidth: true }

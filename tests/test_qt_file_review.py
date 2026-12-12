@@ -77,8 +77,43 @@ def test_check_from_playlist_view_keeps_order_and_exports_files(
         assert "11 verified" in item("fileReviewSummary").property("text")
         assert bridge.fileReview.files[0]["filename"] == "rec00000001.mp4"
         assert item("fileReviewList").property("count") == 14
+        # Intercept the native boundary so the ordinary clipboard stays intact.
+        offered = []
+
+        def receive(data, drag):
+            assert data.formats() == ["text/uri-list"]
+            offered.append(
+                (drag, [Path(url.toLocalFile()).name for url in data.urls()])
+            )
+            return ""
+
+        monkeypatch.setattr(file_review, "_offer_files", receive)
+        handoff = item("fileReviewOfferFiles")
+        assert handoff.property("label") == "Copy 12 files"
+        click(handoff)
+        wait()
+        expected = [f"rec{index:08d}.mp4" for index in range(1, 13)]
+        assert offered == [(False, expected)]
+        start = handoff.mapToItem(
+            root, QPointF(handoff.width() / 2, handoff.height() / 2)
+        ).toPoint()
+        QTest.mousePress(window, Qt.LeftButton, pos=start)
+        try:
+            for step in (6, 24, 45):
+                QTest.mouseMove(
+                    window, start + QPointF(step, -step).toPoint(), delay=10
+                )
+                app.processEvents()
+            wait()
+        finally:
+            QTest.mouseRelease(
+                window, Qt.LeftButton, pos=start + QPointF(45, -45).toPoint()
+            )
+        wait()
+        assert offered == [(False, expected), (True, expected)]
         click(item("fileReviewIssues"))
         assert item("fileReviewList").property("count") == 2
+        assert not handoff.isVisible()
         for name in (
             "fileReviewSaveManifest",
             "fileReviewSavePlaylist",
@@ -150,3 +185,124 @@ def test_cancelled_file_check_retires_result_and_cannot_publish(tmp_path, monkey
     finally:
         release.set()
         dialog.close()
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["removed", "edited", "reassigned", "cancelled", "moved", "ambiguous", "added"],
+)
+def test_handoff_retains_reviewed_owners_and_cancels_safely(
+    tmp_path, monkeypatch, change
+):
+    app = qt_app()
+    rows = [save_file(fixture_job(tmp_path), i) for i in (3, 1)]
+    dialog = file_review.FileReview(lambda: rows)
+    offered = []
+
+    def wait():
+        limit = time.monotonic() + 2
+        while dialog.phase not in ("", "ready", "error") and time.monotonic() < limit:
+            dialog.poll()
+            app.processEvents()
+            time.sleep(0.005)
+
+    def receive(data, drag):
+        offered.append((drag, [Path(url.toLocalFile()).name for url in data.urls()]))
+        # Simulate a close in the native drag's event loop.
+        dialog.reset()
+        return "obsolete"
+
+    monkeypatch.setattr(file_review, "_offer_files", receive)
+    try:
+        dialog.begin([history_archive_owner(row) for row in rows])
+        wait()
+        assert dialog.phase == "ready"
+        path = Path(rows[0]["vodforge_output_path"])
+        if change == "edited":
+            path.write_bytes(b"changed after checking")
+        if change == "removed":
+            path.unlink()
+        if change == "moved":
+            rows[0]["vodforge_output_path"] = str(tmp_path / "replacement.mp4")
+        if change == "reassigned":
+            rows[0]["vodforge_archive_id"] = "d" * 64
+        if change == "ambiguous":
+            rows.append(rows[0].copy())
+        if change == "added":
+            rows.append(save_file(fixture_job(tmp_path), 2))
+        dialog.offerFiles(True)
+        if change == "cancelled":
+            dialog.cancelDrag()
+        wait()
+        if change == "added":
+            assert offered == [(True, ["rec00000003.mp4", "rec00000001.mp4"])]
+            assert not dialog.message and not dialog.phase
+        else:
+            assert not offered and dialog.phase == "ready"
+            if change != "cancelled":
+                assert "changed" in dialog.message
+    finally:
+        dialog.close()
+
+
+def test_file_handoff_preserves_local_special_characters():
+    qt_app()
+    paths = (Path.cwd() / "Une minute #1 %3F.mp4", Path.cwd() / "冬 · 2.mp3")
+    urls = file_review._file_links(paths).urls()
+    assert [Path(url.toLocalFile()) for url in urls] == list(paths)
+    assert all(
+        not url.hasQuery() and not url.hasFragment() and not url.host() for url in urls
+    )
+    with pytest.raises(ValueError):
+        file_review._file_links((Path("relative.mp4"),))
+
+
+def test_drag_advertises_copy_only_and_does_not_start_after_release(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    calls = []
+    app = qt_app()
+    fake = SimpleNamespace(
+        focusWindow=lambda: app, mouseButtons=lambda: Qt.MouseButton.NoButton
+    )
+    monkeypatch.setattr(file_review, "QGuiApplication", fake)
+
+    class Transfer:
+        def __init__(self, window):
+            assert window is app
+
+        def setMimeData(self, data):
+            calls.append(data.urls()[0].toLocalFile())
+
+        def exec(self, mode):
+            calls.append(mode)
+
+        def deleteLater(self):
+            calls.append("cleaned")
+
+    monkeypatch.setattr(file_review, "QDrag", Transfer)
+    path = tmp_path / "filmed here.mp4"
+    data = file_review._file_links((path,))
+    assert "Hold" in file_review._offer_files(data, True)
+    assert not calls
+    fake.mouseButtons = lambda: Qt.MouseButton.LeftButton
+    file_review._offer_files(data, True)
+    assert calls == [str(path), Qt.DropAction.CopyAction, "cleaned"]
+
+
+def test_local_file_clipboard_round_trip_offscreen_only(tmp_path):
+    app = qt_app()
+    if app.platformName() != "offscreen":
+        pytest.skip("Never alter the system clipboard")
+    paths = (tmp_path / "1 & 2.mp4", tmp_path / "another #3.mp4")
+    try:
+        message = file_review._offer_files(file_review._file_links(paths), False)
+        assert "copied" in message
+        assert (
+            tuple(Path(url.toLocalFile()) for url in app.clipboard().mimeData().urls())
+            == paths
+        )
+    finally:
+        app.clipboard().clear()

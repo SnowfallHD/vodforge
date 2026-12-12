@@ -248,38 +248,49 @@ class FileReport:
             + "\n"
         )
 
-    def playlist(self, folder: Path, check: Callable[[], None]) -> str:
-        """A local, relative M3U8. No directives or remote entries from filenames."""
-        lines = ["#EXTM3U"]
+    def checked_paths(
+        self, check: Callable[[], None], *, folder: Path | None = None
+    ) -> tuple[Path, ...]:
+        """Recheck the exact reviewed files before passing paths to another app."""
+        paths: list[Path] = []
         for item in self.files:
             check()
             path = item.path
             if path is None or not item.playable:
                 continue
-            if not path.is_relative_to(folder):
+            if folder is not None and not path.is_relative_to(folder):
                 raise ValueError(
                     "Save the playlist in a folder containing all the checked files."
                 )
-            relative = path.relative_to(folder).as_posix()
+            root = folder if folder is not None else path.parent
             if (
-                any(ch in relative for ch in ("\\", ":", "?", "%", "#"))
-                or len(relative.splitlines()) != 1
-                or any(ord(ch) < 32 or ord(ch) == 127 for ch in relative)
-                or ".." in path.relative_to(folder).parts
-            ):
-                raise ValueError(
-                    "A file name cannot be represented safely in a relative playlist. Use a JSON report instead."
-                )
-            if (
-                not is_regular_file_beneath(folder, path)
+                not path.is_absolute()
+                or ".." in path.parts
+                or not is_regular_file_beneath(root, path)
                 or _identity(path) != item.identity
             ):
                 raise ValueError(
                     "A file moved or changed. Check the files again before exporting."
                 )
+            paths.append(path)
+        if not paths:
+            raise ValueError("No accessible files were found.")
+        return tuple(paths)
+
+    def playlist(self, folder: Path, check: Callable[[], None]) -> str:
+        """A local, relative M3U8. No directives or remote entries from filenames."""
+        lines = ["#EXTM3U"]
+        for path in self.checked_paths(check, folder=folder):
+            relative = path.relative_to(folder).as_posix()
+            if (
+                any(ch in relative for ch in ("\\", ":", "?", "%", "#"))
+                or len(relative.splitlines()) != 1
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in relative)
+            ):
+                raise ValueError(
+                    "A file name cannot be represented safely in a relative playlist. Use a JSON report instead."
+                )
             lines.append("./" + relative)
-        if len(lines) == 1:
-            raise ValueError("No accessible files were found for the playlist.")
         return "\n".join(lines) + "\n"
 
     def save(self, destination: Path, kind: str, check: Callable[[], None]) -> None:

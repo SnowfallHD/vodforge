@@ -7,10 +7,15 @@ from pathlib import Path
 from threading import Event
 from typing import Any, cast
 
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QMimeData, QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDrag, QGuiApplication
 
 from yt_downloader.archive_work import ArchiveWorkOwner
-from yt_downloader.history import MAX_HISTORY_ITEMS, history_archive_owner
+from yt_downloader.history import (
+    MAX_HISTORY_ITEMS,
+    history_archive_owner,
+    history_output_path,
+)
 from yt_downloader.library_verification import FileReport, verify_files
 
 _LIST = cast(type, "QVariantList")
@@ -19,6 +24,48 @@ _LIST = cast(type, "QVariantList")
 def _check(event: Event) -> None:
     if event.is_set():
         raise InterruptedError
+
+
+def _file_links(paths: tuple[Path, ...]) -> QMimeData:
+    """Qt supplies the native file types. Never attach the source records."""
+    urls = []
+    for path in paths:
+        url = QUrl.fromLocalFile(str(path))
+        if (
+            not path.is_absolute()
+            or not url.isValid()
+            or not url.isLocalFile()
+            or url.host()
+            or url.hasQuery()
+            or url.hasFragment()
+            or Path(url.toLocalFile()) != path
+        ):
+            raise ValueError("Choose files on a local drive to copy or drag.")
+        urls.append(url)
+    data = QMimeData()
+    data.setUrls(urls)
+    return data
+
+
+def _offer_files(data: QMimeData, drag: bool) -> str:
+    if not drag:
+        clipboard = QGuiApplication.clipboard()
+        wanted = data.urls()
+        clipboard.setMimeData(data)
+        placed = clipboard.mimeData()
+        if not placed or placed.urls() != wanted:
+            return "Could not copy these files. Try dragging them to your editor."
+        return "File links copied. Paste in a folder or an app that accepts files."
+    window = QGuiApplication.focusWindow()
+    if window is None or not QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+        return "Hold the mouse button while dragging files to another app."
+    transfer = QDrag(window)
+    transfer.setMimeData(data)
+    try:
+        transfer.exec(Qt.DropAction.CopyAction)
+    finally:
+        transfer.deleteLater()
+    return ""
 
 
 class FileReview(QObject):
@@ -73,7 +120,7 @@ class FileReview(QObject):
 
     @Slot(_LIST)
     def begin(self, owners: list[str]) -> None:
-        if self._phase in {"saving", "checking"}:
+        if self._phase not in {"", "ready", "error"}:
             return
         self.reset()
         if (
@@ -138,14 +185,82 @@ class FileReview(QObject):
         if self._work.submit("save", write) is not None:
             self._status("saving", "Saving the local export…")
 
+    @Slot(bool)
+    def offerFiles(self, drag: bool) -> None:
+        report = self._report
+        if self._phase != "ready" or not report or not self._work:
+            return
+
+        def prepare(cancel: Event) -> str | tuple[Path, ...]:
+            try:
+                return report.checked_paths(lambda: _check(cancel))
+            except InterruptedError:
+                raise
+            except (OSError, ValueError):
+                return "A file moved or changed. Check the files again."
+
+        if self._work.submit("drag" if drag else "copy", prepare) is not None:
+            self._status("dragging" if drag else "copying", "Checking file locations…")
+        else:
+            self._status("ready", "The last check is finishing. Try again in a moment.")
+
+    @Slot()
+    def cancelDrag(self) -> None:
+        if self._phase == "dragging" and self._work:
+            self._work.cancel()
+            self._status("ready", "")
+
+    def _offer(self, paths: tuple[Path, ...], *, drag: bool) -> None:
+        report = self._report
+        if not report:
+            return
+        expected = {item.owner: item.path for item in report.files if item.playable}
+        seen: set[str] = set()
+        for row in self._history():
+            owner = history_archive_owner(row)
+            if owner not in expected:
+                continue
+            if owner in seen or expected[owner] != history_output_path(row):
+                self._status("ready", "The Library changed. Check the files again.")
+                return
+            seen.add(owner)
+        if expected.keys() != seen:
+            self._status("ready", "The Library changed. Check the files again.")
+            return
+        try:
+            data = _file_links(paths)
+        except ValueError as exc:
+            self._status("ready", str(exc))
+            return
+        # Native drag enters a nested event loop. Consume this result first,
+        # then honor a close, reset or selection change during that loop.
+        self._status("offering", "")
+        if self._report is not report or self._phase != "offering":
+            return
+        try:
+            message = _offer_files(data, drag)
+        except RuntimeError:
+            message = "Could not share files with the desktop. Try again."
+        if self._report is report and self._phase == "offering":
+            self._status("ready", message)
+
     def poll(self) -> None:
-        if not self._work or self._phase not in {"checking", "saving"}:
+        if not self._work or self._phase not in {
+            "checking",
+            "saving",
+            "dragging",
+            "copying",
+        }:
             return
         if result := self._work.poll():
             if result.kind == "verify" and isinstance(result.value, FileReport):
                 self._report = result.value
                 self.filesChanged.emit()
                 self._status("ready", "")
+            elif result.kind in {"drag", "copy"} and isinstance(result.value, tuple):
+                self._offer(result.value, drag=result.kind == "drag")
+            elif result.kind in {"drag", "copy"}:
+                self._status("ready", result.value or "Could not prepare these files.")
             elif result.kind == "save":
                 self._status("ready", result.value or "Could not save the export.")
             else:
