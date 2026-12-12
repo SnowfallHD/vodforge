@@ -574,11 +574,10 @@ Item {
                         spacing: 10
                         Repeater {
                             objectName: "playerSidePlaceholderRepeater"
-                            model: 2
+                            model: scene.relatedLoading ? 2 : 0
                             WatchPlaceholderCard {
                                 width: relatedSide.width
                                 height: width * 9 / 16 + 34
-                                sectionTitle: "Recently Added"
                             }
                         }
                         Text {
@@ -656,7 +655,7 @@ Item {
 
             Column {
                 objectName: "playerRecentRail"
-                visible: scene.recentCards.length > 0 || scene.relatedCards.length === 0
+                visible: scene.recentCards.length > 0
                 width: parent.width
                 spacing: 8
                 Text { text: "RECENTLY ADDED"; color: theme.muted; font.pixelSize: 12; font.bold: true }
@@ -677,15 +676,6 @@ Item {
                             objectName: "playerRecentRepeater"
                             model: scene.recentCards.slice(0, 8)
                             PlayerThumbnailCard { appBridge: scene.appBridge }
-                        }
-                        Repeater {
-                            objectName: "playerBottomPlaceholderRepeater"
-                            model: scene.recentCards.length === 0 ? Math.max(1, Math.ceil(recentRail.width / 220)) : 0
-                            WatchPlaceholderCard {
-                                width: 207
-                                height: 150
-                                sectionTitle: "Recently Added"
-                            }
                         }
                     }
                 }

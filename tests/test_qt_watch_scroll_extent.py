@@ -74,13 +74,23 @@ def test_watch_scroll_reaches_channels_with_mouse_or_trackpad(
                 if item.objectName() == "watchHomeRail_channels"
             )
         else:
-            bottom = next(
-                item
-                for item in _visual_descendants(window.contentItem())
-                if item.objectName() == "watchPlaceholderCard"
-                and item.property("sectionTitle") == "Channels"
-                and item.isVisible()
+            assert page.property("contentHeight") <= viewport.height() + 1
+            assert not any(
+                item.objectName() == "watchPlaceholderCard" and item.isVisible()
+                for item in _visual_descendants(viewport)
             )
+            for name in ("watchEmptyImportMedia", "watchEmptyGoForge"):
+                trigger = window.findChild(QObject, name)
+                assert trigger.isVisible()
+                assert (
+                    0
+                    <= trigger.mapToItem(viewport, 0, 0).y()
+                    <= viewport.height() - trigger.height()
+                )
+            point = viewport.mapToScene(QPointF(100, 100))
+            gesture(window, point, touchpad=touchpad, phase=Qt.ScrollUpdate)
+            assert page.property("contentY") == pytest.approx(0)
+            return
         assert page.property("contentHeight") > viewport.height(), (
             page.property("contentHeight"),
             viewport.height(),

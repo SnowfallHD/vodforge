@@ -71,7 +71,7 @@ def test_player_local_fallback_is_owner_safe_and_balanced(
         )
         assert add.property("visible") is (others == 0)
         recent = window.findChild(QObject, "playerRecentRail")
-        assert recent.property("visible") is True
+        assert recent.property("visible") is (others > 0)
         # Recommendation fallback must not rename or suppress the independent
         # chronological rail. Check rendered text and geometry, including the
         # empty state and each supported window size.
@@ -91,29 +91,24 @@ def test_player_local_fallback_is_owner_safe_and_balanced(
         recent_origin = recent.mapToScene(QPointF(0, 0))
         stage_origin = stage.mapToScene(QPointF(0, 0))
         assert side_origin.x() > stage_origin.x() + stage.width()
-        assert recent_origin.y() > stage_origin.y() + stage.height()
+        if others:
+            assert recent_origin.y() > stage_origin.y() + stage.height()
+        else:
+            assert not recent.isVisible()
+            assert add.mapToScene(QPointF(0, add.height())).y() <= window.height()
         populated = recent.findChild(QObject, "playerRecentRepeater")
         assert populated.property("count") == others
         empty = window.findChild(QObject, "playerRelatedEmptyState")
         assert empty.property("visible") is (others == 0)
-        if others == 0:
-            assert (
-                window.findChild(QObject, "playerSidePlaceholderRepeater").property(
-                    "count"
-                )
-                == 2
-            )
-            assert (
-                window.findChild(QObject, "playerBottomPlaceholderRepeater").property(
-                    "count"
-                )
-                >= 1
-            )
+        placeholders = window.findChild(QObject, "playerSidePlaceholderRepeater")
+        assert placeholders.property("count") == 0
+        assert window.findChild(QObject, "playerBottomPlaceholderRepeater") is None
         assert scene.property("relatedLoading") is False
         bridge._playback_record = None
         bridge.playerSceneChanged.emit()
         app.processEvents()
         assert scene.property("relatedLoading") is True
+        assert placeholders.property("count") == 2
         assert add.property("visible") is False
     finally:
         window.close()

@@ -2628,6 +2628,7 @@ Window {
         WatchScene {
             id: watchBrowseScene
             objectName: "watchBrowseScene"
+            onImportRequested: libraryImportDialog.open()
             visible: bridge.selection === "Watch" &&
                      (bridge.playbackUrl.toString().length === 0 || window.miniPlayerActive)
             Layout.fillWidth: true

@@ -260,8 +260,20 @@ def test_qt_watch_home_rails_show_groups_across_full_width_and_load_on_scroll(
         assert 0 < repeater.property("count") <= expected_window
         assert rail.property("firstCard") > 0
         viewport = window.findChild(QObject, "watchViewport")
-        before = viewport.property("contentItem").property("contentY")
+        # The recent row now comes first. Bring the playlist rail into view
+        # before testing the vertical and horizontal gestures over its cards.
+        page = viewport.property("contentItem")
+        page.setProperty(
+            "contentY",
+            min(
+                page.property("contentHeight") - page.height() - 200,
+                max(0, rail.mapToItem(page, 0, 0).y() - 130),
+            ),
+        )
+        app.processEvents()
+        before = page.property("contentY")
         point = rail.mapToScene(QPointF(120, 80))
+        assert 0 < point.y() < window.height()
         wheel = QWheelEvent(
             point,
             point,
@@ -4929,7 +4941,7 @@ def test_qt_library_shows_one_empty_state_with_working_actions(tmp_path, monkeyp
         bridge.close()
 
 
-def test_qt_watch_empty_home_uses_tk_welcome_and_shared_actions(tmp_path, monkeypatch):
+def test_qt_watch_empty_home_import_and_forge_actions(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -4949,18 +4961,20 @@ def test_qt_watch_empty_home_uses_tk_welcome_and_shared_actions(tmp_path, monkey
         assert round(empty.property("width")) == round(
             viewport.property("availableWidth")
         )
-        assert round(empty.childItems()[0].property("height")) == 415
+        assert empty.height() == pytest.approx(viewport.height())
         assert empty.findChild(QObject, "watchEmptyTitle").property("text") == (
-            "Nothing to watch yet"
+            "Watch and listen offline"
         )
         image_size = QSize()
         emblem = qt_main.Materials().requestImage("watch-welcome", image_size, QSize())
         assert (image_size.width(), image_size.height()) == (256, 218)
         assert not emblem.isNull()
         assert not window.grabWindow().isNull()
-        empty.findChild(QObject, "watchEmptyOpenLibrary").activated.emit()
-        assert bridge.selection == "Library"
-        bridge.select("Watch")
+        trigger = empty.findChild(QObject, "watchEmptyImportMedia")
+        assert trigger.isVisible() and trigger.isEnabled()
+        # Keep the native file chooser closed during this scene test.
+        assert trigger.property("label") == "Import media"
+        assert bridge.selection == "Watch"
         empty.findChild(QObject, "watchEmptyGoForge").activated.emit()
         assert bridge.selection == "Forge"
 
@@ -4977,7 +4991,7 @@ def test_qt_watch_empty_home_uses_tk_welcome_and_shared_actions(tmp_path, monkey
         bridge.close()
 
 
-def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
+def test_qt_watch_renders_shelves_only_when_their_content_arrives(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -5011,9 +5025,7 @@ def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
         bridge.select("Watch")
         app.processEvents()
         fresh = window.findChild(QObject, "watchEmptyScene")
-        fresh_placeholder_count = placeholder_count(fresh)
-        assert fresh_placeholder_count > 0
-        assert fresh_placeholder_count % 3 == 0
+        assert placeholder_count(fresh) == 0
 
         unfiled = saved(tmp_path, "Unfiled", "MP4")
         unfiled.update(channel="", playlist_id=None, playlist_title=None)
@@ -5025,15 +5037,15 @@ def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
         assert not bridge.watchScene["playlists"]
         rail = visual("watchHomeRail_playlists")
         button = visual("watchHomeSeeAll_playlists")
-        assert rail.property("visible")
-        assert placeholder_count(rail) == fresh_placeholder_count // 3
+        assert not rail.isVisible()
+        assert placeholder_count(rail) == 0
         assert not button.property("enabled")
         assert bridge.watchScene["channels"]
         assert visual("watchHomeSeeAll_channels").property("enabled")
         assert visual("watchHomeSeeAll_videos").property("enabled")
         for name in ("watchHomeSeeAll_channels", "watchHomeSeeAll_videos"):
             link = visual(name)
-            assert link.property("text") == "> See All"
+            assert link.property("text") == "See all  ›"
             # Links stay next to headings, not at the rail's far edge.
             assert link.x() < link.parentItem().width() / 2
             assert not link.property("background").childItems()
@@ -5045,6 +5057,7 @@ def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
         assert bridge.watchScene["playlists"]
         assert placeholder_count(visual("watchHomeRail_playlists")) == 0
         assert visual("watchHomeSeeAll_playlists").property("enabled")
+        assert visual("watchHomeRail_playlists").isVisible()
     finally:
         window.close()
         engine.deleteLater()
