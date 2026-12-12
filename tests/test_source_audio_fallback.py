@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -7,7 +8,13 @@ import pytest
 from yt_downloader.download_service import DownloadWorkerCore, _build_download_item_plan
 from yt_downloader.export_planning import build_auto_export_plan
 from yt_downloader.failure_diagnostics import SourceSelectionError, capture_failure
-from yt_downloader.models import ExportMode, ManualExportSettings, OutputType
+from yt_downloader.models import (
+    DownloadJob,
+    ExportMode,
+    ManualExportSettings,
+    Mp3ExportSettings,
+    OutputType,
+)
 from yt_downloader.source_selection import selection_observation
 from yt_downloader.telemetry_features import export_dimensions, validate_dimensions
 
@@ -120,8 +127,18 @@ def test_codec_ranking_and_encoder_preferences_survive_fallback():
 
 
 def job():
-    return SimpleNamespace(
+    return DownloadJob(
+        output_dir=Path("private-output"),
         output_type=OutputType.MP4,
+        quality_label="1080p Full HD",
+        manual_settings=ManualExportSettings(),
+        mp3_settings=Mp3ExportSettings(),
+        single_video_only=True,
+        embed_thumbnail=False,
+        write_thumbnail=False,
+        embed_metadata=False,
+        write_info_json=False,
+        tags=[],
         export_mode=ExportMode.EVERYDAY,
         use_nvenc=False,
         url="https://youtube.com/watch?v=private",
