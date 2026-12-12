@@ -38,6 +38,19 @@ def _defer_artwork(_record: dict[str, Any], _size: tuple[int, int], _role: str) 
     return ""
 
 
+def saved_playlist_context(item: dict[str, Any]) -> dict[str, str]:
+    """Use the Library rail identity even when the playlist spans creators."""
+    if not item.get("playlist_id") or not saved_playlist_source((item,)):
+        return {}
+    rails = watch_rails((item,), playlist_mode=True)
+    if len(rails) != 1:
+        return {}
+    return {
+        "title": " ".join(rails[0].title.split()) or "Saved playlist",
+        "key": rails[0].key,
+    }
+
+
 def collection_picker(
     records: Sequence[dict[str, Any]],
 ) -> dict[str, list[dict[str, Any]]]:

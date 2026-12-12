@@ -2317,19 +2317,44 @@ Window {
                                                       window.selectedForgeToneStatus, theme)
                         font.pixelSize: window.compactHeight ? 13 : 15
                     }
-                    Text {
-                        textFormat: Text.PlainText
-                        visible: text.length > 0
-                        objectName: "forgeRunDescription"
-                        text: window.previewFacts.transfer ?
-                            [bridge.forgePreview.creator, window.previewFacts.transfer].filter(Boolean).join("  ·  ") :
-                            [window.selectedForgeRun.detail,
-                               window.forgeShowsActivity ? window.selectedForgeRun.outputLabel : ""].filter(Boolean).join("  ·  ")
+                    Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        elide: Text.ElideRight
-                        color: theme.muted
-                        font.pixelSize: window.compactHeight ? 13 : 15
+                        readonly property bool withPlaylist: !!savedPlaylist.playlist && forgeSelectedMedia.prominent
+                        visible: !!runDetails.text || withPlaylist
+                        implicitHeight: Math.max(runDetails.implicitHeight, withPlaylist ? savedPlaylist.implicitHeight : 0)
+                        Text {
+                            id: runDetails
+                            textFormat: Text.PlainText
+                            visible: text.length > 0
+                            objectName: "forgeRunDescription"
+                            text: window.previewFacts.transfer ?
+                                [bridge.forgePreview.creator, window.previewFacts.transfer].filter(Boolean).join("  ·  ") :
+                                [window.selectedForgeRun.detail,
+                                   window.forgeShowsActivity ? window.selectedForgeRun.outputLabel : ""].filter(Boolean).join("  ·  ")
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, Math.max(0, parent.width - (parent.withPlaylist ? savedPlaylist.width + 6 : 0)))
+                            elide: Text.ElideRight
+                            color: theme.muted
+                            font.pixelSize: window.compactHeight ? 13 : 15
+                        }
+                        StoneButton {
+                            id: savedPlaylist
+                            objectName: "forgeOpenPlaylist"
+                            readonly property string playlist: window.savedSelection ? window.forgeSelectedFacts.playlistTitle || "" : ""
+                            visible: parent.withPlaylist
+                            sceneIcon: "list"
+                            label: "Playlist  ·  " + playlist
+                            accessibilityLabel: "Open saved playlist " + playlist
+                            size: "compact"
+                            flat: true
+                            emphasized: true
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: runDetails.width > 0 ? runDetails.width + 6 : 0
+                            width: Math.min(implicitWidth, parent.width * (runDetails.text ? 0.62 : 1))
+                            onActivated: bridge.openSavedPlaylist(window.selectedForgeRun.owner)
+                            LiquidToolTip { visible: parent.hovered; text: parent.accessibilityLabel }
+                        }
                     }
                     Text {
                         objectName: "savedMediaSummary"

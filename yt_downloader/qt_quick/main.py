@@ -278,6 +278,7 @@ from yt_downloader.qt_quick.runtime import (
 from yt_downloader.qt_quick.scene_projection import (
     collection_picker,
     library_scene,
+    saved_playlist_context,
     watch_progress,
     watch_scene,
 )
@@ -2113,6 +2114,7 @@ class Bridge(QObject):
         return {
             "owner": history_archive_owner(current),
             "title": str(current.get("title") or "Saved media"),
+            "playlistTitle": saved_playlist_context(current).get("title", ""),
             "artwork": self._artwork.request(current, (244, 138), "media"),
             "creator": str(
                 current.get("channel") or current.get("uploader") or "Unknown creator"
@@ -3966,6 +3968,7 @@ class Bridge(QObject):
                 return {
                     "heading": "Saved output — measured facts",
                     "summary": saved_media_summary(item),
+                    "playlistTitle": saved_playlist_context(item).get("title", ""),
                     "rows": [
                         {"label": label, "value": value}
                         for label, value, _icon in output
@@ -4240,6 +4243,25 @@ class Bridge(QObject):
             self._folder_browser.navigate(matches[0].path)
             self._queue_folder_listing()
             self.libraryViewChanged.emit()
+
+    @Slot(str, result=bool)
+    def openSavedPlaylist(self, owner: str) -> bool:
+        item = self._saved_item_for_owner(owner)
+        playlist = saved_playlist_context(item) if item else {}
+        if not playlist:
+            self._set_status("The saved playlist changed. Select the file again.")
+            return False
+        # Arrive at the complete local group, even from an unrelated search.
+        # Rechecking the provider listing is a separate, explicit action.
+        if self._library_scene_route == "detail":
+            self.returnLibraryDetails()
+        self.setLibrarySearch("")
+        self.setLibraryType(LIBRARY_ALL_MEDIA)
+        if self._library_category != LIBRARY_ALL_CATEGORIES:
+            self.setLibraryCategory(LIBRARY_ALL_CATEGORIES)
+        self.navigateLibraryGroup("playlist", playlist["key"])
+        self.select("Library")
+        return True
 
     @Slot(str, str)
     def navigateLibraryGroup(self, kind: str, key: str) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
@@ -320,3 +321,77 @@ def test_preview_keeps_artwork_and_controls_in_bounds_after_reflow(scene, monkey
         assert 0 < y < bottom < height
         assert 0 < top < lower < above < below < height
         assert left <= button < edge < width
+
+
+@pytest.mark.parametrize("width,height", [(820, 584), (1210, 760)])
+def test_open_the_exact_playlist_from_a_save_and_a_captioned_player(
+    tmp_path, monkeypatch, width, height
+):
+    from tests.test_playlist_review import fixture_job, save_file
+    from tests.test_qt_transcript import click, local_record, until
+    from yt_downloader.history import history_archive_owner
+    from yt_downloader.qt_quick.scene_projection import saved_playlist_context
+
+    job = fixture_job(tmp_path)
+    first = save_file(job, 1)
+    captioned = local_record(tmp_path)
+    second = save_file(
+        job, 2, body=Path(captioned["vodforge_output_path"]).read_bytes()
+    )
+    third = save_file(job, 3)
+    first["channel"] = "From A"
+    second["channel"] = "From B"
+    title = "Across a valley " + ("very long title " * 8)
+    first["playlist_title"] = second["playlist_title"] = third["playlist_title"] = title
+    third["playlist_id"] = "PLdifferent"
+    for key in (
+        "vodforge_output_dir",
+        "vodforge_output_path",
+        "title",
+        "vodforge_subtitle_tracks",
+    ):
+        if key in captioned:
+            second[key] = captioned[key]
+    assert not saved_playlist_context({**first, "playlist_id": ""})
+    assert not saved_playlist_context({**first, "playlist_id": "fake&list=other"})
+    monkeypatch.setattr(
+        metadata_preview,
+        "fetch_metadata_preview",
+        lambda *_a, **_k: pytest.fail("Unexpected provider lookup"),
+    )
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [second, third, first])
+
+    def control(name):
+        return window.findChild(QObject, name)
+
+    def current_group():
+        view = bridge.libraryScene
+        assert view["route"] == "group" and view["isPlaylist"]
+        assert (
+            view["playlistSource"] == "https://www.youtube.com/playlist?list=PLreview"
+        )
+        assert [item["title"] for item in view["media"]] == [
+            first["title"],
+            second["title"],
+        ]
+
+    try:
+        window.resize(width, height)
+        bridge.setLibrarySearch("other unrelated query")
+        bridge.setLibraryType("Audio")
+        assert not bridge.openSavedPlaylist("retired")
+        assert bridge.forgeSelection["owner"] == history_archive_owner(second)
+        button = control("forgeOpenPlaylist")
+        until(button.isVisible)
+        click(window, button)
+        until(lambda: bridge.selection == "Library")
+        current_group()
+        bridge.openLibraryOwner(history_archive_owner(second))
+        assert bridge.selection == "Watch"
+        until(lambda: control("playerOpenTranscript").isVisible())
+        button = control("playerOpenPlaylist")
+        click(window, button)
+        until(lambda: bridge.selection == "Library")
+        current_group()
+    finally:
+        _close(bridge, engine, window)

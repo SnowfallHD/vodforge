@@ -436,6 +436,16 @@ Item {
                     }
                 }
                 StoneButton {
+                    objectName: "playerOpenPlaylist"
+                    visible: !!scene.projection.playlistTitle
+                    sceneIcon: "list"
+                    label: scene.width < 995 ? "" : "Playlist"
+                    accessibilityLabel: "Open saved playlist " + (scene.projection.playlistTitle || "")
+                    size: "compact"
+                    onActivated: scene.appBridge.openSavedPlaylist(scene.projection.owner)
+                    LiquidToolTip { visible: parent.hovered; text: parent.accessibilityLabel }
+                }
+                StoneButton {
                     objectName: "playerOpenTranscript"
                     visible: !!scene.captionState.readable?.length && scene.presentationMode === "embedded"
                     label: "Transcript"
