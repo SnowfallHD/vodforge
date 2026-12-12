@@ -449,9 +449,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
             else "composerOptionsScroll",
         )
         viewport = body.property("contentItem")
-        _scroll_button_into_view(
-            app, popup.property("contentItem"), control, viewport
-        )
+        _scroll_button_into_view(app, popup.property("contentItem"), control, viewport)
         expected = not bridge.downloadOptions["single_video_only"]
         QTest.mouseClick(
             window,

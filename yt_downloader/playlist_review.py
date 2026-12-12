@@ -224,10 +224,10 @@ def paused_playlist_progress(
     by_run: dict[str, set[str]] = defaultdict(set)
     recorded: dict[tuple[str, str, str], set[tuple[int, str]]] = defaultdict(set)
     selections = [
-        job
+        (job, selection)
         for job in jobs
         if job.terminal_status == "Paused"
-        and job.playlist_selection
+        and (selection := job.playlist_selection) is not None
         and not job.exact_item_retry
     ]
     if not selections:
@@ -254,9 +254,7 @@ def paused_playlist_progress(
                 )
             ].add((pos, video_id))
     summaries = {}
-    for job in selections:
-        selected = job.playlist_selection
-        assert selected is not None
+    for job, selected in selections:
         # Repeated interruptions can leave files under several previous run IDs.
         # Only include matching receipts anchored to this selection's lineage.
         signatures: set[str] = set()
