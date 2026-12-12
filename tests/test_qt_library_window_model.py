@@ -240,3 +240,51 @@ def test_library_home_admits_only_rows_near_the_visible_media_section(
         assert len(cards(engine, repeater)) == repeater.property("count")
     finally:
         _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize(
+    "route,flow_name",
+    [
+        ("Library", "libraryMediaFlow"),
+        ("Library", "libraryGroupFlow"),
+        ("Watch", "watchMediaFlow"),
+    ],
+)
+def test_home_grid_never_wraps_a_card_into_the_next_section(
+    tmp_path, monkeypatch, route, flow_name
+):
+    from tests.test_qt_interaction_invariants import _close, _launch
+
+    rows = [
+        dict(
+            saved(tmp_path, f"Item {i}", "MP4"),
+            playlist_id=f"PL{i}",
+            playlist_title=f"Trip {i}",
+        )
+        for i in range(9)
+    ]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
+    try:
+        bridge.selectHome(route)
+        flow = window.findChild(QObject, flow_name)
+        # 773 points split across three columns used to move the last card
+        # onto an unaccounted row under the Collections heading.
+        for width in [1060, 1063, 820, 827, 946, 1100, 1292, 1293, 1294]:
+            window.resize(width, 680)
+            for _ in range(8):
+                app.processEvents()
+            columns = flow.property("columns")
+            cards = [
+                c
+                for c in flow.childItems()
+                if c.isVisible() and c.width() == flow.property("cardWidth")
+            ]
+            assert len(cards) >= columns
+            for i, c in enumerate(cards):
+                assert c.y() == pytest.approx(
+                    (i // columns) * flow.property("rowStride")
+                ), (width, i)
+                assert c.y() + c.height() <= flow.height() + 0.01
+                assert c.x() + c.width() <= flow.width() + 0.01
+    finally:
+        _close(bridge, engine, window)

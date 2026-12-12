@@ -414,7 +414,7 @@ Item {
                 height: Math.max(0, totalRows * rowStride - spacing)
                 spacing: 12
                 readonly property int columns: Math.max(1, Math.min(4, Math.floor((width + spacing) / 200)))
-                readonly property real cardWidth: Math.max(164, (width - spacing * (columns - 1)) / columns)
+                readonly property int cardWidth: Math.max(164, Math.floor((width - spacing * (columns - 1)) / columns))
                 readonly property real artworkHeight: Math.min(450, cardWidth * 9 / 16)
                 readonly property real cardHeight: artworkHeight + 49
                 readonly property real rowStride: cardHeight + spacing

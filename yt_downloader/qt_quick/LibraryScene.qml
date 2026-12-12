@@ -464,7 +464,9 @@ Item {
                     height: Math.max(0, totalRows * rowStride - spacing)
                     spacing: 14
                     readonly property int columns: Math.max(1, Math.min(5, Math.floor((width + 14) / 200)))
-                    readonly property real cardWidth: (width - 14 * (columns - 1)) / columns
+                    // Flow wraps on even a fractional overrun. Keep whole-point
+                    // widths so the drawn rows match the virtual window.
+                    readonly property int cardWidth: Math.floor((width - spacing * (columns - 1)) / columns)
                     readonly property real cardHeight: cardWidth * 9 / 16 + 118
                     readonly property real rowStride: cardHeight + spacing
                     readonly property int totalRows: scene.showRecent ? 1 : Math.ceil(scene.media.length / columns)
@@ -655,7 +657,7 @@ Item {
                     spacing: 14
                     readonly property int columns: scene.route === "channels" ? Math.max(1, Math.ceil((width + spacing) / 294)) :
                         Math.max(1, Math.min(5, Math.floor((width + spacing) / 200)))
-                    readonly property real cardWidth: (width - spacing * (columns - 1)) / columns
+                    readonly property int cardWidth: Math.floor((width - spacing * (columns - 1)) / columns)
                     readonly property var items: scene.route === "home" ? scene.groups.slice(0, columns) : scene.groups
                     onItemsChanged: Qt.callLater(scene.reconcileSelection)
                     readonly property real cardHeight: scene.route === "channels" ? 178 : Math.max(178, cardWidth * 9 / 16 + 53)

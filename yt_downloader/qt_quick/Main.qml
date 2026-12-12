@@ -2217,14 +2217,18 @@ Window {
                 readonly property bool prominent: (window.savedSelection && !forgeLivePane.technical) || window.showingForgePreview
                 visible: !window.forgeIdle
                 Layout.fillWidth: true
-                Layout.preferredHeight: prominent ? (window.compactHeight ? 132 : 214) : (window.compactHeight ? 70 : 128)
+                Layout.fillHeight: prominent
+                Layout.minimumHeight: prominent ? (window.compactHeight ? 121 : 162) : 0
+                Layout.preferredHeight: prominent ? 244 : (window.compactHeight ? 70 : 128)
+                Layout.maximumHeight: prominent ? 332 : Number.POSITIVE_INFINITY
                 Layout.topMargin: window.compactHeight ? 6 : 18
                 spacing: window.compactHeight ? 16 : 28
                 Item {
                     objectName: "forgeHeroArtwork"
                     id: forgeArtwork
                     Layout.preferredWidth: forgeSelectedMedia.prominent ?
-                        (window.compactHeight ? 210 : Math.min(window.width * 0.32, 380)) : (window.compactHeight ? 120 : 170)
+                        Math.min(forgeScene.width * 0.44, 508, Math.max(192, (forgeSelectedMedia.height - 12) * 16 / 9)) :
+                        (window.compactHeight ? 120 : 170)
                     Layout.preferredHeight: width * 9 / 16
                     ArtworkImage {
                         objectName: "forgeHeroMediaImage"
@@ -2273,7 +2277,7 @@ Window {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.preferredWidth: 1
-                    spacing: window.compactHeight ? 3 : 7
+                    spacing: window.compactHeight ? 4 : 8
                     Text {
                         id: forgeSelectedTitle
                         objectName: "forgeSelectedTitle"
@@ -2288,7 +2292,7 @@ Window {
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
                         color: theme.text
-                        font.pixelSize: forgeSelectedMedia.prominent ? (window.compactHeight ? 24 : 32) :
+                        font.pixelSize: forgeSelectedMedia.prominent ? (window.compactHeight ? 26 : 32) :
                                 (window.compactHeight ? 21 : 24)
                         font.bold: true
                     }
@@ -2316,6 +2320,19 @@ Window {
                         elide: Text.ElideRight
                         color: theme.muted
                         font.pixelSize: window.compactHeight ? 13 : 15
+                    }
+                    Text {
+                        objectName: "savedMediaSummary"
+                        visible: forgeSelectedMedia.prominent && window.savedSelection && text.length > 0
+                        text: window.savedSelection ? (window.forgeSelectedFacts.summary || "") : ""
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        elide: Text.ElideMiddle
+                        color: theme.muted
+                        font.pixelSize: window.compactHeight ? 13 : 15
+                        HoverHandler { id: summaryHover }
+                        LiquidToolTip { visible: summaryHover.hovered && parent.truncated; text: parent.text }
                     }
                     RowLayout {
                         visible: window.showingForgePreview
@@ -2598,7 +2615,11 @@ Window {
                 }
             }
 
-            Item { Layout.fillHeight: true; visible: !forgeLivePane.visible }
+            Item {
+                Layout.fillHeight: true
+                Layout.preferredHeight: forgeSelectedMedia.prominent ? 12 : 0
+                visible: !forgeLivePane.visible
+            }
 
             RunDeck {
                 id: forgeRunDeck

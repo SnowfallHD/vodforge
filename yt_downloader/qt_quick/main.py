@@ -169,7 +169,7 @@ from yt_downloader.library_media_recovery import (
     LibraryMediaRecoveryPlan,
 )
 from yt_downloader.library_media_recovery_prompt import library_media_recovery_prompt
-from yt_downloader.library_scene_facts import library_detail_facts
+from yt_downloader.library_scene_facts import library_detail_facts, saved_media_summary
 from yt_downloader.library_search import (
     LIBRARY_ALL_CATEGORIES,
     LIBRARY_ALL_MEDIA,
@@ -3876,6 +3876,7 @@ class Bridge(QObject):
                 )
                 return {
                     "heading": "Saved output — measured facts",
+                    "summary": saved_media_summary(item),
                     "rows": [
                         {"label": label, "value": value}
                         for label, value, _icon in output

@@ -252,3 +252,30 @@ def test_preview_rejects_an_unrelated_video(scene, monkeypatch):
     assert not bridge.previewMedia(bridge.quality, bridge.exportMode)
     assert not bridge._runtime.history
     assert not bridge.startPreviewDownload()
+
+
+@pytest.mark.parametrize(
+    "base,actual,expected",
+    [
+        ("/User/Movies", "/User/Movies/Channel/Title [id]", "Movies"),
+        ("/User/Movies", "/Drive/New location", "New location"),
+        (r"D:\Saved", r"D:\Saved\Title", "Saved"),
+        ("", "/Drive/Moved", "Moved"),
+    ],
+)
+def test_saved_summary_uses_measured_file_and_its_own_output_root(
+    base, actual, expected
+):
+    from yt_downloader.library_scene_facts import saved_media_summary
+
+    item = {
+        "vodforge_output_dir": actual,
+        "vodforge_retry_job": {"output_dir": base},
+        "vodforge_encoding_summary": {
+            "source": {"Source resolution": "1920x1080", "File size estimate": "24 MB"},
+            "output": {"Output resolution": "1280x720", "Output file size": "15 MB"},
+        },
+    }
+    assert saved_media_summary(item) == "1280 × 720  ·  15 MB  ·  " + expected
+    item["vodforge_encoding_summary"].pop("output")
+    assert saved_media_summary(item) == expected

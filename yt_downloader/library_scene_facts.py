@@ -17,6 +17,39 @@ def saved_file_path(row: Mapping[str, Any]) -> str:
     return str(row.get("vodforge_output_path") or output.get("Output file path") or "")
 
 
+def saved_media_summary(row: Mapping[str, Any]) -> str:
+    """One line of recorded file facts for the selected result, without I/O."""
+    output = (row.get("vodforge_encoding_summary") or {}).get("output") or {}
+    folder = str(row.get("vodforge_output_dir") or "")
+    path_type = PureWindowsPath if "\\" in folder else PurePosixPath
+    location = path_type(folder)
+    job = row.get("vodforge_retry_job")
+    root = (
+        path_type(str(job.get("output_dir") or ""))
+        if isinstance(job, Mapping)
+        else None
+    )
+    # Generated per-video folders include IDs and settings hashes. Prefer the
+    # selected destination only while it still contains this saved folder.
+    if (
+        root
+        and root.is_absolute()
+        and location.is_relative_to(root)
+        and ".." not in location.parts
+    ):
+        location = root
+    values = (
+        str(output.get("Output resolution") or "").replace("x", " × "),
+        output.get("Output file size") or output.get("File size"),
+        location.name,
+    )
+    return "  ·  ".join(
+        str(value)
+        for value in values
+        if value and str(value) not in {"Not recorded", "Not available", "—"}
+    )
+
+
 def readable_date(value: Any) -> str:
     from datetime import datetime, timezone
 
