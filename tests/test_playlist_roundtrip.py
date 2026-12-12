@@ -228,9 +228,10 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
             playlist_selection=selection(range(1, seed + 1)),
         )
         finished(runtime)
-        reviewed, summary = review()
+        reviewed, summary, snapshot = review()
         print("Before selection", summary, flush=True)
         assert summary["verified"] == seed and summary["unavailable"] == 4
+        assert sum(file.playable for file in snapshot.files) == seed
         initial = fingerprints(runtime.history)
         chosen = selection([row["position"] for row in reviewed if row["suggested"]])
         assert len(chosen.items) == count - seed
@@ -252,8 +253,9 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
             suspended.terminal_status == "Paused"
             and suspended.playlist_selection == chosen
         )
-        reviewed, summary = review()
+        reviewed, summary, snapshot = review()
         assert summary["verified"] == count - 2 and summary["unavailable"] == 4
+        assert sum(file.playable for file in snapshot.files) == count - 2
         assert [row["position"] for row in reviewed if row["suggested"]] == [
             count - 1,
             count,
@@ -273,7 +275,7 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         pending = runtime.prepare_job(
             SOURCE, output, "MP3", "Everyday", for_playlist_review=True
         )
-        _, changes = review_playlist_rows(changed, LIST_ID, runtime.history, pending)
+        _, changes, _ = review_playlist_rows(changed, LIST_ID, runtime.history, pending)
         assert changes["reordered"] == 2 and changes["notListed"] == 1
         assert suspended.playlist_selection == chosen
         runtime.retry_terminal(suspended.run_id)
@@ -299,7 +301,7 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         finished(runtime)
         runtime.close()
         runtime = DownloadRuntime()
-        reviewed, summary = review()
+        reviewed, summary, snapshot = review()
         assert summary["verified"] == count and summary["unavailable"] == 4
         assert not any(row["suggested"] for row in reviewed)
         assert requests == expected == analyzed
@@ -333,14 +335,33 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
             assert detail["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
             verify_tone(ffmpeg, path, i)
 
+        snapshot.save(output / "All positions.json", "json", lambda: None)
+        all_entries = json.loads((output / "All positions.json").read_text())
+        assert all_entries["schema"] == "vodforge.playlist-check.v1"
+        assert len(all_entries["files"]) == count + 4
+        assert all_entries["files"][:count] == manifest
+        assert [f["status"] for f in all_entries["files"][count:]] == [
+            "unavailable"
+        ] * 4
+        assert (
+            snapshot.playlist(output, lambda: None)
+            == (output / "List.m3u8").read_text()
+        )
         # The newer listing is still a proposal after both interruptions.
         job = runtime.prepare_job(
             SOURCE, output, "MP3", "Everyday", for_playlist_review=True
         )
-        rows, counts = review_playlist_rows(changed, LIST_ID, history, job)
+        rows, counts, newer = review_playlist_rows(changed, LIST_ID, history, job)
         assert counts["notListed"] == 1 and counts["reordered"] == 2
         assert [r["position"] for r in rows if r["suggested"]] == [3]
         assert rows[-1]["repeated"]
+        revised = json.loads(newer.manifest())
+        assert revised["notListed"] == 1
+        assert revised["files"][0]["previousPosition"] == 2
+        assert revised["files"][-1]["repeatedFrom"] == 2
+        revised_order = newer.playlist(output, lambda: None).splitlines()[1:]
+        assert revised_order == [linked[1], linked[0], *linked[3:], linked[0]]
+        assert all_entries["files"][0]["position"] == 1
         assert history[2]["id"] == item_id(3) and requests == expected
         print("Decoded every tone in order. New listing", counts, flush=True)
     finally:

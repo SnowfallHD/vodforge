@@ -82,7 +82,10 @@ versions and output facts together. Copy controls preserve full source URLs and 
 Local description edits retain the original provider information.
 
 Open a saved playlist and choose **Check playlist** to compare the current
-listing with local files. Review **New & missing** before you start. A different
+listing with local files. Open **Playlist report** to export all positions as JSON,
+including gaps and repeats, or an M3U8 containing verified files in playlist order.
+The report covers the whole listing even when you filter the view or select a
+subset. Review **New & missing** before you start. A different
 version, changed file or unavailable drive deserves a separate decision. A new
 listing never edits an interrupted selection or deletes local files.
 

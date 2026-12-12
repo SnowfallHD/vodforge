@@ -28,6 +28,7 @@ from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
 from yt_downloader.history import MAX_HISTORY_ITEMS, sanitize_durable_text
 from yt_downloader.library_diagnostics import begin_metadata_preview
 from yt_downloader.library_state import PROJECTION_OWNER_KEY
+from yt_downloader.library_verification import FileReport
 from yt_downloader.models import CookieSource, DownloadJob, ExportMode, OutputType
 from yt_downloader.playlist_review import review_playlist_rows
 from yt_downloader.playlist_selection import (
@@ -301,6 +302,7 @@ class QtPlaylistPicker:
         self.rows: list[dict[str, Any]] = []
         self.message = ""
         self.summary: dict[str, Any] = {}
+        self.report: FileReport | None = None
         self._progress = [""]
         self._variant = ""
         self._destination: Path | None = None
@@ -312,6 +314,7 @@ class QtPlaylistPicker:
         self.source = self.title = self.message = ""
         self.rows = []
         self.summary = {}
+        self.report = None
         self._progress = [""]
         self._variant = ""
         self._destination = None
@@ -359,7 +362,7 @@ class QtPlaylistPicker:
                     or {}
                 )
                 check()
-                rows, counts = review_playlist_rows(
+                rows, counts, file_report = review_playlist_rows(
                     playlist_choice_rows(info, canonical),
                     playlist_id,
                     history,
@@ -377,6 +380,7 @@ class QtPlaylistPicker:
                 check()
                 return {
                     "rows": rows,
+                    "report": file_report,
                     "summary": {
                         **counts,
                         "isMix": playlist_id.startswith("RD"),
@@ -415,6 +419,7 @@ class QtPlaylistPicker:
         value = result.value if isinstance(result.value, dict) else {}
         self.rows = value.get("rows", [])
         self.summary = value.get("summary", {})
+        self.report = value.get("report")
         self._variant = value.get("variant", "")
         self.title = value.get("title", "")
         self.message = (

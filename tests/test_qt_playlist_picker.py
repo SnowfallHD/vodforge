@@ -10,6 +10,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.test_qt_interaction_invariants import _close
 from tests.test_qt_scene_port import polish_scene, qt_app, visual_item
 from tests.test_run_identity import make_job
 from yt_downloader import download_service as service
@@ -144,10 +145,7 @@ def test_only_checked_rows_reach_worker_after_reorder_and_restart(
         assert calls == [URL]
         assert not bridge._runtime.history
     finally:
-        bridge.close()
-        window.close()
-        engine.deleteLater()
-        app.processEvents()
+        _close(bridge, engine, window)
 
 
 def test_late_provider_result_cannot_submit_after_source_change(monkeypatch):
@@ -247,10 +245,7 @@ def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
         assert recorded[1].url == share
         assert not bridge.downloadOptions["single_video_only"]
     finally:
-        bridge.close()
-        window.close()
-        engine.deleteLater()
-        app.processEvents()
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize(
@@ -694,6 +689,48 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
         ui("playlistSelectAll").activated.emit()
         app.processEvents()
         assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        from PySide6.QtCore import QUrl
+
+        assert not bridge.previewPlaylistReport("wrong-source")
+        ui("playlistOpenReport").activated.emit()
+        QTest.qWait(200)
+        assert ui("fileReviewDialog").property("visible")
+        assert ui("fileReviewDialog").property("playlist")
+        report = bridge.fileReview
+        assert (
+            report.absentCount == 1
+            and report.playlistCount == 1
+            and len(report.files) == 6
+        )
+        assert report.files[4]["repeatedFrom"] == 2
+        assert report.files[3]["previousPosition"] == 2
+        assert report.files[5]["state"] == "unavailable"
+        assert not ui("fileReviewOfferFiles").isVisible()
+        assert ui("fileReviewSavePlaylist").isEnabled()
+        assert "1 verified" in ui("fileReviewSummary").property("text")
+        assert not bridge.previewPlaylistReport(saved_url)
+        target = tmp_path / "All positions.json"
+        report.save(QUrl.fromLocalFile(str(target)), "json")
+        deadline = time.monotonic() + 4
+        while report.phase == "saving" and time.monotonic() < deadline:
+            bridge._pump()
+            QTest.qWait(10)
+        document = json.loads(target.read_text(encoding="utf-8"))
+        assert len(document["files"]) == 6
+        assert document["notListed"] == 1
+        assert document["files"][-1] == {
+            "order": 6,
+            "position": 6,
+            "status": "unavailable",
+        }
+        assert report.phase == "ready"
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        QTest.qWait(260)
+        assert not ui("fileReviewDialog").property("visible")
+        assert ui("playlistPicker").property("visible")
+        assert not report.files and not recorded and calls == [saved_url]
+        assert ui("playlistSearch").property("text") == "2-4"
+        assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
         ui("playlistOnlyNeeded").activated.emit()
         app.processEvents()
         ui("submitPlaylistChoices").activated.emit()
@@ -705,10 +742,7 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
         )
         assert Path(history[2]["vodforge_output_path"]).read_bytes() == b"a local edit"
     finally:
-        bridge.close()
-        window.close()
-        engine.deleteLater()
-        app.processEvents()
+        _close(bridge, engine, window)
 
 
 def test_picker_handles_reported_tail_and_rejects_impossible_counts():

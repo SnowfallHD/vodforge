@@ -8676,6 +8676,15 @@ class Bridge(QObject):
             return False
         return self._submit(source, output_format, this_video=True)
 
+    @Slot(str, result=bool)
+    def previewPlaylistReport(self, source: str) -> bool:
+        picker = self._playlist_picker
+        return bool(
+            source
+            and picker.source == source
+            and self._file_review.present_listing(picker.report)
+        )
+
     @Property(_QVARIANT_MAP, notify=playlistChoicesChanged)
     def playlistChoices(self) -> dict[str, Any]:
         picker = self._playlist_picker

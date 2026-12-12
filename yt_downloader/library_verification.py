@@ -43,7 +43,11 @@ _LABELS = {
     "measured": "First checksum",
     "missing": "Missing",
     "offline": "Inaccessible",
-    "unverified": "No exact path",
+    "unverified": "Unverified",
+    "variant": "Other version",
+    "elsewhere": "Other folder",
+    "unavailable": "Unavailable",
+    "new": "New",
     "changed": "Changed",
 }
 _STATS = tuple[int, int, int, int, int]
@@ -146,15 +150,20 @@ class CheckedFile:
         return {
             "owner": self.owner,
             "title": self.title,
-            "filename": self.details["filename"],
+            "filename": self.details.get("filename", ""),
+            "previousPosition": self.details.get("previousPosition", 0),
+            "repeatedFrom": self.details.get("repeatedFrom", 0),
             "state": self.state,
             "label": _LABELS[self.state],
             "sha256": self.details.get("sha256", ""),
-            "format": self.details["format"],
+            "format": self.details.get("format", ""),
         }
 
 
-def _inspect(record: dict[str, Any], check: Callable[[], None]) -> CheckedFile:
+def inspect_file(
+    record: dict[str, Any], check: Callable[[], None] | None, *, measure_unknown: bool
+) -> CheckedFile:
+    """Tie the evidence to this exact file. Discovery never establishes a new digest."""
     path = history_output_path(record)
     proof = saved_output_integrity(record.get("vodforge_output_integrity"))
     facts: dict[str, Any] = {
@@ -172,7 +181,9 @@ def _inspect(record: dict[str, Any], check: Callable[[], None]) -> CheckedFile:
         except OSError:
             pass
     state = saved_file_state(record, check=check)
-    if path is not None and state in {"verified", "unverified"}:
+    if path is not None and (
+        state == "verified" or (measure_unknown and state == "unverified")
+    ):
         try:
             if not proof:
                 proof = current_output_digest(path, check=check)
@@ -201,6 +212,18 @@ def _inspect(record: dict[str, Any], check: Callable[[], None]) -> CheckedFile:
 class FileReport:
     files: tuple[CheckedFile, ...]
     checked_at: str
+    # A listing accounts for every position, even rows with no local file.
+    not_listed: int | None = None
+
+    @classmethod
+    def completed(
+        cls, files: Sequence[CheckedFile], *, not_listed: int | None = None
+    ) -> FileReport:
+        return cls(
+            tuple(files),
+            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            not_listed,
+        )
 
     @property
     def summary(self) -> str:
@@ -213,7 +236,14 @@ class FileReport:
                 ("changed", "changed"),
                 ("missing", "missing"),
                 ("offline", "inaccessible"),
-                ("unverified", "without a path"),
+                (
+                    "unverified",
+                    "unverified" if self.not_listed is not None else "without a path",
+                ),
+                ("variant", "other versions"),
+                ("elsewhere", "in other folders"),
+                ("new", "new"),
+                ("unavailable", "unavailable"),
             )
             if counts[key]
         )
@@ -235,7 +265,14 @@ class FileReport:
         return (
             json.dumps(
                 {
-                    "schema": "vodforge.file-check.v1",
+                    **(
+                        {
+                            "schema": "vodforge.playlist-check.v1",
+                            "notListed": self.not_listed,
+                        }
+                        if self.not_listed is not None
+                        else {"schema": "vodforge.file-check.v1"}
+                    ),
                     "checkedAt": self.checked_at,
                     "files": [
                         {"order": index, "status": item.state, **item.details}
@@ -324,8 +361,6 @@ def verify_files(
     for index, row in enumerate(records, 1):
         check()
         progress(index, len(records))
-        results.append(_inspect(row, check))
+        results.append(inspect_file(row, check, measure_unknown=True))
     check()
-    return FileReport(
-        tuple(results), datetime.now(timezone.utc).isoformat(timespec="seconds")
-    )
+    return FileReport.completed(results)

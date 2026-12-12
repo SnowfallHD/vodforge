@@ -8,14 +8,10 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from .archive_browser import media_source_identity
-from .history import (
-    history_output_path,
-)
-from .library_verification import saved_file_state
+from .history import history_output_path
+from .library_verification import CheckedFile, FileReport, inspect_file
 from .models import DownloadJob
-from .output_validation import (
-    saved_output_integrity,
-)
+from .output_validation import saved_output_integrity
 from .playlist_selection import YouTubeLink, youtube_link
 from .run_identity import (
     job_attempt_signature,
@@ -55,9 +51,9 @@ def _matching_copy(
     job: DownloadJob,
     variant: str,
     check: Callable[[], None] | None,
-) -> str:
+) -> tuple[str, CheckedFile | None]:
     if not matches:
-        return "new"
+        return "new", None
     states: set[str] = set()
     for record in matches:
         if check:
@@ -71,16 +67,40 @@ def _matching_copy(
         elif not path.is_relative_to(job.output_dir):
             states.add("elsewhere")
         else:
-            state = saved_file_state(record, check=check)
-            if state == "verified":
-                return state
-            states.add(state)
+            checked = inspect_file(record, check, measure_unknown=False)
+            if checked.state == "verified":
+                return checked.state, checked
+            states.add(checked.state)
     # If any matching version might be an edit or reside on an offline disk,
     # leave it to the user. A different output variant cannot satisfy this one.
     return next(
         s
         for s in ("changed", "offline", "unverified", "missing", "elsewhere", "variant")
         if s in states
+    ), None
+
+
+def _playlist_position(
+    row: Row,
+    state: str,
+    verified: CheckedFile | None,
+    repeated_from: int,
+    previous: int,
+) -> CheckedFile:
+    """Keep public order and status. Only an exact match can lend its file and facts."""
+    details = dict(verified.details) if verified else {}
+    details["position"] = row["position"]
+    if repeated_from:
+        details["repeatedFrom"] = repeated_from
+    if previous:
+        details["previousPosition"] = previous
+    return CheckedFile(
+        "",
+        verified.path if verified else None,
+        verified.identity if verified else None,
+        state,
+        f"{row['position']}. {row.get('title') or 'Unavailable'}",
+        details,
     )
 
 
@@ -92,7 +112,7 @@ def review_playlist_rows(
     *,
     check: Callable[[], None] | None = None,
     progress: Callable[[int, int], None] | None = None,
-) -> tuple[list[Row], dict[str, int]]:
+) -> tuple[list[Row], dict[str, int], FileReport]:
     """Preserve every position. Recommend at most one transfer per source ID."""
     saved: dict[str, list[Row]] = defaultdict(list)
     for record in history:
@@ -105,7 +125,9 @@ def review_playlist_rows(
             saved[identifier].append(record)
     variant = job_output_variant(job) if job else ""
     counts: Counter[str] = Counter()
-    states: dict[str, str] = {}
+    copies: dict[str, tuple[str, CheckedFile | None]] = {}
+    first: dict[str, int] = {}
+    files: list[CheckedFile] = []
     result = []
     for index, row in enumerate(rows):
         if check:
@@ -113,35 +135,48 @@ def review_playlist_rows(
         if progress:
             progress(index, len(rows))
         identifier = row["id"]
-        repeated = bool(identifier and identifier in states)
+        repeated_from = first.get(identifier, 0)
         matches = saved.get(identifier, [])
-        if identifier and not repeated:
-            states[identifier] = (
-                _matching_copy(matches, job, variant, check) if job else "new"
+        if identifier and not repeated_from:
+            first[identifier] = row["position"]
+            copies[identifier] = (
+                _matching_copy(matches, job, variant, check) if job else ("new", None)
             )
-        state = states.get(identifier, "unavailable")
+        state, verified = copies.get(identifier, ("unavailable", None))
         counts[state] += 1
-        previous = matches[0].get("playlist_index") if matches else None
-        moved = (
-            type(previous) is int
-            and previous > 0
-            and not repeated
-            and previous != row["position"]
+        previous = (
+            verified.details.get("position")
+            if verified
+            else (matches[0].get("playlist_index") if matches else None)
         )
-        if moved:
+        moved_from = 0
+        if (
+            type(previous) is int
+            and 0 < previous < 10**8
+            and not repeated_from
+            and previous != row["position"]
+        ):
             counts["reordered"] += 1
-        suggested = not repeated and state in {"new", "missing"}
+            moved_from = previous
+        files.append(
+            _playlist_position(row, state, verified, repeated_from, moved_from)
+        )
+        suggested = not repeated_from and state in {"new", "missing"}
         result.append(
             {
                 **row,
                 "state": state,
-                "previous": previous if moved else 0,
+                "previous": moved_from,
                 "suggested": suggested,
-                "repeated": repeated,
+                "repeated": bool(repeated_from),
             }
         )
-    counts["notListed"] = len(saved.keys() - states.keys())
-    return result, dict(counts)
+    counts["notListed"] = len(saved.keys() - copies.keys())
+    return (
+        result,
+        dict(counts),
+        FileReport.completed(files, not_listed=counts["notListed"]),
+    )
 
 
 def selection_retry_candidates(

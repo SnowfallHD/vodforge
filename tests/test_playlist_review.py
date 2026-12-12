@@ -61,7 +61,7 @@ def save_file(job, n, *, body=None, position=None):
 
 
 def compare(job, ids, history):
-    return review.review_playlist_rows(listing(ids), "PLreview", history, job)
+    return review.review_playlist_rows(listing(ids), "PLreview", history, job)[:2]
 
 
 def test_one_hundred_positions_only_two_retries_preserve_verified_files(tmp_path):
@@ -379,3 +379,82 @@ def test_paused_playlist_uses_recorded_positions_not_last_child_or_foreign_attem
     assert (
         review.paused_playlist_progress([job], [rows[0]])[job.run_id]["progress"] == 0
     )
+
+
+def test_playlist_report_counts_all_positions_once_without_exposing_provider_text(
+    tmp_path, monkeypatch
+):
+    import json
+
+    job = fixture_job(tmp_path)
+    history = [save_file(job, i) for i in (1, 2, 3, 4, 5)]
+    history[0]["vodforge_user_tags"] = ["personally identifying"]
+    history[0]["description"] = "https://example.com/?token=secret"
+    history[2].pop("vodforge_output_integrity")
+    Path(history[3]["vodforge_output_path"]).write_bytes(b"my edit")
+    lines = listing([2, 1, 0, 2, 3, 4, 6])
+    for item in lines:
+        item["title"] = "secret title"
+    calls = []
+    original = verification.matches_saved_output
+
+    def counted(path, *args, **kwargs):
+        calls.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(verification, "matches_saved_output", counted)
+    monkeypatch.setattr(
+        verification,
+        "current_output_digest",
+        lambda *a, **kw: pytest.fail("lookup must not measure unproven files"),
+    )
+    rows, summary, report = review.review_playlist_rows(lines, "PLreview", history, job)
+    assert len(calls) == len(set(calls)) == 3
+    assert summary["verified"] == 3
+    raw = report.manifest()
+    assert not any(
+        s in raw
+        for s in (
+            str(tmp_path),
+            "secret",
+            "https:",
+            "personally",
+            "history",
+            "owner",
+            "PLreview",
+        )
+    )
+    data = json.loads(raw)
+    assert data["notListed"] == 1
+    assert [f["status"] for f in data["files"]] == [r["state"] for r in rows]
+    assert data["files"][3]["repeatedFrom"] == 1
+    assert data["files"][0]["previousPosition"] == 2
+    assert data["files"][1]["previousPosition"] == 1
+    assert data["files"][3]["sha256"] == data["files"][0]["sha256"]
+    assert [f["position"] for f in data["files"]] == list(range(1, 8))
+    assert [f["status"] for f in data["files"]] == [
+        "verified",
+        "verified",
+        "unavailable",
+        "verified",
+        "unverified",
+        "changed",
+        "new",
+    ]
+    assert ["filename" in f for f in data["files"]] == [
+        True,
+        True,
+        False,
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert report.playlist(tmp_path, lambda: None).splitlines()[1:] == [
+        f"./Series/{video(i)}.mp4" for i in (2, 1, 2)
+    ]
+    Path(history[1]["vodforge_output_path"]).write_bytes(b"manually changed")
+    with pytest.raises(ValueError, match="changed"):
+        report.save(tmp_path / "list.m3u8", "m3u8", lambda: None)
+    assert not (tmp_path / "list.m3u8").exists()
+    assert report.manifest() == raw and len(calls) == 3

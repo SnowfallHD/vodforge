@@ -7,6 +7,7 @@ StonePopup {
     objectName: "playlistPicker"
     required property string sourceLink
     required property string outputFormat
+    signal reportRequested(string source)
     property var selectedPositions: []
     property bool initiallySelectAll: false
     readonly property var listing: bridge.playlistChoices
@@ -95,14 +96,27 @@ StonePopup {
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
-        Text {
-            text: picker.listing.title || "Review playlist"
-            textFormat: Text.PlainText
-            color: theme.text
-            font.pixelSize: 23
-            font.bold: true
-            elide: Text.ElideRight
+        RowLayout {
             Layout.fillWidth: true
+            Text {
+                text: picker.listing.title || "Review playlist"
+                textFormat: Text.PlainText
+                color: theme.text
+                font.pixelSize: 23
+                font.bold: true
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+            }
+            StoneButton {
+                objectName: "playlistOpenReport"
+                visible: picker.listing.rows.length > 0
+                label: "Playlist report…"
+                size: "compact"
+                flat: true
+                onActivated: picker.reportRequested(picker.listing.source)
+                LiquidToolTip { visible: parent.hovered; text: "Review all positions or export verified files in playlist order." }
+            }
         }
         Text {
             objectName: "playlistReviewSummary"

@@ -484,6 +484,7 @@ Window {
     FileReviewDialog { id: fileReviewDialog }
     PlaylistPicker {
         id: playlistPicker
+        onReportRequested: function(source) { fileReviewDialog.reviewPlaylist(source) }
         sourceLink: urlInput.text
         outputFormat: window.outputFormat
     }

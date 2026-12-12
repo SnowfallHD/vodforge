@@ -7,6 +7,7 @@ StonePopup {
     id: dialog
     objectName: "fileReviewDialog"
     readonly property var report: bridge.fileReview
+    readonly property bool playlist: report.absentCount >= 0
     readonly property bool checking: report.phase === "checking"
     readonly property bool saving: report.phase === "saving"
     readonly property bool offering: ["dragging", "copying", "offering"].includes(report.phase)
@@ -31,6 +32,12 @@ StonePopup {
         else bridge.openLibraryDetails(owner)
     }
 
+    function reviewPlaylist(source) {
+        if (!bridge.previewPlaylistReport(source)) return
+        issuesOnly = false
+        open()
+    }
+
     function review(owners) {
         issuesOnly = false
         report.begin(owners)
@@ -39,7 +46,7 @@ StonePopup {
 
     FileDialog {
         id: saveReport
-        title: "Save file check"
+        title: dialog.playlist ? "Save playlist report" : "Save file check"
         fileMode: FileDialog.SaveFile
         nameFilters: ["JSON report (*.json)"]
         defaultSuffix: "json"
@@ -60,7 +67,7 @@ StonePopup {
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: dialog.checking ? "Checking files" : "File check"
+                text: dialog.playlist ? "Playlist report" : dialog.checking ? "Checking files" : "File check"
                 color: theme.text
                 Layout.fillWidth: true
                 font.pixelSize: 24
@@ -85,7 +92,10 @@ StonePopup {
             wrapMode: Text.WordWrap
         }
         Text {
-            text: "Verified files match the SHA-256 saved at export. A first checksum records the file as it is today."
+            text: dialog.playlist ?
+                  "All " + dialog.files.length + " listed positions, including entries outside the selection." +
+                  (dialog.report.absentCount ? " " + dialog.report.absentCount + " saved but no longer listed." : "") :
+                  "Verified files match the SHA-256 saved at export. A first checksum records the file as it is today."
             color: theme.muted
             wrapMode: Text.WordWrap
             font.pixelSize: 14
@@ -138,7 +148,10 @@ StonePopup {
                         color: theme.text
                     }
                     Text {
-                        text: fileRow.item.filename || fileRow.item.format
+                        text: [fileRow.item.repeatedFrom ? "Repeat of " + fileRow.item.repeatedFrom : "",
+                               fileRow.item.previousPosition ? "Previously " + fileRow.item.previousPosition : "",
+                               fileRow.item.filename || fileRow.item.format].filter(Boolean).join("  ·  ")
+                        visible: text.length > 0
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         font.pixelSize: 13
@@ -155,6 +168,7 @@ StonePopup {
                 }
                 StoneButton {
                     objectName: "fileReviewOpen_" + fileRow.index
+                    visible: !dialog.playlist
                     label: fileRow.recover ? "Recover" : "Details"
                     accessibilityLabel: label + " for " + fileRow.item.title
                     enabled: !dialog.saving
@@ -180,7 +194,10 @@ StonePopup {
         Text {
             visible: dialog.hasResults
             Layout.fillWidth: true
-            text: "The report includes file names, order, format, status and checksums. M3U8 uses relative paths." +
+            text: dialog.playlist ?
+                  "The JSON report includes every position and status, plus file names and checksums for verified files. " +
+                  "M3U8 includes verified files only, in playlist order with repeats." :
+                  "The report includes file names, order, format, status and checksums. M3U8 uses relative paths." +
                   (dialog.report.playlistCount && !dialog.issuesOnly
                     ? " Click Copy to paste the checked files elsewhere, or drag the button to your editor." : "")
             wrapMode: Text.WordWrap
@@ -201,7 +218,7 @@ StonePopup {
                 objectName: "fileReviewSavePlaylist"
                 visible: dialog.hasResults
                 enabled: !dialog.saving && !!dialog.report.playlistFolder.toString()
-                label: "Export M3U8…"
+                label: dialog.playlist ? "Export M3U8 (" + dialog.report.playlistCount + ")…" : "Export M3U8…"
                 onActivated: {
                     saveList.currentFolder = dialog.report.playlistFolder
                     saveList.open()
@@ -210,7 +227,7 @@ StonePopup {
             StoneButton {
                 id: offerFiles
                 objectName: "fileReviewOfferFiles"
-                visible: dialog.hasResults && !dialog.issuesOnly && dialog.report.playlistCount > 0
+                visible: !dialog.playlist && dialog.hasResults && !dialog.issuesOnly && dialog.report.playlistCount > 0
                 enabled: !dialog.saving && (!dialog.offering || dragFiles.active)
                 label: "Copy " + dialog.report.playlistCount + (dialog.report.playlistCount === 1 ? " file" : " files")
                 onActivated: dialog.report.offerFiles(false)

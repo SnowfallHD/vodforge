@@ -104,6 +104,13 @@ class FileReview(QObject):
             [item.display_row() for item in self._report.files] if self._report else []
         )
 
+    @Property(int, notify=filesChanged)
+    def absentCount(self) -> int:
+        """A negative value distinguishes a Library check from a playlist snapshot."""
+        if self._report is None or self._report.not_listed is None:
+            return -1
+        return self._report.not_listed
+
     @Property(QUrl, notify=filesChanged)
     def playlistFolder(self) -> QUrl:
         folder = self._report.playlist_folder if self._report else None
@@ -117,6 +124,25 @@ class FileReview(QObject):
         self._message = message
         self._phase = phase
         self.changed.emit()
+
+    def present_listing(self, report: FileReport | None) -> bool:
+        """Keep the current selection intact while exporting the entire listing."""
+        if (
+            self._phase
+            or report is None
+            or report.not_listed is None
+            or not report.files
+        ):
+            return False
+        if self._work is None:
+            self._work = ArchiveWorkOwner()
+        self._ready(report)
+        return True
+
+    def _ready(self, report: FileReport) -> None:
+        self._report = report
+        self.filesChanged.emit()
+        self._status("ready", "")
 
     @Slot(_LIST)
     def begin(self, owners: list[str]) -> None:
@@ -184,6 +210,8 @@ class FileReview(QObject):
 
         if self._work.submit("save", write) is not None:
             self._status("saving", "Saving the local export…")
+        else:
+            self._status("ready", "The last check is finishing. Try again in a moment.")
 
     @Slot(bool)
     def offerFiles(self, drag: bool) -> None:
@@ -254,9 +282,7 @@ class FileReview(QObject):
             return
         if result := self._work.poll():
             if result.kind == "verify" and isinstance(result.value, FileReport):
-                self._report = result.value
-                self.filesChanged.emit()
-                self._status("ready", "")
+                self._ready(result.value)
             elif result.kind in {"drag", "copy"} and isinstance(result.value, tuple):
                 self._offer(result.value, drag=result.kind == "drag")
             elif result.kind in {"drag", "copy"}:
