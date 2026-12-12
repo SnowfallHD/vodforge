@@ -211,6 +211,8 @@ class DownloadJob:
     include_captions: bool = True
     # Optional per-video intent from a preview, independent of the output codec.
     audio_track: str = ""
+    # Display-only advice on a failed attempt. Never authorizes an automatic retry.
+    retry_hint: str = ""
 
 
 @dataclass(frozen=True)

@@ -93,7 +93,10 @@ from yt_downloader.cookie_inputs import (
     available_cookie_browsers,
     browser_cookie_value,
 )
-from yt_downloader.download_error_presentation import download_error_message
+from yt_downloader.download_error_presentation import (
+    download_error_message,
+    retry_action_label,
+)
 from yt_downloader.download_service import (
     ACTIVITY_LOG_RENDER_CHARS,
     DIAGNOSTICS_LOG_PATH,
@@ -498,6 +501,7 @@ class Bridge(QObject):
     outputPathChanged = Signal()
     selectionChanged = Signal()
     issueRetrySettingsRequested = Signal()
+    issueReviewRequested = Signal(str)
     progressChanged = Signal()
     runningChanged = Signal()
     historyChanged = Signal()
@@ -2642,7 +2646,7 @@ class Bridge(QObject):
                     "retryUnavailable": exact_retry
                     and not self._issue_settings.get("source"),
                     "issueMessage": str(row.get("vodforge_terminal_message") or "")
-                    if exact_retry
+                    if job and job.terminal_status
                     else "",
                     "keepLabel": str(row.get("vodforge_optional_keep_label") or ""),
                     "title": str(row.get("title") or "Interrupted download"),
@@ -3541,6 +3545,8 @@ class Bridge(QObject):
                         "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
+                        "recoveryHint": job.retry_hint,
+                        "reviewLabel": retry_action_label(job.retry_hint),
                         "progress": 100
                         * job.completed_batch_items
                         / max(1, len(job.urls)),
@@ -4307,7 +4313,13 @@ class Bridge(QObject):
     ) -> dict[str, Any]:
         return {
             "source": source,
-            "source_editable": not bool(source) and not job.exact_item_retry,
+            "source_editable": not bool(source)
+            and not job.exact_item_retry
+            and not job.batch_mode,
+            "batch_count": len(job.urls) if job.batch_mode else 0,
+            "suggested_quality": job.retry_hint
+            if job.retry_hint in QUALITY_OPTIONS
+            else "",
             "audio_track": track_label(job.audio_track) if job.audio_track else "",
             "output_dir": output_dir,
             "output_url": QUrl.fromLocalFile(output_dir).toString(),
@@ -4547,13 +4559,6 @@ class Bridge(QObject):
                 and config["export_mode"] == ExportMode.MANUAL_OVERRIDE.value
                 else job.manual_settings
             )
-            access = (
-                CookieSource.FILE
-                if job.use_cookies and job.cookie_file is not None
-                else CookieSource.BROWSER
-                if job.use_cookies and job.cookie_browser
-                else CookieSource.PUBLIC
-            )
             prepared = self._runtime.prepare_job(
                 previous_source,
                 Path(config["output_dir"]),
@@ -4576,18 +4581,20 @@ class Bridge(QObject):
                 ),
                 manual_settings,
                 job.mp3_settings,
-                urls=[previous_source],
-                batch_mode=False,
+                urls=job.urls if job.batch_mode else [previous_source],
+                batch_mode=job.batch_mode,
+                batch_list_path=job.batch_list_path,
+                existing_folder=True,
                 playlist_selection=job.playlist_selection,
-                cookie_source=access,
+                tags=job.tags,
+                cookie_source=self._cookie_source,
                 translated_subtitle_language=(
                     config.get("translated_subtitle_language") or None
                 )
                 if selected_type == OutputType.MP4
                 else None,
-                cookie_file=job.cookie_file,
-                cookie_browser=job.cookie_browser,
-                tags=job.tags,
+                cookie_file=self._cookie_file,
+                cookie_browser=self._cookie_browser,
                 nvenc_applicable=self.nvencAvailable,
             )
             prepared.preview_info = {"vodforge_issue_retry": True}
@@ -7491,8 +7498,33 @@ class Bridge(QObject):
                 == run_id
                 for index in component.indices
             ):
-                return self.selectLibraryFolderComponent(component.key)
+                if self.selectLibraryFolderComponent(component.key):
+                    self.issueReviewRequested.emit(component.key)
+                    return True
+                return False
         return False
+
+    @Slot(str, str, result=bool)
+    def reviewFailedTrack(self, run_id: str, draft: str) -> bool:
+        job = self._issue_job(run_id)
+        if (
+            job is None
+            or job.terminal_status != "Failed"
+            or job.retry_hint != "preview"
+            or not job.audio_track
+            or job.batch_mode
+            or job.playlist_selection
+            or not job.url
+            or self.composerResume
+            or self.batchLoaded
+            or self._recovery_source_url
+            or (draft.strip() and draft.strip() != job.url)
+        ):
+            self.operationFeedback.emit(
+                "Keep your current draft. Open Issues & Recovery to copy the source link."
+            )
+            return False
+        return self.previewMetadata(job.url, job.output_type.value)
 
     @Slot(str, result=bool)
     def openRunRetrySettings(self, run_id: str) -> bool:
@@ -7675,25 +7707,37 @@ class Bridge(QObject):
                     raise SettingsError(
                         "Settings need attention before a retry can start."
                     )
-                selected_type = OutputType(self._output_format)
-                manual, mp3 = self._current_export_inputs(selected_type)
+                if job is None:
+                    raise ValueError("Select the interrupted download again.")
+                # Same output settings belong to the failed run. Credentials
+                # are never recovered from a history or journal record.
                 current_job = self._runtime.prepare_job(
                     url,
-                    Path(self._output_path),
-                    selected_type.value,
-                    self._export_mode,
-                    self._quality,
-                    self._download_preferences,
-                    manual,
-                    mp3,
-                    urls=[url],
-                    batch_mode=False,
-                    playlist_selection=job.playlist_selection if job else None,
+                    job.output_dir,
+                    job.output_type.value,
+                    job.export_mode.value,
+                    job.quality_label,
+                    DownloadPreferences(
+                        single_video_only=job.single_video_only,
+                        use_nvenc=job.use_nvenc,
+                        embed_thumbnail=job.embed_thumbnail,
+                        write_thumbnail=job.write_thumbnail,
+                        embed_metadata=job.embed_metadata,
+                        write_info_json=job.write_info_json,
+                        include_captions=job.include_captions,
+                    ),
+                    job.manual_settings,
+                    job.mp3_settings,
+                    urls=job.urls if job.batch_mode else [url],
+                    batch_mode=job.batch_mode,
+                    batch_list_path=job.batch_list_path,
+                    existing_folder=True,
+                    playlist_selection=job.playlist_selection,
                     cookie_source=self._cookie_source,
                     cookie_file=self._cookie_file,
                     cookie_browser=self._cookie_browser,
-                    tags=self._current_extra_tags(),
-                    translated_subtitle_language=self._translated_subtitle_language,
+                    tags=job.tags,
+                    translated_subtitle_language=job.translated_subtitle_language,
                     nvenc_applicable=self.nvencAvailable,
                 )
             retry = self._runtime.retry_terminal(run_id, current_job=current_job)

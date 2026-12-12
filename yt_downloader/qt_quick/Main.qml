@@ -2523,8 +2523,24 @@ Window {
                             (primaryAction ? forgeAdaptivePrimary : forgeFailedActions) : forgeFailedActions
                         readonly property bool available: window.selectedForgeRun.kind === "terminal" || window.selectedForgeRun.retrySidecarsOnly === true
                         visible: available && (!forgeSelectedActionRow.useOverflow || primaryAction)
-                        label: "Issues & Recovery"; size: "inline"; width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 150; deepHover: true
-                        onActivated: bridge.openRunIssues(window.selectedForgeRun.runId)
+                        label: window.selectedForgeRun.reviewLabel || "Issues & Recovery"
+                        emphasized: !!window.selectedForgeRun.reviewLabel
+                        size: "inline"; width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 150; deepHover: true
+                        onActivated: {
+                            const run = window.selectedForgeRun
+                            if (run.recoveryHint === "access") {
+                                accessPopup.returnToSettings = false
+                                accessPopup.returnToOptions = false
+                                accessPopup.open()
+                            } else if (run.recoveryHint === "update") {
+                                updatePopup.open()
+                                bridge.checkForUpdates()
+                            } else if (run.recoveryHint === "preview") {
+                                bridge.reviewFailedTrack(run.runId, urlInput.text)
+                            } else if (run.reviewLabel && run.recoveryHint !== "source") {
+                                bridge.openRunRetrySettings(run.runId)
+                            } else bridge.openRunIssues(run.runId)
+                        }
                     }
                     StoneButton {
                         id: forgeFailedFolderControl
@@ -4252,15 +4268,27 @@ Window {
         property string runId: ""
         parent: window.contentItem
         preferAbove: true
-        width: 210
+        width: 252
         Column {
             width: parent.width
             spacing: menuMetrics.gap
+            Text {
+                objectName: "forgeRetryContext"
+                visible: window.selectedForgeRun.status === "Failed"
+                text: "Current access  ·  " + bridge.cookieSource
+                textFormat: Text.PlainText
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                width: parent.width; height: 28
+                color: theme.muted
+                font.pixelSize: 13
+            }
             StoneButton {
                 objectName: "forgeRetrySameSettings"
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
-                label: "Same settings"
+                label: "Same output settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.retryTerminal(run) }
             }
             StoneButton {
@@ -4269,6 +4297,13 @@ Window {
                 size: "compact"
                 label: "Change settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.openRunRetrySettings(run) }
+            }
+            StoneButton {
+                visible: !!window.selectedForgeRun.reviewLabel
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Issues & Recovery"
+                onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.openRunIssues(run) }
             }
         }
     }

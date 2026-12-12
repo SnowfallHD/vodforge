@@ -482,6 +482,7 @@ class SourceSelectionError(RuntimeError):
     ):
         super().__init__(message)
         self.selection_dimensions = dict(selection_dimensions or {})
+        self.alternative_quality: str = ""
         # Set by the caller from the extractor's info (closed values only).
         self.live_status: str | None = None
         self.availability: str | None = None

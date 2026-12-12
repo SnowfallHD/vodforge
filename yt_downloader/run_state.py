@@ -13,6 +13,7 @@ from typing import Any
 
 from .audio_tracks import validate_audio_track
 from .caption_languages import translated_subtitle_language
+from .download_error_presentation import saved_retry_hint
 from .forge_activity import terminal_activity_evidence
 from .history import (
     application_data_dir,
@@ -1286,6 +1287,7 @@ class ActiveRunStore:
         *,
         activity_lines: list[str] | None = None,
         paused_stage: Path | None = None,
+        retry_hint: str = "",
     ) -> DownloadJob:
         if status not in PERSISTED_TERMINAL_STATUSES:
             raise RunStateError(f"Unsupported durable terminal status: {status}")
@@ -1310,6 +1312,8 @@ class ActiveRunStore:
                 "failure_message": message,
                 "activity_lines": _terminal_activity(job.activity_lines, message),
             }
+            if status == "Failed" and saved_retry_hint(retry_hint):
+                terminal["retry_hint"] = retry_hint
             ownership = self._remaining_ownership(payload)
             if (
                 status == "Paused"
@@ -1395,6 +1399,11 @@ class ActiveRunStore:
             failures.append(
                 {
                     "job": serialize_download_job(job),
+                    **(
+                        {"retry_hint": job.retry_hint}
+                        if status == "Failed" and saved_retry_hint(job.retry_hint)
+                        else {}
+                    ),
                     "terminal_status": status,
                     "terminal_message": message,
                     "failure_message": message,
@@ -1424,6 +1433,8 @@ class ActiveRunStore:
                 or INTERRUPTED_FAILURE_MESSAGE
             )
             job.terminal_status = status
+            if status == "Failed" and not record.get("ownership"):
+                job.retry_hint = saved_retry_hint(record.get("retry_hint"))
             if not job.url:
                 message += (
                     "\nVODForge could not confirm this item's link. To try again, "
@@ -1918,9 +1929,14 @@ class RunRecoveryOwner:
         *,
         activity_lines: list[str] | None = None,
         paused_stage: Path | None = None,
+        retry_hint: str = "",
     ) -> None:
         self.store.mark_terminal(
-            status, message, activity_lines=activity_lines, paused_stage=paused_stage
+            status,
+            message,
+            activity_lines=activity_lines,
+            paused_stage=paused_stage,
+            retry_hint=retry_hint,
         )
 
     def terminal_attempt(self, job: DownloadJob, status: str, message: str) -> None:

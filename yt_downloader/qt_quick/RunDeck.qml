@@ -171,8 +171,7 @@ Item {
                 id: allRunsButton
                 objectName: "allRunsButton"
                 visible: deck.workRecords.length > 0
-                readonly property string label: "All " + deck.workRecords.length +
-                       (deck.workRecords.length === 1 ? " run" : " runs")
+                readonly property string label: deck.workRecords.length === 1 ? "All runs" : "All " + deck.workRecords.length + " runs"
                 property bool liveHover: false
                 readonly property bool hovered: liveHover
                 readonly property bool held: hovered || allRunsPopup.visible

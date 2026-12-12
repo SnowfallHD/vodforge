@@ -20,9 +20,20 @@ Item {
         recoveryActions = view.recoveryActions
     }
     Component.onCompleted: refreshProjection()
-    onVisibleChanged: refreshProjection()
+    onVisibleChanged: {
+        refreshProjection()
+        if (!visible) compactIssuePopup.close()
+    }
+    onShowInspectorChanged: if (showInspector) compactIssuePopup.close()
     Connections {
         target: browser.appBridge
+        function onIssueReviewRequested(key) {
+            Qt.callLater(function() {
+                if (browser.visible && !browser.showInspector && browser.inspectorItem.issue
+                        && browser.recoveryActions.selectionKey === key)
+                    compactIssuePopup.open()
+            })
+        }
         function onLibraryViewChanged() {
             browser.projectionDirty = true
             browser.refreshProjection()
@@ -235,7 +246,7 @@ Item {
             Text {
                 objectName: "libraryFolderActivityExplanation"
                 visible: browser.model.mode === "issues"
-                text: "Missing saved files and failed, stopped, or skipped runs are ready to recover here. Active retries stay until they finish. See every run in Forge's Run Deck."
+                text: "Missing saved files and interrupted downloads appear here. Select one to find the file or retry."
                 color: theme.muted
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
@@ -272,6 +283,7 @@ Item {
                             height: 78
                             label: ""
                             selected: modelData.key === browser.model.selectedKey
+                            pressedWhenSelected: true
                             accessibilityLabel: modelData.title + ", " + modelData.detail
                             onActivated: {
                                 if (modelData.kind !== "folder")
@@ -326,8 +338,8 @@ Item {
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text { text: modelData.title; color: theme.text; font.pixelSize: 16; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: modelData.detail; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 16; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: modelData.detail; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
                                 }
                             }
                         }
@@ -431,9 +443,20 @@ Item {
         y: (parent.height - height) / 2
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        surfaceOpacity: 0.99
+        Connections {
+            target: browser
+            function onNavigationKeyChanged() { compactIssuePopup.close() }
+            function onInspectorItemChanged() {
+                if (compactIssuePopup.visible && browser.model.mode === "issues" && !browser.inspectorItem.issue)
+                    compactIssuePopup.close()
+            }
+        }
         LibraryFolderInspector {
             anchors.fill: parent
             anchors.margins: 12
+            compact: true
+            onCloseRequested: compactIssuePopup.close()
             appBridge: browser.appBridge
             folders: browser.model
             item: browser.inspectorItem

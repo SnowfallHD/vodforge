@@ -424,6 +424,7 @@ class DownloadRuntime:
         nvenc_applicable: bool | None = None,
         translated_subtitle_language: str | None = None,
         for_playlist_review: bool = False,
+        existing_folder: bool = False,
     ) -> DownloadJob:
         """Validate current Forge inputs without admitting a run."""
         preferences = preferences or DownloadPreferences()
@@ -473,7 +474,7 @@ class DownloadRuntime:
             if warning:
                 raise ValueError(warning)
         if not for_playlist_review:
-            validate_output_directory_access(output_dir)
+            validate_output_directory_access(output_dir, create=not existing_folder)
         job = DownloadJob(
             url=url,
             include_captions=preferences.include_captions
@@ -547,7 +548,10 @@ class DownloadRuntime:
         preview = previous.preview_info or {}
         url = (
             previous.url
-            if previous.exact_item_retry or previous.playlist_selection
+            if previous.exact_item_retry
+            or previous.playlist_selection
+            or previous.batch_mode
+            or previous.audio_track
             else retry_url_for_item(preview, previous.url)
         )
         parsed = urlparse(url)
@@ -598,21 +602,18 @@ class DownloadRuntime:
         if status in {"Paused", "Partial"}:
             url = previous.url
             current_job = None
-        if status == "Failed":
-            if (
-                current_job is None
-                or current_job.url != url
-                or current_job.urls != [url]
-            ):
-                raise ValueError("Review current Forge settings before retrying.")
-            settings_job = current_job
-        else:
-            if current_job is not None and (
-                current_job.url != url or current_job.urls != [url]
-            ):
-                raise ValueError("Review the selected run settings before retrying.")
-            settings_job = current_job or previous
-            validate_output_directory_access(settings_job.output_dir)
+        expected_urls = previous.urls if previous.batch_mode else [url]
+        if status == "Failed" and current_job is None:
+            raise ValueError("Review current Forge settings before retrying.")
+        if current_job is not None and (
+            current_job.url != url
+            or current_job.urls != expected_urls
+            or current_job.batch_mode != previous.batch_mode
+        ):
+            raise ValueError("Review the selected run settings before retrying.")
+        settings_job = current_job or previous
+        if current_job is None:
+            validate_output_directory_access(settings_job.output_dir, create=False)
         preview = dict(previous.preview_info or {})
         for key in (
             "vodforge_active_run_id",
@@ -629,7 +630,9 @@ class DownloadRuntime:
         retry = replace(
             settings_job,
             url=url,
-            urls=list(previous.urls) if status in {"Paused", "Partial"} else [url],
+            urls=list(previous.urls)
+            if previous.batch_mode or status in {"Paused", "Partial"}
+            else [url],
             audio_track=previous.audio_track,
             single_video_only=(
                 bool(previous.audio_track)
@@ -662,6 +665,7 @@ class DownloadRuntime:
             activity_lines=list(previous.activity_lines) if status == "Paused" else [],
             terminal_status=None,
             terminal_message="",
+            retry_hint="",
             failure_diagnostic=previous.failure_diagnostic
             if status == "Paused"
             else None,
@@ -1174,7 +1178,10 @@ class DownloadRuntime:
                 )
             else:
                 self.recovery.terminal(
-                    status, message, activity_lines=job.activity_lines
+                    status,
+                    message,
+                    activity_lines=job.activity_lines,
+                    retry_hint=job.retry_hint,
                 )
             self.recovered = self.recovery.store.load_terminal_jobs()
         if status not in {"Failed", "Stopped", "Paused", "Partial"}:

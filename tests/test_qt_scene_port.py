@@ -1135,7 +1135,15 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         download_bottom = download_button.mapToItem(
             issue_panel, QPointF(0, download_button.height())
         ).y()
-        assert 0 <= download_top < download_bottom <= issue_panel.height()
+        # Submit stays pinned beneath the settings viewport at either scroll extreme.
+        assert issue_panel.height() <= download_top < download_bottom
+        assert (
+            download_button.mapToScene(QPointF(0, download_button.height())).y()
+            <= window.height()
+        )
+        scroll_content.setProperty("contentY", 0)
+        app.processEvents()
+        assert download_button.mapToItem(issue_panel, QPointF(0, 0)).y() == download_top
         options_button.activated.emit()
         quality_button.activated.emit()
         scroll_content.setProperty("contentY", 0)

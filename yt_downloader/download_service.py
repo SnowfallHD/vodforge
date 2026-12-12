@@ -45,6 +45,7 @@ from .download_error_presentation import (
     YouTubeAccessMessage,
     is_youtube_access_challenge,
     known_youtube_cause_message,
+    recovery_hint,
     technical_download_error,
     youtube_access_message,
 )
@@ -60,6 +61,7 @@ from .export_planning import (
     build_auto_export_plan,
     build_mp3_export_plan,
     export_mode_display_name,
+    video_quality_tier,
 )
 from .failure_diagnostics import (
     DownloadArtifactError,
@@ -2338,7 +2340,7 @@ def create_staging_dir(output_dir: Path) -> Path:
     return create_private_staging_directory(output_dir)
 
 
-def validate_output_directory_access(output_dir: Path) -> None:
+def validate_output_directory_access(output_dir: Path, *, create: bool = True) -> None:
     """Confirm the selected destination supports the write/remove cycle a run needs.
 
     VODForge stages media beside the final destination so the validated artifact can
@@ -2347,7 +2349,12 @@ def validate_output_directory_access(output_dir: Path) -> None:
     errors appear while the user is intentionally starting the run, rather than later
     during a skip or cleanup operation.
     """
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if create:
+        output_dir.mkdir(parents=True, exist_ok=True)
+    elif not output_dir.is_dir():
+        raise ValueError(
+            "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
+        )
     probe_path = output_dir / f".vodforge-access-{uuid.uuid4().hex}.tmp"
     descriptor: int | None = None
     try:
@@ -5036,6 +5043,7 @@ def _build_item_preflight_options(
 ) -> dict[str, Any]:
     # Warnings belong to the item being analysed; earlier items don't explain it.
     job.extractor_warnings.clear()
+    job.retry_hint = ""
     options: dict[str, Any] = {
         "quiet": True,
         "skip_download": True,
@@ -5097,6 +5105,43 @@ def plan_source_media(
     )
 
 
+def _available_lower_quality(
+    job: DownloadJob, info: dict[str, Any], max_height: int
+) -> str:
+    """Offer a lower tier only when the ordinary planner found audio and video there."""
+    for label in QUALITY_OPTIONS:
+        height = _quality_max_height(label)
+        if height >= max_height:
+            continue
+        try:
+            alternative = plan_source_media(
+                info,
+                OutputType.MP4,
+                quality=label,
+                mode=job.export_mode,
+                audio_track=job.audio_track,
+                use_nvenc=job.use_nvenc,
+            )
+            if not isinstance(alternative, ExportPlan):
+                continue
+            if job.export_mode == ExportMode.MANUAL_OVERRIDE:
+                alternative = apply_manual_export_settings(
+                    alternative, job.manual_settings
+                )
+        except (ValueError, RuntimeError, ArithmeticError, TypeError):
+            continue
+        video = _selected_format(info, alternative.video_format_id)
+        audio = _selected_format(info, alternative.audio_format_id)
+        if (
+            audio
+            and not video.get("has_drm")
+            and not audio.get("has_drm")
+            and video_quality_tier(video) == height
+        ):
+            return label
+    return ""
+
+
 def _build_download_item_plan(
     job: DownloadJob,
     preflight_info: dict[str, Any],
@@ -5119,6 +5164,14 @@ def _build_download_item_plan(
             return plan
     except SourceSelectionError as exc:
         exc.observe_extractor_info(preflight_info)
+        if (
+            job.output_type == OutputType.MP4
+            and not job.extractor_warnings
+            and exc.selection_dimensions.get("selection_decision") == "no_audio"
+        ):
+            exc.alternative_quality = _available_lower_quality(
+                job, preflight_info, max_height
+            )
         if job.output_type not in (OutputType.ORIGINAL, OutputType.MP3):
             job.selection_dimensions = selection_observation(
                 exc.selection_dimensions, scope="item"
@@ -6824,6 +6877,7 @@ class DownloadWorkerCore:
             failure_detail=job.failure_diagnostic,
             dimensions={"failed_count": "1"},
         )
+        job.retry_hint = recovery_hint(error, job.failure_diagnostic)
         issue = known_youtube_cause_message(
             job.failure_diagnostic
         ) or format_ytdlp_user_error(error)
@@ -7568,6 +7622,7 @@ class DownloadWorkerCore:
         job.failure_diagnostic = capture_failure(
             error, stage=job.failure_stage, extractor_warnings=job.extractor_warnings
         )
+        job.retry_hint = recovery_hint(error, job.failure_diagnostic)
         if isinstance(error, YouTubeAccessRequiredError):
             user_error = error.message
         elif (

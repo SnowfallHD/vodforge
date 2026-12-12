@@ -73,6 +73,8 @@ def test_forge_retry_follows_selected_issue_without_overwriting_other_active_sta
     bridge._runtime.recovery.terminal_attempt(failed, "Failed", "Original failure")
     bridge._runtime.recovered = bridge._runtime.recovery.store.load_terminal_jobs()
     active = make_job(tmp_path)
+    active.url = "https://www.youtube.com/watch?v=anotheritem"
+    active.urls = [active.url]
     bridge._runtime.recovery.begin(active)
     bridge._runtime.active_job = active
     bridge._status = "Downloading active owner"
