@@ -125,6 +125,13 @@ def test_category_select_all_and_navigation_clear(library, route, section):
     app, bridge, window, scene = library
     bridge.navigateLibrary(route)
     app.processEvents()
+    if route == "playlists":
+        # The personal collection fixture starts without a source playlist.
+        assert not window.findChild(QObject, "librarySelectButton").isVisible()
+        bridge._runtime.history[0].update(playlist_id="PLlocal", playlist_title="Clips")
+        bridge.historyChanged.emit()
+        app.processEvents()
+    assert bridge.libraryScene[section]
     click(window, "librarySelectButton", app)
     assert scene.property("selectionSection") == section
     click(window, "librarySelectionBarSelectAll", app)

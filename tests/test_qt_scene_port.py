@@ -4527,6 +4527,7 @@ def test_qt_library_compact_browse_controls_keep_import_with_other_actions(
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    bridge._runtime.history = [saved(tmp_path, "Example", "MP4")]
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
@@ -4542,13 +4543,13 @@ def test_qt_library_compact_browse_controls_keep_import_with_other_actions(
             for item in toolbar.childItems()
             if item.property("label") is not None
         }
-        assert search.property("visible")
+        assert toolbar.isVisible() and search.property("visible")
         assert window.findChild(QObject, "libraryBrowseSearchField") is None
-        assert buttons["Import Media"].y() == buttons["Select"].y()
-        assert buttons["Import Media"].y() == buttons["Filter"].y()
+        assert buttons["Import media"].y() == buttons["Select"].y()
+        assert buttons["Import media"].y() == buttons["Filter"].y()
         assert (
             search.mapToItem(None, 0, 0).y()
-            < buttons["Import Media"].mapToItem(None, 0, 0).y()
+            < buttons["Import media"].mapToItem(None, 0, 0).y()
         )
     finally:
         window.close()
@@ -4731,6 +4732,13 @@ def test_qt_library_home_shows_all_recent_downloads_without_phantom_rows(
         flow = window.findChild(QObject, "libraryMediaFlow")
         owners = {row["owner"] for row in bridge.libraryScene["media"]}
         assert len(owners) == 9
+        show_all = window.findChild(QObject, "librarySeeAllMedia")
+        assert show_all.isVisible() and show_all.property("label") == "See all 9"
+        assert flow.property("totalRows") == 1
+        assert repeater.property("count") == flow.property("columns")
+        show_all.activated.emit()
+        app.processEvents()
+        assert bridge.libraryScene["route"] == "all"
         for width in (window.width(), 820, 1400):
             window.setWidth(width)
             seen = set()
@@ -4840,7 +4848,7 @@ def test_qt_library_sidebar_and_canvas_follow_tk_parent_bounds(tmp_path, monkeyp
         bridge.close()
 
 
-def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypatch):
+def test_qt_library_shows_one_empty_state_with_working_actions(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -4853,24 +4861,26 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         bridge.select("Library")
         app.processEvents()
         scene = window.findChild(QObject, "libraryBrowseScene")
-        collections = window.findChild(QObject, "libraryCollectionsEmptyPanel")
+        collections = window.findChild(QObject, "libraryHomeGroupsSlot")
         group_empty = window.findChild(QObject, "libraryGroupEmptyPanel")
         media = window.findChild(QObject, "libraryMediaEmptyPanel")
         see_all = window.findChild(QObject, "libraryCollectionsSeeAll")
-        assert collections.property("visible")
+        assert not collections.isVisible()
         assert media.property("visible")
         assert not see_all.property("visible")
-        assert collections.property("collections")
+        assert not window.findChild(QObject, "librarySelectButton").isVisible()
         assert not media.property("filtered")
-        assert not media.property("actions")
-        assert round(collections.property("height")) == 232
-        assert round(media.property("height")) == 188
+        assert not window.findChild(
+            QObject, "libraryCollectionsSelectButton"
+        ).isVisible()
+        assert media.findChild(QObject, "libraryEmptyImportMedia").isVisible()
+        assert media.findChild(QObject, "libraryEmptyGoForge").isVisible()
 
         imports = []
         scene.importRequested.connect(lambda: imports.append(True))
-        collections.findChild(QObject, "libraryEmptyImportMedia").activated.emit()
+        media.findChild(QObject, "libraryEmptyImportMedia").activated.emit()
         assert imports == [True]
-        collections.findChild(QObject, "libraryEmptyGoForge").activated.emit()
+        media.findChild(QObject, "libraryEmptyGoForge").activated.emit()
         assert bridge.selection == "Forge"
 
         bridge.select("Library")
@@ -4879,7 +4889,7 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         assert not collections.property("visible")
         assert group_empty.property("visible")
         assert not media.property("visible")
-        assert group_empty.property("actions")
+        assert group_empty.findChild(QObject, "libraryEmptyImportMedia").isVisible()
         toolbar = window.findChild(QObject, "libraryBrowseControls")
         assert (
             group_empty.mapToItem(scene, 0, 0).y() > toolbar.mapToItem(scene, 0, 0).y()
@@ -4904,7 +4914,7 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         assert not collections.property("visible")
         assert media.property("visible")
         assert media.property("filtered")
-        assert media.property("actions")
+        assert media.findChild(QObject, "libraryEmptyClearFilters").isVisible()
         media.findChild(QObject, "libraryEmptyClearFilters").activated.emit()
         app.processEvents()
         assert bridge.librarySearch == ""
@@ -5531,7 +5541,7 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
         bridge.close()
 
 
-def test_qt_library_category_tiles_keep_readable_size_and_reflow_with_emblems(
+def test_qt_library_surfaces_real_media_first_at_each_window_size(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -5540,6 +5550,7 @@ def test_qt_library_category_tiles_keep_readable_size_and_reflow_with_emblems(
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    bridge._runtime.history = [saved(tmp_path, f"Item {i}", "MP4") for i in range(12)]
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
@@ -5548,32 +5559,21 @@ def test_qt_library_category_tiles_keep_readable_size_and_reflow_with_emblems(
             window.resize(width, height)
             for _ in range(3):
                 app.processEvents()
-            flow = window.findChild(QObject, "libraryCategoryFlow")
-            cards = [
-                item
-                for item in flow.childItems()
-                if item.objectName().startswith("libraryCategoryTile_")
-            ]
-            columns = 4 if flow.width() >= 1002 else 2
-            assert flow.property("columns") == columns
-            assert all(item.width() >= 240 for item in cards)
-            assert len(cards) == 4
-            assert all(
-                item.height() == pytest.approx(106 * min(1, item.width() / 240))
-                for item in cards
-            )
-            for item in cards:
-                emblem = item.findChild(
-                    QObject, item.objectName().replace("Tile", "Emblem")
-                )
-                assert emblem is not None and emblem.isVisible()
-            assert all(
-                abs(item.width() - flow.property("cardWidth")) < 1 for item in cards
-            )
-            assert round(cards[1].x() - cards[0].x() - cards[0].width()) == 14
-            assert all(round(item.y()) == 0 for item in cards[:columns])
-            if columns == 2:
-                assert all(round(item.y()) == 120 for item in cards[2:])
+            flow = window.findChild(QObject, "libraryMediaFlow")
+            viewport = window.findChild(QObject, "libraryViewport")
+            groups = window.findChild(QObject, "libraryHomeGroupsSlot")
+            assert flow.y() + flow.height() <= viewport.height()
+            assert flow.y() + flow.height() < groups.y()
+            assert window.findChild(QObject, "libraryCategoryFlow") is None
+            assert flow.property("totalRows") == 1
+            assert window.findChild(QObject, "libraryMediaRepeater").property(
+                "count"
+            ) == flow.property("columns")
+            assert window.findChild(QObject, "librarySeeAllMedia").isVisible()
+            for route in ("channels", "playlists", "videos", "audio"):
+                assert visual_item(
+                    window.contentItem(), "librarySidebarButton_" + route
+                ).isVisible()
         assert not window.grabWindow().isNull()
     finally:
         window.close()

@@ -59,7 +59,10 @@ Item {
             selectedGroups.concat([{kind: group.kind, key: group.key}])
     }
     function reconcileSelection() {
-        selectedOwners = mediaSelectionMode ? selectedOwners.filter(owner => scene.media.some(item => item.owner === owner)) : []
+        if (mediaSelectionMode && selectedOwners.length) {
+            const displayed = new Set(scene.media.map(item => item.owner))
+            selectedOwners = selectedOwners.filter(owner => displayed.has(owner))
+        } else selectedOwners = []
         selectedGroups = groupSelectionMode ? selectedGroups.filter(group => groupFlow.items.some(item => item.kind === group.kind && item.key === group.key)) : []
     }
     function selectionTargets() {
@@ -117,6 +120,14 @@ Item {
     readonly property var categories: appBridge.libraryCategories
     readonly property var groups: projection.groups || []
     readonly property var media: projection.media || []
+    readonly property bool filtering: appBridge.librarySearch.length > 0 ||
+        appBridge.libraryCategory !== "All categories" || appBridge.libraryType !== "All"
+    readonly property bool showRecent: route === "home" && media.length > 0 &&
+        !mediaSelectionMode && !filtering && appBridge.librarySort === "recent"
+    readonly property bool showCollections: route === "home" && media.length > 0 && !filtering
+    onShowCollectionsChanged: {
+        if (!showCollections && route === "home" && groupSelectionMode) finishSelection()
+    }
     property string previousRoute: "home"
     property real browseScrollY: 0
     onRouteChanged: {
@@ -193,6 +204,7 @@ Item {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 15
                     label: ""
+                    flat: true
                     accessibilityLabel: modelData.label + ", " + modelData.count
                     selected: scene.route === modelData.route ||
                               (scene.route === "home" && modelData.route === "all")
@@ -214,9 +226,10 @@ Item {
                         elide: Text.ElideRight
                     }
                     StoneButton {
-                        x: parent.width - 47
+                        x: parent.width - width - 9
                         y: 7
-                        width: 36
+                        width: Math.max(36, implicitWidth)
+                        flat: true
                         height: 31
                         label: String(categoryButton.modelData.count)
                         size: "inline"
@@ -228,6 +241,17 @@ Item {
             }
             Item { Layout.fillHeight: true }
             StoneButton {
+                objectName: "libraryIssues"
+                label: "Issues & Recovery"
+                size: "compact"
+                flat: true
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                Layout.leftMargin: 8
+                Layout.rightMargin: 15
+                onActivated: scene.appBridge.navigateLibraryFolders("issues")
+            }
+            StoneButton {
                 label: "My Files"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 45
@@ -237,7 +261,7 @@ Item {
             }
             StoneField {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 124
+                Layout.preferredHeight: scene.height < 590 ? 90 : 124
                 Layout.leftMargin: 9
                 Layout.rightMargin: 16
                 Layout.bottomMargin: 17
@@ -248,13 +272,14 @@ Item {
                     x: 15; y: 16
                     width: parent.width - 30
                     text: scene.appBridge.storageSummary.label
+                    textFormat: Text.PlainText
                     color: theme.text
                     font.pixelSize: 13
                     font.bold: true
                     elide: Text.ElideRight
                 }
                 Rectangle {
-                    x: 15; y: 55
+                    x: 15; y: scene.height < 590 ? 41 : 55
                     width: parent.width - 30
                     height: 8
                     radius: 4
@@ -268,6 +293,7 @@ Item {
                 }
                 Text {
                     x: 15; y: 76
+                    visible: scene.height >= 590
                     width: parent.width - 30
                     text: scene.appBridge.storageSummary.detail
                     color: theme.muted
@@ -275,7 +301,7 @@ Item {
                     elide: Text.ElideRight
                 }
                 Text {
-                    x: 15; y: 99
+                    x: 15; y: scene.height < 590 ? 59 : 99
                     width: parent.width - 30
                     text: scene.appBridge.storageSummary.free || ""
                     color: theme.muted
@@ -305,108 +331,287 @@ Item {
                 id: content
                 width: viewport.availableWidth
                 spacing: 13
-                Text {
-                    text: "Library"
-                    color: theme.text
-                    font.pixelSize: 37
-                    font.bold: true
-                }
-                Text {
-                    text: "Your downloaded videos, audio, and collections."
-                    color: theme.muted
-                    font.pixelSize: 15
+                Item { height: 4; width: 1 }
+                RowLayout {
+                    objectName: "librarySectionHeader"
                     width: parent.width
-                    wrapMode: Text.WordWrap
+                    height: 46
+                    spacing: 8
+                    Text {
+                        objectName: "librarySectionTitle"
+                        text: scene.route === "home" ? (scene.showRecent ? "Recently saved" : "Library") :
+                              scene.route === "group" ? scene.projection.groupTitle :
+                              scene.route === "all" ? "All media" :
+                              scene.route.charAt(0).toUpperCase() + scene.route.slice(1)
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: theme.text
+                        font.pixelSize: scene.width >= 960 ? 31 : 25
+                        font.bold: true
+                        Layout.minimumWidth: 0
+                        Layout.fillWidth: true
+                    }
+                    StoneButton {
+                        objectName: "libraryVerifyFiles"
+                        visible: !scene.selectionMode && !scene.groupRoute && scene.media.length > 0
+                        label: scene.showRecent && scene.media.length > mediaFlow.columns ? "Check all files" : "Check files"
+                        accessibilityLabel: "Check " + scene.media.length + " files"
+                        size: "compact"
+                        onActivated: scene.selectionActionRequested("check", scene.media.map(item => item.owner))
+                    }
+                    StoneButton {
+                        objectName: "checkSavedPlaylist"
+                        visible: !!scene.projection.playlistSource
+                        label: "Check playlist"
+                        size: "compact"
+                        emphasized: true
+                        onActivated: scene.playlistRequested(scene.projection.playlistSource)
+                    }
+                    StoneButton {
+                        objectName: "librarySeeAllMedia"
+                        visible: scene.showRecent && scene.media.length > mediaFlow.columns
+                        label: "See all " + scene.media.length
+                        size: "compact"
+                        emphasized: true
+                        onActivated: scene.appBridge.navigateLibrary("all")
+                    }
+                    StoneButton {
+                        visible: scene.route !== "home"
+                        label: "← Back"
+                        size: "compact"
+                        Layout.preferredWidth: 82
+                        onActivated: scene.appBridge.backLibrary()
+                    }
                 }
-                Item { width: 1; height: 12 }
-
                 Flow {
-                    id: categoryFlow
-                    objectName: "libraryCategoryFlow"
+                    objectName: "libraryBrowseControls"
+                    visible: scene.media.length > 0 || scene.groups.length > 0 || scene.filtering || scene.selectionMode
                     width: parent.width
+                    height: childrenRect.height
+                    spacing: 12
+                    StoneButton {
+                        objectName: "librarySortButton"
+                        label: (scene.appBridge.librarySort === "playlist" ? "Playlist order" :
+                                scene.appBridge.librarySort === "recent" ? "Newest first" : "Title A–Z") + "  ▾"
+                        width: 172
+                        height: 40
+                        onActivated: { sortPopup.anchorItem = this; sortPopup.toggleFrom(this) }
+                    }
+                    StoneButton {
+                        id: filterButton
+                        objectName: "libraryFilterButton"
+                        label: "Filter"
+                        width: 96
+                        height: 40
+                        onActivated: {
+                            filterPopup.anchorItem = this
+                            filterPopup.toggleFrom(this)
+                        }
+                    }
+                    StoneButton {
+                        objectName: "librarySelectButton"
+                        visible: scene.selectionMode || (scene.groupRoute ? scene.groups.length > 0 : scene.media.length > 0)
+                        label: scene.selectionMode && scene.selectionSection === (scene.groupRoute ? "groups" : "media") ? "Done" : "Select"
+                        width: 88
+                        height: 40
+                        onActivated: {
+                            if (scene.selectionMode && scene.selectionSection === (scene.groupRoute ? "groups" : "media")) scene.finishSelection()
+                            else scene.startSelection(scene.groupRoute ? "groups" : "media")
+                        }
+                    }
+                    StoneButton {
+                        label: "Import media"
+                        enabled: !scene.appBridge.importBusy
+                        width: 135
+                        height: 40
+                        onActivated: scene.importRequested()
+                    }
+                }
+                LibrarySelectionBar {
+                    objectName: "librarySelectionBar"
+                    width: parent.width
+                    ownerScene: scene
+                    section: scene.groupRoute ? "groups" : "media"
+                }
+                Item {
+                    id: routeGroupsSlot
+                    objectName: "libraryRouteGroupsSlot"
+                    width: parent.width
+                    visible: scene.route !== "home" && scene.groups.length > 0
+                    height: visible ? groupFlow.height : 0
+                }
+                LibraryEmptyPanel {
+                    objectName: "libraryGroupEmptyPanel"
+                    visible: ["channels", "playlists", "collections"].indexOf(scene.route) >= 0 && scene.groups.length === 0
+                    width: parent.width
+                    collections: true
+                    importing: scene.appBridge.importBusy
+                    collectionKind: scene.route === "channels" ? "channels" :
+                        scene.route === "playlists" ? "playlists" : "collections"
+                    filtered: scene.appBridge.librarySearch.length > 0
+                    onForgeRequested: scene.appBridge.select("Forge")
+                    onImportRequested: scene.importRequested()
+                    onClearRequested: {
+                        scene.appBridge.setLibrarySearch("")
+                        scene.appBridge.setLibraryCategory("All categories")
+                        scene.appBridge.navigateLibrary("all")
+                    }
+                }
+                Flow {
+                    id: mediaFlow
+                    objectName: "libraryMediaFlow"
+                    width: parent.width
+                    height: Math.max(0, totalRows * rowStride - spacing)
                     spacing: 14
-                    readonly property real minimumCardWidth: 240
-                    readonly property int columns: width >= minimumCardWidth * 4 + spacing * 3 ? 4 : 2
-                    readonly property real cardWidth: (width - spacing * (columns - 1)) / columns
+                    readonly property int columns: Math.max(1, Math.min(5, Math.floor((width + 14) / 200)))
+                    readonly property real cardWidth: (width - 14 * (columns - 1)) / columns
+                    readonly property real cardHeight: cardWidth * 9 / 16 + 118
+                    readonly property real rowStride: cardHeight + spacing
+                    readonly property int totalRows: scene.showRecent ? 1 : Math.ceil(scene.media.length / columns)
+                    readonly property real scrollTop: viewport.contentItem.contentY - y
+                    // Keep the same owner through column reflow. Otherwise a fixed
+                    // contentY admits a different, unpainted delegate window.
+                    property int windowColumns: 0
+                    property int resizeVisibleEnd: 0
+                    property real windowStride: 0
+                    property int resizeAnchorOwner: 0
+                    property real resizeAnchorFraction: 0
+                    property real resizeAnchorScroll: -1
+                    function preserveResizeAnchor() {
+                        const continuing = Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) <= 0.5
+                        if (visible && viewportBottom > 0 && windowStride > 0) {
+                            // Keep already visible owners through a resize so widening
+                            // the grid again does not need to reload their artwork.
+                            const previousRows = Math.max(0, Math.ceil((scrollTop + viewport.height) / windowStride))
+                            const previousEnd = previousRows * windowColumns
+                            resizeVisibleEnd = continuing ? Math.max(resizeVisibleEnd, previousEnd) : previousEnd
+                            if (scrollTop > 0) {
+                                if (!continuing) {
+                                    const oldRow = Math.floor(scrollTop / windowStride)
+                                    resizeAnchorOwner = oldRow * windowColumns
+                                    resizeAnchorFraction = scrollTop / windowStride - oldRow
+                                }
+                                const target = y + (Math.floor(resizeAnchorOwner / columns) + resizeAnchorFraction) * rowStride
+                                viewport.contentItem.contentY = Math.max(0, Math.min(target,
+                                    viewport.contentItem.contentHeight - viewport.contentItem.height))
+                            }
+                        } else {
+                            resizeVisibleEnd = 0
+                        }
+                        windowColumns = columns
+                        windowStride = rowStride
+                        resizeAnchorScroll = viewport.contentItem.contentY
+                    }
+                    onRowStrideChanged: preserveResizeAnchor()
+                    readonly property int firstRow: Math.max(0, Math.min(totalRows, Math.floor(scrollTop / rowStride) - 1))
+                    // The grid may be below an active selection. Intersect its
+                    // rows with the viewport before admitting thumbnails and controls.
+                    readonly property real viewportBottom: scrollTop + viewport.height
+                    readonly property int visibleRows: Math.ceil(viewport.height / rowStride)
+                    readonly property int scrollEndRow: Math.min(Math.ceil(viewportBottom / rowStride) + (viewportBottom <= 0 ? 1 : 3),
+                        firstRow + visibleRows + 3)
+                    readonly property int resizeEndRow: viewportBottom > 0 && Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) <= 0.5 ?
+                        Math.min(Math.ceil(resizeVisibleEnd / columns), firstRow + visibleRows + 5) : 0
+                    readonly property int lastRow: Math.max(firstRow, Math.min(totalRows, Math.max(scrollEndRow, resizeEndRow)))
+                    readonly property var windowItems: scene.media.slice(firstRow * columns, lastRow * columns)
+                    function updateWindow() { mediaWindow.replace(windowItems) }
+                    onWindowItemsChanged: Qt.callLater(updateWindow)
+                    OwnerWindowModel { id: mediaWindow }
+                    Item {
+                        visible: mediaFlow.firstRow > 0
+                        width: mediaFlow.width
+                        height: Math.max(0, mediaFlow.firstRow * mediaFlow.rowStride - mediaFlow.spacing)
+                    }
                     Repeater {
-                        model: [
-                            { route: "channels", label: "Channels", summary: "channel", subtitle: "Downloaded channel archives", empty: "No channel archives yet", count: scene.counts.channels || 0 },
-                            { route: "playlists", label: "Playlists", summary: "playlist", subtitle: "Your curated collections", empty: "No playlists yet", count: scene.counts.playlists || 0 },
-                            { route: "videos", label: "Videos", summary: "video", subtitle: "All downloaded videos", empty: "No downloaded videos", count: scene.counts.videos || 0 },
-                            { route: "audio", label: "Audio", summary: "audio file", subtitle: "Music, podcasts & more", empty: "No audio files yet", count: scene.counts.audio || 0 }
-                        ]
+                        objectName: "libraryMediaRepeater"
+                        model: mediaWindow
                         StoneButton {
-                            id: categoryTile
+                            id: mediaCard
                             required property var modelData
-                            objectName: "libraryCategoryTile_" + modelData.route
-                            width: categoryFlow.cardWidth
-                            height: 106 * contentScale
+                            width: mediaFlow.cardWidth
+                            height: mediaFlow.cardHeight
                             label: ""
-                            accessibilityLabel: modelData.label + ", " + modelData.count
-                            onActivated: scene.appBridge.navigateLibrary(modelData.route)
-                            readonly property real contentScale: Math.min(1, width / 240)
-                            Item {
-                                width: Math.max(240, categoryTile.width)
-                                height: 106
-                                scale: categoryTile.contentScale
-                                transformOrigin: Item.TopLeft
-                                readonly property int emblemWidth: width >= 255 ? 64 : 48
-                                Rectangle {
-                                    objectName: "libraryCategoryEmblem_" + categoryTile.modelData.route
-                                    x: 16; y: 21
-                                    width: parent.emblemWidth; height: 64
-                                    radius: 9
-                                    color: theme.accent_dark
-                                    SceneIcon {
-                                        name: categoryTile.modelData.route === "playlists" ? "list" : categoryTile.modelData.route
-                                        tone: theme.icon
-                                        width: 34; height: 34
-                                        anchors.centerIn: parent
-                                    }
+                            accessibilityLabel: "Details for " + modelData.title
+                            onActivated: {
+                                if (scene.mediaSelectionMode) scene.toggleSelection(modelData.owner)
+                                else scene.appBridge.openLibraryDetails(modelData.owner)
+                            }
+                            // Right-click opens the same menu as More, at the pointer.
+                            MouseArea {
+                                objectName: "libraryMediaContextArea"
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                enabled: !scene.mediaSelectionMode
+                                onPressed: function(mouse) {
+                                    scene.actionsRequested(mediaCard.modelData.owner, mediaCard, viewport, Qt.point(mouse.x, mouse.y))
                                 }
-                                Text {
-                                    x: parent.emblemWidth + 36; y: 24
-                                    width: parent.width - parent.emblemWidth - 67
-                                    text: categoryTile.modelData.label
-                                    color: theme.text
-                                    font.pixelSize: 16; font.bold: true
-                                    elide: Text.ElideRight
+                            }
+                            ArtworkImage {
+                                objectName: "libraryMediaArtworkImage"
+                                x: mediaCard.artworkFaceInset; y: mediaCard.artworkFaceInset
+                                width: parent.width - mediaCard.artworkFaceInset * 2
+                                height: parent.width * 9 / 16 - mediaCard.artworkFaceInset
+                                cover: true
+                                inset: 0
+                                source: {
+                                    const revision = scene.appBridge.artworkRevision
+                                    return scene.appBridge.mediaArtwork(modelData.owner)
                                 }
-                                Text {
-                                    x: parent.emblemWidth + 36; y: 51
-                                    width: parent.width - parent.emblemWidth - 67
-                                    text: categoryTile.modelData.count + " " + categoryTile.modelData.summary +
-                                          (categoryTile.modelData.count === 1 ? "" : "s")
-                                    color: theme.muted
-                                    font.pixelSize: 13
-                                    elide: Text.ElideRight
-                                }
-                                Text {
-                                    x: parent.emblemWidth + 36; y: 73
-                                    width: parent.width - parent.emblemWidth - 67
-                                    text: categoryTile.modelData.count ? categoryTile.modelData.subtitle : categoryTile.modelData.empty
-                                    color: theme.muted
-                                    font.pixelSize: 10
-                                    elide: Text.ElideRight
-                                }
-                                SceneIcon {
-                                    name: "chevron"; tone: theme.muted
-                                    x: parent.width - 29; y: 43
-                                    width: 17; height: 17
+                                pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
+                                    scene.appBridge.mediaArtworkState(modelData.owner) === "pending"
+                            }
+                            StoneButton {
+                                visible: scene.mediaSelectionMode
+                                x: 7; y: 7
+                                width: 30; height: 30
+                                label: scene.selectedOwners.indexOf(modelData.owner) >= 0 ? "✓" : ""
+                                accessibilityLabel: "Select " + modelData.title
+                                selected: scene.selectedOwners.indexOf(modelData.owner) >= 0
+                                onActivated: scene.toggleSelection(modelData.owner)
+                            }
+                            Column {
+                                x: 10; y: parent.width * 9 / 16 + 10
+                                width: parent.width - 20
+                                spacing: 3
+                                Text { text: modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 14; font.bold: true; width: parent.width; elide: Text.ElideRight }
+                                Text { text: modelData.creator; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; width: parent.width; elide: Text.ElideRight }
+                                Text { text: modelData.type + (modelData.duration && modelData.duration !== "—" ? "  ·  " + modelData.duration : ""); textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; width: parent.width; elide: Text.ElideRight }
+                                Row {
+                                    spacing: 5
+                                    StoneButton { label: "Play"; size: "inline"; width: 78; onActivated: scene.appBridge.openLibraryOwner(modelData.owner) }
+                                    StoneButton { label: "More"; size: "inline"; width: 72; onActivated: scene.actionsRequested(modelData.owner, this, viewport, null) }
                                 }
                             }
                         }
                     }
+                    Item {
+                        visible: mediaFlow.lastRow < mediaFlow.totalRows
+                        width: mediaFlow.width
+                        height: Math.max(0, (mediaFlow.totalRows - mediaFlow.lastRow) * mediaFlow.rowStride - mediaFlow.spacing)
+                    }
                 }
-                Item { width: 1; height: 8 }
-
+                LibraryEmptyPanel {
+                    objectName: "libraryMediaEmptyPanel"
+                    visible: scene.media.length === 0 && ["channels", "playlists", "collections"].indexOf(scene.route) < 0
+                    width: parent.width
+                    filtered: scene.filtering || scene.route === "group"
+                    importing: scene.appBridge.importBusy
+                    onForgeRequested: scene.appBridge.select("Forge")
+                    onImportRequested: scene.importRequested()
+                    onClearRequested: {
+                        scene.appBridge.setLibrarySearch("")
+                        scene.appBridge.setLibraryCategory("All categories")
+                        scene.appBridge.navigateLibrary("all")
+                    }
+                }
                 RowLayout {
-                    visible: scene.route === "home"
+                    visible: scene.showCollections
                     width: parent.width
                     height: visible ? 40 : 0
                     Text { text: "Collections"; color: theme.text; font.pixelSize: 23; font.bold: true; Layout.fillWidth: true }
                     StoneButton {
                         objectName: "libraryCollectionsSelectButton"
+                        visible: scene.groups.length > 0
                         label: scene.groupSelectionMode ? "Done" : "Select"
                         size: "inline"
                         Layout.preferredWidth: 88
@@ -417,38 +622,32 @@ Item {
                     }
                     StoneButton {
                         objectName: "libraryCollectionsSeeAll"
-                        visible: scene.projection.recordCount > 0
-                        label: "See All"
+                        visible: scene.groups.length > 0
+                        label: "See all"
                         size: "inline"
                         width: 80
                         onActivated: scene.appBridge.navigateLibrary("collections")
                     }
-                }
-                Text {
-                    visible: scene.route === "home"
-                    text: "Your playlists and personal collections."
-                    color: theme.muted
-                    font.pixelSize: 14
                 }
                 LibrarySelectionBar {
                     objectName: "libraryCollectionsSelectionBar"
                     width: parent.width
                     ownerScene: scene
                     section: "groups"
-                    sectionVisible: scene.route === "home"
+                    sectionVisible: scene.showCollections
                     actionsObjectName: "libraryCollectionsSelectionActionsButton"
                 }
                 Item {
                     id: homeGroupsSlot
                     objectName: "libraryHomeGroupsSlot"
                     width: parent.width
-                    visible: scene.route === "home" && scene.groups.length > 0
+                    visible: scene.showCollections
                     height: visible ? groupFlow.height : 0
                 Flow {
                     id: groupFlow
                     objectName: "libraryGroupFlow"
                     parent: scene.route === "home" ? homeGroupsSlot : routeGroupsSlot
-                    visible: (scene.route === "home" && scene.media.length > 0) || scene.route === "channels" ||
+                    visible: scene.showCollections || scene.route === "channels" ||
                              scene.route === "playlists" || scene.route === "collections"
                     width: parent.width
                     height: !visible ? 0 : Math.max(0,
@@ -534,6 +733,7 @@ Item {
                                 x: 14; y: groupCard.height - 48
                                 width: parent.width - 52
                                 text: groupCard.modelData.title
+                                textFormat: Text.PlainText
                                 color: theme.text
                                 font.pixelSize: 14
                                 font.bold: true
@@ -598,277 +798,6 @@ Item {
                         }
                     }
                 }
-                }
-                LibraryEmptyPanel {
-                    objectName: "libraryCollectionsEmptyPanel"
-                    visible: scene.route === "home" && scene.media.length === 0
-                    width: parent.width
-                    collections: true
-                    filtered: scene.appBridge.librarySearch.length > 0
-                    onForgeRequested: scene.appBridge.select("Forge")
-                    onImportRequested: scene.importRequested()
-                    onClearRequested: {
-                        scene.appBridge.setLibrarySearch("")
-                        scene.appBridge.setLibraryCategory("All categories")
-                        scene.appBridge.navigateLibrary("all")
-                    }
-                }
-
-                RowLayout {
-                    width: parent.width
-                    height: 44
-                    Text {
-                        text: scene.route === "home" ? "Downloads" :
-                              scene.route === "group" ? scene.projection.groupTitle :
-                              scene.route === "all" ? "All Media" :
-                              scene.route.charAt(0).toUpperCase() + scene.route.slice(1)
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: theme.text
-                        font.pixelSize: 23
-                        font.bold: true
-                        Layout.fillWidth: true
-                    }
-                    StoneButton {
-                        objectName: "libraryVerifyFiles"
-                        visible: !scene.selectionMode && !scene.groupRoute && scene.media.length > 0
-                        label: "Check files"
-                        size: "compact"
-                        onActivated: scene.selectionActionRequested("check", scene.media.map(item => item.owner))
-                    }
-                    StoneButton {
-                        objectName: "checkSavedPlaylist"
-                        visible: !!scene.projection.playlistSource
-                        label: "Check playlist"
-                        size: "compact"
-                        emphasized: true
-                        onActivated: scene.playlistRequested(scene.projection.playlistSource)
-                    }
-                    StoneButton {
-                        visible: scene.route !== "home"
-                        label: "← Back"
-                        size: "inline"
-                        Layout.preferredWidth: 72
-                        onActivated: scene.appBridge.backLibrary()
-                    }
-                }
-                Flow {
-                    objectName: "libraryBrowseControls"
-                    width: parent.width
-                    height: childrenRect.height
-                    spacing: 12
-                    StoneButton {
-                        objectName: "librarySortButton"
-                        label: (scene.appBridge.librarySort === "playlist" ? "Playlist order" :
-                                scene.appBridge.librarySort === "recent" ? "Newest first" : "Title A–Z") + "  ▾"
-                        width: 172
-                        height: 40
-                        onActivated: { sortPopup.anchorItem = this; sortPopup.toggleFrom(this) }
-                    }
-                    StoneButton {
-                        id: filterButton
-                        objectName: "libraryFilterButton"
-                        label: "Filter"
-                        width: 96
-                        height: 40
-                        onActivated: {
-                            filterPopup.anchorItem = this
-                            filterPopup.toggleFrom(this)
-                        }
-                    }
-                    StoneButton {
-                        objectName: "librarySelectButton"
-                        label: scene.selectionMode && scene.selectionSection === (scene.groupRoute ? "groups" : "media") ? "Done" : "Select"
-                        width: 88
-                        height: 40
-                        onActivated: {
-                            if (scene.selectionMode && scene.selectionSection === (scene.groupRoute ? "groups" : "media")) scene.finishSelection()
-                            else scene.startSelection(scene.groupRoute ? "groups" : "media")
-                        }
-                    }
-                    StoneButton {
-                        label: "Import Media"
-                        enabled: !scene.appBridge.importBusy
-                        width: 135
-                        height: 40
-                        onActivated: scene.importRequested()
-                    }
-                }
-                LibrarySelectionBar {
-                    objectName: "librarySelectionBar"
-                    width: parent.width
-                    ownerScene: scene
-                    section: scene.groupRoute ? "groups" : "media"
-                }
-                Item {
-                    id: routeGroupsSlot
-                    objectName: "libraryRouteGroupsSlot"
-                    width: parent.width
-                    visible: scene.route !== "home" && scene.groups.length > 0
-                    height: visible ? groupFlow.height : 0
-                }
-                LibraryEmptyPanel {
-                    objectName: "libraryGroupEmptyPanel"
-                    visible: ["channels", "playlists", "collections"].indexOf(scene.route) >= 0 && scene.groups.length === 0
-                    width: parent.width
-                    collections: true
-                    collectionKind: scene.route === "channels" ? "channels" :
-                        scene.route === "playlists" ? "playlists" : "collections"
-                    filtered: scene.appBridge.librarySearch.length > 0
-                    onForgeRequested: scene.appBridge.select("Forge")
-                    onImportRequested: scene.importRequested()
-                    onClearRequested: {
-                        scene.appBridge.setLibrarySearch("")
-                        scene.appBridge.setLibraryCategory("All categories")
-                        scene.appBridge.navigateLibrary("all")
-                    }
-                }
-                Flow {
-                    id: mediaFlow
-                    objectName: "libraryMediaFlow"
-                    width: parent.width
-                    height: Math.max(0, totalRows * rowStride - spacing)
-                    spacing: 14
-                    readonly property int columns: Math.max(1, Math.min(5, Math.floor((width + 14) / 200)))
-                    readonly property real cardWidth: (width - 14 * (columns - 1)) / columns
-                    readonly property real cardHeight: cardWidth * 9 / 16 + 118
-                    readonly property real rowStride: cardHeight + spacing
-                    readonly property int totalRows: Math.ceil(scene.media.length / columns)
-                    readonly property real scrollTop: viewport.contentItem.contentY - y
-                    // Keep the same owner through column reflow. Otherwise a fixed
-                    // contentY admits a different, unpainted delegate window.
-                    property int windowColumns: 0
-                    property int resizeVisibleEnd: 0
-                    property real windowStride: 0
-                    property int resizeAnchorOwner: 0
-                    property real resizeAnchorFraction: 0
-                    property real resizeAnchorScroll: -1
-                    function preserveResizeAnchor() {
-                        const continuing = Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) <= 0.5
-                        if (visible && viewportBottom > 0 && windowStride > 0) {
-                            // Keep already visible owners through a resize so widening
-                            // the grid again does not need to reload their artwork.
-                            const previousRows = Math.max(0, Math.ceil((scrollTop + viewport.height) / windowStride))
-                            const previousEnd = previousRows * windowColumns
-                            resizeVisibleEnd = continuing ? Math.max(resizeVisibleEnd, previousEnd) : previousEnd
-                            if (scrollTop > 0) {
-                                if (!continuing) {
-                                    const oldRow = Math.floor(scrollTop / windowStride)
-                                    resizeAnchorOwner = oldRow * windowColumns
-                                    resizeAnchorFraction = scrollTop / windowStride - oldRow
-                                }
-                                const target = y + (Math.floor(resizeAnchorOwner / columns) + resizeAnchorFraction) * rowStride
-                                viewport.contentItem.contentY = Math.max(0, Math.min(target,
-                                    viewport.contentItem.contentHeight - viewport.contentItem.height))
-                            }
-                        } else {
-                            resizeVisibleEnd = 0
-                        }
-                        windowColumns = columns
-                        windowStride = rowStride
-                        resizeAnchorScroll = viewport.contentItem.contentY
-                    }
-                    onRowStrideChanged: preserveResizeAnchor()
-                    readonly property int firstRow: Math.max(0, Math.min(totalRows, Math.floor(scrollTop / rowStride) - 1))
-                    // The grid starts below the home sections. Intersect its actual
-                    // rows with the viewport before admitting thumbnails and controls.
-                    readonly property real viewportBottom: scrollTop + viewport.height
-                    readonly property int visibleRows: Math.ceil(viewport.height / rowStride)
-                    readonly property int scrollEndRow: Math.min(Math.ceil(viewportBottom / rowStride) + (viewportBottom <= 0 ? 1 : 3),
-                        firstRow + visibleRows + 3)
-                    readonly property int resizeEndRow: viewportBottom > 0 && Math.abs(viewport.contentItem.contentY - resizeAnchorScroll) <= 0.5 ?
-                        Math.min(Math.ceil(resizeVisibleEnd / columns), firstRow + visibleRows + 5) : 0
-                    readonly property int lastRow: Math.max(firstRow, Math.min(totalRows, Math.max(scrollEndRow, resizeEndRow)))
-                    readonly property var windowItems: scene.media.slice(firstRow * columns, lastRow * columns)
-                    function updateWindow() { mediaWindow.replace(windowItems) }
-                    onWindowItemsChanged: Qt.callLater(updateWindow)
-                    OwnerWindowModel { id: mediaWindow }
-                    Item {
-                        visible: mediaFlow.firstRow > 0
-                        width: mediaFlow.width
-                        height: Math.max(0, mediaFlow.firstRow * mediaFlow.rowStride - mediaFlow.spacing)
-                    }
-                    Repeater {
-                        objectName: "libraryMediaRepeater"
-                        model: mediaWindow
-                        StoneButton {
-                            id: mediaCard
-                            required property var modelData
-                            width: mediaFlow.cardWidth
-                            height: mediaFlow.cardHeight
-                            label: ""
-                            accessibilityLabel: "Details for " + modelData.title
-                            onActivated: {
-                                if (scene.mediaSelectionMode) scene.toggleSelection(modelData.owner)
-                                else scene.appBridge.openLibraryDetails(modelData.owner)
-                            }
-                            // Right-click opens the same menu as More, at the pointer.
-                            MouseArea {
-                                objectName: "libraryMediaContextArea"
-                                anchors.fill: parent
-                                acceptedButtons: Qt.RightButton
-                                enabled: !scene.mediaSelectionMode
-                                onPressed: function(mouse) {
-                                    scene.actionsRequested(mediaCard.modelData.owner, mediaCard, viewport, Qt.point(mouse.x, mouse.y))
-                                }
-                            }
-                            ArtworkImage {
-                                objectName: "libraryMediaArtworkImage"
-                                x: mediaCard.artworkFaceInset; y: mediaCard.artworkFaceInset
-                                width: parent.width - mediaCard.artworkFaceInset * 2
-                                height: parent.width * 9 / 16 - mediaCard.artworkFaceInset
-                                cover: true
-                                inset: 0
-                                source: {
-                                    const revision = scene.appBridge.artworkRevision
-                                    return scene.appBridge.mediaArtwork(modelData.owner)
-                                }
-                                pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
-                                    scene.appBridge.mediaArtworkState(modelData.owner) === "pending"
-                            }
-                            StoneButton {
-                                visible: scene.mediaSelectionMode
-                                x: 7; y: 7
-                                width: 30; height: 30
-                                label: scene.selectedOwners.indexOf(modelData.owner) >= 0 ? "✓" : ""
-                                accessibilityLabel: "Select " + modelData.title
-                                selected: scene.selectedOwners.indexOf(modelData.owner) >= 0
-                                onActivated: scene.toggleSelection(modelData.owner)
-                            }
-                            Column {
-                                x: 10; y: parent.width * 9 / 16 + 10
-                                width: parent.width - 20
-                                spacing: 3
-                                Text { text: modelData.title; color: theme.text; font.pixelSize: 14; font.bold: true; width: parent.width; elide: Text.ElideRight }
-                                Text { text: modelData.creator; color: theme.muted; font.pixelSize: 12; width: parent.width; elide: Text.ElideRight }
-                                Text { text: modelData.type; color: theme.muted; font.pixelSize: 12 }
-                                Row {
-                                    spacing: 5
-                                    StoneButton { label: "Play"; size: "inline"; width: 78; onActivated: scene.appBridge.openLibraryOwner(modelData.owner) }
-                                    StoneButton { label: "More"; size: "inline"; width: 72; onActivated: scene.actionsRequested(modelData.owner, this, viewport, null) }
-                                }
-                            }
-                        }
-                    }
-                    Item {
-                        visible: mediaFlow.lastRow < mediaFlow.totalRows
-                        width: mediaFlow.width
-                        height: Math.max(0, (mediaFlow.totalRows - mediaFlow.lastRow) * mediaFlow.rowStride - mediaFlow.spacing)
-                    }
-                }
-                LibraryEmptyPanel {
-                    objectName: "libraryMediaEmptyPanel"
-                    visible: scene.media.length === 0 && ["channels", "playlists", "collections"].indexOf(scene.route) < 0
-                    width: parent.width
-                    filtered: scene.appBridge.librarySearch.length > 0 || scene.appBridge.libraryCategory !== "All categories" || scene.route === "group"
-                    actions: scene.route !== "home" || scene.counts.all > 0 || filtered
-                    onForgeRequested: scene.appBridge.select("Forge")
-                    onImportRequested: scene.importRequested()
-                    onClearRequested: {
-                        scene.appBridge.setLibrarySearch("")
-                        scene.appBridge.setLibraryCategory("All categories")
-                        scene.appBridge.navigateLibrary("all")
-                    }
                 }
                 Item { width: 1; height: 20 }
             }

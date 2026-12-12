@@ -1870,7 +1870,7 @@ Window {
                         anchors.fill: parent
                         anchors.leftMargin: 15
                         anchors.rightMargin: 12
-                        placeholderText: bridge.selection === "Watch" ? "Search saved videos…" : "Search your library…"
+                        placeholderText: width < 198 ? "Search…" : bridge.selection === "Watch" ? "Search saved videos…" : "Search your library…"
                         text: bridge.activeSearch
                         color: theme.text
                         placeholderTextColor: theme.muted

@@ -104,6 +104,7 @@ def _media(record: dict[str, Any], index: int, artwork: Artwork) -> dict[str, An
             record.get("channel") or record.get("uploader") or "Local media"
         ),
         "type": str(record.get("vodforge_output_type") or "MP4"),
+        "duration": format_duration(record.get("duration")),
         "artwork": artwork(record, (320, 180), "media"),
         "category": str(record.get("vodforge_user_category") or ""),
     }

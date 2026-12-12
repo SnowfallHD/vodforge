@@ -228,13 +228,15 @@ def test_library_home_admits_only_rows_near_the_visible_media_section(
         viewport = window.findChild(QObject, "libraryViewport")
         flow = window.findChild(QObject, "libraryMediaFlow")
         repeater = window.findChild(QObject, "libraryMediaRepeater")
-        below_fold = flow.y() - viewport.height()
-        assert below_fold > 0
-        assert repeater.property("count") <= flow.property("columns")
-        viewport.property("contentItem").setProperty("contentY", flow.y())
+        assert flow.y() + flow.height() <= viewport.height()
+        assert repeater.property("count") == flow.property("columns")
+        window.findChild(QObject, "librarySeeAllMedia").activated.emit()
         for _ in range(5):
             app.processEvents()
         assert repeater.property("count") > flow.property("columns")
+        assert repeater.property("count") <= flow.property("columns") * (
+            flow.property("visibleRows") + 4
+        )
         assert len(cards(engine, repeater)) == repeater.property("count")
     finally:
         _close(bridge, engine, window)
