@@ -5,6 +5,9 @@ import QtQuick.Layouts
 StoneField {
     id: field
     property string path: ""
+    property bool shortName: false
+    readonly property string folderName: path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
+    focused: activeFocus
     implicitHeight: 34
     HoverHandler { id: pathHover }
     LiquidToolTip {
@@ -32,6 +35,7 @@ StoneField {
                 objectName: "outputPathTooltipText"
                 width: parent.width
                 text: field.path
+                textFormat: Text.PlainText
                 color: theme.text
                 font.pixelSize: 13
                 wrapMode: Text.WrapAnywhere
@@ -51,7 +55,8 @@ StoneField {
         }
         Text {
             objectName: "outputPathText"
-            text: field.path
+            text: field.shortName ? field.folderName : field.path
+            textFormat: Text.PlainText
             color: theme.text
             font.pixelSize: 15
             elide: Text.ElideLeft

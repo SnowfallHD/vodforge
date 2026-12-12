@@ -243,9 +243,16 @@ def test_primary_action_and_selected_tab_are_visibly_distinct(tmp_path, monkeypa
             for item in _descendants(download)
             if item.objectName() == "stoneButtonCaption"
         )
-        # Accent caption and material lip share the primary action color.
-        assert caption.property("color") == QColor(THEME["accent"])
-        assert "/outlined/" in face(download).property("source").toString()
+        # The filled action and the selected tab have distinct text treatments.
+        assert caption.property("color") == QColor(THEME["primary_text"])
+        assert "/primary/" in face(download).property("source").toString()
+        assert download.property("enabled")
+        actual = window.grabWindow()
+        location = download.mapToScene(QPointF(14, download.height() / 2))
+        scale = actual.devicePixelRatio()
+        assert actual.pixelColor(
+            round(location.x() * scale), round(location.y() * scale)
+        ) == QColor(THEME["accent"])
         for selected in ("Library", "Forge"):
             bridge.select(selected)
             QTest.qWait(30)
@@ -288,6 +295,10 @@ def test_completed_run_offers_next_actions_and_hides_unrecorded_facts(
         rows = bridge.forgeSelectedFacts["rows"]
         missing = sum(row["value"] == "Not recorded" for row in rows)
         assert missing > 0
+        details_button = window.findChild(QObject, "forgeDetailsButton")
+        assert details_button.property("visible")
+        details_button.activated.emit()
+        QTest.qWait(40)
         details = visual_item(window.contentItem(), "forgeSourceDetails")
         shown = [
             item.property("text")
@@ -302,6 +313,8 @@ def test_completed_run_offers_next_actions_and_hides_unrecorded_facts(
         )
         assert note.property("visible")
         assert note.property("text").startswith(f"{missing} detail")
+        window.findChild(QObject, "forgeOutputDetailsPopup").close()
+        QTest.qWait(40)
         # Show in Library opens this exact item's Library page.
         show = window.findChild(QObject, "forgeCompletedShowInLibrary")
         QTest.mouseClick(window, Qt.LeftButton, pos=center(show))

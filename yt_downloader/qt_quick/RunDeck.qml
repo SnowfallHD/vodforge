@@ -26,6 +26,7 @@ Item {
         return priority(left.record) - priority(right.record) || left.ordinal - right.ordinal
     }).map(entry => entry.record)
     readonly property var visibleRecords: allRunsRecords.slice(0, 4)
+    readonly property bool hasWork: workRecords.some(record => record.kind !== "completed")
     readonly property string workSummary: {
         if (workRecords.length === 0) return "No runs in progress"
         const parts = []
@@ -115,7 +116,7 @@ Item {
         RowLayout {
             id: deckHeader
             Layout.fillWidth: true
-            Text { id: deckHeading; objectName: "runDeckHeading"; text: "RUN DECK"; color: theme.muted; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.fillWidth: true }
+            Text { id: deckHeading; objectName: "runDeckHeading"; text: deck.hasWork ? "Downloads" : "Recently saved"; color: theme.text; font.pixelSize: 18; font.bold: true; elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.fillWidth: true }
             Loader {
                 id: headerActionsLoader
                 objectName: "runDeckHeaderActions"
@@ -207,13 +208,6 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 9
                 spacing: 8
-                Text {
-                    visible: deck.visibleRecords.length === 0
-                    text: "Ready for a new run. Start with a URL above."
-                    color: theme.muted
-                    font.pixelSize: 14
-                    Layout.fillWidth: true
-                }
                 Repeater {
                     // Keep the four visual slots alive while progress changes. A
                     // variant-list model replaces its delegates on every update,
@@ -251,7 +245,7 @@ Item {
                 LiquidToolTip { visible: parent.truncated && summaryHover.hovered; text: parent.text; pointerX: summaryHover.point.position.x }
                 HoverHandler { id: summaryHover }
             }
-            Text { text: "Runs process one at a time"; color: theme.muted; font.pixelSize: 12 }
+            Text { visible: deck.workRecords.some(record => record.kind === "queued"); text: "Queued downloads start in order"; color: theme.muted; font.pixelSize: 12 }
         }
     }
 

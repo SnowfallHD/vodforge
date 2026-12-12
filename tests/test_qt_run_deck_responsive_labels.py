@@ -39,9 +39,11 @@ def test_deck_labels_do_not_paint_into_adjacent_controls(run_scene, width):  # n
         text for text in texts if text.property("text") == deck.property("workSummary")
     )
     policy = next(
-        text for text in texts if text.property("text") == "Runs process one at a time"
+        text
+        for text in texts
+        if text.property("text") == "Queued downloads start in order"
     )
-    heading = next(text for text in texts if text.property("text") == "RUN DECK")
+    heading = next(text for text in texts if text.property("text") == "Downloads")
     button = window.findChild(QObject, "allRunsButton")
     assert heading.x() + heading.width() <= button.x()
     assert summary.x() + summary.width() <= policy.x()
@@ -97,7 +99,7 @@ def test_active_actions_share_deck_header_and_button_metrics(run_scene, context)
         polish_scene(window.contentItem())
         QTest.qWait(30)
         heading = next(
-            text for text in text_items(deck) if text.property("text") == "RUN DECK"
+            text for text in text_items(deck) if text.property("text") == "Downloads"
         )
         hp = heading.mapToScene(QPointF())
         ap = all_runs.mapToScene(QPointF())

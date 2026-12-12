@@ -398,12 +398,7 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
 def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
     tmp_path, monkeypatch
 ):
-    """Output details is a centered modal, not a dropdown on its button.
-
-    At 850x800 the dialog covers its own button (since 68e9465 moved the
-    compact action row), so a press there must stay inside the dialog rather
-    than toggle; Escape or a background press dismisses it.
-    """
+    """Pressing the covered part of the trigger must stay inside File details."""
     from PySide6.QtCore import QPointF
 
     _app, bridge, engine, window = _launch(
@@ -415,7 +410,7 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
         trigger = next(
             item
             for item in window.findChildren(QObject)
-            if item.property("label") == "Output details" and item.isVisible()
+            if item.property("label") == "File details" and item.isVisible()
         )
         popup = window.findChild(QObject, "forgeOutputDetailsPopup")
         activations = []
@@ -425,7 +420,9 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
             assert popup.property("visible"), dismiss
             body = popup.property("contentItem")
             origin = body.mapToScene(QPointF(0, 0))
-            spot = center(trigger)
+            spot = trigger.mapToScene(
+                QPointF(trigger.width() - 10, trigger.height() / 2)
+            ).toPoint()
             covered = (
                 origin.x() <= spot.x() <= origin.x() + body.width()
                 and origin.y() <= spot.y() <= origin.y() + body.height()

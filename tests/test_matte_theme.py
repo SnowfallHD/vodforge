@@ -136,3 +136,20 @@ def test_full_action_keeps_rounded_corner_outside_ttk_stretch_zone(density):
     assert alpha.getpixel((5 * density, 9 * density)) < 200
     assert alpha.getpixel((12 * density, 5 * density)) == 255
     assert alpha.getpixel((5 * density, 12 * density)) == 255
+
+
+@pytest.mark.parametrize("name", THEME_NAMES)
+@pytest.mark.parametrize("seed", ["#ff0070", "#2135ff", "#555555", "#88ff22"])
+def test_every_primary_fill_has_dark_legible_text(name, seed):
+    from yt_downloader.visual_chrome import action_button_image
+
+    try:
+        apply_theme_selection(name, seed)
+        for state in ("normal", "pressed", "hover"):
+            surface = action_button_image(
+                140, 44, state=state, accent=False, primary=True
+            )
+            fill = "#" + "".join(f"{c:02x}" for c in surface.getpixel((70, 22))[:3])
+            assert contrast(THEME["primary_text"], fill) >= 4.5
+    finally:
+        apply_theme_selection("Violet")

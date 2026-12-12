@@ -22,8 +22,10 @@ ColumnLayout {
         )
         color: theme.muted
         font.pixelSize: 14
+        font.weight: Font.DemiBold
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.bottomMargin: 6
     }
     Repeater {
         model: details.selectedFacts.rows.length ? details.recordedRows : [
@@ -56,7 +58,7 @@ ColumnLayout {
                 text: modelData.value
                 color: theme.text
                 font.pixelSize: 14
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: 0

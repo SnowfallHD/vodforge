@@ -14,33 +14,34 @@ def _matte_palette(seed: str) -> dict[str, str]:
     """Monochrome materials with a separate, restrained foreground palette."""
     rgb = tuple(int(seed[i : i + 2], 16) / 255 for i in (1, 3, 5))
     hue, _light, saturation = colorsys.rgb_to_hls(*rgb)
-    saturation = min(0.30, saturation)
+    saturation = min(0.55, saturation * 1.25)
 
     def tone(light: float, chroma: float = 1.0) -> str:
         channels = colorsys.hls_to_rgb(hue, light, saturation * chroma)
         return "#" + "".join(f"{round(c * 255):02x}" for c in channels)
 
     return {
-        "bg": tone(0.19, 0.40),
-        "panel": tone(0.19, 0.40),
-        "surface": tone(0.195, 0.40),
-        "surface_2": tone(0.22, 0.40),
-        "focus_surface": tone(0.145, 0.40),
-        "text": tone(0.95, 0.40),
-        "muted": tone(0.80, 0.35),
-        "subtle": tone(0.51, 0.40),
-        "accent": tone(0.70),
-        "accent_dark": tone(0.22, 0.40),
-        "accent_surface": tone(0.20, 0.40),
-        "action": tone(0.70),
-        "icon": tone(0.70),
+        "bg": tone(0.085, 0.32),
+        "panel": tone(0.115, 0.30),
+        "surface": tone(0.14, 0.27),
+        "surface_2": tone(0.185, 0.26),
+        "focus_surface": tone(0.11, 0.40),
+        "text": tone(0.96, 0.32),
+        "muted": tone(0.745, 0.25),
+        "subtle": tone(0.59, 0.26),
+        "accent": tone(0.785, 1.45),
+        "accent_dark": tone(0.22, 0.50),
+        "accent_surface": tone(0.235, 0.54),
+        "action": tone(0.785, 1.45),
+        "icon": tone(0.785, 1.45),
+        "primary_text": tone(0.085, 0.53),
         "selection": "#bda0ff",
         "progress": "#bda0ff",
         "success": "#93d9b2",
         "warning": "#f2c078",
         "danger": "#ffadb7",
-        "border": tone(0.29, 0.48),
-        "focus": tone(0.82),
+        "border": tone(0.26, 0.35),
+        "focus": tone(0.84, 1.2),
         "on_accent": tone(0.98, 0.30),
     }
 

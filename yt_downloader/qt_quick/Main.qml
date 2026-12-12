@@ -12,8 +12,27 @@ Window {
     readonly property bool reviewWholeList: playlistScope === "list" ||
             (playlistScope === "video" && !bridge.downloadOptions.single_video_only)
 
+    readonly property bool hasLink: urlInput.text.trim().length > 0
+    readonly property bool pasteReady: !hasLink && !bridge.composerResume && !bridge.batchLoaded
+    readonly property string sourceProblem: hasLink && !bridge.batchLoaded && !bridge.composerResume ?
+        bridge.sourceProblem(urlInput.text) : ""
+    readonly property bool forgeIdle: !selectedForgeRun.kind
+    readonly property bool savedSelection: selectedForgeRun.kind === "completed"
+    readonly property bool forgeShowsActivity: ["active", "queued", "terminal"].indexOf(selectedForgeRun.kind) >= 0
+    readonly property string outputSummary: bridge.composerResume ? (bridge.pausedOutput.label || "") :
+        outputFormat === "MP3" ? "MP3  ·  " + bridge.mp3Values.mp3_quality :
+        outputFormat === "Original audio" ? "Original audio  ·  No conversion" :
+        (window.width >= 920 ? "MP4  ·  " : "") + bridge.exportModeLabel + "  ·  Up to " + (bridge.quality.indexOf("4K") >= 0 ? "4K" : bridge.quality.split(" ")[0])
+
     function submitComposer() {
-        if (reviewWholeList) playlistPicker.review(true)
+        if (pasteReady) {
+            const link = bridge.pasteLink()
+            if (link) urlInput.text = link
+            urlInput.forceActiveFocus()
+        } else if (sourceProblem) {
+            urlInput.forceActiveFocus()
+            bridge.operationFeedback(sourceProblem)
+        } else if (reviewWholeList) playlistPicker.review(true)
         else if (playlistScope === "video") bridge.submitThisVideo(urlInput.text, window.outputFormat)
         else bridge.submit(urlInput.text, window.outputFormat)
     }
@@ -485,27 +504,53 @@ Window {
         id: outputDetailsPopup
         objectName: "forgeOutputDetailsPopup"
         parent: window.contentItem
-        width: Math.min(440, window.width - 40)
-        height: Math.min(330, window.height - 40)
+        width: Math.min(650, window.width - 56)
+        height: Math.min(window.height - 64, 530, Math.max(280, selectedDetails.implicitHeight + 124))
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
-        padding: 20
+        padding: 24
         modal: true
+        surfaceOpacity: 0.99
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        PageScrollView {
-            objectName: "forgeOutputDetailsScroll"
+        onOpened: detailsViewport.contentItem.contentY = 0
+        ColumnLayout {
             anchors.fill: parent
-            clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ForgeSourceDetails {
-                width: parent.availableWidth
-                appBridge: bridge
-                outputFormat: window.outputFormat
-                displayType: window.forgeDisplayType
-                preview: window.showingForgePreview
-                // Pending choices refresh live; selected-run facts retain their job snapshot.
-                selectedFacts: window.forgeSelectedFacts
+            spacing: 14
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: window.savedSelection ? "File details" : "Output details"
+                    color: theme.text
+                    font.pixelSize: 23
+                    font.bold: true
+                    Layout.fillWidth: true
+                }
+                StoneButton {
+                    label: "Done"
+                    objectName: "forgeCloseOutputDetails"
+                    Layout.preferredWidth: 88
+                    onActivated: outputDetailsPopup.close()
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.border }
+            PageScrollView {
+                id: detailsViewport
+                objectName: "forgeOutputDetailsScroll"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: 0
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ForgeSourceDetails {
+                    id: selectedDetails
+                    width: Math.max(0, detailsViewport.availableWidth - 14)
+                    appBridge: bridge
+                    outputFormat: window.outputFormat
+                    displayType: window.forgeDisplayType
+                    preview: window.showingForgePreview
+                    selectedFacts: window.forgeSelectedFacts
+                }
             }
         }
     }
@@ -1401,7 +1446,8 @@ Window {
     // Insets follow the frame continuously. Density may change which controls
     // fit, but must never remove working width when the frame grows taller.
     // Keep the accepted 1100x740 insets and bounded narrow-window spacing.
-    readonly property real forgeHorizontalPad: 20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180))
+    readonly property real forgeHorizontalPad: Math.max((width - 1320) / 2,
+        20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180)))
     readonly property real forgeTopPad: 18 + 8 * Math.max(0, Math.min(1, (height - 640) / 100))
     property string outputFormat: bridge.outputFormat
     // What Original audio saves. It copies the source stream, so these are
@@ -1748,7 +1794,7 @@ Window {
             // then unwrapped it a few pixels later, shrinking Watch in between.
             readonly property bool compact: layoutWidth < 960 || layoutWidth <
                 layoutInset + 150 + navWidth +
-                ((bridge.selection === "Library" || bridge.selection === "Watch") ? 193 : 0) + 72
+                ((bridge.selection === "Library" || bridge.selection === "Watch") ? 193 : 0) + 88
             // In-window header (Windows, Linux, and macOS only if the AppKit
             // toolbar cannot load). macOS keeps its traffic-light inset.
             readonly property real layoutInset: Qt.platform.os === "osx" ? 82 : 0
@@ -1756,11 +1802,11 @@ Window {
             readonly property real brandWidth: layoutInset + (compact ? 46 : 150)
             readonly property int searchWidth: Math.max(compact ? 124 : 185,
                 Math.min(compact ? 186 : 285,
-                    layoutWidth - layoutInset - (compact ? 46 : 150) - navWidth - 88))
+                    layoutWidth - layoutInset - (compact ? 46 : 150) - navWidth - 98))
             readonly property int navWidth: navigationRow.implicitWidth
             readonly property int utilityWidth:
                 (bridge.selection === "Library" || bridge.selection === "Watch"
-                    ? searchWidth + 8 : 0) + 64
+                    ? searchWidth + 8 : 0) + 72
             readonly property bool stacked: layoutInset + (compact ? 46 : 150) + navWidth + utilityWidth + 8 > layoutWidth
 
             // One background owner: AppKit's unified native row spans its
@@ -1844,10 +1890,11 @@ Window {
                     StoneButton {
                         required property string modelData
                         objectName: "navigationButton_" + modelData
+                        flat: true
                         persistentMaterial: false
                         pressedWhenSelected: true
                         labelFontWeight: Font.Normal
-                        labelTone: selected ? theme.accent : theme.text
+                        labelTone: selected ? theme.accent : hovered ? theme.text : theme.muted
                         label: modelData
                         selected: bridge.selection === modelData
                         sceneIcon: modelData === "Forge" ? "download" :
@@ -1907,9 +1954,10 @@ Window {
                 }
                 StoneButton {
                     objectName: "headerSettingsButton"
+                    flat: true
                     icon: "image://vodforge/icon/settings.png/r" + bridge.themeRevision
                     accessibilityLabel: "Settings"
-                    width: 28; height: 40
+                    width: 36; height: 40
                     onActivated: settingsPopup.toggleFrom(this)
                 }
             }
@@ -1975,6 +2023,28 @@ Window {
             height: forgeViewport.availableHeight
             spacing: window.compactHeight ? 6 : 8
 
+            ForgeIntroduction {
+                objectName: "forgeIntroduction"
+                visible: window.forgeIdle
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: window.compactHeight ? 124 : 164
+                Layout.maximumHeight: window.compactHeight ? 180 : 290
+                compact: window.compactHeight
+                headline: bridge.composerResume ? "Resume your download" :
+                        bridge.batchLoaded ? "Save a list of links" :
+                        window.sourceProblem ? "Check the link" :
+                        window.playlistScope ? "Choose what to save" :
+                        window.hasLink ? "Review your link" : "Save video or audio"
+                description: bridge.composerResume ? "Continue from your saved settings." :
+                        bridge.batchLoaded ? bridge.batchSummary :
+                        window.sourceProblem ? window.sourceProblem :
+                        window.playlistScope === "video" ? "Save just this video, choose a few, or review the entire playlist." :
+                        window.playlistScope === "list" ? "Choose individual videos or review the whole playlist before downloading." :
+                        window.hasLink ? "Check the title and creator with Preview, or start the download now." :
+                        "Paste one link or pick videos from a playlist."
+            }
+
             RowLayout {
                 id: forgeCommandRow
                 objectName: "forgeCommandRow"
@@ -2002,7 +2072,9 @@ Window {
                             id: urlInput
                             objectName: "forgeUrlInput"
                             Layout.fillWidth: true
-                            placeholderText: "Paste a video URL"
+                            placeholderText: "Paste a video or playlist link"
+                            Accessible.name: "Video or playlist link"
+                            selectByMouse: true
                             color: theme.text
                             placeholderTextColor: theme.muted
                             background: Item {}
@@ -2017,7 +2089,8 @@ Window {
                         }
                         StoneButton {
                             objectName: "forgeFormatButton"
-                            label: window.outputFormat + "  ▾"
+                            enabled: !bridge.composerResume
+                            label: bridge.composerResume ? (bridge.pausedOutput.format || "") : window.outputFormat + "  ▾"
                             Layout.preferredWidth: Math.max(92, implicitWidth)
                             Layout.preferredHeight: 38
                             onActivated: { formatMenu.anchorItem = this; formatMenu.toggleFrom(this) }
@@ -2026,21 +2099,27 @@ Window {
                 }
                 StoneButton {
                     objectName: "forgeDownloadButton"
-                    label: bridge.composerResume ? "Resume" : window.reviewWholeList ? "Review all" :
+                    label: window.pasteReady ? "Paste link" : bridge.composerResume ? "Resume" : window.reviewWholeList ? "Review all" :
                            window.playlistScope === "video" ? (bridge.running ? "Queue video" : "This video") :
                            bridge.running ? "Queue" : "Download"
                     emphasized: true
-                    primary: true
+                    enabled: !window.sourceProblem
+                    primary: !window.pasteReady || !window.savedSelection
                     Layout.preferredWidth: 131
                     Layout.preferredHeight: 44
                     onActivated: window.submitComposer()
                 }
                 StoneButton {
                     objectName: "forgeOptionsButton"
-                    label: "Options"
+                    label: bridge.composerResume ? "New link" : "Options"
                     Layout.preferredWidth: 106
                     Layout.preferredHeight: 46
-                    onActivated: optionsMenu.toggleFrom(this)
+                    onActivated: {
+                        if (bridge.composerResume) {
+                            urlInput.clear()
+                            urlInput.forceActiveFocus()
+                        } else optionsMenu.toggleFrom(this)
+                    }
                 }
             }
 
@@ -2050,64 +2129,128 @@ Window {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredHeight: 44
-                spacing: 12
+                spacing: window.forgeDensity === "compact" ? 4 : 9
+                RowLayout {
+                    id: forgeComposerAuxRow
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 9
+                    Layout.leftMargin: 6
+                    Text {
+                        objectName: "forgeOutputSummary"
+                        text: window.outputSummary
+                        textFormat: Text.PlainText
+                        color: theme.muted
+                        font.pixelSize: 14
+                        Layout.preferredWidth: Math.ceil(implicitWidth) + 3
+                        Layout.maximumWidth: Layout.preferredWidth
+                        Layout.minimumWidth: 0
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        color: theme.border
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 16
+                    }
+                    OutputPathField {
+                        id: forgeDestination
+                        objectName: "forgeDestinationField"
+                        Layout.preferredWidth: window.forgeDensity === "compact" ? 152 : 186
+                        Layout.minimumWidth: 110
+                        Layout.preferredHeight: 34
+                        path: bridge.composerResume ? (bridge.pausedOutput.folder || "") : bridge.outputPath
+                        shortName: true
+                        interactive: !bridge.composerResume
+                        accessibilityLabel: "Choose output folder. " + path
+                        onActivated: window.openOutputFolderDialog()
+                    }
+                    Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                }
                 StoneButton {
-                    objectName: "forgeLoadListButton"
-                    label: bridge.batchLoaded ? "List loaded" : "Load list"
-                    selected: bridge.batchLoaded
-                    Accessible.checkable: true
-                    Accessible.checked: bridge.batchLoaded
-                    Layout.preferredWidth: 131
-                    Layout.preferredHeight: 44
-                    onActivated: bridge.batchLoaded ? bridge.clearBatchList() : urlListDialog.open()
+                    objectName: "forgePreviewButton"
+                    label: "Preview"
+                    visible: window.hasLink && !window.sourceProblem && !bridge.batchLoaded && !bridge.composerResume && !window.playlistScope
+                    enabled: bridge.forgePreview.phase !== "loading"
+                    flat: true
+                    emphasized: true
+                    Layout.preferredHeight: 40
+                    onActivated: bridge.previewMetadata(urlInput.text, window.outputFormat)
                 }
                 StoneButton {
                     id: choosePlaylistButton
                     objectName: "forgeChoosePlaylist"
                     label: "Choose videos"
                     visible: window.playlistScope.length > 0
-                    Layout.preferredHeight: 44
+                    emphasized: true
+                    Layout.preferredHeight: 40
                     onActivated: playlistPicker.review(false)
                 }
                 StoneButton {
                     objectName: "forgeAlternateScope"
                     visible: window.playlistScope === "video"
                     label: window.reviewWholeList ? (bridge.running ? "Queue video" : "This video") : "Review all"
-                    Layout.preferredHeight: 44
+                    Layout.preferredHeight: 40
                     onActivated: {
                         if (window.reviewWholeList) bridge.submitThisVideo(urlInput.text, window.outputFormat)
                         else playlistPicker.review(true)
                     }
                 }
-                RowLayout {
-                    id: forgeComposerAuxRow
-                    spacing: 6
-                    Text {
-                        text: "Save to"
-                        color: theme.text
-                        font.pixelSize: 15
-                        Layout.leftMargin: 7
-                        Layout.preferredWidth: 52
-                    }
-                    OutputPathField {
-                        objectName: "forgeDestinationField"
-                        Layout.preferredWidth: window.forgeDensity === "compact" ? 170 : window.forgeDensity === "balanced" ? 210 : 240
-                        Layout.preferredHeight: 34
-                        path: bridge.outputPath
-                        interactive: true
-                        accessibilityLabel: "Choose output folder"
-                        onActivated: window.openOutputFolderDialog()
-                    }
+                StoneButton {
+                    objectName: "forgeLoadListButton"
+                    label: bridge.batchLoaded ? "List loaded" : "Load list"
+                    sceneIcon: window.width < 920 && window.hasLink ? "" : "list"
+                    flat: true
+                    selected: bridge.batchLoaded
+                    Accessible.checkable: true
+                    Accessible.checked: bridge.batchLoaded
+                    Layout.preferredHeight: 40
+                    visible: true
+                    LiquidToolTip { visible: parent.hovered; text: bridge.batchLoaded ? "Clear this list" : "Open a text file of links" }
+                    onActivated: bridge.batchLoaded ? bridge.clearBatchList() : urlListDialog.open()
                 }
-                Item { Layout.fillWidth: true }
-                Text { text: "Have local audio?"; visible: window.width >= 880 && !choosePlaylistButton.visible; color: theme.muted; font.pixelSize: 15 }
                 StoneButton {
                     objectName: "forgeCreateVideoButton"
-                    visible: !choosePlaylistButton.visible
+                    visible: !choosePlaylistButton.visible && !window.forgeIdle
                     label: "Create video"
-                    Layout.preferredWidth: 131
-                    Layout.preferredHeight: 44
+                    sceneIcon: "videos"
+                    flat: true
+                    Layout.preferredHeight: 40
                     onActivated: localConversionPopup.toggleFrom(this)
+                }
+            }
+
+            RowLayout {
+                objectName: "forgeLocalStart"
+                visible: window.forgeIdle
+                Layout.fillWidth: true
+                Layout.topMargin: window.compactHeight ? 34 : 42
+                spacing: 12
+                Text {
+                    text: "From this computer"
+                    color: theme.muted
+                    font.pixelSize: 15
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: theme.border
+                }
+                StoneButton {
+                    objectName: "forgeImportButton"
+                    label: "Import media"
+                    sceneIcon: "folder"
+                    flat: true
+                    onActivated: libraryImportDialog.open()
+                    LiquidToolTip { visible: parent.hovered; text: "Add files to your Library in their current location" }
+                }
+                StoneButton {
+                    objectName: "forgeStartCreateVideo"
+                    label: "Create video"
+                    sceneIcon: "videos"
+                    flat: true
+                    onActivated: localConversionPopup.toggleFrom(this)
+                    LiquidToolTip { visible: parent.hovered; text: "Pair a still image with an MP3" }
                 }
             }
 
@@ -2115,7 +2258,7 @@ Window {
                 objectName: "forgeStartupRecoveryNotice"
                 Layout.fillWidth: true
                 visible: text.length > 0
-                text: bridge.startupRunRecoveryNotice
+                text: [bridge.startupRunRecoveryNotice, !window.forgeIdle ? window.sourceProblem : ""].filter(Boolean).join("\n")
                 color: theme.warning
                 font.pixelSize: 14
                 wrapMode: Text.WordWrap
@@ -2124,19 +2267,32 @@ Window {
             }
 
             RowLayout {
+                id: forgeSelectedMedia
+                readonly property bool prominent: (window.savedSelection && !forgeLivePane.technical) || window.showingForgePreview
+                visible: !window.forgeIdle
                 Layout.fillWidth: true
-                Layout.preferredHeight: window.compactHeight ? 70 : 128
-                Layout.topMargin: window.compactHeight ? 4 : 16
+                Layout.preferredHeight: prominent ? (window.compactHeight ? 132 : 214) : (window.compactHeight ? 70 : 128)
+                Layout.topMargin: window.compactHeight ? 6 : 18
                 spacing: window.compactHeight ? 16 : 28
                 Item {
                     objectName: "forgeHeroArtwork"
-                    Layout.preferredWidth: window.compactHeight ? 120 : 152
-                    Layout.preferredHeight: window.compactHeight ? 68 : 86
+                    id: forgeArtwork
+                    Layout.preferredWidth: forgeSelectedMedia.prominent ?
+                        (window.compactHeight ? 210 : Math.min(window.width * 0.32, 380)) : (window.compactHeight ? 120 : 170)
+                    Layout.preferredHeight: width * 9 / 16
                     ArtworkImage {
                         objectName: "forgeHeroMediaImage"
                         anchors.fill: parent
                         source: window.selectedForgeRun.artwork || ""
+                        cover: true
                         inset: 0
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: !window.selectedForgeRun.artwork
+                        radius: 9
+                        color: theme.surface_2
+                        border.color: theme.border
                     }
                     Image {
                         anchors.centerIn: parent
@@ -2178,18 +2334,22 @@ Window {
                         Accessible.name: text
                         HoverHandler { id: forgeTitleHover }
                         LiquidToolTip { objectName: "forgeSelectedTitleTip"; visible: forgeTitleHover.hovered && forgeSelectedTitle.truncated; text: forgeSelectedTitle.text; pointerX: forgeTitleHover.point.position.x }
-                        text: window.selectedForgeRun.title || "Ready for a new run"
+                        text: window.selectedForgeRun.title || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: forgeSelectedMedia.prominent ? 2 : 1
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
                         color: theme.text
-                        font.pixelSize: window.compactHeight ? 21 : 24
+                        font.pixelSize: forgeSelectedMedia.prominent ? (window.compactHeight ? 24 : 32) :
+                                (window.compactHeight ? 21 : 24)
                         font.bold: true
                     }
                     Text {
                         objectName: "forgeSelectedStatus"
-                        text: window.selectedForgeRun.status ||
-                              "Paste a video URL above, then press Return to begin."
+                        text: window.selectedForgeRun.status || ""
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
@@ -2198,24 +2358,37 @@ Window {
                         font.pixelSize: window.compactHeight ? 13 : 15
                     }
                     Text {
-                        text: window.selectedForgeRun.detail ||
-                              (window.selectedForgeRun.kind === "active" ? bridge.quality + "  ·  " + bridge.exportModeLabel : "")
+                        textFormat: Text.PlainText
+                        visible: text.length > 0
+                        objectName: "forgeRunDescription"
+                        text: [window.selectedForgeRun.detail,
+                               window.forgeShowsActivity ? window.selectedForgeRun.outputLabel : ""].filter(Boolean).join("  ·  ")
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
                         color: theme.muted
                         font.pixelSize: window.compactHeight ? 13 : 15
                     }
-                    StoneButton {
-                        visible: window.showingForgePreview && bridge.forgePreview.canStart
-                        label: "Start download"
-                        Layout.preferredWidth: 142
-                        Layout.preferredHeight: 38
-                        onActivated: bridge.startPreviewDownload()
+                    RowLayout {
+                        visible: window.showingForgePreview
+                        StoneButton {
+                            visible: window.pasteReady && bridge.forgePreview.canStart
+                            label: "Save as " + bridge.forgePreview.type
+                            Layout.preferredHeight: 40
+                            onActivated: bridge.startPreviewDownload()
+                        }
+                        StoneButton {
+                            objectName: "forgeClosePreview"
+                            label: "Close preview"
+                            Layout.preferredHeight: 40
+                            flat: true
+                            onActivated: bridge.dismissSourcePreview()
+                        }
                     }
                 }
                 Text {
                     objectName: "forgeSelectedProgressLabel"
+                    visible: window.selectedForgeRun.kind === "active" || (window.showingForgePreview && bridge.forgePreview.phase === "failed")
                     text: window.showingForgePreview ?
                           (bridge.forgePreview.phase === "failed" ? "Failed" : "…") :
                           runStatusTone.progressLabel(window.selectedForgeRun.kind,
@@ -2231,6 +2404,7 @@ Window {
 
             RunProgress {
                 objectName: "forgeSelectedProgress"
+                visible: window.selectedForgeRun.kind === "active" || window.selectedForgeToneStatus === "Paused"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 5
                 kind: window.selectedForgeRun.kind || ""
@@ -2245,33 +2419,38 @@ Window {
                 readonly property real inlineActionWidth: window.selectedForgeRun.kind === "completed" ?
                     84 + 142 + 136 + 16 + (window.selectedForgeRun.retrySidecarsOnly === true ? 136 + 150 + 80 + 24 : 0) :
                     window.selectedForgeRun.kind === "terminal" ? 82 + 150 + 80 + 16 + (bridge.runHasSavedFile(window.selectedForgeRun.runId || "") ? 144 : 0) : 0
-                readonly property bool useOverflow: window.forgeDensity === "compact" || forgeViewport.availableWidth < inlineActionWidth + 260
-                visible: window.forgeDensity !== "compact"
+                readonly property bool useOverflow: forgeViewport.availableWidth < inlineActionWidth + 282
+                visible: !window.forgeIdle && !window.showingForgePreview
                 Layout.fillWidth: true
-                Text {
-                    text: window.selectedForgeRun.kind === "completed" ?
-                          "Showing completed run: " + window.selectedForgeRun.title :
-                          window.selectedForgeRun.kind === "terminal" ?
-                          "Showing " + window.selectedForgeRun.status.toLowerCase() + " run: " + window.selectedForgeRun.title :
-                          window.selectedForgeRun.kind === "queued" ?
-                          "Showing queued run: " + window.selectedForgeRun.title :
-                          window.selectedForgeRun.kind === "active" ? window.selectedForgeRun.status :
-                          bridge.history.length ? "Loaded " + bridge.history.length + " downloaded media item(s) from history." : "Ready for a new run."
-                    color: theme.muted; font.pixelSize: 14
-                    Layout.fillWidth: true; elide: Text.ElideRight
+                Layout.minimumHeight: 32
+                spacing: 8
+                StoneButton {
+                    objectName: "forgeDetailsButton"
+                    label: window.savedSelection ? "File details" : "Output details"
+                    size: "inline"
+                    flat: true
+                    emphasized: true
+                    Layout.preferredWidth: 126
+                    onActivated: outputDetailsPopup.toggleFrom(this)
                 }
+                ActivityDetailsToggle {
+                    objectName: "forgeActivityDetails"
+                    technical: forgeLivePane.technical
+                    onDetailRequested: function(value) {
+                        forgeLivePane.technical = value
+                        if (value) bridge.openTechnicalDetails()
+                    }
+                }
+                Item { Layout.fillWidth: true }
                 Item {
                     id: forgeAdaptiveActions
                     objectName: "forgeAdaptiveActions"
                     readonly property bool hasActions: forgeCompletedActions.owner.length > 0 || window.selectedForgeRun.kind === "terminal"
-                    parent: window.forgeDensity === "compact" ? forgeCompactActionSlot : forgeSelectedActionRow
                     visible: forgeSelectedActionRow.useOverflow && hasActions
                     implicitWidth: forgeAdaptivePrimary.width + 8 + forgeMoreActions.implicitWidth
                     implicitHeight: 28
                     width: implicitWidth
                     height: implicitHeight
-                    Binding { target: forgeAdaptiveActions; property: "x"; value: 0; when: window.forgeDensity === "compact" }
-                    Binding { target: forgeAdaptiveActions; property: "y"; value: 0; when: window.forgeDensity === "compact" }
                     Item {
                         id: forgeAdaptivePrimary
                         objectName: "forgeAdaptivePrimary"
@@ -2307,7 +2486,7 @@ Window {
                         visible: available && (!forgeSelectedActionRow.useOverflow || primaryAction)
                         enabled: bridge.libraryOwnerHasSavedFile(forgeCompletedActions.owner)
                         deepHover: true
-                        label: "Play"; primary: true; size: "inline"
+                        label: "Play"; primary: window.pasteReady; size: "inline"
                         width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 84
                         onActivated: bridge.openLibraryOwner(forgeCompletedActions.owner)
                     }
@@ -2416,149 +2595,37 @@ Window {
                         onActivated: bridge.requestRunRemoval(window.selectedForgeRun.runId)
                     }
                 }
-                Text {
-                    visible: !forgeCompletedActions.visible && !forgeFailedActions.visible
-                    text: window.selectedForgeRun.kind === "completed" ? "Complete / Ready to open in Library" :
-                          window.selectedForgeRun.kind === "terminal" ? window.selectedForgeRun.status + " / Retry is available" :
-                          window.selectedForgeRun.kind === "queued" ? "Queued / Waiting for the current run" :
-                          window.showingForgePreview ? "Metadata only / No media is being downloaded" :
-                          window.forgeDisplayType === "MP4" ? "VOD-ready MP4 / H.264 video / AAC audio" :
-                          window.forgeDisplayType === "MP3" ? "Audio-only MP3 / best YouTube audio source" :
-                          "Original audio / No re-encoding"
-                    color: theme.muted; font.pixelSize: 14
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: window.width * 0.42
-                }
             }
 
-            RowLayout {
+            PageScrollView {
+                id: forgeLivePane
+                objectName: "forgeActivityViewport"
+                property bool technical: false
+                visible: window.forgeShowsActivity || (window.savedSelection && technical)
                 Layout.fillWidth: true
-                Layout.preferredHeight: window.compactHeight ? 116 : 185
-                Layout.minimumHeight: forgeLivePane.implicitHeight
-                // Use the live controls' actual minimum; the old hard 185px
-                // floor prevented the surrounding dashboard from fitting.
-                spacing: 16
-                ColumnLayout {
-                    id: forgeLivePane
-                    objectName: "forgeLivePane"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    spacing: 9
-                    property bool technical: false
-                    RowLayout {
-                        visible: window.forgeDensity === "compact"
-                        Layout.fillWidth: true
-                        Text {
-                            text: "LIVE ACTIVITY"
-                            color: theme.muted; font.pixelSize: 14
-                            Layout.fillWidth: true; elide: Text.ElideRight
-                        }
-                        StoneButton {
-                            visible: window.forgeDensity === "compact"
-                            label: "Output details"
-                            size: "inline"
-                            Layout.preferredWidth: 116
-                            onActivated: outputDetailsPopup.toggleFrom(this)
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 8
-                        ActivityModeSlider {
-                            id: forgeActivityMode
-                            objectName: "forgeActivityModeSlider"
-                            Layout.minimumHeight: implicitHeight
-                            Layout.preferredHeight: implicitHeight
-                            technical: forgeLivePane.technical
-                            Layout.alignment: Qt.AlignTop
-                            onSelected: function(value) {
-                                forgeLivePane.technical = value
-                                if (value) bridge.openTechnicalDetails()
-                            }
-                        }
-                        PageScrollView {
-                            id: forgeActivityViewport
-                            objectName: "forgeActivityViewport"
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            // Scrolls within whatever height it is given. Its
-                            // text must not feed the row's minimum height, or
-                            // long activity grows the dashboard instead.
-                            implicitHeight: 0
-                            clip: true
-                            contentWidth: availableWidth
-                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                            ActivityLines {
-                                objectName: "forgeActivityLines"
-                                width: forgeActivityViewport.availableWidth
-                                technical: forgeLivePane.technical
-                                activityText: window.showingForgePreview ?
-                                      "Metadata only — no media is being downloaded" :
-                                      forgeLivePane.technical ? bridge.forgeActivity.technical : bridge.forgeActivity.friendly
-                            }
-                        }
-                    }
-                    StoneButton {
-                        visible: bridge.batchSummary !== "No URL list loaded"
-                        label: "Clear URL list"
-                        Layout.preferredWidth: 116
-                        Layout.preferredHeight: 34
-                        onActivated: bridge.clearBatchList()
-                    }
-                }
-                Item {
-                    id: forgeCompactActionSlot
-                    objectName: "forgeCompactActionSlot"
-                    visible: window.forgeDensity === "compact" && forgeAdaptiveActions.hasActions
-                    Layout.preferredWidth: forgeAdaptiveActions.implicitWidth
-                    Layout.fillHeight: true
-                    Text {
-                        y: 40
-                        width: parent.width
-                        text: window.selectedForgeRun.kind === "completed" ? "Showing completed run" : "Showing " + (window.selectedForgeRun.status || "selected run").toLowerCase()
-                        color: theme.muted
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                    }
-                }
-                Rectangle {
-                    id: forgeDetailsDivider
-                    objectName: "forgeDetailsDivider"
-                    visible: window.forgeDensity !== "compact"
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    color: theme.border
-                }
-                PageScrollView {
-                    id: forgeSourceDetailsViewport
-                    objectName: "forgeSourceDetailsViewport"
-                    visible: window.forgeDensity !== "compact"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    clip: true
-                    contentWidth: availableWidth
-                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ForgeSourceDetails {
-                        width: forgeSourceDetailsViewport.availableWidth
-                        appBridge: bridge
-                        outputFormat: window.outputFormat
-                        displayType: window.forgeDisplayType
-                        preview: window.showingForgePreview
-                        // Pending choices refresh live; selected-run facts retain their job snapshot.
-                selectedFacts: window.forgeSelectedFacts
-                        showHeading: false
-                    }
+                Layout.fillHeight: true
+                Layout.preferredHeight: window.compactHeight ? 92 : 144
+                Layout.minimumHeight: 32
+                Layout.topMargin: 4
+                implicitHeight: 0
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ActivityLines {
+                    objectName: "forgeActivityLines"
+                    width: forgeLivePane.availableWidth
+                    technical: forgeLivePane.technical
+                    activityText: !forgeLivePane.visible ? "" :
+                            forgeLivePane.technical ? bridge.forgeActivity.technical : bridge.forgeActivity.friendly
                 }
             }
 
-            Item { Layout.fillHeight: true }
+            Item { Layout.fillHeight: true; visible: !forgeLivePane.visible }
 
             RunDeck {
                 id: forgeRunDeck
                 objectName: "forgeRunDeck"
+                visible: workRecords.length > 0
                 appBridge: bridge
                 compact: window.compactHeight
                 headerActions: forgeActiveActionsComponent

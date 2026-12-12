@@ -94,7 +94,7 @@ def _matte_rim(
         image = Image.new("RGBA", image.size, fill)
         recessed, depth = True, 0.9
     mask = rounded_alpha(width, height, radius)
-    if lip_color:
+    if lip_color and min(width, height) > 2 * density:
         inner = Image.new("L", image.size)
         inner.paste(
             rounded_alpha(
@@ -307,7 +307,8 @@ def field_border_image(
         fill=THEME["surface"],
         edge=_blend_color(THEME["surface"], THEME["border"], 0.65),
         recessed=True,
-        depth=0.72 if focused or hovered else 0.5,
+        depth=0.20 if focused or hovered else 0.12,
+        lip_color=THEME["focus"] if focused else THEME["border"],
         stretch=stretch,
         density=density,
         unit_scale=unit_scale,
@@ -315,7 +316,7 @@ def field_border_image(
 
 
 def primary_action_color() -> str:
-    return _blend_color(THEME["surface"], THEME["surface_2"], 0.15)
+    return _blend_color(THEME["surface_2"], THEME["accent"], 0.06)
 
 
 def _theme_button_lighting() -> tuple[str, str]:
@@ -345,23 +346,21 @@ def action_button_image(
     primary: bool = False,
     outlined: bool = False,
 ) -> Image.Image:
-    """Shared raised and inset interaction faces for scene actions.
-
-    Hover communicates affordance through an inward material contour, never a
-    brighter accent border.  Keyboard focus remains the distinct, high-contrast
-    state and pressed retains the deeper version of the same contour.
-    """
-    # Preserve the original contour, with colored lighting for the accent material.
+    """Shared low-relief faces with a filled primary action and a subtle rim."""
     lighting = _theme_button_lighting() if primary else ("#000000", "#ffffff")
     fill = (
         THEME["accent"]
         if primary
         else primary_action_color()
         if accent
-        else THEME["surface"]
+        else THEME["surface_2"]
     )
+    if state == "hover":
+        fill = _blend_color(fill, THEME["text"] if primary else THEME["accent"], 0.14)
     if state == "pressed":
-        fill = _blend_color(fill, lighting[0] if primary else THEME["bg"], 0.18)
+        fill = _blend_color(
+            fill, THEME["bg"] if primary else THEME["accent"], 0.13 if primary else 0.18
+        )
     if state == "disabled":
         fill = _blend_color(fill, THEME["bg"], 0.65)
     edge = (
@@ -375,13 +374,15 @@ def action_button_image(
         fill=fill,
         edge=edge,
         recessed=state in {"hover", "pressed"},
-        depth=0.2 if state == "disabled" else 0.72 if state == "hover" else 1.0,
+        depth=0.10 if state == "disabled" else 0.20 if state == "hover" else 0.22,
         density=density,
         stretch=False,
         inset_face=True,
         unit_scale=unit_scale,
         lighting_colors=lighting,
-        lip_color=THEME["accent"] if outlined else "",
+        lip_color=THEME["accent"]
+        if outlined
+        else _blend_color(fill, THEME["text"], 0.08),
     )
 
 

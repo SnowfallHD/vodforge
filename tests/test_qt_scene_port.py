@@ -3240,8 +3240,17 @@ def test_forge_simple_activity_shows_saved_steps_after_completion(
             QTest.qWait(50)
             activity = window.findChild(QObject, "forgeActivityLines")
             assert activity is not None
-            assert activity.property("activityText") == friendly
-            assert len(activity.property("lines").toVariant()) == 6
+            assert not activity.isVisible()
+            toggle = window.findChild(QObject, "forgeActivityDetails")
+            toggle.activated.emit()
+            QTest.qWait(50)
+            assert activity.isVisible() and activity.property("technical")
+            assert (
+                activity.property("activityText") == bridge.forgeActivity["technical"]
+            )
+            assert len(activity.property("lines").toVariant()) == 4
+            toggle.activated.emit()
+            assert not activity.isVisible()
         finally:
             window.close()
             engine.deleteLater()
@@ -3330,8 +3339,8 @@ def test_qt_forge_and_run_deck_use_shared_terminal_progress_tones(
         status_label = window.findChild(QObject, "forgeSelectedStatus")
         track = window.findChild(QObject, "forgeSelectedProgress")
         fill = track.findChild(QObject, "runProgressFill")
-        assert track.property("height") == pytest.approx(5)
-        assert fill.property("width") == pytest.approx(track.property("width"))
+        # Avoid a 100 percent bar on failed or interrupted work.
+        assert not track.isVisible()
         for job in jobs:
             assert bridge.selectRunRecord(f"terminal:{job.run_id}")
             app.processEvents()
@@ -3340,6 +3349,8 @@ def test_qt_forge_and_run_deck_use_shared_terminal_progress_tones(
             )
             assert label.property("text") == job.terminal_status
             assert label.property("color") == color
+            assert not label.isVisible() and not track.isVisible()
+            assert status_label.isVisible()
             assert status_label.property("color") == color
             assert fill.property("color") == color
         deck = window.findChild(QObject, "forgeRunDeck")
@@ -3969,7 +3980,9 @@ def test_qt_selected_run_beyond_visible_deck_renders_its_hero_artwork(
         settled = QEventLoop()
         QTimer.singleShot(100, settled.quit)
         settled.exec()
-        facts_viewport = window.findChild(QObject, "forgeSourceDetailsViewport")
+        window.findChild(QObject, "forgeDetailsButton").activated.emit()
+        QTest.qWait(60)
+        facts_viewport = window.findChild(QObject, "forgeOutputDetailsScroll")
         assert facts_viewport.property("clip") is True
         assert facts_viewport.property("contentHeight") > 0
         details = next(
@@ -4185,9 +4198,9 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
         app.processEvents()
         assert preview.property("previewKey") == "welcome-activity"
         assert "selected format 270+251" in activity.property("activityText")
-        sliders = preview.findChildren(QObject, "activityModeSlider")
-        assert len(sliders) == 1 and sliders[0].property("technical") is True
-        sliders[0].selected.emit(False)
+        toggles = preview.findChildren(QObject, "activityDetailsToggle")
+        assert len(toggles) == 1 and toggles[0].property("technical") is True
+        toggles[0].activated.emit()
         app.processEvents()
         assert preview.property("technical") is False
         popup.setProperty("index", 3)
@@ -4243,89 +4256,43 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
         bridge.close()
 
 
-def test_qt_forge_activity_and_source_details_keep_shared_layout(tmp_path, monkeypatch):
+def test_forge_activity_and_output_details_are_disclosed_and_bounded(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    job = make_job(tmp_path)
+    bridge._runtime.active_job = job
+    bridge._forge_run_id = job.run_id
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
         app.processEvents()
-        slider = window.findChild(QObject, "forgeActivityModeSlider")
-        assert slider is not None
-        assert slider.property("width") == 30
-        assert slider.property("height") == 116
         activity = window.findChild(QObject, "forgeActivityLines")
-        assert "next run" in activity.property("activityText")
+        assert activity.isVisible() and not activity.property("technical")
         assert any(
             child.objectName() == "activityLineDivider"
             for row in activity.childItems()
             for group in row.childItems()
             for child in group.childItems()
         )
-        details = next(
-            item
-            for item in window.findChildren(QObject, "forgeSourceDetails")
-            if item.isVisible()
-        )
-        assert details.property("appBridge") is not None
-        live_pane = window.findChild(QObject, "forgeLivePane")
-        source_viewport = window.findChild(QObject, "forgeSourceDetailsViewport")
-        divider = window.findChild(QObject, "forgeDetailsDivider")
-        assert abs(live_pane.property("width") - source_viewport.property("width")) <= 1
-        assert divider.isVisible()
-        assert divider.property("width") == 1
-        assert divider.property("height") >= 100
-        live_right = live_pane.mapToScene(QPointF(live_pane.property("width"), 0)).x()
-        divider_left = divider.mapToScene(QPointF()).x()
-        source_left = source_viewport.mapToScene(QPointF()).x()
-        assert divider_left - live_right >= 12
-        assert source_left - (divider_left + divider.property("width")) >= 12
-        window.setWidth(1600)
+        toggle = window.findChild(QObject, "forgeActivityDetails")
+        assert toggle.isVisible() and toggle.property("label") == "Show log"
+        toggle.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Space)
         app.processEvents()
-        assert abs(live_pane.property("width") - source_viewport.property("width")) <= 1
-        assert details.property("preview") is False
-        assert any(
-            "Save to" == row.property("modelData").get("label")
-            for row in details.childItems()
-            if isinstance(row.property("modelData"), dict)
-        )
-        details.setProperty(
-            "selectedFacts",
-            {
-                "heading": "",
-                "rows": [
-                    {"label": "Save to", "value": "/very-long-output-directory" * 30}
-                ],
-            },
-        )
-        app.processEvents()
-        assert (
-            source_viewport.property("contentWidth")
-            <= source_viewport.property("availableWidth") + 1
-        )
-        assert source_viewport.property("contentItem").property("contentX") == 0
-        save_row = next(
-            row
-            for row in details.childItems()
-            if isinstance(row.property("modelData"), dict)
-            and row.property("modelData").get("label") == "Save to"
-        )
-        assert save_row.property("width") <= details.property("width") + 1
-        slider.selected.emit(True)
-        app.processEvents()
+        assert toggle.property("label") == "Hide log"
         assert activity.property("technical") is True
         bridge._forge_technical = "\n".join(
             ["https://example.invalid/watch?token=" + "a" * 500]
             + [f"technical step {index}" for index in range(50)]
         )
         bridge.activityChanged.emit()
-        settled = QEventLoop()
-        QTimer.singleShot(100, settled.quit)
-        settled.exec()
+        QTest.qWait(100)
         assert "technical step 49" in activity.property("activityText")
         viewport = window.findChild(QObject, "forgeActivityViewport")
         assert viewport.property("contentHeight") > viewport.property("height")
@@ -4333,24 +4300,57 @@ def test_qt_forge_activity_and_source_details_keep_shared_layout(tmp_path, monke
             viewport.property("contentWidth") <= viewport.property("availableWidth") + 1
         )
         assert viewport.property("contentItem").property("contentX") == 0
-        window.setWidth(850)
-        app.processEvents()
-        assert details.isVisible() is False
-        assert divider.isVisible() is False
-        action = next(
-            item
-            for item in window.findChildren(QObject)
-            if item.property("label") == "Output details" and item.property("visible")
-        )
-        action.activated.emit()
-        app.processEvents()
-        assert window.findChild(QObject, "forgeOutputDetailsPopup").property("visible")
-        popup_scroll = window.findChild(QObject, "forgeOutputDetailsScroll")
-        assert (
-            popup_scroll.property("contentWidth")
-            <= popup_scroll.property("availableWidth") + 1
-        )
+        assert window.findChild(QObject, "forgeSelectedProgress").isVisible()
+        QTest.keyClick(window, Qt.Key_Return)
+        assert not activity.property("technical")
+        action = window.findChild(QObject, "forgeDetailsButton")
+        popup = window.findChild(QObject, "forgeOutputDetailsPopup")
+        details = window.findChild(QObject, "forgeSourceDetails")
+        scroll = window.findChild(QObject, "forgeOutputDetailsScroll")
+        assert action.property("label") == "Output details"
+        for width in (1600, 820):
+            window.setWidth(width)
+            app.processEvents()
+            assert action.isVisible() and not details.isVisible()
+            action.activated.emit()
+            QTest.qWait(50)
+            assert popup.property("visible") and details.isVisible()
+            assert details.property("appBridge") is not None
+            assert not details.property("preview")
+            assert any(
+                "Save to" == row.property("modelData").get("label")
+                for row in details.childItems()
+                if isinstance(row.property("modelData"), dict)
+            )
+            details.setProperty(
+                "selectedFacts",
+                {
+                    "heading": "",
+                    "rows": [
+                        {
+                            "label": "Save to",
+                            "value": "/very-long-output-directory" * 30,
+                        }
+                    ],
+                },
+            )
+            QTest.qWait(50)
+            assert (
+                scroll.property("contentWidth") <= scroll.property("availableWidth") + 1
+            )
+            assert scroll.property("contentItem").property("contentX") == 0
+            save_row = next(
+                row
+                for row in details.childItems()
+                if isinstance(row.property("modelData"), dict)
+                and row.property("modelData").get("label") == "Save to"
+            )
+            assert save_row.property("width") <= details.property("width") + 1
+            QTest.keyClick(window, Qt.Key_Escape)
+            QTest.qWait(40)
+            assert not popup.property("visible")
     finally:
+        bridge._runtime.active_job = None
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -5456,34 +5456,19 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
-    caption_height = 32 if sys.platform == "win32" else 0
+    bridge._engagement.presented_welcome()
     try:
-        for (
-            width,
-            height,
-            command_x,
-            command_y,
-            field_width,
-            destination_x,
-            destination_width,
-        ) in (
-            (820, 560, 32, 70, 499, 240, 170),
-            (1100, 740, 62, 78, 719, 270, 210),
-            # Spacious content retains the accepted continuous outer inset;
-            # crossing the density breakpoint must not add blank margins.
-            (1180, 790, 62, 78, 799, 270, 240),
+        for width, height, command_x, field_width in (
+            (820, 584, 32, 499),
+            (1100, 740, 62, 719),
+            (1180, 790, 62, 799),
         ):
-            window.resize(width, height)
-            for _ in range(3):
-                app.processEvents()
-            command_y += caption_height
-            # Compact-height dashboards tighten the row gap (d42c600) so the
-            # live pane and Run Deck still fit; the local row follows it.
-            local_y = command_y + 48 + (6 if window.property("compactHeight") else 8)
+            window.resize(width, max(height, window.minimumHeight()))
+            QTest.qWait(80)
 
             def bounds(name):
                 item = window.findChild(QObject, name)
@@ -5493,6 +5478,10 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
                     for value in (point.x(), point.y(), item.width(), item.height())
                 )
 
+            command_y = bounds("forgeCommandRow")[1]
+            local_y = command_y + 48 + (6 if window.property("compactHeight") else 8)
+            intro = bounds("forgeIntroduction")
+            assert 0 < intro[1] < intro[1] + intro[3] <= command_y
             assert bounds("forgeCommandRow") == (
                 command_x,
                 command_y,
@@ -5518,19 +5507,23 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
                 width - 2 * command_x,
                 44,
             )
-            assert bounds("forgeLoadListButton") == (command_x, local_y, 131, 44)
-            assert bounds("forgeDestinationField") == (
-                destination_x,
-                local_y + 5,
-                destination_width,
-                34,
+            load = bounds("forgeLoadListButton")
+            folder = bounds("forgeDestinationField")
+            output = bounds("forgeOutputSummary")
+            assert command_x <= output[0] < output[0] + output[2] <= folder[0]
+            assert (
+                folder[0] + folder[2]
+                <= load[0]
+                < load[0] + load[2]
+                <= width - command_x
             )
-            assert bounds("forgeCreateVideoButton") == (
-                width - command_x - 131,
-                local_y,
-                131,
-                44,
-            )
+            assert (folder[1], folder[3]) == (local_y + 5, 34)
+            assert folder[2] >= 110
+            assert load[1] == local_y + 2
+            for name in ("forgeImportButton", "forgeStartCreateVideo"):
+                x, y, w, h = bounds(name)
+                assert command_x <= x < x + w <= width - command_x
+                assert local_y + 44 < y < y + h <= window.height()
     finally:
         window.close()
         engine.deleteLater()
@@ -7768,7 +7761,7 @@ def test_paused_forge_run_has_resume_and_retains_batch(
         assert not bridge.batchLoaded
         assert (
             window.findChild(QObject, "forgeDownloadButton").property("label")
-            == "Download"
+            == "Paste link"
         )
         assert bridge._runtime.recovered[0].terminal_status == "Paused"
         bridge.selectRunRecord("terminal:" + job.run_id)
@@ -7950,9 +7943,9 @@ def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
 @pytest.mark.parametrize(
     ("saved_format", "composer_format", "expected_hint"),
     [
-        (OutputType.MP4, "MP3", "VOD-ready MP4 / H.264 video / AAC audio"),
-        (OutputType.MP3, "MP4", "Audio-only MP3 / best YouTube audio source"),
-        (OutputType.ORIGINAL, "MP4", "Original audio / No re-encoding"),
+        (OutputType.MP4, "MP3", "MP4  ·  CTV  ·  Up to 1080p"),
+        (OutputType.MP3, "MP4", "MP3  ·  320 kbps"),
+        (OutputType.ORIGINAL, "MP4", "Original audio  ·  No conversion"),
     ],
 )
 def test_resumed_forge_format_hint_uses_saved_job(
@@ -7978,23 +7971,20 @@ def test_resumed_forge_format_hint_uses_saved_job(
     try:
         QTest.qWait(30)
         bridge.setOutputFormat(composer_format)
+        planned = window.findChild(QObject, "forgeOutputSummary")
+        assert planned.property("text") == expected_hint
+        assert window.findChild(QObject, "forgeDestinationField").property(
+            "path"
+        ) == str(job.output_dir)
+        assert not window.findChild(QObject, "forgeFormatButton").isEnabled()
         assert bridge.retryTerminal(job.run_id)
         resumed = bridge._runtime.active_job
         assert resumed is not None and resumed.output_type == saved_format
         assert bridge.selectRunRecord("active:" + resumed.run_id)
         QTest.qWait(30)
         assert bridge.forgeSelection["type"] == saved_format.value
-        hints = [
-            item
-            for item in window.findChildren(QObject)
-            if isinstance(item.property("text"), str)
-            and item.property("text").startswith(
-                ("VOD-ready MP4 /", "Audio-only MP3 /", "Original audio /")
-            )
-        ]
-        assert len(hints) == 1
-        assert hints[0].property("visible")
-        assert hints[0].property("text") == expected_hint
+        hint = window.findChild(QObject, "forgeRunDescription")
+        assert hint.isVisible() and expected_hint in hint.property("text")
     finally:
         window.close()
         engine.deleteLater()

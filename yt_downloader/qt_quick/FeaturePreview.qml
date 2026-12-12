@@ -56,11 +56,11 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 8
-            ActivityModeSlider {
+            ActivityDetailsToggle {
                 visible: preview.previewKey !== "ui-activity"
                 technical: preview.technical
                 Layout.alignment: Qt.AlignTop
-                onSelected: function(value) { preview.technical = value }
+                onDetailRequested: function(value) { preview.technical = value }
             }
             ActivityLines {
                 objectName: "featurePreviewActivityLines"

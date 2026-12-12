@@ -102,6 +102,7 @@ from yt_downloader.download_service import (
     append_activity_log,
     canonical_youtube_url,
     close_activity_log,
+    download_link_error,
     iter_video_infos,
     load_activity_log_tail,
     prepare_activity_log,
@@ -254,6 +255,7 @@ from yt_downloader.qt_quick.mac_windowing import (
     watch_presentation_retirement,
 )
 from yt_downloader.qt_quick.metadata_preview import QtMetadataPreview, QtPlaylistPicker
+from yt_downloader.qt_quick.output_config_facts import job_output_label
 from yt_downloader.qt_quick.presentation import QtPresentationProbe
 from yt_downloader.qt_quick.previews import QtPreviewSession
 from yt_downloader.qt_quick.relink import QtRelinkSession
@@ -3243,6 +3245,20 @@ class Bridge(QObject):
             for job in self._runtime.recovered
         )
 
+    @Property(_QVARIANT_MAP, notify=batchListChanged)
+    def pausedOutput(self) -> dict[str, str]:
+        for job in self._runtime.recovered:
+            if (
+                job.run_id == self._composer_resume_run_id
+                and job.terminal_status == "Paused"
+            ):
+                return {
+                    "label": job_output_label(job),
+                    "format": job.output_type.value,
+                    "folder": str(job.output_dir),
+                }
+        return {}
+
     @Slot()
     def restorePausedComposer(self) -> None:
         paused = next(
@@ -3479,6 +3495,7 @@ class Bridge(QObject):
                     ),
                     "status": self._runtime.active_status,
                     "type": active.output_type.value,
+                    "outputLabel": job_output_label(active),
                     "progress": self._runtime.active_progress,
                     "duration": format_duration(preview.get("duration")),
                     "_artwork_info": preview,
@@ -3506,6 +3523,7 @@ class Bridge(QObject):
                         ),
                         "status": job.terminal_status or "Queued",
                         "type": job.output_type.value,
+                        "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
                         "progress": 100
@@ -3722,7 +3740,7 @@ class Bridge(QObject):
 
     @Property(_QVARIANT_MAP, notify=runDeckChanged)
     def forgeSelection(self) -> dict[str, Any]:
-        records = self.runDeck["records"]
+        records: list[dict[str, Any]] = self.runDeck["records"]
         selected = next(
             (
                 record
@@ -3731,7 +3749,14 @@ class Bridge(QObject):
             ),
             None,
         )
-        selected = selected or (records[0] if records else {})
+        # Transient previews stay in Library after leaving their draft. They
+        # must never replace a different source, job or selected saved file.
+        if selected is None:
+            selected = next(
+                (row for row in records if row.get("kind") != "preview"), None
+            )
+        if selected is None:
+            return {}
         if selected and not selected.get("artwork"):
             source: dict[str, Any] | None = None
             kind = str(selected.get("kind") or "")
@@ -6409,10 +6434,41 @@ class Bridge(QObject):
         self._local_progress = "Stopping local conversion…"
         self.localChanged.emit()
 
+    @Slot(result=str)
+    def pasteLink(self) -> str:
+        """Inspect the clipboard only on a deliberate paste. Never submit it here."""
+        clipboard = QGuiApplication.clipboard()
+        value = clipboard.text().strip() if clipboard else ""
+        if self.sourceProblem(value):
+            self.operationFeedback.emit(
+                "Copy one video or playlist link, then choose Paste link."
+            )
+            return ""
+        return value
+
+    @Slot(str, result=str)
+    def sourceProblem(self, value: str) -> str:
+        return download_link_error(value, single_video_only=False) or ""
+
+    @Slot()
+    def dismissSourcePreview(self) -> None:
+        if not self._metadata_preview_record:
+            return
+        pending = "preview:" + str(self._metadata_preview_record.get("runId") or "")
+        owner = (self._metadata_preview_info or {}).get(PROJECTION_OWNER_KEY)
+        if self._selected_run_key in {pending, f"saved:{owner}"}:
+            self._selected_run_key = ""
+        self._metadata_preview_info = None
+        self._metadata_preview_record = {}
+        self.forgePreviewChanged.emit()
+        self._emit_run_deck()
+
     @Slot(str)
     def sourceInputChanged(self, value: str) -> None:
         """A reviewed recovery draft expires as soon as its source is edited."""
         candidate = value.strip()
+        if candidate != self._metadata_preview_record.get("source"):
+            self.dismissSourcePreview()
         if self._playlist_picker.source and self._playlist_picker.source != candidate:
             self.dismissPlaylistChoices()
         paused = next(
@@ -7886,7 +7942,17 @@ class Bridge(QObject):
                 metadata_record["phase"] = "failed"
                 metadata_record["status"] = self._metadata.message
             if is_current_preview:
-                self._set_status(str(metadata_record["status"]))
+                if (
+                    self._metadata_preview_info is not None
+                    and self._selected_run_key == "preview:" + pending_run_id
+                ):
+                    self._selected_run_key = "saved:" + str(
+                        self._metadata_preview_info[PROJECTION_OWNER_KEY]
+                    )
+                # The selected preview presents this state. A second, floating
+                # notice would obscure the title in a compact window.
+                self._status_text = str(metadata_record["status"])
+                self.statusChanged.emit()
                 self.forgePreviewChanged.emit()
             self._emit_run_deck()
             self.historyChanged.emit()
@@ -8465,6 +8531,7 @@ class Bridge(QObject):
             return False
         run_id = f"preview:{uuid.uuid4().hex}"
         self._metadata_pending_run_id = run_id
+        self._selected_run_key = "preview:" + run_id
         self._metadata_preview_info = None
         self._metadata_preview_record = {
             "runId": run_id,
@@ -8474,7 +8541,8 @@ class Bridge(QObject):
             "status": "Fetching title, creator, and thumbnail",
             "type": selected_type.value,
         }
-        self._set_status("Fetching metadata preview…")
+        self._status_text = "Fetching metadata preview…"
+        self.statusChanged.emit()
         self.forgePreviewChanged.emit()
         self._emit_run_deck()
         self.select("Forge")
@@ -8492,6 +8560,7 @@ class Bridge(QObject):
         )
         if info is None:
             return False
+        self._selected_run_key = "saved:" + owner
         self._metadata_preview_info = info
         self._metadata_preview_record = {
             "runId": str(info.get("vodforge_preview_run_id") or ""),
@@ -8502,14 +8571,22 @@ class Bridge(QObject):
             "type": metadata_output_type(info).value,
         }
         self.forgePreviewChanged.emit()
+        self._emit_run_deck()
         self.select("Forge")
         return True
 
     @Slot(result=bool)
     def startPreviewDownload(self) -> bool:
         info = self._metadata_preview_info
-        if info is None or not is_metadata_preview(info):
+        if (
+            info is None
+            or not is_metadata_preview(info)
+            or self.forgeSelection.get("owner") != info.get(PROJECTION_OWNER_KEY)
+        ):
             self._set_status("Choose a completed metadata preview first.")
+            return False
+        if self.batchLoaded or self.composerResume:
+            self._set_status("Finish or clear the current list before using a preview.")
             return False
         fallback = str(self._metadata_preview_record.get("source") or "")
         source = retry_url_for_item(info, fallback)
@@ -8750,6 +8827,8 @@ class Bridge(QObject):
             if playlist_selection is None or not self._playlist_picker.from_library:
                 self._reset_batch_composer()
                 self.sourceAccepted.emit()
+            if job is self._runtime.active_job:
+                self._selected_run_key = "active:" + job.run_id
             self.historyChanged.emit()
             self._progress = 0.0
             self.progressChanged.emit()

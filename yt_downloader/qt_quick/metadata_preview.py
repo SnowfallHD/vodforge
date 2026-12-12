@@ -5,7 +5,6 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 from yt_downloader.archive_work import ArchiveWorkOwner
 from yt_downloader.cookie_inputs import cookie_inputs_for_source
@@ -60,15 +59,10 @@ class QtMetadataPreview:
         deno: str | None,
     ) -> bool:
         source = url.strip()
-        parsed = urlparse(source)
         if self._work.busy:
             self.message = "A metadata preview is already running."
             return False
         observation = begin_metadata_preview(self.product_telemetry)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            self.message = "Paste a complete video URL first."
-            observation.emit("rejected", "validation", failure_detail=_INPUT_REFUSED)
-            return False
         if error := download_link_error(source, single_video_only=ignore_playlists):
             self.message = error
             observation.emit("rejected", "validation", failure_detail=_INPUT_REFUSED)

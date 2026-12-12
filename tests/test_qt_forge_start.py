@@ -1,0 +1,169 @@
+"""First download, keyboard access and ownership of the visible source."""
+
+from __future__ import annotations
+
+import time
+from threading import Event
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtTest import QTest
+
+from tests.test_qt_interaction_invariants import _close, _launch
+from tests.test_qt_scene_port import saved
+from yt_downloader.qt_quick import main as qt_main
+from yt_downloader.qt_quick import metadata_preview
+
+SINGLE = "https://www.youtube.com/watch?v=abcdefghijk"
+MIX = SINGLE + "&list=RDabcdefghijk"
+
+
+@pytest.fixture
+def scene(tmp_path, monkeypatch):
+    (tmp_path / "Downloads").mkdir()
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    window.resize(820, window.minimumHeight())
+    window.requestActivate()
+    QTest.qWait(80)
+    try:
+        yield bridge, window, lambda name: window.findChild(QObject, name)
+    finally:
+        bridge._runtime.active_job = None
+        _close(bridge, engine, window)
+
+
+def test_first_paste_never_probes_or_starts_the_source(scene, monkeypatch):
+    bridge, window, item = scene
+    calls = []
+    monkeypatch.setattr(
+        qt_main.QGuiApplication,
+        "clipboard",
+        lambda: SimpleNamespace(text=lambda: calls.append("paste") or " " + MIX + "\n"),
+    )
+    monkeypatch.setattr(
+        bridge._metadata, "begin", lambda *_a, **_kw: pytest.fail("provider")
+    )
+    monkeypatch.setattr(
+        bridge._runtime, "start", lambda *_a, **_kw: pytest.fail("transfer")
+    )
+    assert item("forgeIntroduction").isVisible()
+    assert not item("forgeRunDeck").isVisible()
+    assert not item("forgeSelectedProgressLabel").isVisible()
+    assert not item("forgeSelectedProgress").isVisible()
+    assert not item("forgeActivityViewport").isVisible()
+    button = item("forgeDownloadButton")
+    assert button.property("label") == "Paste link"
+    assert not calls
+    button.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Return)
+    QTest.qWait(50)
+    assert calls == ["paste"]
+    assert item("forgeUrlInput").property("text") == MIX
+    assert item("forgeUrlInput").hasActiveFocus()
+    assert button.property("label") == "This video"
+    assert (
+        item("forgeChoosePlaylist").isVisible()
+        and item("forgeAlternateScope").isVisible()
+    )
+    assert not item("forgeOutputSummary").property("truncated")
+    assert not bridge._runtime.active_job
+    assert bridge.forgePreview["phase"] == "idle"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "file:///private/draft.txt",
+        "private words",
+        "http://[invalid",
+        "https://name:password@example.org/private",
+        SINGLE + "\n" + MIX,
+        SINGLE + "&v=anotherlink",
+    ],
+)
+def test_paste_rejects_non_links_credentials_and_ambiguous_input(
+    scene, monkeypatch, source
+):
+    bridge, _window, item = scene
+    monkeypatch.setattr(
+        qt_main.QGuiApplication,
+        "clipboard",
+        lambda: SimpleNamespace(text=lambda: source),
+    )
+    assert bridge.sourceProblem(source)
+    item("forgeDownloadButton").activated.emit()
+    assert not item("forgeUrlInput").property("text")
+    notice = item("operationNotice")
+    assert notice.property("visible") and source not in notice.property("message")
+
+
+@pytest.mark.parametrize(
+    "width,height", [(820, 584), (920, 690), (1100, 740), (1440, 900), (1920, 1080)]
+)
+def test_forge_modes_keep_the_primary_choices_readable(scene, width, height):
+    bridge, window, item = scene
+    window.resize(width, max(window.minimumHeight(), height))
+    for link in ("", SINGLE, MIX):
+        item("forgeUrlInput").setProperty("text", link)
+        QTest.qWait(70)
+        assert item("forgePreviewButton").isVisible() == (link == SINGLE)
+        assert item("forgeChoosePlaylist").isVisible() == (link == MIX)
+        for row in ("forgeCommandRow", "forgeLocalRow", "forgeLocalStart"):
+            current = item(row)
+            previous = 0
+            for child in current.childItems():
+                if not child.isVisible():
+                    continue
+                point = child.mapToScene(QPointF())
+                assert previous <= point.x() <= window.width() - child.width() + 1
+                previous = point.x() + child.width() - 1
+                assert 0 <= point.y() < point.y() + child.height() <= window.height()
+        assert not item("forgeOutputSummary").property("truncated")
+        assert not item("forgeStartDescription").property("truncated")
+        assert not bridge._runtime.active_job
+
+
+@pytest.mark.parametrize("when", ["after", "pending", "close"])
+def test_preview_selection_and_edit_cannot_start_an_old_source(
+    scene, monkeypatch, tmp_path, when
+):
+    bridge, _window, item = scene
+    bridge._runtime.history = [saved(tmp_path, "Previous file", "MP4")]
+    bridge.historyChanged.emit()
+    assert bridge.selectRunRecord(bridge.forgeSelection["selectionKey"])
+    event = Event()
+
+    def provider(*_a, **_kw):
+        assert event.wait(3)
+        return {
+            "id": "abcdefghijk",
+            "title": "New title",
+            "webpage_url": SINGLE,
+            "vodforge_output_type": "MP4",
+        }
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", provider)
+    item("forgeUrlInput").setProperty("text", SINGLE)
+    item("forgePreviewButton").activated.emit()
+    assert bridge.forgeSelection["kind"] == "preview"
+    if when == "pending":
+        item("forgeUrlInput").setProperty("text", MIX)
+    event.set()
+    until = time.monotonic() + 3
+    while bridge._metadata.phase == "loading" and time.monotonic() < until:
+        bridge._pump()
+        QTest.qWait(10)
+    assert bridge._metadata.phase == "complete"
+    if when != "pending":
+        assert bridge.forgeSelection["title"] == "New title"
+        assert not item("operationNotice").isVisible()
+        if when == "after":
+            item("forgeUrlInput").setProperty("text", MIX)
+        else:
+            item("forgeClosePreview").activated.emit()
+    assert bridge.forgePreview["phase"] == "idle"
+    assert bridge.forgeSelection["title"] == "Previous file"
+    assert not bridge.startPreviewDownload()
+    assert not bridge._runtime.active_job
+    assert len(bridge._runtime.history) == 1

@@ -36,7 +36,7 @@ def backdrop_pixels(
         ]
     )
     mask = ImageChops.multiply(mask, fade.resize(mask.size)).point(
-        lambda n: round(n * 0.28)
+        lambda n: round(n * 0.15)
     )
     return Image.composite(
         Image.new("RGB", mask.size, tint), Image.new("RGB", mask.size, background), mask

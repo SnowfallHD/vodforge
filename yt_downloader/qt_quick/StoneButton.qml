@@ -7,15 +7,16 @@ Item {
     property string accessibilityLabel: label
     property string icon: ""
     property string sceneIcon: ""
-    property color sceneIconTone: control.primary ? theme.accent : control.emphasized ? theme.action : theme.icon
+    property color sceneIconTone: control.primary ? theme.primary_text : control.emphasized ? theme.action : theme.icon
     property bool selected: false
     property bool pressedWhenSelected: false
     property int labelFontWeight: control.primary || control.selected ? Font.DemiBold : Font.Normal
-    property color labelTone: control.primary || control.selected ? theme.accent : control.emphasized ? theme.action :
+    property color labelTone: control.primary ? theme.primary_text : control.selected ? theme.accent : control.emphasized ? theme.action :
         control.quiet && !control.hovered && !control.activeFocus ? theme.muted : theme.text
     property bool emphasized: false
-    // Main actions retain the shared contour with an opaque accent outline.
+    // Keep the primary fill legible even with translucent secondary controls.
     property bool primary: false
+    property bool flat: false
     property bool transientMaterial: true
     property bool hoverMaterial: true
     // Keyboard focus can remain distinct from a latched selected material.
@@ -61,16 +62,16 @@ Item {
         border.right: border.left
         border.top: faceHeight === 65 ? 32 : 0
         border.bottom: border.top
-        opacity: Window.window && Window.window.glassControlOpacity !== undefined
+        opacity: control.primary ? 1 : Window.window && Window.window.glassControlOpacity !== undefined
                  ? Window.window.glassControlOpacity : 1.0
         property string presentationRole: "control"
         anchors.fill: parent
-        visible: !control.customFace && (!control.quiet || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
-        source: control.customFace ? "" : "image://vodforge/button/" + faceWidth
+        visible: !control.customFace && (!(control.quiet || control.flat) || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
+        source: control.customFace || !bridge ? "" : "image://vodforge/button/" + faceWidth
                 + "/" + faceHeight + "/"
                 + (!control.transientMaterial || !control.enabled ? "normal" : mouse.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
                 + "/" + (!control.primary && control.emphasized ? "1" : "0")
-                + (control.primary ? "/outlined" : "")
+                + (control.primary ? "/primary" : "")
                 + "/r" + bridge.themeRevision
         cache: true
         smooth: true
@@ -78,12 +79,12 @@ Item {
     Rectangle {
         objectName: "stoneKeyboardFocusRing"
         anchors.fill: parent
-        anchors.margins: 5
-        radius: 8
+        anchors.margins: 2
+        radius: 9
         color: "transparent"
-        border.width: 1
-        border.color: theme.accent
-        visible: !control.customFace && !control.persistentMaterial && control.activeFocus
+        border.width: 2
+        border.color: theme.focus
+        visible: !control.customFace && control.activeFocus
     }
     Row {
         visible: !control.customFace
@@ -115,6 +116,7 @@ Item {
             objectName: "stoneButtonCaption"
             visible: control.label.length > 0 && !control.overflowGlyph
             text: control.label
+            textFormat: Text.PlainText
             readonly property real availableWidth: Math.max(0, control.width
                     - ((control.icon.length || control.sceneIcon.length) ? buttonMetrics[control.size].iconPixels + (control.label.length ? 8 : 0) : 0))
             readonly property real sidePadding: Math.min(

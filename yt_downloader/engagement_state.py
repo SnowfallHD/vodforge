@@ -27,21 +27,20 @@ WELCOME_SLIDES = (
     ),
     FeatureHighlight(
         "detail",
-        "Friendly or technical",
-        "Try the happy/frowny slider: friendly progress or technical detail. It changes the view, not your download quality.",
+        "See what’s happening",
+        "Choose Show log for technical details about a download. Hide log returns to the progress view.",
         NativePreview.WELCOME_ACTIVITY,
     ),
     FeatureHighlight(
         "library",
         "Find it in Library",
-        "Play and organize saved media in Library. Recent items appear in Run Deck. Support is available from the Help menu.",
+        "Play and organize saved media in Library. Check files to find missing or changed copies. Help is available from the menu.",
         NativePreview.LIBRARY,
     ),
     FeatureHighlight(
         "playlists",
-        "Download full playlists",
-        "In Settings, turn off Ignore playlists. Paste a video link connected to "
-        "a playlist, or paste a playlist link directly, to download the full playlist.",
+        "Save a playlist",
+        "Paste a playlist link. Choose videos lets you pick individual items or find what’s new. Select Review all to check the whole list first.",
         NativePreview.PLAYLISTS,
     ),
     FeatureHighlight(

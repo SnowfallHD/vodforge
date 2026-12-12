@@ -76,12 +76,15 @@ def test_forge_fits_without_page_scroll(run_scene, width, height, idle):  # noqa
     scene = window.findChild(QObject, "forgeScene")
     deck = window.findChild(QObject, "forgeRunDeck")
     assert scene.height() <= viewport.height() + 0.5
-    assert deck.y() + deck.height() <= viewport.height() + 0.5
+    if deck.isVisible():
+        assert deck.y() + deck.height() <= viewport.height() + 0.5
+    else:
+        assert idle and window.findChild(QObject, "forgeIntroduction").isVisible()
     for child in scene.childItems():
         if child.isVisible():
             assert child.y() >= -0.5
             assert child.y() + child.height() <= viewport.height() + 0.5
-    live = window.findChild(QObject, "forgeLivePane")
+    live = window.findChild(QObject, "forgeActivityViewport")
     for child in live.childItems():
         if child.isVisible():
             assert child.y() + child.height() <= live.height() + 0.5

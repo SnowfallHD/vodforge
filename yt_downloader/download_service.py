@@ -1606,7 +1606,22 @@ def _url_query_pairs(
 
 
 def download_link_error(url: str, *, single_video_only: bool = True) -> str | None:
-    link = youtube_link(url)
+    source = url.strip()
+    try:
+        parsed = urllib.parse.urlsplit(source)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.port == 0
+            or "\\" in parsed.netloc
+            or any(c.isspace() or ord(c) < 32 for c in source)
+        ):
+            return "Paste a complete video URL first."
+        if parsed.username is not None or parsed.password is not None:
+            return "Use a link without a username or password."
+    except ValueError:
+        return "Paste a complete video URL first."
+    link = youtube_link(source)
     if link.invalid:
         return "This link has an invalid or conflicting video or playlist ID. Copy a fresh link."
     if single_video_only and link.playlist and not link.video:

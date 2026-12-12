@@ -10,6 +10,17 @@ from yt_downloader.models import DownloadJob, ExportMode, OutputType
 from yt_downloader.youtube_access import COOKIE_BROWSER_VALUES
 
 
+def job_output_label(job: DownloadJob) -> str:
+    """The selected job owns its output settings, even after defaults change."""
+    if job.output_type == OutputType.ORIGINAL:
+        return "Original audio  ·  No conversion"
+    if job.output_type == OutputType.MP3:
+        return f"MP3  ·  {job.mp3_settings.bitrate_kbps} kbps"
+    mode = export_mode_display_name(job.export_mode)
+    limit = "4K" if "4K" in job.quality_label else job.quality_label.partition(" ")[0]
+    return f"MP4  ·  {mode}  ·  Up to {limit}"
+
+
 def job_config(job: DownloadJob) -> dict[str, Any]:
     manual, mp3 = job.manual_settings, job.mp3_settings
     return {
