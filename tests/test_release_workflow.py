@@ -276,6 +276,25 @@ def test_qt_player_runtime_is_collected_without_legacy_widget_dependencies(tmp_p
     assert not (ROOT / ".github/workflows/playback-windows-e2e.yml").exists()
 
 
+def test_desktop_packages_include_each_illustrated_forge_still(tmp_path):
+    qml = ROOT / "yt_downloader/qt_quick/ForgeIntroduction.qml"
+    images = re.findall(r'\bimage:\s*"([^"]+)"', qml.read_text(encoding="utf-8"))
+    assert len(set(images)) >= 3
+    mac = _option_values(_macos_package_options(tmp_path), "--add-data")
+    windows = (ROOT / "build_windows.ps1").read_text(encoding="utf-8")
+    destination = "assets/preview_thumbnails"
+    missing = []
+    for name in images:
+        relative = f"{destination}/{name}.jpg"
+        with Image.open(ROOT / relative) as still:
+            still.verify()
+        if f"{ROOT / relative}:{destination}" not in mac:
+            missing.append(("macOS", name))
+        if f'"--add-data", "{relative};{destination}"' not in windows:
+            missing.append(("Windows", name))
+    assert not missing, missing
+
+
 def test_desktop_builds_use_the_shared_qml_hook(tmp_path):
     hook_dir = ROOT / "scripts" / "pyinstaller_hooks"
     assert (hook_dir / "hook-PySide6.QtQml.py").is_file()

@@ -31,6 +31,8 @@ DATA = (
     ("assets/icons/lucide", "assets/icons/lucide"),
     ("assets/watch-welcome-scenic.png", "assets"),
     ("assets/preview_thumbnails/alpine-lake.jpg", "assets/preview_thumbnails"),
+    ("assets/preview_thumbnails/desert-sunset.jpg", "assets/preview_thumbnails"),
+    ("assets/preview_thumbnails/forest-river.jpg", "assets/preview_thumbnails"),
     ("assets/whats-new/playlist-selection.mp4", "assets/whats-new"),
     ("assets/whats-new/playlist-selection.jpg", "assets/whats-new"),
     ("assets/whats-new/subtitle-retry.mp4", "assets/whats-new"),
