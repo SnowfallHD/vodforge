@@ -207,3 +207,52 @@ def test_active_cancel_hit_region_uses_exact_current_owner(
     else:
         click(window.findChild(QObject, "forgeControl0"))
     assert calls == ["cancel"]
+
+
+@pytest.mark.parametrize("width", [820, 1320])
+def test_last_playlist_result_stays_with_its_attempt_and_clear_of_controls(
+    run_scene,  # noqa: F811
+    width,
+):
+    from PySide6.QtCore import QPointF
+
+    from tests.test_qt_scene_port import polish_scene
+    from yt_downloader.playlist_selection import PlaylistSelection
+
+    app, bridge, window, button, _popup = run_scene
+    window.resize(width, 584)
+    runtime = bridge._runtime
+    job = runtime.active_job
+    job.playlist_selection = PlaylistSelection(
+        "PLreview", "<b>Walk</b>" * 15, ((2, "AAAAAAAAAAA"), (5, "BBBBBBBBBBB"))
+    )
+    summary = (
+        "1 of 2 selected items ready  ·  1 reused  ·  1 skipped  ·  1 extra failed"
+    )
+    job.selection_result = summary
+    runtime._activity_upsert(job, "Partial", "One skipped")
+    bridge.activityChanged.emit()
+    received = window.findChild(QObject, "playlistOutcome")
+    assert not received.isVisible()
+    runtime.active_job = None
+    bridge.runningChanged.emit()
+    bridge.runDeckChanged.emit()
+    polish_scene(window.contentItem())
+    wait_for_scene_frame(window)
+    assert received.isVisible()
+    assert (
+        received.property("text") == summary + "   ·   " + job.playlist_selection.title
+    )
+    assert received.property("truncated")
+    heading = window.findChild(QObject, "runDeckHeading")
+
+    def left(item):
+        return item.mapToScene(QPointF()).x()
+
+    assert left(heading) + heading.width() <= left(received)
+    assert left(received) + received.width() <= left(button)
+    assert received.property("contentWidth") <= received.width() + 1
+    runtime._activity_upsert(make_job(job.output_dir), "Completed", "Unrelated")
+    bridge.activityChanged.emit()
+    app.processEvents()
+    assert not received.isVisible()

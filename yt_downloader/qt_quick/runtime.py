@@ -771,6 +771,14 @@ class DownloadRuntime:
             "status": status,
             "detail": detail[:500],
         }
+        if job.selection_result and status in {
+            "Completed",
+            "Partial",
+            "Failed",
+            "Stopped",
+            "Paused",
+        }:
+            entry["selectionResult"] = job.selection_result
         self.activity = [
             entry,
             *[item for item in self.activity if item["runId"] != job.run_id],

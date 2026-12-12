@@ -125,7 +125,7 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
-from .playlist_review import selection_retry_candidates
+from .playlist_review import selection_result_text, selection_retry_candidates
 from .playlist_selection import (
     MAX_PICKER_ITEMS,
     YOUTUBE_HOSTS,
@@ -4458,6 +4458,10 @@ class _DownloadItemResult:
     # Consecutive items YouTube blocked with its bot check, and the last one.
     access_block_streak: int = 0
     access_block_index: int = 0
+    # One successful position can write multiple outputs. Reuse also counts
+    # an item even when a previous attempt already saved its Library record.
+    saved_items: int = 0
+    reused_items: int = 0
 
 
 # Stop a playlist after this many videos in a row hit YouTube's bot check:
@@ -7110,6 +7114,7 @@ class DownloadWorkerCore:
             current_info = committed_media.metadata
             result = replace(
                 result,
+                saved_items=result.saved_items + 1,
                 outcome=result.outcome.combined_with(
                     DownloadOutcome(success_count=committed_media.success_count)
                 ),
@@ -7512,6 +7517,7 @@ class DownloadWorkerCore:
                         success_count=1, sidecar_failure_count=extra_failures
                     )
                 ),
+                reused_items=result.reused_items + 1,
                 output_dirs=(*result.output_dirs, path.parent),
                 metadata=record,
             )
@@ -7636,6 +7642,7 @@ class DownloadWorkerCore:
                 )
                 return replace(
                     result,
+                    reused_items=result.reused_items + 1,
                     outcome=result.outcome.combined_with(existing_reuse.outcome),
                     output_dirs=tuple(all_output_dirs),
                     metadata=existing_reuse.metadata,
@@ -7710,6 +7717,20 @@ class DownloadWorkerCore:
         self.events.put(("error", user_error))
         return result.outcome
 
+    def _describe_selection_result(
+        self, job: DownloadJob, result: _DownloadItemResult
+    ) -> None:
+        # Outcome transport and the run journal keep their existing meanings.
+        # Publish this local description before the worker's terminal event.
+        if job.playlist_selection and not job.selection_result:
+            job.selection_result = selection_result_text(
+                len(job.playlist_selection.items),
+                result.saved_items,
+                result.reused_items,
+                result.outcome,
+            )
+            self._emit_job_log(job, "Playlist selection · " + job.selection_result)
+
     def _download_worker_single(
         self,
         job: DownloadJob,
@@ -7718,6 +7739,7 @@ class DownloadWorkerCore:
         re_raise: bool = False,
     ) -> DownloadOutcome:
         result = _DownloadItemResult(outcome=DownloadOutcome())
+        job.selection_result = ""
         provider_network = self._provider_network_coordinator()
         # Source expansion is a distinct provider boundary. Previously a playlist
         # extractor could fail before the first item operation existed.
@@ -7817,6 +7839,7 @@ class DownloadWorkerCore:
                 result.stop_source
                 and result.access_block_streak >= ACCESS_BLOCK_STOP_STREAK
             )
+            self._describe_selection_result(job, result)
             return self._finish_download_run_outcome(
                 job,
                 result.outcome,
@@ -7844,6 +7867,7 @@ class DownloadWorkerCore:
                 self.skip_video_requested = False
             elif control_request.kind is _DownloadControlKind.SKIP_ITEM:
                 self.skip_video_requested = False
+            self._describe_selection_result(job, result)
             self.events.put(
                 _download_source_control_terminal_event(
                     job,
@@ -7863,6 +7887,7 @@ class DownloadWorkerCore:
                     dimensions={"failed_count": "1"},
                     failure_detail=capture_failure(source_error, stage="preparation"),
                 )
+            self._describe_selection_result(job, result)
             return self._finish_download_source_failure(
                 job,
                 result,

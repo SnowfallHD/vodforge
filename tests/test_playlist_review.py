@@ -458,3 +458,53 @@ def test_playlist_report_counts_all_positions_once_without_exposing_provider_tex
         report.save(tmp_path / "list.m3u8", "m3u8", lambda: None)
     assert not (tmp_path / "list.m3u8").exists()
     assert report.manifest() == raw and len(calls) == 3
+
+
+def test_selection_result_counts_positions_and_keeps_extras_separate():
+    from yt_downloader.models import DownloadOutcome
+
+    assert review.selection_result_text(
+        9,
+        3,
+        1,
+        DownloadOutcome(
+            success_count=5, failure_count=2, skipped_count=1, sidecar_failure_count=2
+        ),
+    ) == (
+        "4 of 9 selected items ready  ·  3 new  ·  1 reused  ·  2 failed  ·  "
+        "1 skipped  ·  2 unfinished  ·  2 extras failed"
+    )
+    assert (
+        review.selection_result_text(
+            1, 0, 1, DownloadOutcome(success_count=1, sidecar_failure_count=1)
+        )
+        == "1 of 1 selected item ready  ·  1 reused  ·  1 extra failed"
+    )
+
+
+def test_selection_result_only_follows_this_attempt(tmp_path):
+    from queue import Queue
+
+    from yt_downloader import download_service as service
+    from yt_downloader.models import DownloadOutcome
+    from yt_downloader.playlist_selection import PlaylistSelection
+    from yt_downloader.run_state import serialize_download_job
+
+    worker = service.DownloadWorkerCore()
+    worker.events = Queue()
+    job = fixture_job(tmp_path)
+    job.playlist_selection = PlaylistSelection(
+        "PLreview", "Long day", ((3, video(1)), (6, video(2)))
+    )
+    current = service._DownloadItemResult(
+        outcome=DownloadOutcome(success_count=1),
+        saved_items=1,
+    )
+    worker._describe_selection_result(job, current)
+    worker._describe_selection_result(job, current)
+    assert (
+        job.selection_result == "1 of 2 selected items ready  ·  1 new  ·  1 unfinished"
+    )
+    assert worker.events.qsize() == 1
+    assert not replace(job).selection_result
+    assert "selection_result" not in serialize_download_job(job)

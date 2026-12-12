@@ -70,7 +70,9 @@ per line. Use **Create video** to turn local audio and a still image into an MP4
 During a run, follow the stages or open the technical log. **Activity** searches
 the retained log. After a save, check the measured resolution, file size and
 folder, then play the result or show it in Library. The row of recent items also
-shows queued and interrupted work. Open **All** for the complete list.
+shows queued and interrupted work. After a playlist run, the summary here counts
+the positions you selected. It separates new saves, reuse, skipped items, failures,
+unfinished work and optional extras. Open **All** for the complete list.
 
 ![Forge shows a finished MP4, where it was saved and how to play it](assets/onboarding/forge.png)
 

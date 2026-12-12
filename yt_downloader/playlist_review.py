@@ -10,7 +10,7 @@ from typing import Any
 from .archive_browser import media_source_identity
 from .history import history_output_path
 from .library_verification import CheckedFile, FileReport, inspect_file
-from .models import DownloadJob
+from .models import DownloadJob, DownloadOutcome
 from .output_validation import saved_output_integrity
 from .playlist_selection import YouTubeLink, youtube_link
 from .run_identity import (
@@ -177,6 +177,32 @@ def review_playlist_rows(
         dict(counts),
         FileReport.completed(files, not_listed=counts["notListed"]),
     )
+
+
+def selection_result_text(
+    requested: int, saved: int, reused: int, outcome: DownloadOutcome
+) -> str:
+    """Count requested positions, independent of how many files each one wrote."""
+    ready = saved + reused
+    noun = "item" if requested == 1 else "items"
+    parts = [f"{ready:,} of {requested:,} selected {noun} ready"]
+    for count, label in (
+        (saved, "new"),
+        (reused, "reused"),
+        (outcome.failure_count, "failed"),
+        (outcome.skipped_count, "skipped"),
+        (
+            requested - ready - outcome.failure_count - outcome.skipped_count,
+            "unfinished",
+        ),
+        (
+            outcome.sidecar_failure_count,
+            "extra failed" if outcome.sidecar_failure_count == 1 else "extras failed",
+        ),
+    ):
+        if count > 0:
+            parts.append(f"{count:,} {label}")
+    return "  ·  ".join(parts)
 
 
 def selection_retry_candidates(

@@ -197,6 +197,8 @@ class DownloadJob:
     # An early failed playlist child can only be retried at its verified item URL.
     exact_item_retry: bool = False
     playlist_selection: PlaylistSelection | None = None
+    # A completed attempt's local display only. Never inherited by a retry.
+    selection_result: str = field(default="", init=False, compare=False, repr=False)
     failure_diagnostic: FailureDiagnostic | None = None
     # Attempt-local support context. Neither field belongs in analytics or a journal.
     support_video_id: str = field(default="", repr=False)

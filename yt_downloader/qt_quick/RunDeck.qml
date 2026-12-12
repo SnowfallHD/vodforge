@@ -27,6 +27,13 @@ Item {
     }).map(entry => entry.record)
     readonly property var visibleRecords: allRunsRecords.slice(0, 4)
     readonly property bool hasWork: workRecords.some(record => record.kind !== "completed")
+    // The last attempt is independent of the currently selected file. Never
+    // infer the outcome of a playlist from the most recent child in Library.
+    readonly property var selectionOutcome: {
+        if (headerActionsEnabled) return null
+        const latest = (appBridge.activity || [])[0]
+        return latest && latest.selectionResult ? latest : null
+    }
     readonly property string workSummary: {
         if (workRecords.length === 0) return "No runs in progress"
         const parts = []
@@ -143,7 +150,35 @@ Item {
         RowLayout {
             id: deckHeader
             Layout.fillWidth: true
-            Text { id: deckHeading; objectName: "runDeckHeading"; text: deck.hasWork ? "Downloads" : "Recently saved"; color: theme.text; font.pixelSize: 18; font.bold: true; elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.fillWidth: true }
+            Text {
+                id: deckHeading
+                objectName: "runDeckHeading"
+                text: deck.hasWork ? "Downloads" : "Recently saved"
+                color: theme.text
+                font.pixelSize: 18
+                font.bold: true
+                elide: Text.ElideRight
+                Layout.minimumWidth: deck.selectionOutcome ? implicitWidth : 0
+                Layout.fillWidth: !deck.selectionOutcome
+            }
+            Text {
+                objectName: "playlistOutcome"
+                visible: !!deck.selectionOutcome
+                readonly property var outcome: deck.selectionOutcome || ({})
+                text: !visible ? "" : outcome.selectionResult + "   ·   " + outcome.title
+                textFormat: Text.PlainText
+                Layout.minimumWidth: 0
+                Layout.leftMargin: 12
+                Layout.rightMargin: 8
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                font.pixelSize: 14
+                color: outcome.status === "Completed" ? theme.success : theme.warning
+                Accessible.role: Accessible.StaticText
+                Accessible.name: visible ? "Last playlist. " + outcome.status + ". " + text : ""
+                HoverHandler { id: outcomeHover }
+                LiquidToolTip { visible: outcomeHover.hovered; text: parent.Accessible.name }
+            }
             Loader {
                 id: headerActionsLoader
                 objectName: "runDeckHeaderActions"

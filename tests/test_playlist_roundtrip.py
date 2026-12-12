@@ -297,6 +297,10 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
             playlist_selection=selection(range(1, seed + 1)),
         )
         finished(runtime)
+        assert (
+            runtime.activity[0]["selectionResult"]
+            == f"{seed} of {seed} selected items ready  ·  {seed} new"
+        )
         reviewed, summary, snapshot = review()
         print("Before selection", summary, flush=True)
         assert summary["verified"] == seed and summary["unavailable"] == 4
@@ -367,7 +371,13 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         assert summary["progress"] == 100 * (count - seed - 1) / (count - seed)
         assert requests == expected[:-1]
         runtime.retry_terminal(interrupted.run_id)
+        assert "selectionResult" not in runtime.activity[0]
         finished(runtime)
+        ready = count - seed
+        print("Selection result", runtime.activity[0]["selectionResult"], flush=True)
+        assert runtime.activity[0]["selectionResult"] == (
+            f"{ready} of {ready} selected items ready  ·  1 new  ·  {ready - 1} reused"
+        )
         runtime.close()
         runtime = DownloadRuntime()
         reviewed, summary, snapshot = review()

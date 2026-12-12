@@ -65,7 +65,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/run_identity.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "cbc46b79751ace6a25c6a7760220ed4605ba7ac8cebfaae4f8f30cae56357b2f"
+_COLLECTION_DIGEST = "f0fce2cb3a4da384b9315ee20358386f8e11345ef635717ff4c6e33c893107f3"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
