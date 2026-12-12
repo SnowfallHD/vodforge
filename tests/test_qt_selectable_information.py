@@ -186,7 +186,6 @@ def test_real_library_fact_and_description_use_read_only_selection(detail):  # n
 def test_real_library_description_routes_by_current_overflow(detail):  # noqa: F811
     app, bridge, owner, _engine, window = detail
     window.resize(1400, 500)
-    bridge._settings["social_invitation_dismissed"] = True
     scroll = window.findChild(QQuickItem, "libraryDescriptionScroll")
     inner = scroll.property("contentItem")
     outer = inner.parentItem()

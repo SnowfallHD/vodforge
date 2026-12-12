@@ -11,10 +11,9 @@ StonePopup {
     property int index: 0
     property bool completed: false
     property bool reducedMotion: false
-    property bool showSocialInvitation: false
-    signal socialFollowRequested()
+    property bool compactWelcome: false
     property bool releaseShowcase: false
-    surfaceOpacity: releaseShowcase ? 0 : 0.84
+    surfaceOpacity: releaseShowcase ? 0 : 0.99
     readonly property var current: slides.length ? slides[Math.max(0, Math.min(index, slides.length - 1))] : ({})
     signal acknowledged(bool tryIt)
     function finish(tryIt) {
@@ -22,10 +21,14 @@ StonePopup {
         editorial.acknowledged(tryIt)
         editorial.close()
     }
-    onOpened: { index = 0; completed = false }
+    onOpened: {
+        index = 0
+        completed = false
+        if (compactWelcome) welcomeStart.forceActiveFocus()
+    }
     onClosed: { if (!completed) editorial.acknowledged(false) }
-    width: Math.min(showSocialInvitation ? 620 : releaseShowcase ? 510 : 490, parent.width - (releaseShowcase ? 16 : 40))
-    height: Math.min(showSocialInvitation ? 510 : releaseShowcase ? 504 : 470, parent.height - 40)
+    width: Math.min(compactWelcome ? 620 : releaseShowcase ? 510 : 490, parent.width - (releaseShowcase ? 16 : 40))
+    height: Math.min(compactWelcome ? 466 : releaseShowcase ? 504 : 470, parent.height - 40)
     x: Math.max(0, (parent.width - width) / 2)
     y: Math.max(0, (parent.height - height) / 2)
     padding: releaseShowcase ? 0 : 20
@@ -49,7 +52,7 @@ StonePopup {
         }
     }
     ColumnLayout {
-        visible: !editorial.showSocialInvitation && !editorial.releaseShowcase
+        visible: !editorial.compactWelcome && !editorial.releaseShowcase
         anchors.fill: parent
         spacing: 11
         RowLayout {
@@ -157,7 +160,7 @@ StonePopup {
     }
     ColumnLayout {
         objectName: "welcomeSingleScreen"
-        visible: editorial.showSocialInvitation
+        visible: editorial.compactWelcome
         anchors.fill: parent
         anchors.margins: 12
         spacing: 16
@@ -196,47 +199,31 @@ StonePopup {
         Item { Layout.fillHeight: true; Layout.minimumHeight: 8 }
         Text {
             objectName: "welcomeHeadline"
-            text: "Your videos. Ready when you are."
+            text: editorial.current.title || ""
             color: theme.text
-            font.pixelSize: 29
+            font.pixelSize: 31
             font.bold: true
             horizontalAlignment: Text.AlignHCenter
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
         }
         Text {
-            text: "Download, organize and watch in one place."
+            text: editorial.current.description || ""
             color: theme.muted
-            font.pixelSize: 15
+            font.pixelSize: 16
+            lineHeight: 1.2
             horizontalAlignment: Text.AlignHCenter
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: 462
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
         }
-        Item { Layout.preferredHeight: 5 }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 10
-            StoneButton {
-                objectName: "welcomeSocialFollow"
-                sceneIcon: "x"
-                label: "Follow @VODForge"
-                accessibilityLabel: "Follow VODForge on X"
-                quiet: true
-                size: "inline"
-                Layout.preferredHeight: 34
-                onActivated: editorial.socialFollowRequested()
-            }
-            Text {
-                text: "Fast support · platform updates"
-                color: theme.muted
-                font.pixelSize: 12
-            }
-        }
         Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
         StoneButton {
+            id: welcomeStart
             objectName: "welcomeGetStarted"
             label: editorial.finishLabel
-            emphasized: true
+            primary: true
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 200
             Layout.preferredHeight: 44

@@ -28,7 +28,6 @@ def bridge(tmp_path, monkeypatch):
     qt_app()
     owner = qt_main.Bridge(None)
     owner._engagement.presented_welcome()
-    owner._settings["social_invitation_dismissed"] = True
     owner._settings["whats_new_seen"] = "output-settings-presets-v2"
     try:
         yield owner
@@ -265,152 +264,56 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         settle()
 
 
-@pytest.mark.parametrize("blocker", ["ui", "busy", "playback", "support", "editorial"])
-def test_social_invitation_waits_for_idle(bridge, monkeypatch, blocker):
-    bridge._settings["social_invitation_dismissed"] = False
-    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
-    requested = QSignalSpy(bridge.socialInvitationRequested)
-    if blocker == "busy":
-        monkeypatch.setattr(type(bridge._runtime), "busy", property(lambda _self: True))
-    elif blocker == "playback":
-        bridge._playback_binding = object()
-    elif blocker == "support":
-        bridge._support.kind = "feedback"
-    elif blocker == "editorial":
-        bridge._editorial_kind = "welcome"
-    bridge.checkEditorial(blocker != "ui")
-    assert requested.count() == 0
-    if blocker == "playback":
-        bridge._playback_binding = None
-
-
-def test_social_invitation_persists_dismissal_and_only_opens_x_on_explicit_action(
-    bridge, monkeypatch
+@pytest.mark.parametrize(("width", "height"), [(820, 584), (1100, 740), (1440, 900)])
+@pytest.mark.parametrize("keyboard", [False, True])
+def test_welcome_leads_to_a_focused_source_without_an_invitation(
+    bridge, monkeypatch, width, height, keyboard
 ):
-    bridge._settings["social_invitation_dismissed"] = False
-    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
-    requested = QSignalSpy(bridge.socialInvitationRequested)
     opened = []
     monkeypatch.setattr(
-        bridge, "openSocialAccount", lambda *_source: opened.append(True)
+        qt_main.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
     )
-    bridge.checkEditorial(True)
-    bridge.checkEditorial(True)
-    assert requested.count() == 1 and not opened
-    bridge.dismissSocialInvitation(False)
-    bridge.dismissSocialInvitation(True)
-    assert not opened
-    bridge._save_preferences()
-    restarted = qt_main.Bridge(None)
-    try:
-        assert restarted._settings["social_invitation_dismissed"] is True
-        repeated = QSignalSpy(restarted.socialInvitationRequested)
-        restarted.checkEditorial(True)
-        assert repeated.count() == 0
-    finally:
-        restarted.close()
-    bridge._settings["social_invitation_dismissed"] = False
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
-    bridge.checkEditorial(True)
-    bridge.dismissSocialInvitation(True)
-    assert opened == [True]
-
-
-@pytest.mark.parametrize("width", [900, 1200])
-def test_social_invitation_popup_fits_and_not_now_dismisses(bridge, width):
-    bridge._settings["social_invitation_dismissed"] = False
-    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
+    bridge._settings["social_invitation_dismissed"] = False  # previous install
+    bridge.select("Library")
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
-        window.setWidth(width)
-        settle()
-        bridge.checkEditorial(True)
-        settle(40)
-        popup = window.findChild(QObject, "socialInvitationPopup")
-        assert popup.property("visible")
-        assert popup.property("width") <= window.width()
-        assert popup.property("height") <= window.height()
-        button = window.findChild(QObject, "socialInvitationLater")
-        point = button.mapToItem(None, button.width() / 2, button.height() / 2)
-        QTest.mouseClick(
-            window,
-            Qt.LeftButton,
-            Qt.NoModifier,
-            QPoint(round(point.x()), round(point.y())),
-        )
-        settle(40)
-        settle_popups(window)
-        assert not popup.property("visible")
-        assert bridge._settings["social_invitation_dismissed"] is True
-        assert window.findChild(QObject, "headerXButton").property("sceneIcon") == "x"
-    finally:
-        window.close()
-        engine.deleteLater()
-        settle()
-
-
-def test_welcome_includes_optional_social_link_and_suppresses_upgrade_invitation(
-    bridge, monkeypatch
-):
-    bridge._settings["social_invitation_dismissed"] = False
-    opened = []
-    monkeypatch.setattr(
-        bridge, "openSocialAccount", lambda *_source: opened.append(True)
-    )
-    requested = QSignalSpy(bridge.socialInvitationRequested)
-    engine = qt_main.create_engine(bridge)
-    window = engine.rootObjects()[0]
-    try:
+        window.resize(width, max(window.minimumHeight(), height))
+        window.requestActivate()
         assert bridge.openWelcome()
-        settle(40)
+        settle(120)
         popup = window.findChild(QObject, "editorialPopup")
-        button = window.findChild(QObject, "welcomeSocialFollow")
-        assert popup.property("showSocialInvitation")
-        assert button.isVisible() and not opened
-        point = button.mapToItem(None, button.width() / 2, button.height() / 2)
-        QTest.mouseClick(
-            window,
-            Qt.LeftButton,
-            Qt.NoModifier,
-            QPoint(round(point.x()), round(point.y())),
-        )
-        assert opened == [True]
-        popup.close()
-        settle(40)
+        assert popup.property("compactWelcome") and popup.property("visible")
+        assert not window.findChild(QObject, "welcomeSocialFollow")
+        button = window.findChild(QObject, "welcomeGetStarted")
+        assert button.isVisible() and button.property("primary")
+        for name in ("welcomeGetStarted", "welcomeHeadline"):
+            element = window.findChild(QObject, name)
+            left = element.mapToScene(qt_main.QPointF())
+            assert 0 <= left.y() < left.y() + element.height() <= window.height()
+            assert 0 <= left.x() < left.x() + element.width() <= window.width()
+        assert not window.findChild(QObject, "welcomeHeadline").property("truncated")
+        if keyboard:
+            assert button.hasActiveFocus()
+            QTest.keyClick(window, Qt.Key_Return)
+        else:
+            point = button.mapToScene(
+                qt_main.QPointF(button.width() / 2, button.height() / 2)
+            )
+            QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        settle(100)
+        assert not popup.property("visible")
+        assert bridge.selection == "Forge"
+        assert window.findChild(QObject, "forgeUrlInput").hasActiveFocus()
+        assert not bridge._engagement.welcome_pending
+        bridge._notice_idle_since = qt_main.time.monotonic() - 20
         bridge.checkEditorial(True)
-        assert requested.count() == 0
-        bridge._save_preferences()
-        assert (
-            load_settings(bridge._settings_path)["social_invitation_dismissed"] is True
-        )
+        assert not window.findChild(QObject, "socialInvitationPopup")
+        assert not opened
     finally:
         window.close()
         engine.deleteLater()
         settle()
-
-
-def test_social_invitation_waits_eight_idle_seconds_and_input_resets_it(bridge):
-    from PySide6.QtCore import QEvent
-    from PySide6.QtGui import QKeyEvent, QWindow
-
-    bridge._settings["social_invitation_dismissed"] = False
-    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    requested = QSignalSpy(bridge.socialInvitationRequested)
-    bridge.checkEditorial(True)
-    assert requested.count() == 0
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
-    window = QWindow()
-    bridge.eventFilter(window, QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.NoModifier))
-    bridge.checkEditorial(True)
-    assert requested.count() == 0
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
-    bridge.checkEditorial(True)
-    assert requested.count() == 1
-    bridge.dismissSocialInvitation(False)
 
 
 def test_actual_fresh_profile_uses_one_welcome_and_no_upgrade_invitation(
@@ -424,16 +327,16 @@ def test_actual_fresh_profile_uses_one_welcome_and_no_upgrade_invitation(
     owner = qt_main.Bridge(None)
     try:
         assert owner._engagement.welcome_pending
-        social = QSignalSpy(owner.socialInvitationRequested)
+        requested = QSignalSpy(owner.editorialRequested)
         owner.checkEditorial(True)
         assert owner.compactWelcome
         assert len(owner.editorialSlides) == 1
         assert owner.editorialFinishLabel == "Get started"
         owner.dismissEditorial(False)
         owner._save_preferences()
-        owner._social_idle_since = qt_main.time.monotonic() - 9
+        owner._notice_idle_since = qt_main.time.monotonic() - 9
         owner.checkEditorial(True)
-        assert social.count() == 0
+        assert requested.count() == 1 and not owner._engagement.welcome_pending
     finally:
         owner.close()
 
@@ -506,7 +409,7 @@ def test_settings_tip_records_only_its_explicit_try_it_action(bridge, monkeypatc
     assert "if (tryIt) settingsPopup.open()" in qml
 
 
-def test_x_links_and_invitation_are_recorded(bridge, monkeypatch):
+def test_social_link_is_only_opened_and_counted_by_explicit_action(bridge, monkeypatch):
     events = []
     monkeypatch.setattr(
         bridge,
@@ -517,30 +420,15 @@ def test_x_links_and_invitation_are_recorded(bridge, monkeypatch):
     monkeypatch.setattr(
         qt_main.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
     )
-    bridge.openSocialAccount("header")
-    bridge.openSocialAccount("welcome")
-    bridge._settings["social_invitation_dismissed"] = False
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
+    bridge._notice_idle_since = qt_main.time.monotonic() - 30
     bridge.checkEditorial(True)
-    bridge.dismissSocialInvitation(True)
-    bridge._settings["social_invitation_dismissed"] = False
-    bridge._social_idle_since = qt_main.time.monotonic() - 9
-    bridge.checkEditorial(True)
-    bridge.dismissSocialInvitation(False)
-    assert opened == ["https://x.com/VODForge"] * 3
-    assert events == [
-        ("social", "header_opened"),
-        ("social", "welcome_opened"),
-        ("social", "invitation_shown"),
-        ("social", "invitation_followed"),
-        ("social", "invitation_shown"),
-        ("social", "invitation_dismissed"),
-    ]
+    assert not opened and not events
+    bridge.openSocialAccount()
+    assert opened == ["https://x.com/VODForge"]
+    assert events == [("social", "header_opened")]
     qml = (qt_main.Path(qt_main.__file__).parent / "Main.qml").read_text(
         encoding="utf-8"
     )
-    # Every X entry point names its source.
-    assert "bridge.openSocialAccount()" not in qml
-    assert qml.count('bridge.openSocialAccount("header")') == 2
-    assert qml.count('bridge.openSocialAccount("welcome")') == 1
+    # In-window and native toolbar share a single action.
+    assert qml.count("bridge.openSocialAccount()") == 2

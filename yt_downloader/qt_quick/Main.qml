@@ -38,7 +38,7 @@ Window {
     }
 
     readonly property bool menuNavigationAllowed: !playlistPicker.visible && !fileReviewDialog.visible && !analyticsPopup.visible && !editorialPopup.visible &&
-            !socialInvitationPopup.visible && !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
+            !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
             !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
             !fileActionPopup.visible && !libraryRemovalPopup.visible &&
             !collectionPopup.visible && !collectionTargetPopup.visible &&
@@ -199,7 +199,7 @@ Window {
     }
     // Another dialog keeps the screen until it closes; the update waits for it.
     readonly property var updateOfferBlockers: [editorialPopup, outputDetailsPopup,
-        socialInvitationPopup, noticePopup, supportPopup, supportDiagnostics, failureReportPopup, analyticsPopup,
+        noticePopup, supportPopup, supportDiagnostics, failureReportPopup, analyticsPopup,
         outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
         libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup,
         settingsPopup, accessPopup, localConversionPopup]
@@ -441,7 +441,6 @@ Window {
             editorialPopup.open()
             Qt.callLater(function() { if (editorialPopup.visible) bridge.helpPanelShown("editorial") })
         }
-        function onSocialInvitationRequested() { socialInvitationPopup.open() }
         function onNoticeRequested() { if (!updatePopup.visible) noticePopup.open(); else bridge.dismissNotice(false) }
         function onFileActionRequested() { fileActionPopup.open() }
         function onLibraryRemovalRequested() { libraryRemovalPopup.open() }
@@ -493,11 +492,16 @@ Window {
         heading: bridge.editorialHeading
         finishLabel: bridge.editorialFinishLabel
         releaseShowcase: bridge.releaseShowcase
-        showSocialInvitation: bridge.compactWelcome
-        onSocialFollowRequested: bridge.openSocialAccount("welcome")
+        compactWelcome: bridge.compactWelcome
         onAcknowledged: function(tryIt) {
+            const readyToPaste = bridge.compactWelcome && editorialPopup.completed
             bridge.dismissEditorial(tryIt)
             if (tryIt) settingsPopup.open()
+            if (readyToPaste) Qt.callLater(function() {
+                if (editorialPopup.visible || !window.menuNavigationAllowed) return
+                window.activateHome("Forge")
+                urlInput.forceActiveFocus()
+            })
         }
     }
     StonePopup {
@@ -616,70 +620,6 @@ Window {
                 size: "compact"
                 label: "Request data deletion"
                 onActivated: { helpMenu.close(); bridge.requestPrivacyAction("deletion") }
-            }
-        }
-    }
-    StonePopup {
-        id: socialInvitationPopup
-        objectName: "socialInvitationPopup"
-        parent: window.contentItem
-        width: Math.min(430, window.width - 36)
-        height: socialInvitationLayout.implicitHeight + 2 * padding
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        padding: 22
-        modal: true
-        closePolicy: Popup.CloseOnEscape
-        onClosed: bridge.dismissSocialInvitation(false)
-        ColumnLayout {
-            id: socialInvitationLayout
-            anchors.fill: parent
-            spacing: 14
-            StoneButton {
-                sceneIcon: "x"
-                accessibilityLabel: "VODForge on X"
-                quiet: true
-                interactive: false
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 40
-                Layout.preferredHeight: 40
-            }
-            Text {
-                text: "Stay connected with VODForge"
-                color: theme.text
-                font.pixelSize: 22
-                font.bold: true
-                wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-                Layout.fillWidth: true
-            }
-            Text {
-                text: "Follow @VODForge on X for the fastest support and the latest platform updates."
-                color: theme.muted
-                font.pixelSize: 14
-                wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-                Layout.fillWidth: true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: 10
-                StoneButton {
-                    objectName: "socialInvitationLater"
-                    label: "Not now"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    onActivated: socialInvitationPopup.close()
-                }
-                StoneButton {
-                    objectName: "socialInvitationFollow"
-                    label: "Follow on X"
-                    emphasized: true
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    onActivated: { bridge.dismissSocialInvitation(true); socialInvitationPopup.close() }
-                }
             }
         }
     }
@@ -1765,7 +1705,7 @@ Window {
         }
         function onXActivated() {
             if (settingsPopup.visible) { settingsPopup.close(); return }
-            if (window.menuNavigationAllowed) bridge.openSocialAccount("header")
+            if (window.menuNavigationAllowed) bridge.openSocialAccount()
         }
         function onSettingsActivated() {
             if (settingsPopup.visible || window.menuNavigationAllowed)
@@ -1944,7 +1884,7 @@ Window {
                     quiet: true
                     accessibilityLabel: "VODForge on X"
                     width: 28; height: 40
-                    onActivated: bridge.openSocialAccount("header")
+                    onActivated: bridge.openSocialAccount()
                     LiquidToolTip {
                         x: (headerXButton.width - width) / 2
                         y: headerXButton.height + 6

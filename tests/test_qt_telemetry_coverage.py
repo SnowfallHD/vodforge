@@ -804,7 +804,6 @@ def test_rendered_watch_scroll_reports_input_movement_not_layout_restoration(
     # The 700 ms editorial timer otherwise steals input on slower builders.
     bridge._engagement.presented_welcome()
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._settings["social_invitation_dismissed"] = True
     for i in range(18):
         record = saved(tmp_path, f"PRIVATE {i}", "MP4")
         record["playlist_id"] = f"PRIVATE playlist-{i}"

@@ -557,7 +557,6 @@ class Bridge(QObject):
     failureReportRequested = Signal(str)
     editorialChanged = Signal()
     editorialRequested = Signal()
-    socialInvitationRequested = Signal()
     noticeChanged = Signal()
     noticeRequested = Signal()
 
@@ -613,8 +612,7 @@ class Bridge(QObject):
         self._cloud_work = ArchiveWorkOwner()
         self._cloud_seen_attempted = False
         self._cloud_seen_install_id = ""
-        self._social_invitation_open = False
-        self._social_idle_since = time.monotonic()
+        self._notice_idle_since = time.monotonic()
         self._notices: list[AppNotice] = []
         self._notice: AppNotice | None = None
         self._notice_open = False
@@ -1913,17 +1911,11 @@ class Bridge(QObject):
                 "No data has been deleted by opening this page."
             )
 
-    @Slot(str)
-    def openSocialAccount(self, source: str = "header") -> None:
-        """Open the X account; ``source`` is header, welcome or invitation."""
+    @Slot()
+    def openSocialAccount(self) -> None:
+        """An explicit toolbar action is the sole entry point."""
         QDesktopServices.openUrl(QUrl("https://x.com/VODForge"))
-        action = {
-            "header": "header_opened",
-            "welcome": "welcome_opened",
-            "invitation": "invitation_followed",
-        }.get(source)
-        if action is not None:
-            self._record_update_feature("social", action)
+        self._record_update_feature("social", "header_opened")
 
     @Property(str, notify=outputPathChanged)
     def outputPath(self) -> str:
@@ -5299,7 +5291,7 @@ class Bridge(QObject):
                 QEvent.Type.KeyPress,
                 QEvent.Type.Wheel,
             }:
-                self._social_idle_since = time.monotonic()
+                self._notice_idle_since = time.monotonic()
             if event.type() == QEvent.Type.MouseMove and watched is self._window:
                 position = cast(Any, event).globalPosition().toPoint()
                 if position != getattr(self, "_hover_pointer_position", None):
@@ -5482,7 +5474,7 @@ class Bridge(QObject):
 
     def _open_welcome(self, *, compact: bool) -> bool:
         bound = self._help_observations.begin(self._analytics.telemetry, "welcome")
-        if self._editorial_kind or self._support.kind or self._social_invitation_open:
+        if self._editorial_kind or self._support.kind:
             self._help_observations.blocked(bound, "welcome")
             return False
         self._help_observations.ready(bound, "welcome")
@@ -5491,8 +5483,11 @@ class Bridge(QObject):
             (
                 replace(
                     WELCOME_SLIDES[0],
-                    title="Your videos. Ready when you are.",
-                    description="Download, organize and watch in one place.",
+                    title="Your media, ready offline",
+                    description=(
+                        "Paste a link in Forge or import files from your computer. "
+                        "Organize them in Library and play them in Watch."
+                    ),
                 ),
             )
             if compact
@@ -5503,9 +5498,6 @@ class Bridge(QObject):
         except (OSError, ValueError):
             pass
         self._settings["whats_new_seen"] = SHOWCASE_ID
-        if compact:
-            # This screen already includes the optional invitation.
-            self._settings["social_invitation_dismissed"] = True
         self._schedule_preferences_save()
         self.editorialChanged.emit()
         self.editorialRequested.emit()
@@ -5523,7 +5515,6 @@ class Bridge(QObject):
             not (ui_ready or (empty_composer_ready and report is not None))
             or not self._analytics.settled
             or self._editorial_kind
-            or self._social_invitation_open
             or self._notice_open
             or self._support.kind
             or self._runtime.active_job is not None
@@ -5531,7 +5522,7 @@ class Bridge(QObject):
             or self._runtime.queued
             or self._playback_binding is not None
         ):
-            self._social_idle_since = time.monotonic()
+            self._notice_idle_since = time.monotonic()
             return
         if report is not None:
             if not self.isPointerPressed() and not self.localRunning:
@@ -5564,15 +5555,6 @@ class Bridge(QObject):
                 self.editorialRequested.emit()
                 self._record_update_feature("announcement", "shown")
                 return
-        if (
-            self._settings.get("social_invitation_dismissed") is not True
-            and time.monotonic() - self._social_idle_since >= 8
-            and not self.isPointerPressed()
-        ):
-            self._social_invitation_open = True
-            self.socialInvitationRequested.emit()
-            self._record_update_feature("social", "invitation_shown")
-            return
         self._offer_notice()
 
     # Server notices ------------------------------------------------------
@@ -5594,7 +5576,7 @@ class Bridge(QObject):
     def _offer_notice(self) -> None:
         if (
             self._notice_open
-            or time.monotonic() - self._social_idle_since < 8
+            or time.monotonic() - self._notice_idle_since < 8
             or self.isPointerPressed()
         ):
             return
@@ -5640,18 +5622,6 @@ class Bridge(QObject):
             self._record_update_feature("notice", "opened")
         else:
             self._record_update_feature("notice", "closed")
-
-    @Slot(bool)
-    def dismissSocialInvitation(self, follow: bool) -> None:
-        if not self._social_invitation_open:
-            return
-        self._social_invitation_open = False
-        self._settings["social_invitation_dismissed"] = True
-        self._schedule_preferences_save()
-        if follow:
-            self.openSocialAccount("invitation")
-        else:
-            self._record_update_feature("social", "invitation_dismissed")
 
     @Slot(bool)
     def dismissEditorial(self, try_it: bool) -> None:
