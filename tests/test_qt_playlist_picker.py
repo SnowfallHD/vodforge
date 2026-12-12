@@ -341,8 +341,9 @@ def test_mix_lookup_preserves_only_the_verified_seed_and_public_list(
         picker.close()
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
 def test_selected_items_transfer_decode_and_reopen_in_the_library(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, interrupt
 ):
     """Only the provider's watch-page metadata is simulated; file transfer and export are real."""
     import shutil
@@ -399,10 +400,20 @@ def test_selected_items_transfer_decode_and_reopen_in_the_library(
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     analyzed = []
+    blocked, release = Event(), Event()
 
     def analyze(_ydl, _opts, _cookies, source, _label, **_kwargs):
         video_id = service.youtube_url_video_id(source)
         assert video_id in {IDS[0], IDS[2]}
+        if interrupt and video_id == IDS[2] and not blocked.is_set():
+            blocked.set()
+            assert release.wait(20)
+            raise service._DownloadControlRequestError(
+                service._DownloadControlKind.CANCEL_RUN
+            )
+        if blocked.is_set() and video_id == IDS[0]:
+            analyzed.append(video_id)
+            raise RuntimeError("This recording is no longer online.")
         analyzed.append(video_id)
         fmt = {
             "format_id": "140",
@@ -432,13 +443,41 @@ def test_selected_items_transfer_decode_and_reopen_in_the_library(
     runtime = DownloadRuntime()
     try:
         runtime.start(URL, output, "MP3", "Everyday", playlist_selection=selection)
+        if interrupt:
+            assert blocked.wait(20)
+            runtime.poll()
+            assert len(runtime.history) == 1
+            first = next(output.rglob("*.mp3"))
+            initial_bytes = first.read_bytes()
+            first_written = first.stat().st_mtime_ns
+            runtime.begin_shutdown()
+            release.set()
+            runtime.worker.join(20)
+            runtime.close()
+            runtime = DownloadRuntime()
+            parent = next(r for r in runtime.recovered if r.playlist_selection)
+            assert (
+                parent.terminal_status == "Paused"
+                and parent.playlist_selection == selection
+            )
+            runtime.retry_terminal(parent.run_id)
         runtime.worker.join(40)
         assert not runtime.worker.is_alive()
         events = runtime.poll()
         assert any(k == "done" for k, _ in events), [
             p for k, p in events if k in {"error", "partial"}
         ]
+        if interrupt:
+            assert (
+                initial_bytes == first.read_bytes()
+                and first_written == first.stat().st_mtime_ns
+            )
+            assert not any(
+                k == "history_record" and p["info"]["id"] == IDS[0] for k, p in events
+            )
+            assert len(runtime.history) == 2
     finally:
+        release.set()
         runtime.close()
         server.shutdown()
         server.server_close()

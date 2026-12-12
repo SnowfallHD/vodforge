@@ -15,9 +15,18 @@ from .history import (
     history_output_path,
 )
 from .models import DownloadJob
-from .output_validation import matches_saved_output, saved_output_integrity
+from .output_validation import (
+    OutputIntegrityError,
+    matches_saved_output,
+    saved_output_integrity,
+)
 from .playlist_selection import YouTubeLink, youtube_link
-from .run_identity import job_output_variant, metadata_output_variant
+from .run_identity import (
+    job_attempt_signature,
+    job_output_variant,
+    metadata_attempt_signature,
+    metadata_output_variant,
+)
 from .safe_output import is_symlink_or_reparse
 
 Row = dict[str, Any]
@@ -54,7 +63,7 @@ def saved_file_state(record: Row, *, check: Callable[[], None] | None = None) ->
         raise
     except OSError:
         return "offline"
-    except RuntimeError:
+    except OutputIntegrityError:
         return "changed"
 
 
@@ -173,3 +182,37 @@ def review_playlist_rows(
         )
     counts["notListed"] = len(saved.keys() - states.keys())
     return result, dict(counts)
+
+
+def selection_retry_candidates(
+    job: DownloadJob, history: Sequence[Row]
+) -> dict[tuple[int, str], list[Row]]:
+    """Index only exports from the same frozen source, destination and profile.
+
+    A row is a candidate until the worker checks its bytes at the time of use.
+    An ordinary new download still analyzes the source and current formats.
+    """
+    selection = job.playlist_selection
+    result: dict[tuple[int, str], list[Row]] = {}
+    if not selection or not job.retry_of_run_id:
+        return result
+    signature = job_attempt_signature(job)
+    variant = job_output_variant(job)
+    wanted = set(selection.items)
+    for record in history:
+        if not isinstance(record, dict):
+            continue
+        position = record.get("playlist_index")
+        provider, video_id = media_source_identity(record)
+        if (
+            type(position) is int
+            and (position, video_id) in wanted
+            and provider == "youtube"
+            and record.get("playlist_id") == selection.playlist_id
+            and record.get("vodforge_output_type") == job.output_type.value
+            and metadata_attempt_signature(record) == signature
+            and metadata_output_variant(record) == variant
+            and saved_output_integrity(record.get("vodforge_output_integrity"))
+        ):
+            result.setdefault((position, video_id), []).append(record)
+    return result

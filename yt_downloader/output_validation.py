@@ -22,6 +22,10 @@ from .platform_services import file_change_time_ns
 from .safe_output import is_symlink_or_reparse
 
 
+class OutputIntegrityError(RuntimeError):
+    """The file or its identity changed while its bytes were being read."""
+
+
 def saved_output_integrity(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
@@ -40,7 +44,7 @@ def saved_output_integrity(value: Any) -> dict[str, Any] | None:
 def _stable_output(path: Path) -> Iterator[BinaryIO]:
     before = path.lstat()
     if is_symlink_or_reparse(before) or not stat.S_ISREG(before.st_mode):
-        raise RuntimeError("The output is not a regular media file.")
+        raise OutputIntegrityError("The output is not a regular media file.")
     descriptor = os.open(
         path,
         os.O_RDONLY
@@ -51,7 +55,7 @@ def _stable_output(path: Path) -> Iterator[BinaryIO]:
     with os.fdopen(descriptor, "rb") as source:
         opened = os.fstat(descriptor)
         if not os.path.samestat(before, opened) or not stat.S_ISREG(opened.st_mode):
-            raise RuntimeError("The output changed before validation.")
+            raise OutputIntegrityError("The output changed before validation.")
         change_time = file_change_time_ns(descriptor, opened)
         yield source
         after = os.fstat(descriptor)
@@ -66,7 +70,7 @@ def _stable_output(path: Path) -> Iterator[BinaryIO]:
                 file_change_time_ns(descriptor, after),
             )
         ):
-            raise RuntimeError("The output changed during validation.")
+            raise OutputIntegrityError("The output changed during validation.")
 
 
 def _read_output_digest(
@@ -83,7 +87,7 @@ def _read_output_digest(
         digest.update(block)
         count += len(block)
     if count <= 0 or count != os.fstat(source.fileno()).st_size:
-        raise RuntimeError("The complete output could not be read.")
+        raise OutputIntegrityError("The complete output could not be read.")
     return {"bytes": count, "sha256": digest.hexdigest()}
 
 

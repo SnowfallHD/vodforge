@@ -691,13 +691,24 @@ def is_regular_file_beneath(root: Path, path: Path) -> bool:
 
 
 def write_file_beneath(
-    root: Path, destination: Path, writer: Callable[[Path], object]
+    root: Path,
+    destination: Path,
+    writer: Callable[[Path], object],
+    *,
+    replace_existing: bool = True,
+    control_check: Callable[[], None] | None = None,
 ) -> Path:
     """Stage optional output, then use the same safe commit as media."""
     staging = create_private_staging_directory(root)
     try:
         source = staging / "sidecar"
         writer(source)
-        return commit_file_beneath(source, root, destination)
+        return commit_file_beneath(
+            source,
+            root,
+            destination,
+            replace_existing=replace_existing,
+            control_check=control_check,
+        )
     finally:
         cleanup_private_staging_directory(staging)

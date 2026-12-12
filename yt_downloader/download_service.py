@@ -70,6 +70,7 @@ from .failure_diagnostics import (
 from .history import (
     application_data_dir,
     history_is_local_media,
+    history_output_path,
     observed_output_namespace,
     sanitize_chapters,
     sanitize_durable_text,
@@ -118,6 +119,7 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
+from .playlist_review import saved_file_state, selection_retry_candidates
 from .playlist_selection import (
     MAX_PICKER_ITEMS,
     YOUTUBE_HOSTS,
@@ -2460,6 +2462,8 @@ def write_compact_video_metadata(
     *,
     output_root: Path | None = None,
     on_result: Callable[[str], None] | None = None,
+    replace_existing: bool = True,
+    control_check: Callable[[], None] | None = None,
 ) -> Path:
     data = (
         json.dumps(
@@ -2473,6 +2477,8 @@ def write_compact_video_metadata(
         output_root if output_root is not None else output_dir,
         destination,
         lambda staged: staged.write_text(data, encoding="utf-8"),
+        replace_existing=replace_existing,
+        control_check=control_check,
     )
     _report_sidecar_result(on_result, _sidecar_write_result(before))
     return written
@@ -4355,6 +4361,7 @@ class _DownloadSourceContext:
     provider_network: ProviderNetworkCoordinator
     playlist_info: dict[str, Any]
     max_height: int
+    retry_copies: dict[tuple[int, str], list[dict[str, Any]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -7206,6 +7213,124 @@ class DownloadWorkerCore:
             else "different_settings"
         )
 
+    def _resume_requested_extras(
+        self,
+        job: DownloadJob,
+        record: dict[str, Any],
+        path: Path,
+    ) -> int:
+        """Fill absent extras only. Never replace a user's existing files."""
+        checks = []
+        if job.write_info_json:
+            checks.append(("metadata", path.parent / safe_metadata_filename(record)))
+        if job.write_thumbnail and best_thumbnail_for_download(record):
+            checks.append(("thumbnail", path.parent / "thumbnail.jpeg"))
+        failures = 0
+        for kind, target in checks:
+            self._raise_for_download_control_requests()
+            try:
+                if os.path.lexists(target):
+                    if (
+                        not is_regular_file_beneath(job.output_dir, target)
+                        or not target.stat().st_size
+                    ):
+                        raise ValueError("An existing optional file needs review.")
+                    continue
+                if kind == "metadata":
+                    write_compact_video_metadata(
+                        path.parent,
+                        record,
+                        job.tags,
+                        output_root=job.output_dir,
+                        replace_existing=False,
+                        control_check=self._raise_for_download_control_requests,
+                    )
+                else:
+                    cached = save_cached_thumbnail_image(record, source_url=job.url)
+                    if (
+                        not cached
+                        or not 0 < cached.stat().st_size <= THUMBNAIL_MAX_BYTES
+                    ):
+                        raise ValueError("Artwork was unavailable.")
+                    data = cached.read_bytes()
+                    decode_bounded_thumbnail(data).close()
+                    write_file_beneath(
+                        job.output_dir,
+                        target,
+                        partial(Path.write_bytes, data=data),
+                        replace_existing=False,
+                        control_check=self._raise_for_download_control_requests,
+                    )
+            except _DownloadControlRequestError:
+                raise
+            except (OSError, ValueError, RuntimeError) as exc:
+                failures += 1
+                self._observe_download_sidecar_failure(job, exc, kind=kind, reused=True)
+                self._emit_job_log(
+                    job,
+                    f"WARNING: Saved media verified. Its {kind} still needs attention.",
+                )
+        return failures
+
+    def _resume_verified_selection_item(
+        self,
+        job: DownloadJob,
+        source: _DownloadSourceContext,
+        item: _DownloadItemContext,
+        result: _DownloadItemResult,
+    ) -> _DownloadItemResult | None:
+        """An offline success requires the original export receipt and bytes."""
+        if not source.retry_copies:
+            return None
+        key = item.entry["playlist_index"], item.entry["id"]
+        for record in source.retry_copies.get(key, ()):
+            path = history_output_path(record)
+            if path is None or not is_regular_file_beneath(job.output_dir, path):
+                continue
+            self.events.put(("status", f"{item.label} — verifying saved file"))
+            if (
+                saved_file_state(
+                    record, check=self._raise_for_download_control_requests
+                )
+                != "verified"
+            ):
+                continue
+            self._raise_for_download_control_requests()
+            # Keep the original Library and annotation owners. A saved file
+            # must not produce a second export event or require the watch page.
+            extra_failures = self._resume_requested_extras(job, record, path)
+            self._emit_job_log(
+                job, f"{item.label}: verified saved file and kept it unchanged."
+            )
+            self.events.put(("status", f"{item.label} — already verified"))
+            self._put_download_stage_progress(item, 0.0, 1.0, 1.0)
+            DownloadWorkerCore._observe_download_operation(
+                self,
+                job,
+                "completed",
+                stage="reuse",
+                dimensions={
+                    "reuse_result": "hit",
+                    "reused_count": "1",
+                    "committed_count": "0",
+                    "sidecar_failure_count": str(extra_failures),
+                    "outcome": "partial" if extra_failures else "complete",
+                },
+            )
+            return replace(
+                result,
+                access_block_streak=0,
+                access_block_index=0,
+                outcome=result.outcome.combined_with(
+                    DownloadOutcome(
+                        success_count=1, sidecar_failure_count=extra_failures
+                    )
+                ),
+                output_dirs=(*result.output_dirs, path.parent),
+                metadata=record,
+            )
+        return None
+
     def _coordinate_download_item(
         self,
         job: DownloadJob,
@@ -7236,6 +7361,12 @@ class DownloadWorkerCore:
         )
         try:
             self._raise_for_download_control_requests()
+            if source.retry_copies:
+                resumed = self._resume_verified_selection_item(
+                    job, source, item, result
+                )
+                if resumed is not None:
+                    return resumed
             source.provider_network.begin_primary(
                 self._raise_for_download_control_requests
             )
@@ -7453,6 +7584,9 @@ class DownloadWorkerCore:
                 provider_network=provider_network,
                 playlist_info=expanded_source.playlist_info,
                 max_height=max_height,
+                retry_copies=selection_retry_candidates(
+                    job, self.__dict__.get("download_history", ())
+                ),
             )
             for video_index, entry in enumerate(entries, start=1):
                 if total_videos > 1:

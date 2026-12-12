@@ -208,3 +208,129 @@ def test_review_does_not_write_to_destination_and_full_library_stops_before_laun
         assert owner.active_job is None and not owner.queued
     finally:
         owner.close()
+
+
+def test_retry_is_scoped_by_position_destination_format_and_integrity(tmp_path):
+    from yt_downloader.playlist_selection import PlaylistSelection
+
+    job = fixture_job(tmp_path)
+    selection = PlaylistSelection("PLreview", "Session", ((1, video(1)), (2, video(2))))
+    job.playlist_selection = selection
+    row = save_file(job, 1)
+    assert not review.selection_retry_candidates(job, [row])
+    job.retry_of_run_id = "previous"
+    assert review.selection_retry_candidates(job, [row]) == {(1, video(1)): [row]}
+    for invalid in [
+        dict(row, playlist_id="different"),
+        dict(row, playlist_index=2),
+        dict(row, playlist_index=True),
+        dict(row, vodforge_output_integrity=None),
+        dict(row, vodforge_attempt_signature="x"),
+        dict(row, vodforge_output_variant="x"),
+        dict(row, webpage_url="https://example.com/watch"),
+    ]:
+        assert not review.selection_retry_candidates(job, [invalid])
+    for other in [
+        replace(job, quality_label="720p HD"),
+        replace(job, output_dir=tmp_path / "elsewhere"),
+        replace(job, tags=["new"]),
+    ]:
+        assert not review.selection_retry_candidates(other, [row])
+
+
+def test_resume_reuses_only_untouched_bytes_and_repairs_just_absent_metadata(
+    tmp_path, monkeypatch
+):
+    from queue import Queue
+
+    from yt_downloader import download_service as service
+    from yt_downloader.models import DownloadOutcome
+    from yt_downloader.playlist_selection import PlaylistSelection
+
+    job = fixture_job(tmp_path)
+    job.playlist_selection = PlaylistSelection("PLreview", "Session", ((1, video(1)),))
+    job.retry_of_run_id = "previous"
+    row = save_file(job, 1)
+    media = Path(row["vodforge_output_path"])
+    saved = media.read_bytes()
+    source = service._DownloadSourceContext(
+        None,
+        service.ProviderNetworkCoordinator(),
+        {},
+        1080,
+        review.selection_retry_candidates(job, [row]),
+    )
+    worker = service.DownloadWorkerCore()
+    worker.events = Queue()
+    worker.cancel_requested = worker.skip_url_requested = (
+        worker.skip_video_requested
+    ) = False
+    item = service._DownloadItemContext(row, 1, 1, row["webpage_url"], "First")
+
+    def resume():
+        return worker._resume_verified_selection_item(
+            job, source, item, service._DownloadItemResult(DownloadOutcome())
+        )
+
+    result = resume()
+    assert result.outcome == DownloadOutcome(success_count=1)
+    metadata = media.parent / "metadata.json"
+    assert video(1) in metadata.read_text(encoding="utf-8")
+    metadata.write_bytes(b"User changes")
+    assert (
+        resume().outcome == result.outcome and metadata.read_bytes() == b"User changes"
+    )
+    assert media.read_bytes() == saved
+
+    # A file that appears while metadata is being staged wins the race.
+    from yt_downloader import safe_output
+
+    actual_commit = safe_output.commit_file_beneath
+    metadata.unlink()
+
+    def race(source, root, destination, **kwargs):
+        metadata.write_bytes(b"Unrelated file")
+        return actual_commit(source, root, destination, **kwargs)
+
+    monkeypatch.setattr(safe_output, "commit_file_beneath", race)
+    assert resume().outcome == DownloadOutcome(success_count=1, sidecar_failure_count=1)
+    assert metadata.read_bytes() == b"Unrelated file" and media.read_bytes() == saved
+    media.write_bytes(saved.upper())
+    assert resume() is None
+    media.write_bytes(saved)
+    worker.cancel_requested = True
+    with pytest.raises(service._DownloadControlRequestError):
+        resume()
+
+
+def test_resume_restores_just_missing_cover_from_cache(tmp_path, monkeypatch):
+    from queue import Queue
+
+    from PIL import Image
+
+    from yt_downloader import download_service as service
+
+    job = replace(fixture_job(tmp_path), write_thumbnail=True, write_info_json=False)
+    row = save_file(job, 1)
+    row["thumbnail"] = "https://i.ytimg.com/vi/rec00000001/default.jpg"
+    path = Path(row["vodforge_output_path"])
+    thumb = path.parent / "thumbnail.jpeg"
+    cached = tmp_path / "cover.jpeg"
+    Image.new("RGB", (48, 48), "#431d39").save(cached)
+    calls = []
+
+    def cached_image(*args, **kwargs):
+        calls.append(True)
+        return cached
+
+    monkeypatch.setattr(service, "save_cached_thumbnail_image", cached_image)
+    worker = service.DownloadWorkerCore()
+    worker.events = Queue()
+    worker.cancel_requested = worker.skip_url_requested = (
+        worker.skip_video_requested
+    ) = False
+    assert not worker._resume_requested_extras(job, row, path)
+    assert thumb.read_bytes() == cached.read_bytes()
+    thumb.write_bytes(b"My own cover")
+    assert not worker._resume_requested_extras(job, row, path)
+    assert calls == [True] and thumb.read_bytes() == b"My own cover"
