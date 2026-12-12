@@ -95,3 +95,70 @@ def test_button_material_draws_upright_in_flipped_view(library, state):
         flipped_error = sum(abs(a - b) for a, b in zip(got, flipped)) / ph
         assert upright_error < 1.5, (column, upright_error)
         assert upright_error < flipped_error, (column, upright_error, flipped_error)
+
+
+def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(library):
+    """Exercise AppKit's actual overflow decisions without ordering a window on screen."""
+    import AppKit
+    import objc
+
+    AppKit.NSApplication.sharedApplication()
+    style = (
+        AppKit.NSWindowStyleMaskTitled
+        | AppKit.NSWindowStyleMaskClosable
+        | AppKit.NSWindowStyleMaskResizable
+        | AppKit.NSWindowStyleMaskMiniaturizable
+        | AppKit.NSWindowStyleMaskFullSizeContentView
+    )
+
+    def rect(width):
+        return AppKit.NSMakeRect(12, 68, width, 610)
+
+    window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+        rect(1100), style, AppKit.NSBackingStoreBuffered, False
+    )
+    window.setReleasedWhenClosed_(False)
+    window.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+    window.setTitlebarAppearsTransparent_(True)
+    pointer = ctypes.c_void_p
+    library.vf_toolbar_create.argtypes = [pointer, ctypes.c_char_p]
+    library.vf_toolbar_create.restype = pointer
+    library.vf_toolbar_set_search.argtypes = [pointer, ctypes.c_int] + [
+        ctypes.c_char_p
+    ] * 3
+    library.vf_toolbar_destroy.argtypes = [pointer]
+    handle = library.vf_toolbar_create(objc.pyobjc_id(window), bytes(ROOT / "assets"))
+    assert handle
+    try:
+        for text in ("", "A long search with spaces • " * 8):
+            assert library.vf_toolbar_set_search(
+                handle, 1, b"Search your library...", text.encode(), b"Search library"
+            )
+            for width in (1100, 820, 846, 940, 959, 960, 1024, 980, 959, 820, 1100):
+                window.setFrame_display_(rect(width), False)
+                AppKit.NSRunLoop.currentRunLoop().runUntilDate_(
+                    AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.04)
+                )
+                window.contentView().superview().layoutSubtreeIfNeeded()
+                controls = {
+                    item.itemIdentifier().split(".")[-1]: item.view()
+                    for item in window.toolbar().visibleItems()
+                    if item.view() is not None
+                }
+                assert {
+                    "Forge",
+                    "Library",
+                    "Watch",
+                    "Activity",
+                    "search",
+                    "settings",
+                    "x",
+                } <= controls.keys(), (width, controls.keys())
+                box = controls["search"]
+                assert 124 <= box.frame().size.width <= 285
+                assert box.subviews()[0].stringValue() == text
+                if width == 1100:
+                    assert box.frame().size.width == 285
+    finally:
+        library.vf_toolbar_destroy(handle)
+        window.close()

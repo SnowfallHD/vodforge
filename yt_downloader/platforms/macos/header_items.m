@@ -36,6 +36,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     NSArray *_dim;  // NSColor layers Qt's modal popups currently paint over the window
     NSTextField *_searchField;
     NSToolbarItem *_searchItem;
+    NSLayoutConstraint *_searchWidth;
     NSString *_selection;
     NSWindowToolbarStyle _oldStyle;
     NSTitlebarSeparatorStyle _oldSeparator;
@@ -399,6 +400,17 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 
 @implementation VFTBHeader
 
+// AppKit can move the whole search item into overflow before considering a
+// low-priority width. Reserve room for window controls and toolbar spacing,
+// then offer a width that fits the current brand and navigation buttons.
+- (void)sizeSearch {
+    CGFloat reserved = 116 + _brand.intrinsicContentSize.width;
+    for (VFTBButton *button in _buttons.allValues)
+        reserved += button.intrinsicContentSize.width;
+    CGFloat width = MAX(124, MIN(285, floor(NSWidth(_window.frame) - reserved)));
+    if (_searchWidth.constant != width) _searchWidth.constant = width;
+}
+
 - (instancetype)initWithWindow:(NSWindow *)window assets:(NSString *)assets {
     self = [super init];
     if (!self) return nil;
@@ -443,12 +455,9 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         [field.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
     ]];
     box.translatesAutoresizingMaskIntoConstraints = NO;
-    NSLayoutConstraint *preferred = [box.widthAnchor constraintEqualToConstant:285];
-    preferred.priority = NSLayoutPriorityDefaultLow;
+    _searchWidth = [[box.widthAnchor constraintEqualToConstant:285] retain];
     [NSLayoutConstraint activateConstraints:@[
-        [box.widthAnchor constraintGreaterThanOrEqualToConstant:124],
-        [box.widthAnchor constraintLessThanOrEqualToConstant:285],
-        preferred,
+        _searchWidth,
         [box.heightAnchor constraintEqualToConstant:40],
     ]];
     _searchBox = box;
@@ -475,6 +484,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     settings->_icon = [@"icons/lucide/settings.png" copy]; settings->_imageIcon = YES;
     settings->_leading = 8; settings->_trailing = 4;
     _buttons[VFTBSettingsID] = settings; [settings release];
+    [self sizeSearch];
 
     // Toolbar item views use Auto Layout; without an explicit height AppKit
     // clamps them to 36pt and the Qt materials would render squashed.
@@ -510,6 +520,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     [_window release]; [_toolbar release]; [_assets release]; [_colors release]; [_materials release];
     [_icons release]; [_events release]; [_buttons release]; [_brand release]; [_searchBox release];
     [_searchField release]; [_searchItem release]; [_backdrop release]; [_selection release];
+    [_searchWidth release];
     [_catcher release]; [_dim release];
     for (int i = 0; i < 2; i++) if (_pipe[i] >= 0) close(_pipe[i]);
     [super dealloc];
@@ -611,6 +622,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         [_brand invalidateIntrinsicContentSize];
         _brand.needsDisplay = YES;
     }
+    [self sizeSearch];
     if ([note.name isEqual:NSWindowDidEnterFullScreenNotification] ||
         [note.name isEqual:NSWindowWillEnterFullScreenNotification])
         [self installBackdrop];
