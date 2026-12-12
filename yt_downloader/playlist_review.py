@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 import re
-import stat
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from .archive_browser import media_source_identity
 from .history import (
-    HISTORY_MEDIA_MISSING,
-    history_media_file_state,
     history_output_path,
 )
+from .library_verification import saved_file_state
 from .models import DownloadJob
 from .output_validation import (
-    OutputIntegrityError,
-    matches_saved_output,
     saved_output_integrity,
 )
 from .playlist_selection import YouTubeLink, youtube_link
@@ -27,44 +23,8 @@ from .run_identity import (
     metadata_attempt_signature,
     metadata_output_variant,
 )
-from .safe_output import is_symlink_or_reparse
 
 Row = dict[str, Any]
-
-
-def saved_file_state(record: Row, *, check: Callable[[], None] | None = None) -> str:
-    """A positive verification always means the exact previously validated bytes."""
-    path = history_output_path(record)
-    if path is None:
-        return "unverified"
-    try:
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            # A disconnected volume is never permission to replace a file.
-            return (
-                "missing"
-                if history_media_file_state(record) == HISTORY_MEDIA_MISSING
-                else "offline"
-            )
-        if (
-            is_symlink_or_reparse(info)
-            or not stat.S_ISREG(info.st_mode)
-            or not info.st_size
-        ):
-            return "changed"
-        proof = saved_output_integrity(record.get("vodforge_output_integrity"))
-        if not proof:
-            return "unverified"
-        return (
-            "verified" if matches_saved_output(path, proof, check=check) else "changed"
-        )
-    except InterruptedError:
-        raise
-    except OSError:
-        return "offline"
-    except OutputIntegrityError:
-        return "changed"
 
 
 def saved_playlist_source(records: Sequence[Row]) -> str:

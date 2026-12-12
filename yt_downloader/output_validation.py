@@ -91,6 +91,14 @@ def _read_output_digest(
     return {"bytes": count, "sha256": digest.hexdigest()}
 
 
+def current_output_digest(
+    path: Path, *, check: Callable[[], None] | None = None
+) -> dict[str, Any]:
+    """Measure a regular file for an explicit local report, without trusting it."""
+    with _stable_output(path) as source:
+        return _read_output_digest(source, check)
+
+
 def matches_saved_output(
     path: Path, expected: dict[str, Any], *, check: Callable[[], None] | None = None
 ) -> bool:

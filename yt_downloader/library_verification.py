@@ -1,0 +1,314 @@
+"""An on-demand, exportable view of files already known to the Library.
+
+A report describes this check alone. Only a matching saved export receipt
+establishes verification. A new digest never becomes a trusted receipt.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .history import (
+    HISTORY_MEDIA_MISSING,
+    history_archive_owner,
+    history_media_file_state,
+    history_output_path,
+    history_output_type,
+)
+from .library_import import SUPPORTED_IMPORTS
+from .output_validation import (
+    OutputIntegrityError,
+    current_output_digest,
+    matches_saved_output,
+    saved_output_integrity,
+)
+from .safe_output import (
+    is_regular_file_beneath,
+    is_symlink_or_reparse,
+    write_file_beneath,
+)
+
+_PLAYABLE = SUPPORTED_IMPORTS | {".webm", ".mkv", ".mka", ".mov"}
+_LABELS = {
+    "verified": "Verified",
+    "measured": "First checksum",
+    "missing": "Missing",
+    "offline": "Inaccessible",
+    "unverified": "No exact path",
+    "changed": "Changed",
+}
+_STATS = tuple[int, int, int, int, int]
+
+
+def saved_file_state(
+    record: dict[str, Any], *, check: Callable[[], None] | None = None
+) -> str:
+    """A positive verification always means the exact previously validated bytes."""
+    path = history_output_path(record)
+    if path is None:
+        return "unverified"
+    try:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            # A disconnected volume is never permission to replace a file.
+            return (
+                "missing"
+                if history_media_file_state(record) == HISTORY_MEDIA_MISSING
+                else "offline"
+            )
+        if (
+            is_symlink_or_reparse(info)
+            or not stat.S_ISREG(info.st_mode)
+            or not info.st_size
+        ):
+            return "changed"
+        proof = saved_output_integrity(record.get("vodforge_output_integrity"))
+        if not proof:
+            return "unverified"
+        return (
+            "verified" if matches_saved_output(path, proof, check=check) else "changed"
+        )
+    except InterruptedError:
+        raise
+    except OSError:
+        return "offline"
+    except OutputIntegrityError:
+        return "changed"
+
+
+def _identity(path: Path) -> _STATS:
+    st = path.lstat()
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def _media_facts(record: dict[str, Any]) -> dict[str, str]:
+    """Allow only bounded codec, size and language fields, never arbitrary metadata."""
+    summary = record.get("vodforge_encoding_summary")
+    if not isinstance(summary, dict):
+        return {}
+    result = {}
+    for group, key, label, pattern in (
+        ("output", "Output resolution", "resolution", r"[1-9]\d{0,4}x[1-9]\d{0,4}"),
+        ("output", "Output video codec", "videoCodec", r"[a-zA-Z0-9_.-]{1,24}"),
+        ("output", "Output audio codec", "audioCodec", r"[a-zA-Z0-9_.-]{1,24}"),
+        (
+            "source",
+            "Audio language",
+            "audioLanguage",
+            r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}",
+        ),
+    ):
+        group_values = summary.get(group)
+        if isinstance(group_values, dict):
+            value = str(group_values.get(key) or "")
+            if re.fullmatch(pattern, value) and value.lower() not in {
+                "unknown",
+                "none",
+            }:
+                result[label] = value
+    return result
+
+
+@dataclass(frozen=True)
+class CheckedFile:
+    owner: str
+    path: Path | None
+    identity: _STATS | None
+    state: str
+    title: str
+    details: dict[str, Any]
+
+    @property
+    def playable(self) -> bool:
+        return bool(
+            self.path is not None
+            and self.state in {"verified", "measured"}
+            and self.path.suffix.lower() in _PLAYABLE
+        )
+
+    def display_row(self) -> dict[str, Any]:
+        return {
+            "owner": self.owner,
+            "title": self.title,
+            "filename": self.details["filename"],
+            "state": self.state,
+            "label": _LABELS[self.state],
+            "sha256": self.details.get("sha256", ""),
+            "format": self.details["format"],
+        }
+
+
+def _inspect(record: dict[str, Any], check: Callable[[], None]) -> CheckedFile:
+    path = history_output_path(record)
+    proof = saved_output_integrity(record.get("vodforge_output_integrity"))
+    facts: dict[str, Any] = {
+        "filename": path.name if path is not None else "",
+        "format": history_output_type(record),
+        **_media_facts(record),
+    }
+    position = record.get("playlist_index")
+    if type(position) is int and 0 < position < 10**8:
+        facts["position"] = position
+    before: _STATS | None = None
+    if path is not None:
+        try:
+            before = _identity(path)
+        except OSError:
+            pass
+    state = saved_file_state(record, check=check)
+    if path is not None and state in {"verified", "unverified"}:
+        try:
+            if not proof:
+                proof = current_output_digest(path, check=check)
+                state = "measured"
+            if before is None or before != _identity(path):
+                state = "changed"
+            else:
+                facts.update(proof)
+        except InterruptedError:
+            raise
+        except OSError:
+            state = "offline"
+        except OutputIntegrityError:
+            state = "changed"
+    return CheckedFile(
+        history_archive_owner(record),
+        path,
+        before,
+        state,
+        str(record.get("title") or facts["filename"] or "Saved media")[:500],
+        facts,
+    )
+
+
+@dataclass(frozen=True)
+class FileReport:
+    files: tuple[CheckedFile, ...]
+    checked_at: str
+
+    @property
+    def summary(self) -> str:
+        counts = Counter(item.state for item in self.files)
+        return "  ·  ".join(
+            f"{counts[key]:,} {label}"
+            for key, label in (
+                ("verified", "verified"),
+                ("measured", "measured"),
+                ("changed", "changed"),
+                ("missing", "missing"),
+                ("offline", "inaccessible"),
+                ("unverified", "without a path"),
+            )
+            if counts[key]
+        )
+
+    @property
+    def playlist_folder(self) -> Path | None:
+        folders = [
+            item.path.parent for item in self.files if item.path and item.playable
+        ]
+        if not folders:
+            return None
+        try:
+            common = Path(os.path.commonpath(folders))
+        except ValueError:
+            return None
+        return common if common.is_absolute() and common != common.parent else None
+
+    def manifest(self) -> str:
+        return (
+            json.dumps(
+                {
+                    "schema": "vodforge.file-check.v1",
+                    "checkedAt": self.checked_at,
+                    "files": [
+                        {"order": index, "status": item.state, **item.details}
+                        for index, item in enumerate(self.files, 1)
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n"
+        )
+
+    def playlist(self, folder: Path, check: Callable[[], None]) -> str:
+        """A local, relative M3U8. No directives or remote entries from filenames."""
+        lines = ["#EXTM3U"]
+        for item in self.files:
+            check()
+            path = item.path
+            if path is None or not item.playable:
+                continue
+            if not path.is_relative_to(folder):
+                raise ValueError(
+                    "Save the playlist in a folder containing all the checked files."
+                )
+            relative = path.relative_to(folder).as_posix()
+            if (
+                any(ch in relative for ch in ("\\", ":", "?", "%", "#"))
+                or len(relative.splitlines()) != 1
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in relative)
+                or ".." in path.relative_to(folder).parts
+            ):
+                raise ValueError(
+                    "A file name cannot be represented safely in a relative playlist. Use a JSON report instead."
+                )
+            if (
+                not is_regular_file_beneath(folder, path)
+                or _identity(path) != item.identity
+            ):
+                raise ValueError(
+                    "A file moved or changed. Check the files again before exporting."
+                )
+            lines.append("./" + relative)
+        if len(lines) == 1:
+            raise ValueError("No accessible files were found for the playlist.")
+        return "\n".join(lines) + "\n"
+
+    def save(self, destination: Path, kind: str, check: Callable[[], None]) -> None:
+        if (
+            not destination.is_absolute()
+            or kind not in {"json", "m3u8"}
+            or destination.suffix.lower() != "." + kind
+        ):
+            raise ValueError("Choose a local file with the selected extension.")
+        check()
+        content = (
+            self.manifest()
+            if kind == "json"
+            else self.playlist(destination.parent, check)
+        )
+        write_file_beneath(
+            destination.parent,
+            destination,
+            lambda staged: staged.write_bytes(content.encode("utf-8")),
+            replace_existing=False,
+            control_check=check,
+        )
+
+
+def verify_files(
+    records: Sequence[dict[str, Any]],
+    check: Callable[[], None],
+    progress: Callable[[int, int], None],
+) -> FileReport:
+    results = []
+    for index, row in enumerate(records, 1):
+        check()
+        progress(index, len(records))
+        results.append(_inspect(row, check))
+    check()
+    return FileReport(
+        tuple(results), datetime.now(timezone.utc).isoformat(timespec="seconds")
+    )

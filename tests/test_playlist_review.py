@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_run_identity import make_job
+from yt_downloader import library_verification as verification
 from yt_downloader import playlist_review as review
 from yt_downloader.history import sanitize_history_record, upsert_history_records
 from yt_downloader.playlist_selection import YouTubeLink
@@ -134,12 +135,12 @@ def test_absent_volume_and_symlink_are_protected(tmp_path, monkeypatch):
     monkeypatch.setattr(
         history, "_external_storage_root", lambda *_: str(tmp_path / "disconnected")
     )
-    assert review.saved_file_state(row) == "offline"
+    assert verification.saved_file_state(row) == "offline"
     try:
         dest.symlink_to(tmp_path / "absent")
     except OSError:
         pytest.skip("Symlinks unsupported")
-    assert review.saved_file_state(row) == "changed"
+    assert verification.saved_file_state(row) == "changed"
 
 
 def test_deduplicates_read_work_without_equating_different_hashes(
@@ -148,13 +149,13 @@ def test_deduplicates_read_work_without_equating_different_hashes(
     job = fixture_job(tmp_path)
     row = save_file(job, 1)
     calls = []
-    real = review.matches_saved_output
+    real = verification.matches_saved_output
 
     def check(*args, **kwargs):
         calls.append(args[0])
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(review, "matches_saved_output", check)
+    monkeypatch.setattr(verification, "matches_saved_output", check)
     rows, _ = compare(job, [1, 1, 1, 2, 2], [row])
     assert len(calls) == 1
     assert [r["position"] for r in rows if r["suggested"]] == [4]
@@ -171,7 +172,7 @@ def test_large_verification_cancels_between_blocks(tmp_path):
             raise InterruptedError
 
     with pytest.raises(InterruptedError):
-        review.saved_file_state(row, check=check)
+        verification.saved_file_state(row, check=check)
     assert len(checks) == 2
 
 

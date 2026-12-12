@@ -83,6 +83,7 @@ from .library_state import (
     metadata_output_type,
     metadata_run_key,
 )
+from .library_verification import saved_file_state
 from .models import (
     AUDIO_CHANNELS,
     AUDIO_SAMPLE_RATE,
@@ -119,7 +120,7 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
-from .playlist_review import saved_file_state, selection_retry_candidates
+from .playlist_review import selection_retry_candidates
 from .playlist_selection import (
     MAX_PICKER_ITEMS,
     YOUTUBE_HOSTS,

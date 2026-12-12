@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -236,6 +237,7 @@ from yt_downloader.product_theme import (
 )
 from yt_downloader.qt_quick.analytics import QtAnalyticsSession
 from yt_downloader.qt_quick.artwork import QtArtwork, ThumbnailReductionProvider
+from yt_downloader.qt_quick.file_review import FileReview
 from yt_downloader.qt_quick.help_observations import QtHelpObservations
 from yt_downloader.qt_quick.library_files import (
     QtLibraryFiles,
@@ -681,6 +683,7 @@ class Bridge(QObject):
         )
         self._metadata = QtMetadataPreview(provider)
         self._playlist_picker = QtPlaylistPicker(provider)
+        self._file_review = FileReview(lambda: self._runtime.history)
         self.cookieAccessChanged.connect(self.dismissPlaylistChoices)
         self._metadata.product_telemetry = self._analytics.telemetry
         self._metadata_preview_record: dict[str, Any] = {}
@@ -886,6 +889,7 @@ class Bridge(QObject):
         self._folder_browser = ArchiveBrowserModel()
         self._detail_versions: list[dict[str, str]] = []
         self._library_sort = "recent"
+        self._library_playlist_sort = "playlist"
         self._library_group_key = ""
         self._library_group_kind = ""
         self._watch_scene_route = "home"
@@ -1979,6 +1983,10 @@ class Bridge(QObject):
         return self._playback_url
 
     @Property(QObject, constant=True)
+    def fileReview(self) -> QObject:
+        return self._file_review
+
+    @Property(QObject, constant=True)
     def playbackCaptions(self) -> QObject:
         return self._subtitles
 
@@ -2141,7 +2149,7 @@ class Bridge(QObject):
             ""
             if self._library_category == LIBRARY_ALL_CATEGORIES
             else self._library_category,
-            self._library_sort,
+            self.librarySort,
             media_type=self._library_type,
             defer_media_artwork=True,
             defer_group_artwork=True,
@@ -2869,8 +2877,13 @@ class Bridge(QObject):
     def libraryCategory(self) -> str:
         return self._library_category
 
-    @Property(str, notify=librarySortChanged)
+    @Property(str, notify=libraryViewChanged)
     def librarySort(self) -> str:
+        if (
+            self._library_scene_route == "group"
+            and self._library_group_kind == "playlist"
+        ):
+            return self._library_playlist_sort
         return self._library_sort
 
     @Property(bool, notify=importBusyChanged)
@@ -5757,7 +5770,12 @@ class Bridge(QObject):
                     return []
                 owners.extend(group["owners"])
         resolved = list(dict.fromkeys(owners))
-        if any(self._saved_item_for_owner(owner) is None for owner in resolved):
+        # The selection can include the entire Library. Resolve uniqueness
+        # once, without a full history pass for every selected item.
+        occurrences = Counter(
+            history_archive_owner(row) for row in self._runtime.history
+        )
+        if any(occurrences[owner] != 1 for owner in resolved):
             return []
         return resolved
 
@@ -5869,9 +5887,18 @@ class Bridge(QObject):
 
     @Slot(str)
     def setLibrarySort(self, value: str) -> None:
-        if value not in {"recent", "title"} or value == self._library_sort:
+        playlist = (
+            self._library_scene_route == "group"
+            and self._library_group_kind == "playlist"
+        )
+        if value == self.librarySort or (
+            value not in {"recent", "title"} and not (playlist and value == "playlist")
+        ):
             return
-        self._library_sort = value
+        if playlist:
+            self._library_playlist_sort = value
+        else:
+            self._library_sort = value
         self.librarySortChanged.emit()
         self.libraryViewChanged.emit()
         self.playerSceneChanged.emit()
@@ -7697,6 +7724,7 @@ class Bridge(QObject):
             return
         if self._playlist_picker.poll():
             self.playlistChoicesChanged.emit()
+        self._file_review.poll()
         repaired = self._sidecar_work.poll()
         if repaired is not None:
             target = self._sidecar_target
@@ -8335,6 +8363,7 @@ class Bridge(QObject):
         self._playback_frame_url = ""
         self._previews.close()
         self._playlist_picker.close()
+        self._file_review.close()
         self._metadata.close()
         if self._import_pending:
             operation(

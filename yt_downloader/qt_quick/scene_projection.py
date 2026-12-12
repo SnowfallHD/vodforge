@@ -295,6 +295,13 @@ def library_scene(
         ]
     if sort == "title":
         media.sort(key=lambda pair: str(pair[1].get("title") or "").casefold())
+    elif sort == "playlist" and route == "group" and group_kind == "playlist":
+
+        def position(pair: tuple[int, dict[str, Any]]) -> int:
+            value = pair[1].get("playlist_index")
+            return value if type(value) is int and value > 0 else 2**63
+
+        media.sort(key=position)
     media_image = _defer_artwork if defer_media_artwork else artwork
     return {
         "route": route,
@@ -304,6 +311,7 @@ def library_scene(
         "media": [_media(record, index, media_image) for index, record in media],
         "groupTitle": group_title,
         "playlistSource": playlist_source,
+        "isPlaylist": route == "group" and group_kind == "playlist",
     }
 
 

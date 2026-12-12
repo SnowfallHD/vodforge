@@ -630,6 +630,13 @@ Item {
                         Layout.fillWidth: true
                     }
                     StoneButton {
+                        objectName: "libraryVerifyFiles"
+                        visible: !scene.selectionMode && !scene.groupRoute && scene.media.length > 0
+                        label: "Check files"
+                        size: "compact"
+                        onActivated: scene.selectionActionRequested("check", scene.media.map(item => item.owner))
+                    }
+                    StoneButton {
                         objectName: "checkSavedPlaylist"
                         visible: !!scene.projection.playlistSource
                         label: "Check playlist"
@@ -652,7 +659,8 @@ Item {
                     spacing: 12
                     StoneButton {
                         objectName: "librarySortButton"
-                        label: (scene.appBridge.librarySort === "recent" ? "Newest first" : "Title A–Z") + "  ▾"
+                        label: (scene.appBridge.librarySort === "playlist" ? "Playlist order" :
+                                scene.appBridge.librarySort === "recent" ? "Newest first" : "Title A–Z") + "  ▾"
                         width: 172
                         height: 40
                         onActivated: { sortPopup.anchorItem = this; sortPopup.toggleFrom(this) }
@@ -876,6 +884,7 @@ Item {
                     Repeater {
                         model: [
                             { label: "Add to Collection…", action: "collection" },
+                            { label: "Check files…", action: "check" },
                             { label: "Move to…", action: "move" },
                             { label: "Delete…", action: "delete" }
                         ]
@@ -906,8 +915,9 @@ Item {
                     width: parent.width
                     spacing: menuMetrics.gap
                     // Same words as the button, and the current order is marked.
+                    StoneButton { size: "compact"; label: "Playlist order"; visible: !!scene.projection.isPlaylist; selected: scene.appBridge.librarySort === "playlist"; width: parent.width; height: menuMetrics.row; onActivated: { scene.appBridge.setLibrarySort("playlist"); sortPopup.close() } }
                     StoneButton { size: "compact"; label: "Newest first"; selected: scene.appBridge.librarySort === "recent"; width: parent.width; height: menuMetrics.row; onActivated: { scene.appBridge.setLibrarySort("recent"); sortPopup.close() } }
-                    StoneButton { size: "compact"; label: "Title A–Z"; selected: scene.appBridge.librarySort !== "recent"; width: parent.width; height: menuMetrics.row; onActivated: { scene.appBridge.setLibrarySort("title"); sortPopup.close() } }
+                    StoneButton { size: "compact"; label: "Title A–Z"; selected: scene.appBridge.librarySort === "title"; width: parent.width; height: menuMetrics.row; onActivated: { scene.appBridge.setLibrarySort("title"); sortPopup.close() } }
                 }
             }
             AnchoredPopup {

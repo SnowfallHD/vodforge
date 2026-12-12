@@ -1,0 +1,218 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+
+StonePopup {
+    id: dialog
+    objectName: "fileReviewDialog"
+    readonly property var report: bridge.fileReview
+    readonly property bool checking: report.phase === "checking"
+    readonly property bool saving: report.phase === "saving"
+    readonly property bool hasResults: report.phase === "ready" || saving
+    readonly property var files: report.files
+    readonly property var issues: files.filter(item => !["verified", "measured"].includes(item.state))
+    property bool issuesOnly: false
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(780, parent.width - 40)
+    height: Math.min(620, parent.height - 40)
+    padding: 22
+    surfaceOpacity: 1
+    modal: true
+    closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
+    onClosed: report.reset()
+
+    function openResult(owner, missing) {
+        // Closing clears the model and destroys the delegate that was clicked.
+        close()
+        if (missing) bridge.openLibraryOwner(owner)
+        else bridge.openLibraryDetails(owner)
+    }
+
+    function review(owners) {
+        issuesOnly = false
+        report.begin(owners)
+        open()
+    }
+
+    FileDialog {
+        id: saveReport
+        title: "Save file check"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["JSON report (*.json)"]
+        defaultSuffix: "json"
+        onAccepted: dialog.report.save(selectedFile, "json")
+    }
+    FileDialog {
+        id: saveList
+        title: "Save playlist in a folder containing the media"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Local playlist (*.m3u8)"]
+        defaultSuffix: "m3u8"
+        onAccepted: dialog.report.save(selectedFile, "m3u8")
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 12
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                text: dialog.checking ? "Checking files" : "File check"
+                color: theme.text
+                Layout.fillWidth: true
+                font.pixelSize: 24
+                font.bold: true
+            }
+            StoneButton {
+                objectName: "fileReviewIssues"
+                visible: dialog.hasResults && dialog.issues.length > 0
+                label: dialog.issuesOnly ? "Show all" : "Needs attention (" + dialog.issues.length + ")"
+                size: "compact"
+                selected: dialog.issuesOnly
+                onActivated: dialog.issuesOnly = !dialog.issuesOnly
+            }
+        }
+        Text {
+            objectName: "fileReviewSummary"
+            visible: dialog.hasResults
+            text: dialog.report.summary
+            color: theme.text
+            font.pixelSize: 16
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            text: "Verified files match the SHA-256 saved at export. A first checksum records the file as it is today."
+            color: theme.muted
+            wrapMode: Text.WordWrap
+            font.pixelSize: 14
+            Layout.fillWidth: true
+        }
+        Rectangle {
+            visible: dialog.checking
+            Layout.fillWidth: true
+            implicitHeight: 6
+            radius: 3
+            color: theme.accent_surface
+            Rectangle {
+                width: parent.width * dialog.report.progress
+                height: parent.height
+                radius: parent.radius
+                color: theme.action
+            }
+        }
+        ListView {
+            id: list
+            objectName: "fileReviewList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 64
+            clip: true
+            spacing: 3
+            model: dialog.issuesOnly ? dialog.issues : dialog.files
+            ScrollBar.vertical: ScrollBar {}
+            VerticalScrollChain { scrolledItem: list }
+            delegate: RowLayout {
+                required property var modelData
+                required property int index
+                id: fileRow
+                width: list.width - 14
+                height: 64
+                spacing: 14
+                readonly property var item: modelData
+                readonly property bool recover: item.state === "missing" || item.state === "offline"
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 120
+                    spacing: 3
+                    Text {
+                        text: fileRow.item.title
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        font.pixelSize: 15
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        color: theme.text
+                    }
+                    Text {
+                        text: fileRow.item.filename || fileRow.item.format
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        font.pixelSize: 13
+                        elide: Text.ElideMiddle
+                        color: theme.muted
+                    }
+                }
+                Text {
+                    text: fileRow.item.label
+                    color: fileRow.item.state === "verified" ? theme.success :
+                           fileRow.item.state === "measured" ? theme.muted : theme.warning
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                }
+                StoneButton {
+                    objectName: "fileReviewOpen_" + fileRow.index
+                    label: fileRow.recover ? "Recover" : "Details"
+                    accessibilityLabel: label + " for " + fileRow.item.title
+                    enabled: !dialog.saving
+                    size: "compact"
+                    Layout.preferredWidth: 104
+                    onActivated: dialog.openResult(fileRow.item.owner, fileRow.recover)
+                }
+            }
+        }
+        Text {
+            objectName: "fileReviewMessage"
+            visible: text.length > 0
+            text: dialog.report.message
+            textFormat: Text.PlainText
+            color: theme.action
+            elide: Text.ElideMiddle
+            maximumLineCount: 2
+            font.pixelSize: 15
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.muted; opacity: 0.2 }
+        Text {
+            visible: dialog.hasResults
+            Layout.fillWidth: true
+            text: "The report contains file names, order, format, status and available checksums. The playlist uses relative paths for " +
+                  dialog.report.playlistCount + " accessible " + (dialog.report.playlistCount === 1 ? "file." : "files.")
+            wrapMode: Text.WordWrap
+            font.pixelSize: 13
+            color: theme.muted
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            StoneButton {
+                objectName: "fileReviewSaveManifest"
+                visible: dialog.hasResults
+                enabled: !dialog.saving
+                label: "Save report…"
+                onActivated: saveReport.open()
+            }
+            StoneButton {
+                objectName: "fileReviewSavePlaylist"
+                visible: dialog.hasResults
+                enabled: !dialog.saving && !!dialog.report.playlistFolder.toString()
+                label: "Export M3U8…"
+                onActivated: {
+                    saveList.currentFolder = dialog.report.playlistFolder
+                    saveList.open()
+                }
+            }
+            Item { Layout.fillWidth: true }
+            StoneButton {
+                objectName: "closeFileReview"
+                label: dialog.checking ? "Cancel" : "Done"
+                primary: !dialog.checking
+                enabled: !dialog.saving
+                onActivated: dialog.close()
+            }
+        }
+    }
+}

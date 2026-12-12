@@ -18,7 +18,7 @@ Window {
         else bridge.submit(urlInput.text, window.outputFormat)
     }
 
-    readonly property bool menuNavigationAllowed: !playlistPicker.visible && !analyticsPopup.visible && !editorialPopup.visible &&
+    readonly property bool menuNavigationAllowed: !playlistPicker.visible && !fileReviewDialog.visible && !analyticsPopup.visible && !editorialPopup.visible &&
             !socialInvitationPopup.visible && !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
             !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
             !fileActionPopup.visible && !libraryRemovalPopup.visible &&
@@ -460,6 +460,7 @@ Window {
             if (window.mediaPlayer) mediaPlayer.setPosition(position * 1000)
         }
     }
+    FileReviewDialog { id: fileReviewDialog }
     PlaylistPicker {
         id: playlistPicker
         sourceLink: urlInput.text
@@ -2596,7 +2597,9 @@ Window {
             }
             onSelectionActionRequested: function(action, owners) {
                 if (!owners.length) return
-                if (action === "collection") {
+                if (action === "check") {
+                    fileReviewDialog.review(owners)
+                } else if (action === "collection") {
                     var annotationOwners = bridge.collectionOwnersForArchiveSelection(owners)
                     if (annotationOwners.length) {
                         collectionTargetPopup.selectedOwners = annotationOwners
@@ -2854,6 +2857,17 @@ Window {
                 Layout.preferredHeight: menuMetrics.row
                 size: "compact"
                 onActivated: { bridge.openLibraryFolder(window.selectedSavedOwner); libraryItemPopup.close() }
+            }
+            StoneButton {
+                label: "Check file…"
+                objectName: "libraryCheckOneFile"
+                Layout.fillWidth: true
+                Layout.preferredHeight: menuMetrics.row
+                size: "compact"
+                onActivated: {
+                    libraryItemPopup.close()
+                    fileReviewDialog.review([window.selectedSavedOwner])
+                }
             }
             StoneButton {
                 label: "Copy media path"
