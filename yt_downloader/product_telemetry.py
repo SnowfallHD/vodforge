@@ -48,6 +48,17 @@ PRODUCT_TELEMETRY_STATE_FILENAME = "product-telemetry.json"
 OUTBOX_SAVE_BATCH = 16
 MAX_OUTBOX_EVENTS = 256
 MAX_STATE_BYTES = 512 * 1024
+# Offline a large batch can generate hundreds of observations before its result.
+# Reserve 1/16 for starts and outcomes, half of that for outcomes alone.
+_OUTCOMES = {
+    "run_completed",
+    "run_failed",
+    "run_stopped",
+    "local_conversion_completed",
+    "local_conversion_failed",
+    "local_conversion_stopped",
+}
+_STARTS = {"run_started", "local_conversion_started"}
 NETWORK_TIMEOUT_SECONDS = 4.0
 
 ProductEventName = Literal[
@@ -320,7 +331,18 @@ def _load_outbox(path: Path) -> list[ProductTelemetryEvent]:
     return [_parse_event(item) for item in raw_events]
 
 
-def _save_outbox(path: Path, events: list[ProductTelemetryEvent]) -> None:
+def _admission_limit(maximum: int, event_name: ProductEventName) -> int:
+    if event_name in _OUTCOMES:
+        return maximum
+    return maximum - maximum // (32 if event_name in _STARTS else 16)
+
+
+def _save_outbox(
+    path: Path,
+    events: list[ProductTelemetryEvent],
+    *,
+    admitting: ProductEventName | None = None,
+) -> None:
     encoded = json.dumps(
         {
             "schema_version": PRODUCT_TELEMETRY_STATE_VERSION,
@@ -329,7 +351,12 @@ def _save_outbox(path: Path, events: list[ProductTelemetryEvent]) -> None:
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
-    if len(encoded) > MAX_STATE_BYTES:
+    limit = (
+        MAX_STATE_BYTES
+        if admitting is None
+        else _admission_limit(MAX_STATE_BYTES, admitting)
+    )
+    if len(encoded) > limit:
         raise ValueError("product telemetry outbox exceeds its safe size")
     if not events:
         path.unlink(missing_ok=True)
@@ -714,12 +741,14 @@ class ProductTelemetryOwner:
                 events = _load_outbox(self._state_path)
                 if any(item.event_id == event.event_id for item in events):
                     return True
-                if len(events) >= MAX_OUTBOX_EVENTS:
+                if len(events) >= _admission_limit(MAX_OUTBOX_EVENTS, event.event_name):
                     self._diagnostic(
                         "first-run provider mirror not admitted: outbox full"
                     )
                     return False
-                _save_outbox(self._state_path, [*events, event])
+                _save_outbox(
+                    self._state_path, [*events, event], admitting=event.event_name
+                )
             self.flush_async()
             return True
         except (OSError, ValueError, RuntimeError):
@@ -841,20 +870,13 @@ class ProductTelemetryOwner:
                     and len(self._attempt_queued) < MAX_OUTBOX_EVENTS
                 ):
                     self._attempt_queued.setdefault(attempt_key, now)
-                if event_name in {"run_started", "local_conversion_started"}:
+                if event_name in _STARTS:
                     if len(self._attempt_started) < MAX_OUTBOX_EVENTS:
                         self._attempt_started.setdefault(attempt_key, now)
                     queued = self._attempt_queued.pop(attempt_key, None)
                     if queued is not None:
                         clean_dimensions["wait_bucket"] = time_bucket(now - queued)
-                elif event_name in {
-                    "run_completed",
-                    "run_failed",
-                    "run_stopped",
-                    "local_conversion_completed",
-                    "local_conversion_failed",
-                    "local_conversion_stopped",
-                }:
+                elif event_name in _OUTCOMES:
                     started = self._attempt_started.pop(attempt_key, None)
                     if started is not None:
                         clean_dimensions["processing_bucket"] = time_bucket(
@@ -919,7 +941,29 @@ class ProductTelemetryOwner:
                     self._recorded_dedupe_ids.add(event_id)
                 self.flush_async()
                 return True
-            if len(events) >= MAX_OUTBOX_EVENTS:
+            # Keep a single unacknowledged heartbeat per installation and
+            # permission epoch. Leave its timestamp and ID alone, even if a send
+            # is in flight. A resumed connection should still drain the queue.
+            if (
+                feature == "application_lifecycle"
+                and action == "heartbeat"
+                and any(
+                    item.feature == feature
+                    and item.action == action
+                    and not item.d1_delivered
+                    and item.install_id == event.install_id
+                    and item.consent_epoch == event.consent_epoch
+                    and item.posthog_epoch == event.posthog_epoch
+                    and item.release_channel == event.release_channel
+                    and item.app_version == event.app_version
+                    for item in events
+                )
+            ):
+                self.flush_async()
+                return False
+            limit = _admission_limit(MAX_OUTBOX_EVENTS, event_name)
+            retired = None
+            if len(events) == limit:
                 # A provider outage cannot consume all custom admission slots.
                 # Retire only an already custom-acknowledged provider backlog
                 # item, with an explicit diagnostic rather than a false ack.
@@ -928,10 +972,7 @@ class ProductTelemetryOwner:
                     events = [
                         item for item in events if item.event_id != retired.event_id
                     ]
-                    self._diagnostic(
-                        "provider retry backlog at capacity; oldest custom-acknowledged item discarded"
-                    )
-            if len(events) >= MAX_OUTBOX_EVENTS:
+            if len(events) >= limit:
                 self._diagnostic(
                     "product telemetry outbox is full; event was not retained"
                 )
@@ -940,12 +981,17 @@ class ProductTelemetryOwner:
                 self.flush_async()
                 return False
             try:
-                _save_outbox(self._state_path, [*events, event])
+                _save_outbox(self._state_path, [*events, event], admitting=event_name)
             except (OSError, ValueError) as exc:
+                self.flush_async()
                 self._diagnostic(
                     f"product telemetry event could not be retained: {type(exc).__name__}"
                 )
                 return False
+            if retired is not None:
+                self._diagnostic(
+                    "provider retry backlog at capacity; oldest custom-acknowledged item discarded"
+                )
             if dedupe_key is not None:
                 # Delivery removes the outbox row, but repeated callbacks must
                 # not recreate the same ID with a different timestamp.

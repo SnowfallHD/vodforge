@@ -173,7 +173,7 @@ def test_denied_initial_binding_and_blocked_outbox_remain_fail_closed(
     assert not (tmp_path / "events.json").exists()
     _permitted_installation(tmp_path / "installation.json")
 
-    def denied(*_args):
+    def denied(*_args, **_kwargs):
         raise OSError("PRIVATE outbox path")
 
     monkeypatch.setattr(product_telemetry, "_save_outbox", denied)

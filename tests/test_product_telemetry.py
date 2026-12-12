@@ -827,3 +827,66 @@ def test_revoking_mid_catch_up_stops_delivery_at_once(tmp_path):
     owner.flush_async()
     assert owner.shutdown(10)
     assert len(delivered) == 3
+
+
+def test_offline_reserves_starts_and_results_then_delivers_once(tmp_path):
+    installation, path, queued = _full_outbox(tmp_path, 240)
+    delivered = []
+    offline = True
+    owner = ProductTelemetryOwner(
+        state_path=path,
+        installation_state_path=installation,
+        app_version="0.2.3",
+        d1_recorder=lambda event: delivered.append(event) is None,
+        policy_pending=lambda: offline,
+    )
+    assert not owner.record("media_exported")
+    for n in range(8):
+        assert owner.record("run_started", attempt_key=str(n))
+    assert not owner.record("local_conversion_started", attempt_key="new")
+    for n, event in enumerate(
+        [
+            "run_completed",
+            "run_stopped",
+            "run_failed",
+            "local_conversion_completed",
+            "local_conversion_failed",
+            "local_conversion_stopped",
+            "run_completed",
+            "run_completed",
+        ]
+    ):
+        assert owner.record(event, attempt_key=str(n))
+    assert not owner.record("run_completed", attempt_key="new")
+    assert owner.shutdown(3)
+    pending = product_telemetry._load_outbox(path)
+    assert len(pending) == 256 and pending[:240] == queued
+    assert [e.attempt_id for e in pending[240:248]] == [
+        e.attempt_id for e in pending[248:]
+    ]
+    assert not delivered
+    offline = False
+    assert not owner.record("app_opened")
+    assert owner.shutdown(60)
+    assert [e.event_id for e in delivered] == [e.event_id for e in pending]
+    assert not path.exists()
+
+
+def test_large_queued_events_leave_byte_capacity_for_result(tmp_path, monkeypatch):
+    installation, path, queued = _full_outbox(tmp_path, 32)
+    # Only the terminal event fits at 32/33 of the available space.
+    monkeypatch.setattr(
+        product_telemetry, "MAX_STATE_BYTES", round(path.stat().st_size * 1.05)
+    )
+    owner = ProductTelemetryOwner(
+        state_path=path,
+        installation_state_path=installation,
+        app_version="0.2.3",
+        d1_recorder=lambda _: False,
+        policy_pending=lambda: True,
+    )
+    assert not owner.record("playback_started")
+    assert product_telemetry._load_outbox(path) == queued
+    assert owner.record("run_completed", attempt_key="one")
+    assert owner.shutdown(3)
+    assert product_telemetry._load_outbox(path)[-1].event_name == "run_completed"
