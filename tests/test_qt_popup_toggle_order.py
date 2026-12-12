@@ -405,7 +405,9 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
         tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]
     )
     try:
-        window.resize(850, 800)
+        # At the supported minimum the dialog covers the right edge of
+        # File details. The taller layout leaves the trigger below its body.
+        window.resize(820, 584)
         QTest.qWait(100)
         trigger = next(
             item
