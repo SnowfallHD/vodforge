@@ -160,7 +160,7 @@ def chosen_config_facts(
     if mp4:
         add("Translated subtitles", config.get("translated_subtitle_language") or "Off")
     add("Info JSON file", toggle("write_info_json") if mp4 else "N/A (audio only)")
-    add("Ignore playlists", toggle("single_video_only"))
+    add("Single video", toggle("single_video_only"))
     if config.get("batch_count"):
         add("URL list", f"{config['batch_count']} URLs")
     # Original audio is a stream copy: tags are never written into it.

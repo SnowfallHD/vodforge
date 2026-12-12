@@ -119,7 +119,8 @@ def _rows(popup):
     return [
         item
         for item in _walk(content)
-        if item.metaObject().className().startswith("StoneButton") and item.isVisible()
+        if item.metaObject().className().startswith(("StoneButton", "OutputChoice_"))
+        and item.isVisible()
     ]
 
 
@@ -450,6 +451,11 @@ def test_one_run_deck_build_per_change_and_never_a_stale_one(tmp_path, monkeypat
         # Forge reads the deck through several properties; one build serves all.
         assert builds[0] == 1
         builds[0] = 0
+        bridge._emit_activity()
+        # A saved file has no live transfer readout, so idle updates are free.
+        assert builds[0] == 0
+        # Subscribers that do need the deck still share one live projection.
+        bridge.activityChanged.connect(lambda: (bridge.runDeck, bridge.forgeSelection))
         bridge._emit_activity()
         assert builds[0] == 1
         # A change made without any signal is still seen by the next read.

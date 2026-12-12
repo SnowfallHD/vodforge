@@ -22,7 +22,7 @@ def _subtitle_anchor_geometry(button, viewport):
     }
 
 
-def _scroll_subtitle_button_into_view(app, root, button, viewport):
+def _scroll_button_into_view(app, root, button, viewport):
     polish_scene(root)
     app.processEvents()
     point = button.mapToItem(viewport, QPointF(0, button.height() / 2))
@@ -82,7 +82,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
         geometry["bottom_before_targeting"] = _subtitle_anchor_geometry(
             button, viewport
         )
-        geometry["trigger"] = _scroll_subtitle_button_into_view(
+        geometry["trigger"] = _scroll_button_into_view(
             app, popup.property("contentItem"), button, viewport
         )
         QTest.mouseClick(
@@ -106,7 +106,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
         while choice_viewport.property("contentY") is None:
             choice_viewport = choice_viewport.parentItem()
             assert choice_viewport is not None
-        geometry["choice"] = _scroll_subtitle_button_into_view(
+        geometry["choice"] = _scroll_button_into_view(
             app, menu.property("contentItem"), choice, choice_viewport
         )
         QTest.mouseClick(
@@ -121,7 +121,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
         assert "Greek" in button.property("label")
         settle_popups(window)
         assert not menu.property("visible")
-        geometry["reopen_trigger"] = _scroll_subtitle_button_into_view(
+        geometry["reopen_trigger"] = _scroll_button_into_view(
             app, popup.property("contentItem"), button, viewport
         )
         QTest.mouseClick(
@@ -441,7 +441,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         popup.open()
         QTest.qWait(100)
         control = window.findChild(QObject, "composerDownloadOption_single_video_only")
-        assert control is not None, "Ignore playlists missing from quick Options"
+        assert control is not None, "Single video preference missing from quick Options"
         body = window.findChild(
             QObject,
             "composerExtrasScroll"
@@ -449,7 +449,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
             else "composerOptionsScroll",
         )
         viewport = body.property("contentItem")
-        _scroll_subtitle_button_into_view(
+        _scroll_button_into_view(
             app, popup.property("contentItem"), control, viewport
         )
         expected = not bridge.downloadOptions["single_video_only"]
@@ -468,7 +468,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         viewport = window.findChild(QObject, "composerExtrasScroll").property(
             "contentItem"
         )
-        _scroll_subtitle_button_into_view(
+        _scroll_button_into_view(
             app, popup.property("contentItem"), all_settings, viewport
         )
         QTest.mouseClick(
@@ -532,7 +532,7 @@ def test_options_playlist_choice_matches_settings_and_durable_owner(
         popup.open()
         QTest.qWait(100)
         quick = window.findChild(QObject, "composerDownloadOption_single_video_only")
-        assert quick is not None, "Ignore playlists missing from quick Options"
+        assert quick is not None, "Single video preference missing from quick Options"
         expected = not bridge.downloadOptions["single_video_only"]
         assert QMetaObject.invokeMethod(quick, "activated")
         app.processEvents()

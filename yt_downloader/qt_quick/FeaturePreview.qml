@@ -7,7 +7,7 @@ Item {
     objectName: "featurePreview"
     property string previewKey: ""
     property bool technical: false
-    property bool ignorePlaylists: false
+    property bool singleVideo: true
     property string mode: "Everyday"
     property string cookieMode: "Browser"
     property string demoFormat: "Original audio"
@@ -16,11 +16,11 @@ Item {
     readonly property int preferredWidth: previewKey === "ui-activity" ? 280 :
                                           previewKey === "welcome-activity" ? 300 :
                                           previewKey === "activity-mode" ? 470 :
-                                          previewKey === "playlists" ? 220 :
+                                          previewKey === "playlists" ? 310 :
                                           previewKey === "youtube-access" || previewKey === "youtube-access-expanded" ? 340 : 430
     readonly property int preferredHeight: previewKey === "ui-activity" || previewKey === "welcome-activity" ? 180 :
                                            previewKey === "activity-mode" ? 180 :
-                                           previewKey === "playlists" ? 65 :
+                                           previewKey === "playlists" ? 110 :
                                            previewKey === "youtube-access" ? 110 :
                                            previewKey === "youtube-access-expanded" ? 230 :
                                            ["library", "local-video", "player"].indexOf(previewKey) >= 0 ? 210 : 190
@@ -111,15 +111,24 @@ Item {
         }
         Text {
             visible: preview.previewKey === "playlists"
-            text: "BATCH AND PLAYLISTS"
+            text: "VIDEO IN A PLAYLIST"
             color: theme.muted; font.pixelSize: 12; font.bold: true
         }
-        StoneButton {
+        RowLayout {
             visible: preview.previewKey === "playlists"
-            label: "Ignore playlists"
-            selected: preview.ignorePlaylists
-            Layout.preferredWidth: 190
-            onActivated: preview.ignorePlaylists = !preview.ignorePlaylists
+            Layout.fillWidth: true
+            StoneButton {
+                label: "This video"
+                selected: preview.singleVideo
+                Layout.fillWidth: true
+                onActivated: preview.singleVideo = true
+            }
+            StoneButton {
+                label: "Review all"
+                selected: !preview.singleVideo
+                Layout.fillWidth: true
+                onActivated: preview.singleVideo = false
+            }
         }
         Text {
             visible: ["youtube-access", "youtube-access-expanded"].indexOf(preview.previewKey) >= 0

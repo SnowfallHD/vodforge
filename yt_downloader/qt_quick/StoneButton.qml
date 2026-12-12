@@ -25,6 +25,8 @@ Item {
     property bool interactive: true
     property bool doubleActivationEnabled: false
     property bool quiet: false
+    property int quietInset: 8
+    property int trailingInset: 0
     // An illustrated control can supply its face and keep the shared input and accessibility behavior.
     property bool customFace: false
     property string size: "default"
@@ -90,7 +92,7 @@ Item {
         visible: !control.customFace
         anchors.centerIn: control.quiet ? undefined : parent
         anchors.left: control.quiet ? parent.left : undefined
-        anchors.leftMargin: control.quiet ? 8 : 0
+        anchors.leftMargin: control.quiet ? control.quietInset : 0
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         Image {
@@ -117,7 +119,7 @@ Item {
             visible: control.label.length > 0 && !control.overflowGlyph
             text: control.label
             textFormat: Text.PlainText
-            readonly property real availableWidth: Math.max(0, control.width
+            readonly property real availableWidth: Math.max(0, control.width - control.trailingInset
                     - ((control.icon.length || control.sceneIcon.length) ? buttonMetrics[control.size].iconPixels + (control.label.length ? 8 : 0) : 0))
             readonly property real sidePadding: Math.min(
                     buttonMetrics[control.size].horizontalPadding,

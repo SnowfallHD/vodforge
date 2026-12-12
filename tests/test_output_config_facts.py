@@ -52,7 +52,7 @@ def test_mp4_chosen_fields(tmp_path, mode):
         "Embed metadata",
         "Thumbnail file",
         "Info JSON file",
-        "Ignore playlists",
+        "Single video",
         "Extra tags",
     } <= rows.keys()
     assert rows["Extra tags"] == "alpha, beta"

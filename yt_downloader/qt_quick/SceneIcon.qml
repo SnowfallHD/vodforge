@@ -36,6 +36,8 @@ Canvas {
             c.strokeRect(.1 * s, .1 * s, .8 * s, .8 * s)
             if (name === "checkbox-checked")
                 line([[.25, .49], [.43, .68], [.76, .32]])
+        } else if (name === "check") {
+            line([[.12,.53],[.39,.79],[.89,.21]])
         } else if (name === "x") {
             c.beginPath()
             for (const [i, p] of [[.08,.08],[.31,.08],[.92,.92],[.69,.92],[.08,.08]].entries()) {

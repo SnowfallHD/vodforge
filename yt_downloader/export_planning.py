@@ -115,14 +115,14 @@ def export_mode_description(mode: ExportMode | str) -> str:
             "It cannot add detail missing from the YouTube source."
         )
     descriptions = {
-        ExportMode.EVERYDAY: "Recommended for general use. Balances detail and file size, adapting bitrate to the pictures. Uses your selected CPU or NVIDIA encoder.",
-        ExportMode.STREAMING: "Prepare local clips for livestreams and reactions. Clear detail, consistent frame timing and two-second keyframes. Uses your selected CPU or NVIDIA encoder.",
-        ExportMode.EDITING: "Preserve detail for another export, with one-second keyframes for easier seeking. Larger MP4 files; uses your selected CPU or NVIDIA encoder.",
-        ExportMode.SHARING: "Create smaller MP4 files for sending and uploading, accepting some detail loss. Keeps your resolution ceiling; uses your selected CPU or NVIDIA encoder.",
+        ExportMode.EVERYDAY: "Balance detail and file size for everyday playback. The bitrate adapts to each scene.",
+        ExportMode.STREAMING: "Prepare clips for livestreams with steady frame timing and two-second keyframes.",
+        ExportMode.EDITING: "Keep more detail for editing. One-second keyframes make seeking easier. Expect larger files.",
+        ExportMode.SHARING: "Make a smaller file for sending or posting. Compression trades some detail for size.",
     }
     return descriptions.get(
         parsed,
-        "Choose video quality or CBR bitrate, audio settings and encoding speed below. Quality mode uses CPU encoding.",
+        "Choose video quality or CBR bitrate, audio settings and encoding speed. Quality mode uses the CPU.",
     )
 
 

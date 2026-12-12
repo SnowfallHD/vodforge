@@ -11,8 +11,8 @@ ColumnLayout {
     property bool showHeading: true
     property var selectedFacts: ({ heading: "", rows: [] })
     // Facts the file never recorded stay in Library details, not this summary.
-    readonly property var recordedRows: (selectedFacts.rows || []).filter(row => row.value !== "Not recorded")
-    readonly property int unrecordedCount: (selectedFacts.rows || []).length - recordedRows.length
+    readonly property var recordedRows: (selectedFacts.rows || []).filter(row => row.value !== "Not recorded" && !row.value.startsWith("N/A ("))
+    readonly property int unrecordedCount: (selectedFacts.rows || []).filter(row => row.value === "Not recorded").length
     spacing: 8
 
     Text {

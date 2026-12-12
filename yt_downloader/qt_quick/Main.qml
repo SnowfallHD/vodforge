@@ -45,7 +45,7 @@ Window {
             !annotationPopup.visible && !settingsPopup.visible &&
             !updatePopup.visible && !accessPopup.visible &&
             !localConversionPopup.visible && !localProfilePopup.visible &&
-            !formatMenu.visible && !optionsMenu.visible &&
+            !formatMenu.visible && !optionsMenu.visible && !mp3ChoiceMenu.visible && !outputDetailsPopup.visible &&
             !settingsQualityMenu.visible && !settingsOutputModeMenu.visible && !translatedSubtitleMenu.visible &&
             !(outputFolderDialog && outputFolderDialog.visible) && !urlListDialog.visible
     // Native panels use the application's standard editing menu selectors.
@@ -1390,8 +1390,11 @@ Window {
         20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180)))
     readonly property real forgeTopPad: 18 + 8 * Math.max(0, Math.min(1, (height - 640) / 100))
     property string outputFormat: bridge.outputFormat
-    // What Original audio saves. It copies the source stream, so these are
-    // facts, not settings: there is nothing to encode, embed, or tag.
+    // Both legacy 4K labels have the same selector. Keep either saved value
+    // valid and show one matching choice, without rewriting existing jobs.
+    readonly property var resolutionChoices: qualityOptions.filter(choice => choice !== "Best available up to 4K")
+    readonly property string resolutionChoice: bridge.quality === "Best available up to 4K" ? "2160p / 4K" : bridge.quality
+    // Original audio copies the delivered stream without encoding or adding tags.
     readonly property var originalAudioFacts: [
         { label: "File type", value: "Opus (.opus) or AAC (.m4a), as the source has it" },
         { label: "Bitrate", value: "Same as the source" },
@@ -3546,7 +3549,8 @@ Window {
     StonePopup {
         id: settingsPopup
         objectName: "downloadSettingsPopup"
-        onClosed: { translatedSubtitleMenu.close(); settingsQualityMenu.close(); settingsOutputModeMenu.close(); appearanceThemeMenu.close(); helpMenu.close() }
+        surfaceOpacity: 0.99
+        onClosed: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close(); settingsQualityMenu.close(); settingsOutputModeMenu.close(); appearanceThemeMenu.close(); helpMenu.close() }
         function observeVisiblePro() {
             if (!opened || !proButton.visible) return
             const point = proButton.mapToItem(contentItem, 0, 0)
@@ -3632,10 +3636,10 @@ Window {
                     }
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredHeight: 39
-                        Text { text: "Ignore playlists"; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true }
-                        StoneButton {
+                        Text { text: "Prefer a single video for mixed links"; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        PreferenceSwitch {
                             objectName: "settingsDownloadOption_single_video_only"
-                            label: bridge.downloadOptions.single_video_only ? "On" : "Off"
+                            preferenceName: "Prefer a single video for links that also include a playlist"
                             selected: bridge.downloadOptions.single_video_only
                             Layout.preferredWidth: 74; Layout.preferredHeight: 36
                             onActivated: bridge.setDownloadOption("single_video_only", !bridge.downloadOptions.single_video_only)
@@ -3674,7 +3678,7 @@ Window {
                         StoneButton {
                             id: settingsQualityButton
                             objectName: "settingsQualityButton"
-                            label: "Quality: " + bridge.quality
+                            label: "Up to " + window.resolutionChoice
                             Layout.fillWidth: true; Layout.preferredHeight: 40
                             onActivated: { settingsQualityMenu.anchorItem = this; settingsQualityMenu.toggleFrom(this) }
                         }
@@ -3738,10 +3742,10 @@ Window {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 39
                         Text { text: modelData.label; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        StoneButton {
+                        PreferenceSwitch {
                             enabled: modelData.key !== "use_nvenc" || bridge.nvencAvailable
                             objectName: "settingsDownloadOption_" + modelData.key
-                            label: !enabled ? "Unavailable" : (bridge.downloadOptions[modelData.key] ? "On" : "Off")
+                            preferenceName: modelData.label
                             selected: enabled && bridge.downloadOptions[modelData.key]
                             Layout.preferredWidth: enabled ? 74 : 108
                             Layout.preferredHeight: 36
@@ -3751,44 +3755,12 @@ Window {
                 }
                     }
                     Text { visible: window.outputFormat === "MP3"; text: "MP3 AUDIO"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Repeater {
-                        model: [
-                            { key: "mp3_quality", title: "Encoding quality", choices: bridge.mp3QualityOptions },
-                            { key: "mp3_sample_rate", title: "Sample rate", choices: bridge.mp3SampleRateOptions },
-                            { key: "mp3_channels", title: "Channels", choices: bridge.mp3ChannelOptions },
-                            { key: "mp3_cover_art_mode", title: "Cover art", choices: bridge.mp3CoverOptions }
-                        ]
-                        RowLayout {
-                            required property var modelData
-                            visible: window.outputFormat === "MP3"
-                            Layout.fillWidth: true; Layout.preferredHeight: 43
-                            Text { text: modelData.title; color: theme.muted; font.pixelSize: 13; Layout.preferredWidth: 118 }
-                            StoneButton {
-                                label: bridge.mp3Values[modelData.key] + "  ▾"
-                                Layout.fillWidth: true; Layout.preferredHeight: 38
-                        onActivated: {
-                            var choices = modelData.choices
-                            var next = choices[(choices.indexOf(bridge.mp3Values[modelData.key]) + 1) % choices.length]
-                            if (modelData.key === "mp3_cover_art_mode" && next === "Custom art" && !bridge.mp3CoverAvailable)
-                                mp3CoverDialog.open()
-                            else
-                                bridge.setMp3Value(modelData.key, next)
-                        }
-                            }
-                        }
-                    }
-                    RowLayout {
+                    Mp3Options {
                         visible: window.outputFormat === "MP3"
-                        Layout.fillWidth: true; Layout.preferredHeight: 40
-                        Text { text: "Embed title, artist, and tags"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                        StoneButton { label: bridge.mp3Values.mp3_embed_metadata ? "On" : "Off"; selected: bridge.mp3Values.mp3_embed_metadata; Layout.preferredWidth: 74; Layout.preferredHeight: 36; onActivated: bridge.setMp3Metadata(!bridge.mp3Values.mp3_embed_metadata) }
-                    }
-                    RowLayout {
-                        visible: window.outputFormat === "MP3" && bridge.mp3Values.mp3_cover_art_mode === "Custom art"
                         Layout.fillWidth: true
-                        Text { text: bridge.mp3CoverName; color: theme.muted; font.pixelSize: 13; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                        StoneButton { label: "Replace image"; Layout.preferredWidth: 130; Layout.preferredHeight: 38; onActivated: mp3CoverDialog.open() }
-                        StoneButton { label: "Clear"; Layout.preferredWidth: 64; Layout.preferredHeight: 38; onActivated: bridge.clearMp3Cover() }
+                        prefix: "settings"
+                        onSelectImage: mp3CoverDialog.open()
+                        onChoose: function(option, anchor) { mp3ChoiceMenu.showChoices(option, anchor, settingsBody) }
                     }
                     Text {
                         visible: window.outputFormat === "Original audio"
@@ -3797,7 +3769,7 @@ Window {
                     }
                     Text {
                         visible: window.outputFormat === "Original audio"
-                        text: "Keep the source. Skip the extra compression. Saves the best available Opus or AAC stream without re-encoding."
+                        text: "Copy the available Opus or AAC stream without re-encoding it. The provider may supply a dubbed track."
                         color: theme.text; font.pixelSize: 15
                         wrapMode: Text.WordWrap; Layout.fillWidth: true
                     }
@@ -4329,6 +4301,7 @@ Window {
     StonePopup {
         id: optionsMenu
         objectName: "optionsMenu"
+        surfaceOpacity: 0.99
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         readonly property bool customTarget: window.outputFormat === "MP4" && bridge.exportMode === "Manual Override"
@@ -4381,7 +4354,7 @@ Window {
             onActivated: optionsMenu.close()
         }
         onOpened: settingsPopup.close()
-        onClosed: translatedSubtitleMenu.close()
+        onClosed: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close() }
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         Overlay.modal: Rectangle { color: "#9915151c" }
@@ -4432,9 +4405,10 @@ Window {
             id: composerQuickChoices
             objectName: "composerQuickChoices"
             width: parent.width
-            height: window.outputFormat === "MP4" ? 339 : composerAudioOptions.implicitHeight
+            height: window.outputFormat === "MP4" ? Math.max(modeOptions.implicitHeight, resolutionOptions.implicitHeight) : composerAudioOptions.implicitHeight
             spacing: 16
             Column {
+                id: modeOptions
                 objectName: "composerOutputModes"
                 visible: window.outputFormat === "MP4"
                 width: (parent.width - 16) / 2
@@ -4442,7 +4416,7 @@ Window {
                 Text { text: "OUTPUT MODE"; color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1; height: 32; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
                 Repeater {
                     model: bridge.exportModeOptions
-                    StoneButton {
+                    OutputChoice {
                         required property var modelData
                         width: parent.width; height: 40
                         label: modelData.label
@@ -4453,30 +4427,42 @@ Window {
                     }
                 }
                 Text {
+                    objectName: "composerModePurpose"
                     width: parent.width
-                    height: 40
-                    text: "Custom reveals the manual MP4 controls."
+                    leftPadding: 8; rightPadding: 8; topPadding: 10
+                    text: bridge.describeExportMode(bridge.exportMode)
                     color: theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: 13
+                    lineHeight: 1.18
                     wrapMode: Text.WordWrap
-                    verticalAlignment: Text.AlignVCenter
                 }
             }
             Column {
+                id: resolutionOptions
                 objectName: "composerQualities"
                 visible: window.outputFormat === "MP4"
                 width: (parent.width - 16) / 2
                 spacing: 3
-                Text { text: "QUALITY"; color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1; height: 32; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
+                Text { text: "QUALITY LIMIT"; color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1; height: 32; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
                 Repeater {
-                    model: qualityOptions
-                    StoneButton {
+                    model: window.resolutionChoices
+                    OutputChoice {
                         required property string modelData
                         width: parent.width; height: 40
                         label: modelData
-                        selected: bridge.quality === modelData
+                        selected: window.resolutionChoice === modelData
                         onActivated: bridge.setQuality(modelData)
                     }
+                }
+                Text {
+                    objectName: "composerQualityPurpose"
+                    width: parent.width
+                    leftPadding: 8; rightPadding: 8; topPadding: 10
+                    text: "Save up to this resolution. The source may offer less."
+                    color: theme.muted
+                    font.pixelSize: 13
+                    lineHeight: 1.18
+                    wrapMode: Text.WordWrap
                 }
             }
             Column {
@@ -4500,7 +4486,7 @@ Window {
                     visible: window.outputFormat === "Original audio"
                     width: parent.width
                     leftPadding: 8; rightPadding: 8
-                    text: "Saves the source audio exactly as it is. There is nothing to tune."
+                    text: "Copy the audio stream without a second encode. The source may supply a dubbed track."
                     color: theme.text; font.pixelSize: 13
                     wrapMode: Text.WordWrap
                 }
@@ -4516,49 +4502,12 @@ Window {
                         Text { width: parent.width - 16; text: modelData.value; color: theme.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
                     }
                 }
-                Repeater {
-                    model: [
-                        { key: "mp3_quality", title: "Encoding quality", choices: bridge.mp3QualityOptions },
-                        { key: "mp3_sample_rate", title: "Sample rate", choices: bridge.mp3SampleRateOptions },
-                        { key: "mp3_channels", title: "Channels", choices: bridge.mp3ChannelOptions },
-                        { key: "mp3_cover_art_mode", title: "Cover art", choices: bridge.mp3CoverOptions }
-                    ]
-                    StoneButton {
-                        required property var modelData
-                        objectName: "composerMp3Option_" + modelData.key
-                        visible: window.outputFormat === "MP3"
-                        width: parent.width; height: visible ? 40 : 0
-                        label: modelData.title + ": " + bridge.mp3Values[modelData.key]
-                        onActivated: {
-                            const choices = modelData.choices
-                            const next = choices[(choices.indexOf(bridge.mp3Values[modelData.key]) + 1) % choices.length]
-                            if (modelData.key === "mp3_cover_art_mode" && next === "Custom art" && !bridge.mp3CoverAvailable) mp3CoverDialog.open()
-                            else bridge.setMp3Value(modelData.key, next)
-                        }
-                    }
-                }
-                StoneButton {
-                    objectName: "composerMp3Metadata"
+                Mp3Options {
                     visible: window.outputFormat === "MP3"
-                    width: parent.width; height: visible ? 40 : 0
-                    label: "Embed title, artist, and tags: " + (bridge.mp3Values.mp3_embed_metadata ? "On" : "Off")
-                    selected: bridge.mp3Values.mp3_embed_metadata
-                    onActivated: bridge.setMp3Metadata(!bridge.mp3Values.mp3_embed_metadata)
-                }
-                Text {
-                    objectName: "composerMp3CoverName"
-                    visible: window.outputFormat === "MP3" && bridge.mp3Values.mp3_cover_art_mode === "Custom art"
                     width: parent.width
-                    text: bridge.mp3CoverName
-                    color: theme.muted
-                    font.pixelSize: 12
-                    elide: Text.ElideMiddle
-                }
-                Row {
-                    visible: window.outputFormat === "MP3" && bridge.mp3Values.mp3_cover_art_mode === "Custom art"
-                    width: parent.width; spacing: 6
-                    StoneButton { width: parent.width - 78; height: 38; label: "Replace image"; onActivated: mp3CoverDialog.open() }
-                    StoneButton { width: 72; height: 38; label: "Clear"; onActivated: bridge.clearMp3Cover() }
+                    prefix: "composer"
+                    onSelectImage: mp3CoverDialog.open()
+                    onChoose: function(option, anchor) { mp3ChoiceMenu.showChoices(option, anchor, composerOptionsScroll) }
                 }
             }
         }
@@ -4604,6 +4553,7 @@ Window {
                         height: item ? item.implicitHeight : 0
                         sourceComponent: composerAccessGroup
                     }
+                    Rectangle { visible: window.outputFormat === "MP4"; width: parent.width; height: 1; color: theme.border }
                     Repeater {
                         model: [
                             { key: "use_nvenc", label: "NVIDIA encoder" },
@@ -4615,18 +4565,19 @@ Window {
                         RowLayout {
                             required property var modelData
                             visible: window.outputFormat === "MP4" && !(modelData.key === "use_nvenc" && Qt.platform.os === "osx")
-                            width: parent.width; height: visible ? 38 : 0
+                            width: parent.width; height: visible ? 34 : 0
                             Text { text: modelData.label; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                            StoneButton {
+                            PreferenceSwitch {
                                 objectName: "composerDownloadOption_" + modelData.key
                                 enabled: modelData.key !== "use_nvenc" || bridge.nvencAvailable
-                                label: !enabled ? "Unavailable" : (bridge.downloadOptions[modelData.key] ? "On" : "Off")
+                                preferenceName: modelData.label
                                 selected: enabled && bridge.downloadOptions[modelData.key]
                                 Layout.preferredWidth: enabled ? 74 : 108; Layout.preferredHeight: 36
                                 onActivated: bridge.setDownloadOption(modelData.key, !bridge.downloadOptions[modelData.key])
                             }
                         }
                     }
+                    Rectangle { visible: window.outputFormat === "MP4"; width: parent.width; height: 1; color: theme.border }
                     StoneButton {
                         objectName: "composerTranslatedSubtitleButton"
                         visible: window.outputFormat === "MP4"
@@ -4643,6 +4594,11 @@ Window {
                         TextField {
                             objectName: "composerExtraTagsInput"
                             anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            placeholderText: "Separate tags with commas"
+                            placeholderTextColor: theme.muted
+                            font.pixelSize: 13
                             background: null
                             color: theme.text; selectionColor: theme.accent; selectedTextColor: theme.bg
                             text: bridge.extraTags
@@ -4714,10 +4670,11 @@ Window {
                 }
                 RowLayout {
                     width: parent.width; height: 38
-                    Text { text: "Ignore playlists"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                    StoneButton {
+                    Text { text: "Prefer a single video"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                    PreferenceSwitch {
                         objectName: "composerDownloadOption_single_video_only"
-                        label: bridge.downloadOptions.single_video_only ? "On" : "Off"
+                        preferenceName: "Prefer a single video for links that also include a playlist"
+                        LiquidToolTip { visible: parent.hovered; text: "When a link includes a video and a playlist, lead with This video. You can still review the list." }
                         selected: bridge.downloadOptions.single_video_only
                         Layout.preferredWidth: 74; Layout.preferredHeight: 36
                         onActivated: bridge.setDownloadOption("single_video_only", !bridge.downloadOptions.single_video_only)
@@ -4745,51 +4702,47 @@ Window {
             }
         }
     }
-    AnchoredPopup {
+    OutputChoiceMenu {
+        id: mp3ChoiceMenu
+        objectName: "mp3ChoiceMenu"
+        parent: window.contentItem
+        property var option: ({key:"", choices:[]})
+        width: fieldWidth(272)
+        choices: option.choices
+        selectedValue: bridge.mp3Values[option.key] || ""
+        function showChoices(option, anchor, viewport) {
+            mp3ChoiceMenu.option = option
+            mp3ChoiceMenu.scrollViewport = viewport
+            mp3ChoiceMenu.anchorItem = anchor
+            mp3ChoiceMenu.toggleFrom(anchor)
+        }
+        onChosen: function(value) {
+            if (option.key === "mp3_cover_art_mode" && value === "Custom art" && !bridge.mp3CoverAvailable)
+                mp3CoverDialog.open()
+            else bridge.setMp3Value(option.key, value)
+        }
+    }
+    OutputChoiceMenu {
         id: settingsOutputModeMenu
         objectName: "settingsOutputModeMenu"
         parent: window.contentItem
         scrollViewport: settingsBody
         width: fieldWidth(185)
         onOpened: settingsQualityMenu.close()
-        Column {
-            width: parent.width
-            spacing: menuMetrics.gap
-            Repeater {
-                model: bridge.exportModeOptions
-                StoneButton {
-                    required property var modelData
-                    width: parent.width; height: menuMetrics.row
-                    size: "compact"
-                    label: modelData.label
-                    selected: bridge.exportMode === modelData.value
-                    onActivated: { bridge.setExportMode(modelData.value); settingsOutputModeMenu.close() }
-                }
-            }
-        }
+        choices: bridge.exportModeOptions
+        selectedValue: bridge.exportMode
+        onChosen: function(value) { bridge.setExportMode(value) }
     }
-    AnchoredPopup {
+    OutputChoiceMenu {
         id: settingsQualityMenu
         objectName: "settingsQualityMenu"
         parent: window.contentItem
         scrollViewport: settingsBody
-        width: fieldWidth(185)
+        width: fieldWidth(205)
         onOpened: settingsOutputModeMenu.close()
-        Column {
-            width: parent.width
-            spacing: menuMetrics.gap
-            Repeater {
-                model: qualityOptions
-                StoneButton {
-                    required property string modelData
-                    width: parent.width; height: menuMetrics.row
-                    size: "compact"
-                    label: modelData
-                    selected: bridge.quality === modelData
-                    onActivated: { bridge.setQuality(modelData); settingsQualityMenu.close() }
-                }
-            }
-        }
+        choices: window.resolutionChoices
+        selectedValue: window.resolutionChoice
+        onChosen: function(value) { bridge.setQuality(value) }
     }
     SubtitleLanguageMenu {
         id: translatedSubtitleMenu

@@ -977,7 +977,7 @@ def test_single_video_toggle_blocks_playlist_url_without_video_id():
 
     assert clean_single_video_url(url) == url
     assert download_link_error(url) == (
-        "This link is a playlist. Turn off ‘Ignore playlists’ to download every item."
+        "This link is a playlist. Use Choose videos or Review all in Forge."
     )
 
 

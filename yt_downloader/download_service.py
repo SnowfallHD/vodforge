@@ -1592,7 +1592,7 @@ def _windows_safe_component(
 
 
 SINGLE_VIDEO_PLAYLIST_ERROR = (
-    "This link is a playlist. Turn off ‘Ignore playlists’ to download every item."
+    "This link is a playlist. Use Choose videos or Review all in Forge."
 )
 
 PLAYLIST_CONTEXT_QUERY_KEYS = {"list", "index", "start_radio"}
@@ -6201,7 +6201,7 @@ class DownloadWorkerCore:
             # confirming the single item that preflight analyzes next.
             playlist_info = {"webpage_url": job.url}
             entries = [{"webpage_url": job.url}]
-            write_diagnostic("playlist detection skipped: Ignore playlists is active")
+            write_diagnostic("playlist detection skipped: single video requested")
             if youtube_url_video_id(job.url):
                 self._emit_job_log(
                     job,
