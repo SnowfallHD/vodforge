@@ -91,6 +91,12 @@ def test_collection_picker_separates_single_media_from_playlist_batches(
             if item.objectName() == "collectionPickerCard"
         ]
         assert dialog.property("visible") is True
+        name = window.findChild(QObject, "collectionNameInput")
+        search = window.findChild(QObject, "collectionPickerSearch")
+        assert name is not None and name.hasActiveFocus()
+        for field in (name, search):
+            hint = field.property("placeholderTextColor")
+            assert hint.alpha() >= 220 and hint.lightness() > 90
         assert len(cards) == 2, (
             picker_list.property("count"),
             picker_list.width(),

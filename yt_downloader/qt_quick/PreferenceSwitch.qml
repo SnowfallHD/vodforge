@@ -8,6 +8,7 @@ StoneButton {
     customFace: enabled
     Accessible.role: Accessible.CheckBox
     Accessible.checkable: true
+    Accessible.onToggleAction: Accessible.pressAction()
     Accessible.checked: selected
     Rectangle {
         visible: preference.enabled

@@ -313,20 +313,18 @@ Item {
                                 enabled: noteInput.text.length > 0
                             }
                         }
-                        StoneField {
-                            width: parent.width; height: 68
-                            TextArea {
-                                id: noteInput
-                                objectName: "libraryNoteInput"
-                                property string owner: detail.item.owner || ""
-                                onOwnerChanged: text = detail.item.note || ""
-                                anchors.fill: parent; anchors.margins: 8
-                                padding: 0; wrapMode: TextEdit.Wrap
-                                text: detail.item.note || ""
-                                placeholderText: "Add a note for yourself"
-                                color: theme.text; placeholderTextColor: theme.muted
-                                font.pixelSize: 13; background: Item {}
-                            }
+                        NoteEditor {
+                            id: noteInput
+                            width: parent.width
+                            height: 68
+                            editorSize: 13
+                            inset: 8
+                            inputName: "libraryNoteInput"
+                            // A tag edit refreshes the projection but must leave a draft alone.
+                            readonly property string owner: detail.itemOwner
+                            readonly property string savedNote: detail.item.note || ""
+                            onOwnerChanged: text = detail.item.note || ""
+                            onSavedNoteChanged: text = savedNote
                         }
                         StoneButton {
                             label: "Save note"; size: "inline"; width: 92

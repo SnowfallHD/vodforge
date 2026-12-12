@@ -438,7 +438,9 @@ Item {
         objectName: "libraryCompactIssuePopup"
         parent: browser.Window.window ? browser.Window.window.contentItem : browser
         width: Math.min(420, parent.width - 24)
-        height: Math.min(690, parent.height - 24)
+        topMargin: modalTopMargin(12)
+        bottomMargin: 12
+        height: Math.min(690, parent.height - topMargin - bottomMargin)
         x: (parent.width - width) / 2
         y: (parent.height - height) / 2
         modal: true

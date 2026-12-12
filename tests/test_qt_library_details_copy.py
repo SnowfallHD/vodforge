@@ -543,3 +543,91 @@ def test_organize_refuses_a_note_that_would_be_cut_short(detail):
     assert bridge.openAnnotationOwner(owner)
     assert bridge.annotationValues["note"] == "Keep this"
     assert bridge.annotationValues["category"] == "Study"
+
+
+@pytest.mark.parametrize("modal", [False, True], ids=["details", "organize"])
+def test_long_private_note_scrolls_with_the_caret_and_reopens_intact(detail, modal):
+    app, bridge, owner, _, window = detail
+    if modal:
+        window.resize(820, 584)
+        assert bridge.openAnnotationOwner(owner)
+        popup = window.findChild(QObject, "libraryAnnotationPopup")
+        popup.open()
+    QTest.qWait(80)
+    editor = window.findChild(
+        QObject, "annotationNoteInput" if modal else "libraryNoteInput"
+    )
+    assert editor is not None
+    editor.forceActiveFocus()
+    body = "A walk past the waterfall, under the trees.\n" * 31 + "<last>"
+    editor.setProperty("text", body)
+    editor.setProperty("cursorPosition", len(body))
+    QTest.keyClick(window, Qt.Key.Key_Exclam)
+    QTest.qWait(100)
+    expected = body + "!"
+    assert editor.property("text") == expected
+    viewport = editor.parentItem().parentItem()
+    rect = editor.property("cursorRectangle")
+    top = editor.mapToItem(viewport, rect.topLeft()).y()
+    assert 0 <= top and top + rect.height() <= viewport.height() + 1
+    if modal:
+        assert bridge.saveAnnotation(editor.property("text"), "", "")
+        popup.close()
+    else:
+        assert bridge.saveLibraryNote(owner, editor.property("text"))
+    assert bridge.openAnnotationOwner(owner)
+    app.processEvents()
+    assert bridge.annotationValues["note"] == expected
+
+
+def test_detail_follows_saved_note_but_keeps_draft_when_tags_change(detail):
+    app, bridge, owner, _, window = detail
+    editor = window.findChild(QObject, "libraryNoteInput")
+    assert bridge.openAnnotationOwner(owner)
+    assert bridge.saveAnnotation("In Organize", "", "")
+    app.processEvents()
+    assert editor.property("text") == "In Organize"
+    editor.forceActiveFocus()
+    editor.setProperty("cursorPosition", len("In Organize"))
+    QTest.keyClick(window, Qt.Key.Key_Exclam)
+    assert bridge.editLibraryTag(owner, "trail", False)
+    app.processEvents()
+    assert editor.property("text") == "In Organize!"
+    assert bridge.libraryDetail["note"] == "In Organize"
+
+
+def test_cancel_organize_discards_an_explicit_category_selection(detail, tmp_path):
+    app, bridge, owner, _, window = detail
+    bridge._runtime.history.append(saved(tmp_path, "Second", "MP3"))
+    bridge.historyChanged.emit()
+    second = next(
+        item["owner"]
+        for item in bridge.collectionPicker["videos"]
+        if item["owner"] != owner
+    )
+    assert bridge.createCollection("B", [second])
+    assert bridge.openAnnotationOwner(owner)
+    assert bridge.saveAnnotation("Note", "tag", "A")
+    assert bridge.openAnnotationOwner(owner)
+    popup = window.findChild(QObject, "libraryAnnotationPopup")
+    popup.open()
+    app.processEvents()
+    category = window.findChild(QObject, "annotationCategoryInput")
+    assert category.property("text") == "A"
+    window.findChild(QObject, "annotationCategoryButton").activated.emit()
+    app.processEvents()
+    menu = window.findChild(QObject, "annotationCategoryMenu")
+    selection = next(
+        item
+        for item in visual_descendants(menu.property("contentItem"))
+        if item.property("label") == "B"
+    )
+    selection.activated.emit()
+    assert category.property("text") == "B"
+    popup.close()
+    app.processEvents()
+    assert bridge.openAnnotationOwner(owner)
+    popup.open()
+    app.processEvents()
+    assert category.property("text") == "A"
+    popup.close()

@@ -12,6 +12,7 @@ StoneButton {
     size: "inline"
     sceneIcon: "file"
     Accessible.checkable: true
+    Accessible.onToggleAction: Accessible.pressAction()
     Accessible.checked: technical
     onActivated: detailRequested(!technical)
     Keys.onUpPressed: detailRequested(false)

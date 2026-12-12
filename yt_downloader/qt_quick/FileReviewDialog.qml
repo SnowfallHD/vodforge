@@ -23,7 +23,9 @@ StonePopup {
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(780, parent.width - 40)
-    height: Math.min(620, parent.height - 40)
+    topMargin: modalTopMargin(20)
+    bottomMargin: 20
+    height: Math.min(620, parent.height - topMargin - bottomMargin)
     padding: 22
     surfaceOpacity: 1
     modal: true

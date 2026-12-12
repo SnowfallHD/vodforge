@@ -104,3 +104,43 @@ def test_equivalent_ceilings_select_one_visible_row_without_rewriting_preference
         assert bridge.quality == quality
     finally:
         _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("kind", ["mode", "switch"])
+def test_checkable_option_honors_accessibility_toggle_once(tmp_path, monkeypatch, kind):
+    from PySide6.QtGui import QAccessible, QAccessibleActionInterface
+    from PySide6.QtTest import QSignalSpy
+
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        bridge.setOutputFormat("MP4")
+        window.findChild(QObject, "optionsMenu").open()
+        settle_popups(window)
+        if kind == "mode":
+            column = window.findChild(QObject, "composerOutputModes")
+            item = next(
+                c for c in column.childItems() if c.property("label") == "Source copy"
+            )
+        else:
+            item = window.findChild(QObject, "composerDownloadOption_single_video_only")
+        interface = QAccessible.queryAccessibleInterface(item)
+        assert interface is not None and interface.state().checkable
+        previous = item.property("selected")
+        actions = interface.actionInterface()
+        toggle = QAccessibleActionInterface.toggleAction()
+        assert toggle in actions.actionNames()
+        fired = QSignalSpy(item.activated)
+        actions.doAction(toggle)
+        settle_popups(window)
+        assert fired.count() == 1
+        assert item.property("selected") != previous
+        assert bool(interface.state().checked) == item.property("selected")
+        if kind == "mode":
+            assert bridge.exportMode == "Source copy"
+        else:
+            assert bridge.downloadOptions["single_video_only"] != previous
+        item.setEnabled(False)
+        actions.doAction(toggle)
+        assert fired.count() == 1
+    finally:
+        _close(bridge, engine, window)

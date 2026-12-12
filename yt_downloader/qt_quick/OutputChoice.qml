@@ -9,6 +9,7 @@ StoneButton {
     labelTone: selected ? theme.accent : theme.text
     Accessible.role: Accessible.RadioButton
     Accessible.checkable: true
+    Accessible.onToggleAction: Accessible.pressAction()
     Accessible.checked: choice.selected
     SceneIcon {
         objectName: "outputChoiceCheck"

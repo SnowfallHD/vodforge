@@ -344,3 +344,45 @@ def test_press_on_dimmed_toolbar_is_a_background_press(tmp_path, monkeypatch):
         assert popup.property("visible")
     finally:
         _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fileReviewDialog",
+        "transcriptDialog",
+        "playlistPicker",
+        "optionsMenu",
+        "libraryCompactIssuePopup",
+        "libraryCollectionPopup",
+        "libraryAnnotationPopup",
+        "editorialPopup",
+        "forgeOutputDetailsPopup",
+    ],
+)
+def test_modal_actions_clear_the_real_header_band_on_resize(
+    tmp_path, monkeypatch, name
+):
+    app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
+    try:
+        if name == "libraryCompactIssuePopup":
+            bridge.select("Library")
+            _settle(app, window)
+        popup = window.findChild(QObject, name)
+        assert popup is not None
+        popup.open()
+        for width, height in [(820, 584), (965, 620), (820, 584), (1280, 860)]:
+            window.resize(width, height)
+            _settle(app, window)
+            if name == "libraryCompactIssuePopup" and width >= 920 and height >= 740:
+                # The inspector returns to its normal column when there is space.
+                assert not popup.property("visible")
+                continue
+            assert popup.property("visible")
+            top = popup.property("y")
+            end = top + popup.property("height")
+            assert top >= toolbar.toolbarHeight + 8, (width, name, top)
+            assert end <= height - 12, (width, name, end)
+        popup.close()
+    finally:
+        _close(bridge, engine, window)

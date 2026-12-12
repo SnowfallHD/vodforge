@@ -517,7 +517,9 @@ Window {
         objectName: "forgeOutputDetailsPopup"
         parent: window.contentItem
         width: Math.min(650, window.width - 56)
-        height: Math.min(window.height - 64, 530, Math.max(280, selectedDetails.implicitHeight + 124))
+        topMargin: modalTopMargin(32)
+        bottomMargin: 32
+        height: Math.min(window.height - topMargin - bottomMargin, 530, Math.max(280, selectedDetails.implicitHeight + 124))
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         padding: 24
@@ -1673,7 +1675,9 @@ Window {
         requestNativeDimSync()
     }
     // A new dimmer can be visible before it is sized; read it once settled.
-    function requestNativeDimSync() { Qt.callLater(syncNativeDim) }
+    function requestNativeDimSync() {
+        if (window && typeof syncNativeDim === "function") Qt.callLater(syncNativeDim)
+    }
     function syncNativeDim() {
         if (!window) return  // signal delivered during window teardown
         const overlay = window.Overlay.overlay
@@ -2154,6 +2158,7 @@ Window {
                     flat: true
                     selected: bridge.batchLoaded
                     Accessible.checkable: true
+                    Accessible.onToggleAction: Accessible.pressAction()
                     Accessible.checked: bridge.batchLoaded
                     Layout.preferredHeight: 40
                     visible: true
@@ -3267,11 +3272,15 @@ Window {
             pickerMode = "videos"
             pickerSearch = ""
             collectionName.text = ""
+            collectionName.forceActiveFocus()
         }
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(680, window.width - 40)
-        height: Math.min(620, window.height - 40)
+        surfaceOpacity: 1
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        height: Math.min(620, window.height - topMargin - bottomMargin)
         padding: 20
         modal: true
         ColumnLayout {
@@ -3288,11 +3297,19 @@ Window {
             StoneField {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
+                focused: collectionName.activeFocus
                 TextField {
                     id: collectionName
+                    objectName: "collectionNameInput"
+                    Accessible.name: "Collection name"
                     anchors.fill: parent
-                    anchors.margins: 8
-                    placeholderText: "Type your collection name"
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    padding: 0
+                    verticalAlignment: TextInput.AlignVCenter
+                    placeholderText: "Collection name"
+                    placeholderTextColor: theme.muted
+                    font.pixelSize: 15
                     color: theme.text
                     background: Item {}
                 }
@@ -3304,7 +3321,7 @@ Window {
                     model: ["videos", "playlists", "channels"]
                     StoneButton {
                         required property string modelData
-                        label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                        label: modelData === "videos" ? "Media" : modelData === "playlists" ? "Playlists" : "Channels"
                         selected: collectionPopup.pickerMode === modelData
                         Layout.fillWidth: true
                         Layout.preferredHeight: 36
@@ -3315,12 +3332,19 @@ Window {
             StoneField {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 38
+                focused: collectionSearch.activeFocus
                 TextField {
+                    id: collectionSearch
                     objectName: "collectionPickerSearch"
+                    Accessible.name: "Search media or groups"
                     anchors.fill: parent
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
+                    padding: 0
+                    verticalAlignment: TextInput.AlignVCenter
                     placeholderText: "Search media or groups…"
+                    placeholderTextColor: theme.muted
+                    font.pixelSize: 15
                     text: collectionPopup.pickerSearch
                     onTextEdited: collectionPopup.pickerSearch = text
                     color: theme.text
@@ -3365,9 +3389,10 @@ Window {
                         y: 11
                         width: parent.width - 150
                         spacing: 5
-                        Text { width: parent.width; text: pickerCard.modelData.title; color: theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
+                        Text { width: parent.width; text: pickerCard.modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: collectionPopup.pickerMode === "videos" ?
                                 pickerCard.modelData.creator + " · " + (pickerCard.modelData.playlist || "No playlist") +
                                 (pickerCard.modelData.exportCount > 1 ? " · " + pickerCard.modelData.exportCount + " exports" : "") :
@@ -3391,6 +3416,7 @@ Window {
                 StoneButton {
                     label: "Save"
                     enabled: collectionName.text.trim().length > 0 && collectionPopup.selectedOwners.length > 0
+                    primary: enabled
                     Layout.preferredWidth: 95
                     Layout.preferredHeight: 40
                     onActivated: {
@@ -3408,7 +3434,10 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(420, window.width - 40)
-        height: Math.min(430, window.height - 40)
+        surfaceOpacity: 1
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        height: Math.min(430, window.height - topMargin - bottomMargin)
         padding: 16
         modal: true
         ColumnLayout {
@@ -3456,11 +3485,22 @@ Window {
     StonePopup {
         id: annotationPopup
         objectName: "libraryAnnotationPopup"
+        // Each opening gets a fresh draft. Choosing a suggestion assigns
+        // text directly, so a cancelled category must never survive reopening.
+        onAboutToShow: {
+            const saved = bridge.annotationValues
+            categoryInput.text = saved.category || ""
+            tagsInput.text = saved.tags || ""
+            noteInput.text = saved.note || ""
+        }
         onClosed: annotationCategoryMenu.close()
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(570, window.width - 40)
-        height: Math.min(560, window.height - 40)
+        surfaceOpacity: 1
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        height: Math.min(560, window.height - topMargin - bottomMargin)
         padding: 18
         modal: true
         ColumnLayout {
@@ -3482,7 +3522,6 @@ Window {
                     }
                     anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 46
                     padding: 0; verticalAlignment: TextInput.AlignVCenter
-                    text: bridge.annotationValues.category
                     placeholderText: "Optional category"
                     color: theme.text; placeholderTextColor: theme.muted
                     font.pixelSize: 15; background: Item {}
@@ -3540,33 +3579,26 @@ Window {
                     id: tagsInput
                     anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
                     padding: 0; verticalAlignment: TextInput.AlignVCenter
-                    text: bridge.annotationValues.tags
                     placeholderText: "Optional tags"
                     color: theme.text; placeholderTextColor: theme.muted
                     font.pixelSize: 15; background: Item {}
                 }
             }
             Text { text: "Private note"; color: theme.muted; font.pixelSize: 13 }
-            StoneField {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                TextArea {
-                    id: noteInput
-                    anchors.fill: parent; anchors.margins: 12
-                    padding: 0; wrapMode: TextEdit.Wrap
-                    text: bridge.annotationValues.note
-                    placeholderText: "Add a note for yourself"
-                    color: theme.text; placeholderTextColor: theme.muted
-                    font.pixelSize: 15; background: Item {}
-                }
+            NoteEditor {
+                id: noteInput
+                inputName: "annotationNoteInput"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
             }
-            Text { text: bridge.status; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
+            Text { text: bridge.status; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 StoneButton { label: "Cancel"; Layout.preferredWidth: 82; Layout.preferredHeight: 40; onActivated: annotationPopup.close() }
                 StoneButton {
                     label: "Save"
-                    emphasized: true
+                    primary: true
                     Layout.preferredWidth: 82; Layout.preferredHeight: 40
                     onActivated: { if (bridge.saveAnnotation(noteInput.text, tagsInput.text, categoryInput.text)) annotationPopup.close() }
                 }
@@ -4412,10 +4444,13 @@ Window {
             : (availableWidth - columnGap) / 2
         // Collapsed is always side by side; when restacked for Custom, Settings
         // hides its 27pt heading and 8pt gap, which must not shrink this target.
-        readonly property real collapsedHeight: Math.min(window.height - 40, 540,
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        readonly property real heightLimit: Math.min(window.height - topMargin - bottomMargin, 540)
+        readonly property real collapsedHeight: Math.min(heightLimit,
             Math.max(composerQuickChoices.height,
                 composerQuickExtras.implicitHeight + (sideBySideExtras ? 0 : 27 + composerQuickExtras.spacing)) + 16)
-        readonly property real expandedHeight: Math.min(window.height - 40, 540,
+        readonly property real expandedHeight: Math.min(heightLimit,
             Math.max(composerManualControls.implicitHeight, composerOptionsContent.implicitHeight,
                 composerQuickExtras.implicitHeight) + 16)
         height: collapsedHeight + Math.max(0, expandedHeight - collapsedHeight) * customReveal

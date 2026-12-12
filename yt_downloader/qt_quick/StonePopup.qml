@@ -7,6 +7,16 @@ Popup {
     property real surfaceOpacity: 0.84
     property real materialWidth: width
     property real materialHeight: height
+
+    // The Mac toolbar floats above the Qt overlay. Keep modal actions below
+    // it while preserving ordinary centering in every other window.
+    function modalTopMargin(margin) {
+        const host = parent ? parent.Window.window : null
+        return host && host.nativeToolbarActive
+                ? Math.max(margin, host.nativeToolbar.toolbarHeight + 8)
+                : margin
+    }
+
     // Opt in only app-owned dropdowns; modal/native surfaces keep their policy.
     property bool liquidMotion: false
     property real reveal: liquidMotion ? 0 : 1
