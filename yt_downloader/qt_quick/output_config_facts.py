@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from yt_downloader.audio_tracks import track_label
 from yt_downloader.export_planning import export_mode_display_name
 from yt_downloader.models import DownloadJob, ExportMode, OutputType
 from yt_downloader.youtube_access import COOKIE_BROWSER_VALUES
@@ -29,6 +30,7 @@ def job_config(job: DownloadJob) -> dict[str, Any]:
         "quality": job.quality_label,
         "folder": str(job.output_dir),
         "single_video_only": job.single_video_only,
+        "audio_track": job.audio_track,
         "use_nvenc": job.use_nvenc,
         "embed_thumbnail": job.embed_thumbnail,
         "write_thumbnail": job.write_thumbnail,
@@ -86,6 +88,8 @@ def chosen_config_facts(
     mp3 = output == OutputType.MP3.value
     mode = str(config["mode"])
     add("Format", output)
+    if config.get("audio_track"):
+        add("Requested track", track_label(str(config["audio_track"])))
     if mp4:
         add("Output mode", export_mode_display_name(ExportMode(mode)))
         add("Quality ceiling", config["quality"])

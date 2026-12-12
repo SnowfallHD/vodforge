@@ -26,7 +26,6 @@ from PySide6.QtCore import (
     Property,
     QCoreApplication,
     QEvent,
-    QLocale,
     QObject,
     QPointF,
     QProcess,
@@ -75,6 +74,7 @@ from yt_downloader.archive_observations import (
 from yt_downloader.archive_paths import ArchivePath
 from yt_downloader.archive_relink import record_fingerprint
 from yt_downloader.archive_work import ArchiveWorkOwner
+from yt_downloader.audio_tracks import track_label
 from yt_downloader.button_metrics import BUTTON_METRICS
 from yt_downloader.caption_languages import (
     PROVIDER_SUBTITLE_LANGUAGES,
@@ -254,7 +254,12 @@ from yt_downloader.qt_quick.mac_windowing import (
     integrate_qt_main_window,
     watch_presentation_retirement,
 )
-from yt_downloader.qt_quick.metadata_preview import QtMetadataPreview, QtPlaylistPicker
+from yt_downloader.qt_quick.metadata_preview import (
+    QtMetadataPreview,
+    QtPlaylistPicker,
+    language_label,
+    preview_source_facts,
+)
 from yt_downloader.qt_quick.output_config_facts import job_output_label
 from yt_downloader.qt_quick.presentation import QtPresentationProbe
 from yt_downloader.qt_quick.previews import QtPreviewSession
@@ -355,13 +360,6 @@ def qt_image(source: Image.Image) -> QImage:
     return QImage(
         pixels, image.width, image.height, image.width * 4, QImage.Format_RGBA8888
     ).copy()
-
-
-def _subtitle_language_label(code: str) -> str:
-    language = QLocale(code).language()
-    return (
-        QLocale.languageToString(language) if language != QLocale.Language.C else code
-    )
 
 
 class Materials(QQuickImageProvider):
@@ -3016,7 +3014,7 @@ class Bridge(QObject):
     @Property(str, notify=downloadOptionsChanged)
     def translatedSubtitleLabel(self) -> str:
         code = self._translated_subtitle_language
-        return _subtitle_language_label(code) if code else "Off"
+        return language_label(code) if code else "Off"
 
     @Property(_QVARIANT_LIST, constant=True)
     def subtitleLanguageChoices(self) -> list[dict[str, str]]:
@@ -3024,7 +3022,7 @@ class Bridge(QObject):
         languages = [
             {
                 "code": code,
-                "label": _subtitle_language_label(code) + f" ({code})",
+                "label": language_label(code) + f" ({code})",
             }
             for code in PROVIDER_SUBTITLE_LANGUAGES
         ]
@@ -3417,6 +3415,31 @@ class Bridge(QObject):
                 is_metadata_preview(info) and record.get("phase") == "complete"
             ),
         }
+
+    @Slot(str, str, result=_QVARIANT_MAP)
+    def previewMedia(self, quality: str, mode: str) -> dict[str, Any]:
+        info = self._metadata_preview_info
+        if (
+            not is_metadata_preview(info)
+            or self._metadata_preview_record.get("phase") != "complete"
+        ):
+            return {}
+        return preview_source_facts(info, self._metadata_preview_record, quality, mode)
+
+    @Slot(str, str, result=bool)
+    def choosePreviewAudio(self, owner: str, code: str) -> bool:
+        facts = self.previewMedia(self.quality, self.exportMode)
+        if (
+            not owner
+            or owner != facts.get("owner")
+            or self.forgeSelection.get("owner") != owner
+        ):
+            return False
+        if code not in {row["code"] for row in facts["choices"]}:
+            return False
+        self._metadata_preview_record["audioTrack"] = code
+        self.forgePreviewChanged.emit()
+        return True
 
     @Property(_QVARIANT_LIST, notify=runDeckChanged)
     def runControls(self) -> list[dict[str, str]]:
@@ -3886,6 +3909,12 @@ class Bridge(QObject):
             for record in self.runDeck["records"]
         ):
             return False
+        if selection_key.startswith(
+            "saved:preview:"
+        ) and selection_key != "saved:" + str(
+            (self._metadata_preview_info or {}).get(PROJECTION_OWNER_KEY) or ""
+        ):
+            return self.openPreviewOwner(selection_key.removeprefix("saved:"))
         self._selected_run_key = selection_key
         paused = next(
             (
@@ -4279,6 +4308,7 @@ class Bridge(QObject):
         return {
             "source": source,
             "source_editable": not bool(source) and not job.exact_item_retry,
+            "audio_track": track_label(job.audio_track) if job.audio_track else "",
             "output_dir": output_dir,
             "output_url": QUrl.fromLocalFile(output_dir).toString(),
             "output_type": job.output_type.value,
@@ -4422,7 +4452,7 @@ class Bridge(QObject):
         if (
             key == "single_video_only"
             and (job := self._issue_job(self._issue_run_id)) is not None
-            and job.exact_item_retry
+            and (job.exact_item_retry or job.audio_track)
         ):
             return
         self._issue_settings[key] = value
@@ -6541,6 +6571,12 @@ class Bridge(QObject):
         if value not in {item.value for item in OutputType}:
             return
         self._output_format = value
+        if (
+            self._metadata_preview_record
+            and self._metadata_preview_record.get("type") != value
+        ):
+            self._metadata_preview_record["type"] = value
+            self.forgePreviewChanged.emit()
         self.outputFormatChanged.emit()
         self._schedule_preferences_save()
 
@@ -8739,9 +8775,13 @@ class Bridge(QObject):
                 preview is None
                 and not self._batch_urls
                 and value.strip() == self._metadata_preview_record.get("source")
-                and output_format == self._metadata_preview_record.get("type")
             ):
-                preview = self._metadata_preview_info
+                if output_format == self._metadata_preview_record.get("type"):
+                    preview = self._metadata_preview_info
+                elif self._metadata_preview_record.get("audioTrack"):
+                    raise ValueError(
+                        "The output format changed. Preview the link again."
+                    )
             subject = None
             if (
                 playlist_selection is None
@@ -8754,6 +8794,21 @@ class Bridge(QObject):
                     raise RuntimeError(
                         "The preview changed. Fetch it again before downloading."
                     )
+                track = self._metadata_preview_record.get("audioTrack")
+                if track:
+                    facts = self.previewMedia(self.quality, self.exportMode)
+                    if (
+                        not facts.get("usable")
+                        or output_format != self._metadata_preview_record.get("type")
+                        or facts.get("owner") != subject
+                        or youtube_link(job.url).video != preview.get("id")
+                        or job.batch_mode
+                    ):
+                        raise ValueError(
+                            "Choose a compatible audio track for this video in Preview."
+                        )
+                    job.single_video_only = True
+                    job.audio_track = str(track)
                 job.preview_info = dict(preview)
                 job.preview_info.pop("vodforge_preview_complete", None)
                 job.preview_info.pop("vodforge_preview_run_id", None)

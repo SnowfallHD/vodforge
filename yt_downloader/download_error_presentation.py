@@ -308,6 +308,18 @@ def download_error_message(error: object) -> str:
             "YouTube did not confirm that it found this video, so nothing was saved. "
             "Check the video's link in your browser before trying again."
         )
+    if any(
+        message in text
+        for message in (
+            "selected audio track is no longer available",
+            "ambiguous audio tracks",
+            "audio choice belongs to a different video",
+        )
+    ):
+        return (
+            "The source could not confirm your chosen audio track. Nothing was saved. "
+            "Preview the video again in Forge to choose an available track."
+        )
     if "no usable audio source" in text:
         if diagnostic is not None and diagnostic.format_count == 0:
             return (

@@ -209,6 +209,8 @@ class DownloadJob:
     nvenc_applicable: bool | None = None
     translated_subtitle_language: str | None = None
     include_captions: bool = True
+    # Optional per-video intent from a preview, independent of the output codec.
+    audio_track: str = ""
 
 
 @dataclass(frozen=True)

@@ -430,6 +430,14 @@ Column {
                 onChosen: value => inspector.appBridge.setIssueRetrySetting("output_type", value)
             }
 
+            Text {
+                objectName: "libraryIssueTrack"
+                text: "Audio track  ·  " + (inspector.issueSettings.audio_track || "")
+                visible: !!inspector.issueSettings.audio_track
+                width: parent.width; wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                color: theme.text; font.pixelSize: 13
+            }
             StoneCheckBox {
                 objectName: "libraryIssueIncludeCaptions"
                 visible: inspector.issueSettings.output_type === "MP4"
@@ -551,7 +559,7 @@ Column {
                                 required property var modelData
                                 width: parent.width; height: 36
                                 label: (inspector.issueSettings[modelData.key] ? "✓  " : "    ") + modelData.label
-                                enabled: (!(inspector.item.missing || inspector.item.exactItemRetry) || modelData.key !== "single_video_only")
+                                enabled: (!(inspector.item.missing || inspector.item.exactItemRetry || inspector.issueSettings.audio_track) || modelData.key !== "single_video_only")
                                          && (modelData.key !== "use_nvenc" || inspector.appBridge.nvencAvailable
                                              || !!inspector.issueSettings.use_nvenc)
                                 onActivated: inspector.appBridge.setIssueRetryFlag(modelData.key, !inspector.issueSettings[modelData.key])

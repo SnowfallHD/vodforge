@@ -630,8 +630,10 @@ class DownloadRuntime:
             settings_job,
             url=url,
             urls=list(previous.urls) if status in {"Paused", "Partial"} else [url],
+            audio_track=previous.audio_track,
             single_video_only=(
-                previous.exact_item_retry
+                bool(previous.audio_track)
+                or previous.exact_item_retry
                 or (
                     settings_job.single_video_only
                     and previous.playlist_selection is None

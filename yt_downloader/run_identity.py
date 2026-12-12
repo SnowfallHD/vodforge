@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from .audio_tracks import track_label, validate_audio_track
 from .export_planning import export_mode_display_name
 from .history import history_output_path, sanitize_durable_url
 from .local_video_labels import local_video_profile_text
@@ -63,6 +64,8 @@ def job_output_settings(job: DownloadJob) -> dict[str, Any]:
         "batch_mode": job.batch_mode,
         "tags": sorted({str(tag).strip() for tag in job.tags if str(tag).strip()}),
     }
+    if job.audio_track:
+        common["audio_track"] = validate_audio_track(job.audio_track)
     if job.output_type is OutputType.ORIGINAL:
         return common
     if job.output_type is OutputType.MP3:
@@ -166,6 +169,11 @@ def owned_output_records(
 
 
 def job_output_profile(job: DownloadJob) -> str:
+    base = _requested_format(job)
+    return f"{base} • {track_label(job.audio_track)}" if job.audio_track else base
+
+
+def _requested_format(job: DownloadJob) -> str:
     if job.output_type is OutputType.ORIGINAL:
         return "Original audio • No re-encoding"
     if job.output_type is OutputType.MP3:

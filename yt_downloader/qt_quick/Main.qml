@@ -265,6 +265,8 @@ Window {
         window.showingForgePreview && bridge.forgePreview.phase === "failed" ?
             "Failed" : (window.selectedForgeRun.status || "")
     readonly property bool showingForgePreview: selectedForgeRun.kind === "preview"
+    readonly property var previewFacts: showingForgePreview && bridge.forgePreview.canStart ?
+            bridge.previewMedia(bridge.quality, bridge.exportMode) : ({})
     readonly property string forgeDisplayType: selectedForgeRun.type || window.outputFormat
     readonly property bool playerSurfaceBound: mediaPlayer && mediaPlayer.videoOutput === playerScene.activeVideoSurface
     property int pendingPlaybackGeneration: -1
@@ -2292,7 +2294,7 @@ Window {
                     }
                     Text {
                         objectName: "forgeSelectedStatus"
-                        text: window.selectedForgeRun.status || ""
+                        text: window.previewFacts.audio || window.selectedForgeRun.status || ""
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -2305,7 +2307,9 @@ Window {
                         textFormat: Text.PlainText
                         visible: text.length > 0
                         objectName: "forgeRunDescription"
-                        text: [window.selectedForgeRun.detail,
+                        text: window.previewFacts.transfer ?
+                            [bridge.forgePreview.creator, window.previewFacts.transfer].filter(Boolean).join("  ·  ") :
+                            [window.selectedForgeRun.detail,
                                window.forgeShowsActivity ? window.selectedForgeRun.outputLabel : ""].filter(Boolean).join("  ·  ")
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -2320,6 +2324,20 @@ Window {
                             label: "Save as " + bridge.forgePreview.type
                             Layout.preferredHeight: 40
                             onActivated: bridge.startPreviewDownload()
+                        }
+                        StoneButton {
+                            objectName: "forgeTrackButton"
+                            label: "Audio track  ▾"
+                            accessibilityLabel: "Choose an audio track. " + (window.previewFacts.audio || "")
+                            visible: (window.previewFacts.choices || []).length > 0
+                            Layout.preferredHeight: 40
+                            selected: !!window.previewFacts.track
+                            onActivated: {
+                                previewTrackMenu.anchorItem = this
+                                previewTrackMenu.previewOwner = window.previewFacts.owner
+                                previewTrackMenu.toggleFrom(this)
+                            }
+                            LiquidToolTip { visible: parent.hovered && !previewTrackMenu.visible; text: "Choose a language for this video. Original audio copies the chosen stream without conversion." }
                         }
                         StoneButton {
                             objectName: "forgeClosePreview"
@@ -4745,6 +4763,17 @@ Window {
         choices: window.resolutionChoices
         selectedValue: window.resolutionChoice
         onChosen: function(value) { bridge.setQuality(value) }
+    }
+    SubtitleLanguageMenu {
+        id: previewTrackMenu
+        objectName: "forgePreviewTrackMenu"
+        property string previewOwner: ""
+        parent: window.contentItem
+        width: Math.min(408, window.width - 32)
+        choices: window.previewFacts.choices || []
+        selectedCode: window.previewFacts.track || ""
+        choicePrefix: "previewTrack_"
+        onChosen: function(code) { bridge.choosePreviewAudio(previewOwner, code) }
     }
     SubtitleLanguageMenu {
         id: translatedSubtitleMenu

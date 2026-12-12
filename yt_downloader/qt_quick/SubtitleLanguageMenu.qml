@@ -9,7 +9,17 @@ AnchoredPopup {
     readonly property string selectedLabel: choices.find(choice => choice.code === selectedCode)?.label || "Off"
     signal chosen(string code)
     width: fieldWidth(270); height: Math.min(320, parent.height - 48, rowsHeight(menu.choices.length))
+    surfaceOpacity: 0.99
+    function focusChoice(index) {
+        const row = entries.itemAt(index)
+        if (!row) return
+        row.forceActiveFocus(Qt.PopupFocusReason)
+        const list = scroll.contentItem
+        list.contentY = Math.max(0, Math.min(row.y, Math.max(list.contentY, row.y + row.height - scroll.availableHeight)))
+    }
+    onOpened: focusChoice(Math.max(0, choices.findIndex(choice => choice.code === selectedCode)))
     PageScrollView {
+        id: scroll
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth
@@ -18,8 +28,12 @@ AnchoredPopup {
             width: parent.width
             spacing: menuMetrics.gap
             Repeater {
+                id: entries
                 model: menu.visible ? menu.choices : []
-                StoneButton {
+                OutputChoice {
+                    required property int index
+                    Keys.onUpPressed: menu.focusChoice((index + entries.count - 1) % entries.count)
+                    Keys.onDownPressed: menu.focusChoice((index + 1) % entries.count)
                     required property var modelData
                     objectName: menu.choicePrefix + modelData.code
                     width: parent.width; height: menuMetrics.row

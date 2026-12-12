@@ -2,36 +2,154 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QLocale
+
 from yt_downloader.archive_work import ArchiveWorkOwner
+from yt_downloader.audio_tracks import audio_track_key, has_audio, track_role_label
 from yt_downloader.cookie_inputs import cookie_inputs_for_source
 from yt_downloader.download_service import (
     ProviderNetworkCoordinator,
     QueueLogger,
+    build_encoding_summary_metadata,
     download_link_error,
     fetch_metadata_preview,
     format_ytdlp_user_error,
     iter_video_infos,
+    plan_source_media,
     playlist_choice_rows,
 )
+from yt_downloader.export_planning import source_format_rows
 from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
 from yt_downloader.history import MAX_HISTORY_ITEMS, sanitize_durable_text
 from yt_downloader.library_diagnostics import begin_metadata_preview
-from yt_downloader.models import CookieSource, DownloadJob, OutputType
+from yt_downloader.library_state import PROJECTION_OWNER_KEY
+from yt_downloader.models import CookieSource, DownloadJob, ExportMode, OutputType
 from yt_downloader.playlist_review import review_playlist_rows
 from yt_downloader.playlist_selection import (
     PlaylistSelection,
     picker_playlist_id,
     playlist_lookup_url,
+    youtube_link,
 )
 from yt_downloader.run_identity import job_output_profile, job_output_variant
 
 # The link in the box can't be previewed (empty, incomplete, or a playlist link
 # while playlists are ignored). The user is told why; this is not a fault.
 _INPUT_REFUSED = FailureDiagnostic(reason="invalid_input", stage="preparation")
+
+
+def language_label(code: str) -> str:
+    language = QLocale(code).language()
+    return (
+        QLocale.languageToString(language) if language != QLocale.Language.C else code
+    )
+
+
+def _track_choices(
+    info: dict[str, Any], url: str, output: OutputType
+) -> list[dict[str, str]]:
+    link = youtube_link(url)
+    if link.playlist or len(link.video) != 11 or link.video != info.get("id"):
+        return []
+    keys = set()
+    for row in source_format_rows(info):
+        if row.get("has_drm") or not row.get("format_id") or not has_audio(row):
+            continue
+        if output == OutputType.ORIGINAL and (
+            row.get("vcodec") != "none"
+            or not str(row["acodec"]).lower().startswith(("opus", "mp4a", "aac"))
+        ):
+            continue
+        if key := audio_track_key(row):
+            keys.add(key)
+    if not keys:
+        return []
+    options = []
+    for key in sorted(keys):
+        language = key.partition(":")[0]
+        name = language_label(language)
+        if "-" in language:
+            name += f" ({language.upper()})"
+        options.append({"code": key, "label": f"{name}  ·  {track_role_label(key)}"})
+    priority = {"original": 0, "dubbed": 1, "unknown": 2, "descriptive": 3}
+    options.sort(
+        key=lambda row: (
+            row["label"].partition("  ·")[0],
+            priority[row["code"].partition(":")[2]],
+        )
+    )
+    return [{"code": "", "label": "Automatic"}, *options]
+
+
+def preview_source_facts(
+    info: dict[str, Any],
+    record: dict[str, Any],
+    quality: str,
+    mode: str,
+) -> dict[str, Any]:
+    """Bounded presentation data only. Never expose raw format records or stream URLs."""
+    output = OutputType(record["type"])
+    track = str(record.get("audioTrack") or "")
+    result: dict[str, Any] = {
+        "choices": _track_choices(info, str(record.get("source") or ""), output),
+        "track": track,
+        "owner": str(info.get(PROJECTION_OWNER_KEY) or ""),
+        "audio": "",
+        "transfer": "",
+        "usable": False,
+    }
+    if track and not result["choices"]:
+        # An explicit track can become ineligible after an output change.
+        # The user must still be able to return to automatic selection.
+        result["choices"] = [{"code": "", "label": "Automatic"}]
+    if not source_format_rows(info):
+        return result
+    try:
+        plan = plan_source_media(
+            info, output, quality=quality, mode=ExportMode(mode), audio_track=track
+        )
+        source = build_encoding_summary_metadata(info, plan)[
+            "vodforge_encoding_summary"
+        ]["source"]
+    except (RuntimeError, ValueError, ArithmeticError, TypeError, KeyError):
+        result["audio"] = "No matching stream in this preview"
+        result["transfer"] = (
+            "Choose another track or format." if track else "Download will check again."
+        )
+        return result
+    codec = str(source.get("Source audio codec") or "")
+    codec = (
+        "AAC"
+        if codec.casefold().startswith(("mp4a", "aac"))
+        else "Opus"
+        if codec.casefold() == "opus"
+        else codec
+        if re.fullmatch(r"[a-zA-Z0-9_.-]{1,24}", codec)
+        else "Unknown codec"
+    )
+    language = source["Audio language"]
+    name = language_label(language) if language != "Unknown" else "Unknown language"
+    if "-" in language:
+        name += f" ({language.upper()})"
+    result["audio"] = "  ·  ".join([name, source["Audio track"], codec])
+    size = source["File size estimate"]
+    resolution = source.get("Source resolution", "").replace("x", " × ")
+    result["transfer"] = "  ·  ".join(
+        filter(
+            None,
+            (
+                resolution if resolution != "Unknown" else "",
+                f"{size} to transfer" if size != "Unknown" else "Transfer size unknown",
+            ),
+        )
+    )
+    result["usable"] = True
+    return result
 
 
 class QtMetadataPreview:
@@ -97,6 +215,16 @@ class QtMetadataPreview:
                 return {
                     "error": format_ytdlp_user_error(exc),
                     "failure": capture_failure(exc, stage="analysis"),
+                }
+            link = youtube_link(source)
+            if (
+                len(link.video) == 11
+                and (not link.playlist or ignore_playlists)
+                and isinstance(info, dict)
+                and info.get("id") != link.video
+            ):
+                return {
+                    "error": "The source returned a different video. Check the link and preview again."
                 }
             return {"info": info}
 

@@ -33,6 +33,7 @@ from yt_dlp.utils import ISO639Utils
 
 from . import export_planning as _export_planning
 from . import platform_services as _platform_services
+from .audio_tracks import audio_facts, track_formats
 from .caption_languages import (
     translated_subtitle_language as validate_translation_language,
 )
@@ -95,6 +96,7 @@ from .models import (
     ExportMode,
     ExportPlan,
     ManualAudioCodec,
+    Mp3ExportSettings,
     OutputType,
 )
 from .original_audio import (
@@ -1135,6 +1137,21 @@ def _source_selection_reason(plan: ExportPlan) -> str:
     return "; ".join(reasons)
 
 
+def _planned_transfer_size(video: dict[str, Any], audio: dict[str, Any]) -> str:
+    """Sum only selected media streams. Never count a combined file twice."""
+    total = 0.0
+    estimated = False
+    for stream in [audio] if video is audio else [video, audio]:
+        size = _float_or_none(stream.get("filesize"))
+        if not size:
+            size = _float_or_none(stream.get("filesize_approx"))
+            if not size:
+                return "Unknown"
+            estimated = True
+        total += size
+    return ("About " if estimated else "") + _format_bytes(total)
+
+
 def build_encoding_summary_metadata(
     info: dict[str, Any],
     plan: ExportPlan | AudioExportPlan,
@@ -1148,6 +1165,7 @@ def build_encoding_summary_metadata(
     if isinstance(plan, AudioExportPlan):
         audio_fmt = _selected_format(info, plan.audio_format_id)
         source = {
+            **audio_facts(audio_fmt),
             "Source format selector used": _display_value(
                 plan.format_selector, "Not available"
             ),
@@ -1163,13 +1181,11 @@ def build_encoding_summary_metadata(
             "Source audio channels": _display_value(
                 plan.source_channels, "Not available"
             ),
-            "File size estimate": _format_bytes(
-                audio_fmt.get("filesize") or audio_fmt.get("filesize_approx")
-            ),
+            "File size estimate": _planned_transfer_size(audio_fmt, audio_fmt),
             "Effective MP3-equivalent audio bitrate": _format_kbps(
                 plan.effective_audio_kbps
             ),
-            "Reason selected": "highest-quality available audio-only source",
+            "Reason selected": "best eligible audio source for this track",
         }
         output = _planned_output_summary(plan, output_path)
         if ffprobe_data:
@@ -1192,6 +1208,7 @@ def build_encoding_summary_metadata(
         else _selected_format(info, plan.audio_format_id)
     )
     source = {
+        **audio_facts(audio_fmt),
         "Source format selector used": _display_value(
             plan.format_selector, "Not available"
         ),
@@ -1218,12 +1235,7 @@ def build_encoding_summary_metadata(
             "Not available",
         ),
         "HDR/SDR status": _hdr_status(video_fmt),
-        "File size estimate": _format_bytes(
-            video_fmt.get("filesize")
-            or video_fmt.get("filesize_approx")
-            or audio_fmt.get("filesize")
-            or audio_fmt.get("filesize_approx")
-        ),
+        "File size estimate": _planned_transfer_size(video_fmt, audio_fmt),
         "Effective H.264-equivalent video bitrate": _format_kbps(
             plan.effective_video_kbps
         ),
@@ -5058,6 +5070,33 @@ def _build_item_preflight_options(
     return options
 
 
+def plan_source_media(
+    info: dict[str, Any],
+    output_type: OutputType,
+    *,
+    quality: str,
+    mode: ExportMode,
+    audio_track: str = "",
+    use_nvenc: bool = False,
+    mp3: Mp3ExportSettings | None = None,
+    max_height: int | None = None,
+) -> ExportPlan | AudioExportPlan:
+    """Select the same source streams for a local preview and a fresh transfer."""
+    eligible = track_formats(info, audio_track)
+    if output_type == OutputType.ORIGINAL:
+        return build_original_audio_plan(eligible)
+    if output_type == OutputType.MP3:
+        return build_mp3_export_plan(eligible, mp3)
+    return build_auto_export_plan(
+        eligible,
+        mode=mode,
+        max_height=max_height
+        if max_height is not None
+        else _quality_max_height(quality),
+        use_nvenc=use_nvenc,
+    )
+
+
 def _build_download_item_plan(
     job: DownloadJob,
     preflight_info: dict[str, Any],
@@ -5066,16 +5105,18 @@ def _build_download_item_plan(
 ) -> ExportPlan | AudioExportPlan:
     job.selection_dimensions = {}
     try:
-        if job.output_type == OutputType.ORIGINAL:
-            return build_original_audio_plan(preflight_info)
-        if job.output_type == OutputType.MP3:
-            return build_mp3_export_plan(preflight_info, job.mp3_settings)
-        plan = build_auto_export_plan(
+        plan = plan_source_media(
             preflight_info,
+            job.output_type,
+            quality=job.quality_label,
             mode=job.export_mode,
-            max_height=max_height,
+            audio_track=job.audio_track,
             use_nvenc=job.use_nvenc,
+            mp3=job.mp3_settings,
+            max_height=max_height,
         )
+        if isinstance(plan, AudioExportPlan):
+            return plan
     except SourceSelectionError as exc:
         exc.observe_extractor_info(preflight_info)
         if job.output_type not in (OutputType.ORIGINAL, OutputType.MP3):
@@ -6345,6 +6386,17 @@ class DownloadWorkerCore:
                 f"{item.label}: YouTube source analysis did not return metadata"
             )
         requested = youtube_url_video_id(job.url)
+        if job.audio_track and (
+            not job.single_video_only
+            or job.batch_mode
+            or job.playlist_selection
+            or not requested
+            or len(requested) != 11
+            or preflight_info.get("id") != requested
+        ):
+            raise ValueError(
+                "The audio choice belongs to a different video. Preview the link again."
+            )
         if (
             job.exact_item_retry
             or (

@@ -11,6 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .audio_tracks import validate_audio_track
 from .caption_languages import translated_subtitle_language
 from .forge_activity import terminal_activity_evidence
 from .history import (
@@ -29,7 +30,7 @@ from .models import (
     Mp3ExportSettings,
     OutputType,
 )
-from .playlist_selection import PlaylistSelection
+from .playlist_selection import PlaylistSelection, youtube_link
 from .private_files import write_private_bytes
 from .process_lifecycle import (
     ProcessOwnershipError,
@@ -275,6 +276,11 @@ def serialize_download_job(job: DownloadJob) -> dict[str, Any]:
             ),
         },
         "single_video_only": job.single_video_only,
+        **(
+            {"audio_track": validate_audio_track(job.audio_track)}
+            if job.audio_track
+            else {}
+        ),
         "use_nvenc": job.use_nvenc,
         "embed_thumbnail": job.embed_thumbnail,
         "write_thumbnail": job.write_thumbnail,
@@ -384,6 +390,7 @@ def deserialize_download_job(
             if "playlist_selection" in payload
             else None,
             single_video_only=_required_bool(payload, "single_video_only"),
+            audio_track=validate_audio_track(payload.get("audio_track", "")),
             use_nvenc=_required_bool(payload, "use_nvenc"),
             embed_thumbnail=_required_bool(payload, "embed_thumbnail"),
             write_thumbnail=_required_bool(payload, "write_thumbnail"),
@@ -425,6 +432,15 @@ def deserialize_download_job(
         job.completed_batch_items
     ) is not int or not 0 <= job.completed_batch_items <= len(job.urls):
         raise RunStateError("The batch checkpoint is outside the saved URL list.")
+    if job.audio_track and (
+        not job.single_video_only
+        or job.batch_mode
+        or job.urls != [job.url]
+        or len(youtube_link(job.url).video) != 11
+    ):
+        raise RunStateError(
+            "The selected audio track requires its original video link."
+        )
     if job.playlist_selection is not None and (
         job.single_video_only
         or job.batch_mode

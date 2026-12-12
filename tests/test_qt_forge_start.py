@@ -167,3 +167,88 @@ def test_preview_selection_and_edit_cannot_start_an_old_source(
     assert not bridge.startPreviewDownload()
     assert not bridge._runtime.active_job
     assert len(bridge._runtime.history) == 1
+
+
+def test_preview_track_is_local_to_one_video_and_survives_retry(
+    scene, monkeypatch, tmp_path
+):
+    from tests.test_audio_tracks import multitrack
+    from yt_downloader.run_state import serialize_download_job
+
+    bridge, window, item = scene
+    calls = []
+    monkeypatch.setattr(
+        metadata_preview,
+        "fetch_metadata_preview",
+        lambda *args, **kw: calls.append(args[0]) or multitrack(),
+    )
+    item("forgeUrlInput").setProperty("text", SINGLE)
+    bridge.setOutputFormat("MP4")
+    bridge.setQuality("1080p Full HD")
+    item("forgePreviewButton").activated.emit()
+    until = time.monotonic() + 3
+    while bridge._metadata.phase == "loading" and time.monotonic() < until:
+        bridge._pump()
+        QTest.qWait(10)
+    facts = bridge.previewMedia(bridge.quality, bridge.exportMode)
+    assert facts["audio"] == "Spanish  ·  Marked original  ·  Opus"
+    assert "About 10.0 MB" in facts["transfer"]
+    assert "secret" not in str(facts)
+    assert not bridge.choosePreviewAudio("expired", "en:dubbed")
+    assert not bridge.choosePreviewAudio(facts["owner"], "de:dubbed")
+    item("forgeTrackButton").activated.emit()
+    QTest.qWait(240)
+    assert item("forgePreviewTrackMenu").property("visible")
+    QTest.keyClick(window, Qt.Key.Key_Down)
+    QTest.keyClick(window, Qt.Key.Key_Return)
+    QTest.qWait(220)
+    assert "English" in item("forgeSelectedStatus").property("text")
+    assert "Dubbed" in item("forgeSelectedStatus").property("text")
+    assert "9.0 MB" in item("forgeRunDescription").property("text")
+    assert not item("forgeRunDescription").property("truncated")
+    assert calls == [SINGLE]
+    bridge.setOutputFormat("Original audio")
+    assert "1.0 MB" in item("forgeRunDescription").property("text")
+    admitted = []
+    monkeypatch.setattr(bridge._runtime, "start_job", admitted.append)
+    assert bridge.submit(SINGLE, "Original audio")
+    job = admitted[0]
+    assert job.single_video_only and job.audio_track == "en:dubbed"
+    assert "secret" not in str(serialize_download_job(job))
+    assert not bridge.choosePreviewAudio(facts["owner"], "es:original")
+    assert bridge.forgePreview["phase"] == "idle"
+    assert not bridge._runtime.history
+
+    bridge._runtime.recovery.terminal_attempt(job, "Failed", "Connection interrupted")
+    bridge._runtime.recovered = bridge._runtime.recovery.store.load_terminal_jobs()
+    monkeypatch.setattr(
+        bridge._runtime,
+        "_make_worker",
+        lambda current: setattr(bridge._runtime, "active_job", current),
+    )
+    assert bridge.openRunRetrySettings(job.run_id)
+    assert bridge.downloadSelectedIssue()
+    assert bridge._runtime.active_job.audio_track == "en:dubbed"
+    assert bridge._runtime.recovery.store.load()["job"]["audio_track"] == "en:dubbed"
+    assert calls == [SINGLE]
+
+
+def test_preview_rejects_an_unrelated_video(scene, monkeypatch):
+    from tests.test_audio_tracks import multitrack
+
+    bridge, _window, item = scene
+    monkeypatch.setattr(
+        metadata_preview,
+        "fetch_metadata_preview",
+        lambda *args, **kw: {**multitrack(), "id": "aaaaaaaaaaa"},
+    )
+    item("forgeUrlInput").setProperty("text", SINGLE)
+    item("forgePreviewButton").activated.emit()
+    until = time.monotonic() + 3
+    while bridge._metadata.phase == "loading" and time.monotonic() < until:
+        bridge._pump()
+        QTest.qWait(10)
+    assert bridge.forgePreview["phase"] == "failed"
+    assert not bridge.previewMedia(bridge.quality, bridge.exportMode)
+    assert not bridge._runtime.history
+    assert not bridge.startPreviewDownload()

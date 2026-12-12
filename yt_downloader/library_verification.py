@@ -103,6 +103,12 @@ def _media_facts(record: dict[str, Any]) -> dict[str, str]:
         ("output", "Output audio codec", "audioCodec", r"[a-zA-Z0-9_.-]{1,24}"),
         (
             "source",
+            "Audio track",
+            "audioTrack",
+            r"Marked original|Dubbed|Audio description",
+        ),
+        (
+            "source",
             "Audio language",
             "audioLanguage",
             r"[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}",

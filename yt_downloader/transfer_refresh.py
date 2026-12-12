@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from .audio_tracks import audio_track_key, has_audio
 from .transfer_parallel import youtube_media_revision
 
 
@@ -39,7 +40,7 @@ def _signature(info: dict[str, Any]) -> tuple[Any, ...]:
             "language_preference",
             "has_drm",
         )
-    )
+    ) + (audio_track_key(info) if has_audio(info) else "",)
 
 
 class SplitTransferRefresh:
