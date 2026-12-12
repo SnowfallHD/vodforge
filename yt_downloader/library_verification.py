@@ -137,6 +137,8 @@ class CheckedFile:
     state: str
     title: str
     details: dict[str, Any]
+    # Private binding for locating moved files, never part of a public report.
+    expected_digest: str = ""
 
     @property
     def playable(self) -> bool:
@@ -166,6 +168,7 @@ def inspect_file(
     """Tie the evidence to this exact file. Discovery never establishes a new digest."""
     path = history_output_path(record)
     proof = saved_output_integrity(record.get("vodforge_output_integrity"))
+    expected_digest = proof["sha256"] if proof else ""
     facts: dict[str, Any] = {
         "filename": path.name if path is not None else "",
         "format": history_output_type(record),
@@ -205,6 +208,7 @@ def inspect_file(
         state,
         str(record.get("title") or facts["filename"] or "Saved media")[:500],
         facts,
+        expected_digest,
     )
 
 
@@ -247,6 +251,40 @@ class FileReport:
             )
             if counts[key]
         )
+
+    @property
+    def to_locate(self) -> tuple[CheckedFile, ...]:
+        if self.not_listed is not None:
+            return ()
+        return tuple(
+            file
+            for file in self.files
+            if file.state in {"missing", "offline", "changed"}
+            and file.expected_digest
+            and file.owner
+            and file.path
+            and file.path.is_absolute()
+            and ".." not in file.path.parts
+        )
+
+    @property
+    def previous_folder(self) -> Path | None:
+        """One explicitly reviewed tree. Don't combine independent drives."""
+        from .archive_paths import ArchivePath
+
+        parents = [item.path.parent for item in self.to_locate if item.path]
+        if not parents:
+            return None
+        try:
+            root = Path(os.path.commonpath(parents))
+            if (
+                root.parent == root
+                or len({ArchivePath.parse(str(path)).storage for path in parents}) != 1
+            ):
+                return None
+        except ValueError:
+            return None
+        return root
 
     @property
     def playlist_folder(self) -> Path | None:

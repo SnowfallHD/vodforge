@@ -15,6 +15,8 @@ StonePopup {
     readonly property var files: report.files
     readonly property var issues: files.filter(item => !["verified", "measured"].includes(item.state))
     property bool issuesOnly: false
+    property string locationIssue: ""
+    signal locationsRequested()
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(780, parent.width - 40)
@@ -23,7 +25,19 @@ StonePopup {
     surfaceOpacity: 1
     modal: true
     closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
-    onClosed: report.reset()
+    onClosed: {
+        report.reset()
+        locationIssue = ""
+    }
+
+    function locate(folder) {
+        if (bridge.locateCheckedFolder(folder)) {
+            close()
+            locationsRequested()
+        } else {
+            locationIssue = "Choose a different folder, or check these files again when active work has finished."
+        }
+    }
 
     function openResult(owner, missing) {
         // Closing clears the model and destroys the delegate that was clicked.
@@ -44,6 +58,11 @@ StonePopup {
         open()
     }
 
+    FolderDialog {
+        id: chooseOriginalFolder
+        title: "Choose the new location of " + dialog.report.previousFolder
+        onAccepted: dialog.locate(selectedFolder)
+    }
     FileDialog {
         id: saveReport
         title: dialog.playlist ? "Save playlist report" : "Save file check"
@@ -178,12 +197,39 @@ StonePopup {
                 }
             }
         }
+        RowLayout {
+            visible: !!dialog.report.previousFolder
+            Layout.fillWidth: true
+            spacing: 12
+            StoneButton {
+                objectName: "locateReviewedFolder"
+                label: "Find folder…"
+                enabled: dialog.report.phase === "ready"
+                onActivated: {
+                    dialog.locationIssue = ""
+                    chooseOriginalFolder.open()
+                }
+            }
+            Text {
+                id: previousFolderLabel
+                text: "Look for " + dialog.report.locateCount +
+                      (dialog.report.locateCount === 1 ? " original from " : " originals from ") +
+                      dialog.report.previousFolder
+                Layout.fillWidth: true
+                color: theme.text
+                font.pixelSize: 14
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+                HoverHandler { id: oldFolderHover }
+                LiquidToolTip { visible: oldFolderHover.hovered && previousFolderLabel.truncated; text: previousFolderLabel.text }
+            }
+        }
         Text {
             objectName: "fileReviewMessage"
             visible: text.length > 0
-            text: dialog.report.message
+            text: dialog.locationIssue || dialog.report.message
             textFormat: Text.PlainText
-            color: theme.action
+            color: dialog.locationIssue ? theme.warning : theme.action
             elide: Text.ElideMiddle
             maximumLineCount: 2
             font.pixelSize: 15

@@ -97,6 +97,12 @@ a folder that contains the checked files. The playlist uses relative paths.
 Review names before sharing. Copy the checked files or drag the Copy button
 to an editor that accepts local file drops.
 
+If a folder has moved, check those files and choose **Find folder**. Point to
+the new location of the folder shown. VODForge checks the same relative paths
+there and shows which originals match their saved export checksums. Confirm
+to update just those Library locations. This leaves the media and any edited
+copies in place. For a renamed file, use **Find this file** on its Library card.
+
 ![Library opens on recent saves, collections and local storage](assets/onboarding/library.png)
 
 ### Watch: a place for your saved media

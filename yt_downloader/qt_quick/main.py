@@ -139,6 +139,7 @@ from yt_downloader.history import (
     HISTORY_MEDIA_MISSING,
     HistoryError,
     application_data_dir,
+    history_activity_owner_keys,
     history_annotation_owner,
     history_archive_owner,
     history_identity,
@@ -1160,14 +1161,38 @@ class Bridge(QObject):
         return dict(self._missing_media)
 
     @Property(_QVARIANT_MAP, notify=relinkChanged)
-    def relinkInfo(self) -> dict[str, str | bool | int]:
+    def relinkInfo(self) -> dict[str, Any]:
         return {
             "phase": self._relink.phase,
             "status": self._relink.status,
             "owner": self._relink.owner,
             "destination": self._relink.destination,
             "eligible": self._relink.eligible,
+            "fromFolder": self._relink.from_folder,
+            "ready": len(self._relink.ready_indices),
+            "files": self._relink.file_rows(),
         }
+
+    def _follow_relocated_owners(
+        self, previous: list[dict[str, Any]], actual: list[dict[str, Any]]
+    ) -> None:
+        relocated = relocated_owner_map(previous, actual)
+        for attribute in (
+            "_library_detail_owner",
+            "_folder_inspector_owner",
+            "_folder_inspector_key",
+        ):
+            owner = getattr(self, attribute)
+            if owner in relocated:
+                setattr(self, attribute, relocated[owner])
+        for versions in (
+            self._detail_versions,
+            self._folder_inspector_versions,
+        ):
+            for version in versions:
+                owner = version["owner"]
+                if owner in relocated:
+                    version["owner"] = relocated[owner]
 
     def _can_begin_relink(self) -> bool:
         if (
@@ -1193,6 +1218,26 @@ class Bridge(QObject):
         started = self._relink.begin(
             owner, Path(url.toLocalFile()), self._runtime.history
         )
+        return self._relink_started(started)
+
+    @Slot(QUrl, result=bool)
+    def locateCheckedFolder(self, url: QUrl) -> bool:
+        report = self._file_review.relocation
+        if (
+            report is None
+            or not self._can_begin_relink()
+            or not url.isLocalFile()
+            or url.hasQuery()
+            or url.hasFragment()
+            or url.host()
+        ):
+            return False
+        started = self._relink.begin_folder(
+            report, Path(url.toLocalFile()), self._runtime.history
+        )
+        return self._relink_started(started)
+
+    def _relink_started(self, started: bool) -> bool:
         if started:
             self._relink_operation = bind_operation(
                 self._analytics.telemetry,
@@ -1204,7 +1249,10 @@ class Bridge(QObject):
                 "archive_relink_operation",
                 "requested",
                 self._relink_operation,
-                {"relink_mode": "file", "item_count": "1"},
+                {
+                    "relink_mode": "folder" if self._relink.from_folder else "file",
+                    "item_count": str(self._relink.count),
+                },
             )
             self.relinkChanged.emit()
         return started
@@ -8065,20 +8113,23 @@ class Bridge(QObject):
             actual = self._relink.updated_history
             if actual is not None:
                 self._relink.updated_history = None
-                previous_owner = self._relink.owner
+                previous = self._runtime.history
                 self._runtime.history = actual
-                if 0 <= self._relink.index < len(actual):
-                    next_owner = history_archive_owner(actual[self._relink.index])
-                    if self._library_detail_owner == previous_owner:
-                        self._library_detail_owner = next_owner
-                    if previous_owner:
-                        self._missing_files.pop(previous_owner, None)
-                        if self._missing_issue_owner == previous_owner:
-                            self._missing_issue_owner = ""
-                            self._folder_inspector_key = ""
-                        self._queue_availability_scan(
-                            [dict(actual[self._relink.index])], full=False
-                        )
+                self._follow_relocated_owners(previous, actual)
+                owners = {
+                    history_archive_owner(self._relink.records[index])
+                    for index in self._relink.ready_indices
+                }
+                for owner in owners:
+                    self._missing_files.pop(owner, None)
+                if self._missing_issue_owner in owners:
+                    self._missing_issue_owner = ""
+                    self._folder_inspector_key = ""
+                keys = history_activity_owner_keys(owners)
+                self._queue_availability_scan(
+                    [dict(row) for row in actual if history_archive_owner(row) in keys],
+                    full=False,
+                )
                 self.historyChanged.emit()
             self.relinkChanged.emit()
         if self._previews.poll():
@@ -8187,23 +8238,7 @@ class Bridge(QObject):
             if actual is not None:
                 previous = self._runtime.history
                 self._runtime.history = actual
-                relocated = relocated_owner_map(previous, actual)
-                for attribute in (
-                    "_library_detail_owner",
-                    "_folder_inspector_owner",
-                    "_folder_inspector_key",
-                ):
-                    owner = getattr(self, attribute)
-                    if owner in relocated:
-                        setattr(self, attribute, relocated[owner])
-                for versions in (
-                    self._detail_versions,
-                    self._folder_inspector_versions,
-                ):
-                    for version in versions:
-                        owner = version["owner"]
-                        if owner in relocated:
-                            version["owner"] = relocated[owner]
+                self._follow_relocated_owners(previous, actual)
                 current_annotations = referenced_annotation_owners(
                     actual,
                     [

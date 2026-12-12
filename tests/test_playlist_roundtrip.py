@@ -22,10 +22,15 @@ from threading import Event, Thread
 import pytest
 
 from yt_downloader import download_service as service
-from yt_downloader.history import history_output_path
+from yt_downloader.history import (
+    history_archive_owner,
+    history_output_path,
+    load_history,
+)
 from yt_downloader.library_verification import verify_files
 from yt_downloader.playlist_review import paused_playlist_progress, review_playlist_rows
 from yt_downloader.playlist_selection import PlaylistSelection, YouTubeLink
+from yt_downloader.qt_quick.relink import QtRelinkSession
 from yt_downloader.qt_quick.runtime import DownloadRuntime
 
 LIST_ID = "PLroundtrip"
@@ -126,6 +131,70 @@ def fingerprints(history):
         for row in history
         if (p := history_output_path(row)) is not None
     }
+
+
+def recover_moved_collection(output, history_path, count):
+    def checked(rows):
+        return verify_files(rows, lambda: None, lambda *_: None)
+
+    def wait(session, phase):
+        end = time.monotonic() + 30
+        while not session.poll() and time.monotonic() < end:
+            time.sleep(0.01)
+        assert session.phase == phase, session.status
+
+    rows = load_history(history_path)
+    assert len(rows) == count
+    first = history_output_path(rows[0])
+    assert first.is_relative_to(output)
+    moved = output.with_name("New drive")
+    output.rename(moved)
+    changed = moved / first.relative_to(output)
+    # Keep a copy of one recording with its original bytes and a new name.
+    original = changed.with_name("Original recording.mp3")
+    changed.rename(original)
+    edit = b"x" * original.stat().st_size
+    changed.write_bytes(edit)
+    report = checked(rows)
+    assert len(report.to_locate) == count
+    assert report.previous_folder and report.previous_folder.is_relative_to(output)
+    target = moved / report.previous_folder.relative_to(output)
+    session = QtRelinkSession(history_path)
+    before = history_path.read_bytes()
+    try:
+        assert session.begin_folder(report, target, rows)
+        wait(session, "preview")
+        assert set(session.ready_indices) == set(range(1, count))
+        assert history_path.read_bytes() == before
+        assert session.accept(rows)
+        wait(session, "done")
+        rows = load_history(history_path)
+        remaining = checked(rows)
+        assert len(remaining.to_locate) == 1
+        assert remaining.to_locate[0].path == first
+        assert sum(f.state == "verified" for f in remaining.files) == count - 1
+        owner = history_archive_owner(
+            next(row for row in rows if history_output_path(row) == first)
+        )
+        assert session.begin(owner, original, rows)
+        wait(session, "preview")
+        assert session.accept(rows)
+        wait(session, "done")
+        restored = sorted(
+            load_history(history_path), key=lambda row: row["playlist_index"]
+        )
+        assert len(restored) == count
+        assert all(f.state == "verified" for f in checked(restored).files)
+        assert [row["id"] for row in restored] == [
+            item_id(i) for i in range(1, count + 1)
+        ]
+        assert changed.read_bytes() == edit and not output.exists()
+        print(
+            f"After move, {count - 1} matched in one folder. Linked the remaining original separately. All {count} verified. Edit preserved.",
+            flush=True,
+        )
+    finally:
+        session.close()
 
 
 def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypatch):
@@ -364,6 +433,9 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         assert all_entries["files"][0]["position"] == 1
         assert history[2]["id"] == item_id(3) and requests == expected
         print("Decoded every tone in order. New listing", counts, flush=True)
+        runtime.close()
+        recover_moved_collection(output, runtime.history_path, count)
+        assert requests == expected
     finally:
         release.set()
         release_again.set()

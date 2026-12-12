@@ -19,6 +19,7 @@ from .output_validation import (
     matches_saved_output,
     saved_output_integrity,
 )
+from .safe_output import is_regular_file_beneath, is_symlink_or_reparse
 
 RelinkState = Literal[
     "pending",
@@ -91,6 +92,7 @@ class RelinkPreview:
     entries: tuple[RelinkEntry, ...]
     snapshot: tuple[str, ...]
     elapsed_ms: int = 0
+    chosen_folder: Path | None = None
 
     @property
     def counts(self) -> dict[str, int]:
@@ -112,6 +114,7 @@ def preview_relink(
     *,
     selected: Sequence[int] | None = None,
     exact_files: Mapping[int, str] | None = None,
+    chosen_folder: Path | None = None,
 ) -> RelinkPreview:
     """Build a metadata-only proposal. No filesystem calls and no side effects."""
     if len(records) > MAX_RELINK_ITEMS:
@@ -188,7 +191,7 @@ def preview_relink(
         else entry
         for entry in entries
     ]
-    return RelinkPreview(tuple(entries), fingerprints)
+    return RelinkPreview(tuple(entries), fingerprints, chosen_folder=chosen_folder)
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,7 +234,9 @@ def observe_destination(
         for name in COMPANION_NAMES:
             companion = native.parent / name
             try:
-                companion_stat = companion.stat()
+                companion_stat = companion.lstat()
+                if is_symlink_or_reparse(companion_stat):
+                    return FileObservation("identity_mismatch")
             except FileNotFoundError:
                 continue
             if stat.S_ISREG(companion_stat.st_mode) and companion_stat.st_size > 0:
@@ -338,13 +343,24 @@ def verify_relink(
         elif entry.state != "pending" or entry.destination is None:
             result.append(entry)
         else:
-            observation = observe(
-                entry.destination,
-                records[entry.index],
-            )
             proof = saved_output_integrity(
                 records[entry.index].get("vodforge_output_integrity")
             )
+            # A folder selection authorizes checks of exact saved paths only.
+            # Only prior receipts qualify for bulk recovery.
+            if preview.chosen_folder is not None and (
+                not proof
+                or not is_regular_file_beneath(
+                    preview.chosen_folder, Path(str(entry.destination))
+                )
+            ):
+                result.append(
+                    replace(
+                        entry, state="unavailable", stamp=None, checksum_matched=False
+                    )
+                )
+                continue
+            observation = observe(entry.destination, records[entry.index])
             if observation.state == "ready" and proof:
                 try:
                     if not matches_saved_output(
@@ -458,7 +474,11 @@ def relocated_records(
     prospective = copy.deepcopy([dict(record) for record in current])
     for index in requested:
         entry = ready[index]
-        if entry.destination is None or entry.stamp is None:
+        if (
+            entry.destination is None
+            or entry.stamp is None
+            or (preview.chosen_folder is not None and not entry.checksum_matched)
+        ):
             raise RelinkConflict("Destination verification is incomplete")
         record = prospective[index]
         from .history import history_annotation_owner, history_archive_owner
@@ -519,6 +539,23 @@ def commit_relink(
             entry.state != "ready" or entry.stamp != old[entry.index].stamp
         ):
             raise RelinkConflict("Destination changed after review")
+    if cancelled is not None and cancelled.is_set():
+        raise RelinkCancelled("Relink cancelled")
+    # The first path can move while later large files are being read.
+    if preview.chosen_folder is not None:
+        for entry in fresh.entries:
+            if entry.index not in accepted_indices or entry.destination is None:
+                continue
+            if cancelled is not None and cancelled.is_set():
+                raise RelinkCancelled("Relink cancelled")
+            if (
+                not is_regular_file_beneath(
+                    preview.chosen_folder, Path(str(entry.destination))
+                )
+                or observe_destination(entry.destination, current[entry.index]).stamp
+                != entry.stamp
+            ):
+                raise RelinkConflict("A location changed during verification")
     if cancelled is not None and cancelled.is_set():
         raise RelinkCancelled("Relink cancelled")
     prospective = relocated_records(fresh, current, accepted=accepted)

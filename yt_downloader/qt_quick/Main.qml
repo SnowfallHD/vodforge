@@ -481,7 +481,11 @@ Window {
             if (window.mediaPlayer) mediaPlayer.setPosition(position * 1000)
         }
     }
-    FileReviewDialog { id: fileReviewDialog }
+    FileReviewDialog {
+        id: fileReviewDialog
+        onLocationsRequested: relinkPopup.open()
+    }
+    RelinkDialog { id: relinkPopup }
     PlaylistPicker {
         id: playlistPicker
         onReportRequested: function(source) { fileReviewDialog.reviewPlaylist(source) }
@@ -2872,46 +2876,6 @@ Window {
                 }
                 Item { Layout.fillWidth: true }
                 StoneButton { label: "Done"; Layout.preferredWidth: 84; Layout.preferredHeight: 40; onActivated: missingMediaPopup.close() }
-            }
-        }
-    }
-    StonePopup {
-        id: relinkPopup
-        objectName: "relinkPopup"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        width: Math.min(560, window.width - 30)
-        height: 335
-        padding: 18
-        modal: true
-        closePolicy: bridge.relinkInfo.phase === "working" ? Popup.NoAutoClose : Popup.CloseOnEscape
-        onClosed: {
-            if (bridge.relinkInfo.phase === "checking" || bridge.relinkInfo.phase === "preview") bridge.cancelRelink()
-        }
-        ColumnLayout {
-            anchors.fill: parent; spacing: 12
-            Text { text: "Update saved file location"; color: theme.text; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
-            Text { text: "Chosen location: " + bridge.relinkInfo.destination; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
-            Text { text: bridge.relinkInfo.status; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            Item { Layout.fillHeight: true }
-            RowLayout {
-                Layout.fillWidth: true
-                StoneButton {
-                    visible: bridge.relinkInfo.eligible
-                    label: "Update location"; emphasized: true
-                    Layout.preferredWidth: 170; Layout.preferredHeight: 40
-                    onActivated: bridge.acceptRelink()
-                }
-                Item { Layout.fillWidth: true }
-                StoneButton {
-                    label: bridge.relinkInfo.phase === "working" ? "Stop pending update" : "Done"
-                    Layout.preferredWidth: bridge.relinkInfo.phase === "working" ? 170 : 84
-                    Layout.preferredHeight: 40
-                    onActivated: {
-                        if (bridge.relinkInfo.phase === "working") bridge.cancelRelink()
-                        else relinkPopup.close()
-                    }
-                }
             }
         }
     }

@@ -111,6 +111,18 @@ class FileReview(QObject):
             return -1
         return self._report.not_listed
 
+    @property
+    def relocation(self) -> FileReport | None:
+        return self._report if self._phase == "ready" else None
+
+    @Property(str, notify=filesChanged)
+    def previousFolder(self) -> str:
+        return str(self._report.previous_folder or "") if self._report else ""
+
+    @Property(int, notify=filesChanged)
+    def locateCount(self) -> int:
+        return len(self._report.to_locate) if self._report else 0
+
     @Property(QUrl, notify=filesChanged)
     def playlistFolder(self) -> QUrl:
         folder = self._report.playlist_folder if self._report else None

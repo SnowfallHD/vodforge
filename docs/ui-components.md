@@ -90,6 +90,7 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Catalogs, files and inspector | `LibraryScene.qml`, `LibraryFolders.qml`, `LibraryFolderInspector.qml`, `WatchScene.qml` | Scoped projection and retained navigation/selection |
 | Playlist review | `PlaylistPicker.qml` and `metadata_preview.py` | Validated link, captured profile and current history |
 | File check | `FileReviewDialog.qml` and `file_review.py` | Captured selection and ordered history rows |
+| Update saved locations | `RelinkDialog.qml` and `relink.py` | A single chosen file or prior checksums from the reviewed folder, with history revalidated at confirmation |
 | Transcript | `TranscriptDialog.qml` with `subtitle_session.py` | Active playback generation and local text track |
 | Player transport | `PlayerScene.qml`, `PlayerOverlay.qml`, `PlayerTrack.qml` | Existing playback owner and return origin |
 | Durable state and execution | `main.py` bridge and the existing runtime/archive owners | Captured current owner; UI must not invent a second source of truth |
