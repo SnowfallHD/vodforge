@@ -29,6 +29,20 @@ def read_app_version(path: Path | None = None) -> str:
 __version__ = read_app_version()
 
 
+def is_local_preview(version: str | None = None) -> bool:
+    """Local previews skip unattended service requests and self-updates.
+
+    This is an opt-out for the local prerelease channel. A version never
+    grants a permission or enables analytics transport.
+    """
+    return bool(
+        re.fullmatch(
+            r"\d+\.\d+\.\d+-local(?:\.\d+)?",
+            __version__ if version is None else version,
+        )
+    )
+
+
 def read_build_revision(path: Path | None = None) -> str:
     """Build-time provenance only; never infer a commit from a user's checkout."""
     if path is None:

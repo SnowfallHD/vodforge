@@ -33,6 +33,7 @@ from yt_downloader.updates import (
     semantic_version_key,
     verify_windows_authenticode,
 )
+from yt_downloader.version import is_local_preview
 
 
 def _check_failure_status(detail: FailureDiagnostic | None) -> str:
@@ -86,12 +87,17 @@ class QtUpdateSession:
         self._shown = False
         self._started = time.monotonic()
         self.current_version = current_version
+        self.local_preview = is_local_preview(current_version)
         self.events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.worker: threading.Thread | None = None
         self.release: ReleaseInfo | None = None
         self.ready: Path | MacUpdatePlan | None = None
         self.repair = False
-        self.status = "Check for updates when you're ready."
+        self.status = (
+            "Updates are paused for this local preview."
+            if self.local_preview
+            else "Check for updates when you're ready."
+        )
         self.available = False
         self.manual = False
         self.recovery = False
@@ -195,7 +201,12 @@ class QtUpdateSession:
         return True
 
     def check(self, *, automatic: bool = False) -> bool:
-        if self.busy or self.pending_install or self.handoff_started:
+        if (
+            self.local_preview
+            or self.busy
+            or self.pending_install
+            or self.handoff_started
+        ):
             return False
         self.check_failed = False
         self._begin_observation("automatic" if automatic else "manual")
@@ -247,6 +258,8 @@ class QtUpdateSession:
         install_when_ready: bool = False,
         automatic: bool = False,
     ) -> bool:
+        if self.local_preview:
+            return False
         release = self.release
         if not repair and (release is None or not self.available):
             return False

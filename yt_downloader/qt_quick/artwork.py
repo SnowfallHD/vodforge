@@ -31,6 +31,7 @@ from yt_downloader.history import history_archive_owner, history_output_path
 from yt_downloader.library_artwork_source import LibraryArtworkSource
 from yt_downloader.private_files import write_private_bytes
 from yt_downloader.thumbnail_network import download_bounded_url_bytes
+from yt_downloader.version import is_local_preview
 
 
 def thumbnail_path(
@@ -292,7 +293,12 @@ class QtArtwork:
                 asset.path, self._source.cache_dir / "avatars", size
             )
             return QUrl.fromLocalFile(str(avatar)).toString() if avatar else ""
-        if asset is None and role in {"hero", "run"} and not cancelled.is_set():
+        if (
+            asset is None
+            and role in {"hero", "run"}
+            and not cancelled.is_set()
+            and not is_local_preview()
+        ):
             thumbnail = best_thumbnail_for_download(record)
             url = str((thumbnail or {}).get("url") or "").strip()
             if url:

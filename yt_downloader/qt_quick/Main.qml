@@ -3870,7 +3870,15 @@ Window {
                             onActivated: bridge.setAutomaticUpdates(!bridge.automaticUpdates)
                         }
                     }
-                    Text { text: bridge.automaticUpdatesSupported ? "Verified updates install when you quit. Turn off to update manually." : "Automatic updates are unavailable in this app location. Update manually."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Text {
+                        text: bridge.localPreviewVersion ? "Local preview " + bridge.localPreviewVersion + " · Updates and online notices are paused. Your saved preferences are unchanged." :
+                              bridge.automaticUpdatesSupported ? "Verified updates install when you quit. Turn off to update manually." :
+                              "Automatic updates are unavailable in this app location. Update manually."
+                        color: theme.muted
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                     Text { objectName: "settingsPrivacyHeading"; text: "PRIVACY"; color: theme.accent; font.pixelSize: 13; font.bold: true }
                     RowLayout {
                         objectName: "settingsAnalyticsRow"
@@ -3914,7 +3922,7 @@ Window {
                     Layout.preferredWidth: 100; Layout.preferredHeight: 40
                     onActivated: { helpMenu.anchorItem = this; helpMenu.toggleFrom(this) }
                 }
-                StoneButton { objectName: "settingsCheckForUpdatesButton"; label: "Check for updates"; Layout.preferredWidth: 165; Layout.preferredHeight: 40; onActivated: { window.closeDownloadSettings(); updatePopup.toggleFrom(this); bridge.checkForUpdates() } }
+                StoneButton { objectName: "settingsCheckForUpdatesButton"; visible: !bridge.localPreviewVersion; label: "Check for updates"; Layout.preferredWidth: 165; Layout.preferredHeight: 40; onActivated: { window.closeDownloadSettings(); updatePopup.toggleFrom(this); bridge.checkForUpdates() } }
                 Item { Layout.fillWidth: true }
                 StoneButton {
                     objectName: "settingsDoneButton"

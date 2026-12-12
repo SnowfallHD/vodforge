@@ -761,7 +761,8 @@ class Bridge(QObject):
             self._settings = {}
             self._settings_writable = False
         self._automatic_updates = (
-            self._settings_writable
+            not self._updates.local_preview
+            and self._settings_writable
             and self._settings.get("automatic_updates", True) is True
         )
         self._automatic_download_requested = False
@@ -773,7 +774,7 @@ class Bridge(QObject):
         # update (or its failure) be seen without delaying anyone's update.
         self._launch_check_done = False
         self._launch_check_unrecorded = False
-        self._automatic_updates_supported = True
+        self._automatic_updates_supported = not self._updates.local_preview
         selection = apply_theme_selection(
             self._settings.get("appearance_theme", DEFAULT_THEME_NAME),
             self._settings.get("custom_accent", "#7170ff"),
@@ -985,6 +986,10 @@ class Bridge(QObject):
     def analyticsAllowed(self) -> bool:
         return self._analytics.allowed
 
+    @Property(str, constant=True)
+    def localPreviewVersion(self) -> str:
+        return self._updates.current_version if self._updates.local_preview else ""
+
     @Property(bool, notify=updateChanged)
     def automaticUpdates(self) -> bool:
         return self._automatic_updates
@@ -996,6 +1001,8 @@ class Bridge(QObject):
     @Slot(bool)
     def setAutomaticUpdates(self, enabled: bool) -> None:
         # Persist before granting automatic work. Failed persistence fails closed.
+        if self._updates.local_preview:
+            return
         self._automatic_updates = False
         try:
             if not self._settings_writable or (
@@ -1753,6 +1760,8 @@ class Bridge(QObject):
         self.updateOfferRequested.emit()
 
     def _auto_check_updates(self) -> None:
+        if self._updates.local_preview:
+            return
         if self._updates.busy:
             QTimer.singleShot(30 * 1000, self._auto_check_updates)
             return
@@ -3583,6 +3592,9 @@ class Bridge(QObject):
         ):
             for job in jobs:
                 preview = job.preview_info or {}
+                hint = job.retry_hint
+                if hint == "update" and self.localPreviewVersion:
+                    hint = ""
                 records.append(
                     {
                         "runId": job.run_id,
@@ -3602,8 +3614,8 @@ class Bridge(QObject):
                         "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
-                        "recoveryHint": job.retry_hint,
-                        "reviewLabel": retry_action_label(job.retry_hint),
+                        "recoveryHint": hint,
+                        "reviewLabel": retry_action_label(hint),
                         "progress": 100
                         * job.completed_batch_items
                         / max(1, len(job.urls)),
@@ -5656,6 +5668,8 @@ class Bridge(QObject):
     # Server notices ------------------------------------------------------
     def _refresh_notices(self) -> None:
         """Read the published notices off the UI thread, then every 6 hours."""
+        if self._updates.local_preview:
+            return
         QTimer.singleShot(6 * 60 * 60 * 1000, self._refresh_notices)
         if self._notice_fetching:
             return
