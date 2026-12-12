@@ -55,6 +55,7 @@ from .export_inputs import (
 from .export_planning import (
     DEFAULT_MAX_HEIGHT,
     QUALITY_OPTIONS,
+    QUALITY_PRESETS,
     _is_hdr_format,
     _is_none_codec,
     apply_manual_export_settings,
@@ -5219,6 +5220,11 @@ def _download_item_plan_log_lines(
         )
     else:
         target_label = f"{export_mode_display_name(plan.mode)} target"
+        limit = _quality_max_height(job.quality_label)
+        if plan.mode in QUALITY_PRESETS and 0 < plan.source_quality_tier < limit:
+            lines.append(
+                f"{label}: selected {plan.source_quality_tier}p source under {limit}p limit."
+            )
         lines.extend(
             (
                 (
@@ -7720,7 +7726,14 @@ class DownloadWorkerCore:
                     self.events.put(
                         ("status", f"Video {video_index} of {total_videos} — preparing")
                     )
-                    self.events.put(("progress", 0))
+                    # Subsequent stages use the same whole-list scale. Starting
+                    # each item at zero briefly erased the preceding items.
+                    self.events.put(
+                        (
+                            "progress",
+                            _global_download_progress(video_index, total_videos, 0, 0),
+                        )
+                    )
                     self.events.put(
                         job_info_event(
                             "job_metadata",

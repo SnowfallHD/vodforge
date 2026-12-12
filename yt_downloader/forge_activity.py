@@ -69,6 +69,23 @@ def terminal_activity_evidence(lines: Sequence[str]) -> list[str]:
     return evidence
 
 
+_SOURCE_CHOICE = re.compile(
+    r"(?m)^(?:\d{2}:\d{2}:\d{2}\s+)?Video ([0-9]{1,5}) of ([0-9]{1,5}): "
+    r"selected ([0-9]{1,4})p source under ([0-9]{1,4})p limit\.$"
+)
+
+
+def _source_choice(raw: str) -> str:
+    """Only project bounded numbers from the last known tier choice."""
+    selected = ""
+    for match in _SOURCE_CHOICE.finditer(raw):
+        index, total, tier, limit = map(int, match.groups())
+        if 0 < index <= total and 0 < tier < limit:
+            prefix = f"Video {index} of {total} · " if total > 1 else ""
+            selected = f"{prefix}{tier}p source · Up to {limit}p selected"
+    return selected
+
+
 def friendly_saved_activity(
     status: str, lines: Sequence[str], message: str = ""
 ) -> str:
@@ -96,6 +113,8 @@ def friendly_saved_activity(
         )
         if phase in stages
     ]
+    if choice := _source_choice("\n".join(str(line) for line in lines)):
+        rows.append(choice)
     terminal = friendly_phase(status, message)
     if terminal:
         rows.append(terminal)
@@ -133,6 +152,8 @@ class ForgeActivityProjection:
                 if run_id
                 else "Your next run’s progress will appear here."
             ]
+        if choice := _source_choice(raw):
+            rows.append(choice)
         if re.search(r"(?im)^(?:\d{2}:\d{2}:\d{2}\s+)?(?:WARNING:|\[warning\])", raw):
             rows.append("WARNING: A warning was reported. See Technical details.")
         if re.search(r"(?im)^(?:\d{2}:\d{2}:\d{2}\s+)?(?:ERROR:|\[error\])", raw):

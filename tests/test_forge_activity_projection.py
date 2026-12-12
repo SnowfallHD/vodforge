@@ -53,3 +53,22 @@ def test_completed_saved_run_retains_only_steps_evidenced_by_its_activity():
         "Downloading media",
         "Download stopped",
     ]
+
+
+def test_available_source_tier_is_a_fact_and_other_warnings_stay_visible():
+    owner = ForgeActivityProjection()
+    owner.observe("one", "Video 2 of 3 — downloading")
+    lines = [
+        "Video 1 of 3: selected 360p source under 1080p limit.",
+        "12:01:04 Video 2 of 3: selected 720p source under 1080p limit.",
+        "Video 3 of 3: selected 480p source under 1080p limit. /private/example",
+        "WARNING: An unrelated warning",
+    ]
+    for text in [
+        owner.friendly("one", "\n".join(lines)),
+        friendly_saved_activity("Completed", lines),
+    ]:
+        assert "Video 2 of 3 · 720p source · Up to 1080p selected" in text
+        assert "360p" not in text and "480p" not in text and "/private" not in text
+        assert "warning was reported" in text
+        assert "unrelated" not in text

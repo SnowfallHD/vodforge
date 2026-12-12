@@ -891,7 +891,9 @@ def _derive_auto_encode_targets(
         evidence.effective_audio_kbps,
     )
     warnings: list[str] = []
-    if video_quality_tier(selection.video) < max_height:
+    # Consumer presets describe a ceiling. A known lower source is normal.
+    tier = video_quality_tier(selection.video)
+    if tier < max_height and (not tier or mode not in QUALITY_PRESETS):
         warnings.append(
             f"This video is not available in {max_height}p. VODForge will export the best available lower-quality tier."
         )

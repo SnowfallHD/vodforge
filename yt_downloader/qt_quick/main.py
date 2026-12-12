@@ -3515,9 +3515,9 @@ class Bridge(QObject):
                     "controls": self.runControls,
                     "kind": "active",
                     "title": job_display_title(active),
-                    "detail": str(
-                        preview.get("uploader") or preview.get("channel") or ""
-                    ),
+                    "detail": str(preview.get("title") or "")
+                    if active.playlist_selection
+                    else str(preview.get("uploader") or preview.get("channel") or ""),
                     "status": self._runtime.active_status,
                     "type": active.output_type.value,
                     "outputLabel": job_output_label(active),

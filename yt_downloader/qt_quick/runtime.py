@@ -87,6 +87,9 @@ def job_display_title(job: DownloadJob) -> str:
     closed) has no title yet; a generic "MP4 download" made every such card
     look the same.
     """
+    if job.playlist_selection:
+        picked = job.playlist_selection
+        return picked.title.strip() or f"Playlist · {len(picked.items)} selected"
     title = str((job.preview_info or {}).get("title") or "")
     if title.strip():
         return title

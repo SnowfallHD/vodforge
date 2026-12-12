@@ -236,6 +236,9 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         assert len(chosen.items) == count - seed
         runtime.start(SOURCE, output, "MP3", "Everyday", playlist_selection=chosen)
         finished(runtime, blocked)
+        assert runtime.active_progress == pytest.approx(
+            100 * (count - seed - 2) / (count - seed)
+        )
         runtime.begin_shutdown()
         release.set()
         runtime.worker.join(30)
