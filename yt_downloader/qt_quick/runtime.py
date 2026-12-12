@@ -34,6 +34,7 @@ from yt_downloader.download_service import (
     youtube_url_video_id,
 )
 from yt_downloader.history import (
+    MAX_HISTORY_ITEMS,
     RETRY_JOB_METADATA_KEY,
     HistoryError,
     file_operations_pending,
@@ -368,6 +369,22 @@ class DownloadRuntime:
         ]
         if matching_attempt(job, active_and_queued):
             raise ValueError("This download is already active or queued.")
+        if selection := job.playlist_selection:
+            # Use a lower bound. A verified replacement can fit even in a full
+            # Library. The history store still enforces the actual write limit.
+            known = {
+                str(record.get("id"))
+                for record in self.history
+                if record.get("playlist_id") == selection.playlist_id
+                and record.get("vodforge_output_type") == job.output_type.value
+            }
+            new_count = len({item for _, item in selection.items} - known)
+            remaining = max(0, MAX_HISTORY_ITEMS - len(self.history))
+            if new_count > remaining:
+                raise ValueError(
+                    f"The Library has room for {remaining:,} more files. "
+                    f"This selection needs at least {new_count:,}. Choose fewer videos or free space in the Library."
+                )
         self.recovery.store.assert_output_available(job.output_dir)
         if self.active_job is not None or self.recovery_pending:
             pending = [*self.queued, job]
@@ -406,9 +423,14 @@ class DownloadRuntime:
         tags: list[str] | None = None,
         nvenc_applicable: bool | None = None,
         translated_subtitle_language: str | None = None,
+        for_playlist_review: bool = False,
     ) -> DownloadJob:
         """Validate current Forge inputs without admitting a run."""
         preferences = preferences or DownloadPreferences()
+        if for_playlist_review:
+            if batch_mode or not picker_playlist_id(url):
+                raise ValueError("Paste a YouTube playlist link first.")
+            preferences = replace(preferences, single_video_only=False)
         selected_urls = [item.strip() for item in (urls or [url]) if item.strip()]
         if not selected_urls:
             raise ValueError("Enter a complete video URL or load a URL list.")
@@ -450,7 +472,8 @@ class DownloadRuntime:
             warning = windows_chromium_cookie_warning(selected_browser)
             if warning:
                 raise ValueError(warning)
-        validate_output_directory_access(output_dir)
+        if not for_playlist_review:
+            validate_output_directory_access(output_dir)
         job = DownloadJob(
             url=url,
             include_captions=preferences.include_captions

@@ -4569,6 +4569,13 @@ def playlist_choice_rows(info: dict[str, Any], url: str) -> list[dict[str, Any]]
                 "duration": _float_or_none(entry.get("duration")) or 0,
             }
         )
+    expected = info.get("playlist_count")
+    if type(expected) is int and expected > len(rows):
+        if expected > MAX_PICKER_ITEMS:
+            raise ValueError(
+                f"This playlist exceeds the picker limit of {MAX_PICKER_ITEMS:,} entries."
+            )
+        rows.extend(unavailable(n) for n in range(len(rows) + 1, expected + 1))
     if not rows:
         raise ValueError("The provider did not return any playlist entries.")
     return rows

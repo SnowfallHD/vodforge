@@ -571,3 +571,110 @@ def test_queued_retry_keeps_exact_selection_after_cold_start(
         assert queued.urls == [URL]
     finally:
         runtime.close()
+
+
+def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_items(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    from tests.test_playlist_review import URL as saved_url
+    from tests.test_playlist_review import save_file, video
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    (tmp_path / "Downloads").mkdir()
+    app = qt_app()
+    bridge = qt_main.Bridge(None)
+    args, options = bridge._forge_inputs(saved_url, bridge.outputFormat)
+    job = bridge._runtime.prepare_job(*args, **options, for_playlist_review=True)
+    history = [dict(save_file(job, i), channel=f"Band {i}") for i in (1, 2, 3, 5)]
+    Path(history[1]["vodforge_output_path"]).unlink()
+    Path(history[2]["vodforge_output_path"]).write_bytes(b"a local edit")
+    bridge._runtime.history = history
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    window.resize(820, 584)
+    window.show()
+    recorded, calls = [], []
+
+    def fetch(url, *_args, **_kwargs):
+        calls.append(url)
+        return {
+            "id": "PLreview",
+            "playlist_count": 6,
+            "title": "Session",
+            "entries": [
+                dict(entry(0), id=video(n), url=video(n), title=f"Part {n}")
+                for n in (1, 4, 3, 2, 4)
+            ],
+        }
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    monkeypatch.setattr(
+        bridge._runtime, "start_job", lambda job: recorded.append(job) or job
+    )
+
+    def ui(name):
+        return window.findChild(QObject, name)
+
+    try:
+        draft = "https://www.youtube.com/watch?v=firstvid001"
+        ui("forgeUrlInput").setProperty("text", draft)
+        bridge.select("Library")
+        bridge.navigateLibrary("playlists")
+        [group] = bridge.libraryScene["groups"]
+        assert group["count"] == 4 and bridge.libraryScene["counts"]["channels"] == 4
+        bridge.navigateLibraryGroup("playlist", group["key"])
+        QTest.qWait(100)
+        assert ui("checkSavedPlaylist").property("visible")
+        assert not calls
+        ui("checkSavedPlaylist").activated.emit()
+        for _ in range(100):
+            bridge._pump()
+            QTest.qWait(10)
+            if bridge.playlistChoices["rows"]:
+                break
+        QTest.qWait(100)
+        assert calls == [saved_url]
+        assert "2 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert "1 verified" in ui("playlistReviewSummary").property("text")
+        assert "1 saved but absent here" in ui("playlistReviewSummary").property("text")
+        assert [row["state"] for row in bridge.playlistChoices["rows"]] == [
+            "verified",
+            "new",
+            "changed",
+            "missing",
+            "new",
+            "unavailable",
+        ]
+        ui("playlistClear").activated.emit()
+        ui("playlistSearch").setProperty("text", "2-4")
+        app.processEvents()
+        ui("playlistSelectAll").activated.emit()
+        app.processEvents()
+        assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        ui("playlistOnlyNeeded").activated.emit()
+        app.processEvents()
+        ui("submitPlaylistChoices").activated.emit()
+        QTest.qWait(120)
+        assert ui("forgeUrlInput").property("text") == draft
+        assert len(recorded) == 1 and recorded[0].playlist_selection.items == (
+            (2, video(4)),
+            (4, video(2)),
+        )
+        assert Path(history[2]["vodforge_output_path"]).read_bytes() == b"a local edit"
+    finally:
+        bridge.close()
+        window.close()
+        engine.deleteLater()
+        app.processEvents()
+
+
+def test_picker_handles_reported_tail_and_rejects_impossible_counts():
+    payload = {"id": "PLfixture", "playlist_count": 3, "entries": [entry(0)]}
+    rows = service.playlist_choice_rows(payload, URL)
+    assert [row["id"] for row in rows] == [IDS[0], "", ""]
+    with pytest.raises(ValueError, match="limit"):
+        service.playlist_choice_rows(dict(payload, playlist_count=5001), URL)

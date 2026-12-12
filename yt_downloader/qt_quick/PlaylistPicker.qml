@@ -9,75 +9,149 @@ StonePopup {
     required property string outputFormat
     property var selectedPositions: []
     property bool initiallySelectAll: false
-    function review(all) {
-        if (!bridge.openPlaylistChoices(sourceLink)) return
+    readonly property var listing: bridge.playlistChoices
+    readonly property var summary: listing.summary
+    readonly property var available: listing.rows.filter(row => row.id)
+    readonly property var suggested: available.filter(row => row.suggested).map(row => row.position)
+    readonly property int gaps: listing.rows.length - available.length
+    readonly property var selected: {
+        const items = {}
+        for (const position of selectedPositions) items[position] = true
+        return items
+    }
+    readonly property var filtered: {
+        const query = search.text.toLowerCase().trim()
+        if (!query) return listing.rows
+        const range = query.match(/^#?(\d+)\s*(?:[-–]\s*(\d+))?$/)
+        if (range) {
+            const first = Number(range[1])
+            const last = Number(range[2] || first)
+            return listing.rows.filter(row => row.position >= first && row.position <= last)
+        }
+        return listing.rows.filter(row => row.title.toLowerCase().includes(query) ||
+                                     stateName(row).toLowerCase().includes(query))
+    }
+
+    function review(all, source) {
+        if (!bridge.openPlaylistChoices(source || sourceLink, !!source)) return
         initiallySelectAll = all
+        search.text = ""
+        selectedPositions = []
         open()
     }
-    readonly property var listing: bridge.playlistChoices
-    readonly property var available: listing.rows.filter(row => row.id)
-    readonly property int gaps: listing.rows.length - available.length
+    function describe() {
+        const s = summary
+        const parts = [(s.isMix ? "Mix snapshot  ·  " : "") + listing.rows.length + " listed"]
+        if (s.verified) parts.push(s.verified + " verified")
+        if (s.new) parts.push(s.new + " new")
+        if (s.missing) parts.push(s.missing + " missing")
+        if (s.changed) parts.push(s.changed + " changed")
+        if (s.reordered) parts.push(s.reordered + " moved")
+        if (s.notListed) parts.push(s.notListed + " saved but absent here")
+        return parts.join("  ·  ")
+    }
+    function stateName(item) {
+        switch (item.state) {
+        case "verified": return "Verified"
+        case "missing": return "Missing"
+        case "offline": return "Inaccessible"
+        case "unverified": return "Unverified"
+        case "variant": return "Other version"
+        case "elsewhere": return "Other folder"
+        case "changed": return "Changed"
+        case "new": return "New"
+        default: return "Unavailable"
+        }
+    }
+    function durationText(value) {
+        if (!value || value < 0) return ""
+        const seconds = Math.floor(value)
+        const h = Math.floor(seconds / 3600)
+        const minutes = String(Math.floor(seconds / 60) % 60)
+        return (h ? h + ":" + minutes.padStart(2, "0") : minutes) + ":" + String(seconds % 60).padStart(2, "0")
+    }
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(560, parent.width - 32)
-    height: Math.min(470, parent.height - 32)
-    padding: 18
+    width: Math.min(750, parent.width - 40)
+    height: Math.min(640, parent.height - 40)
+    padding: 22
+    surfaceOpacity: 1
     modal: true
     closePolicy: Popup.CloseOnEscape
-    onAboutToShow: selectedPositions = []
     onClosed: bridge.dismissPlaylistChoices()
     onListingChanged: {
         if (visible && !listing.source) close()
         else if (visible && initiallySelectAll && listing.rows.length) {
             initiallySelectAll = false
-            selectedPositions = listing.rows.filter(row => row.id).map(row => row.position)
+            selectedPositions = listing.rows.filter(row => row.suggested).map(row => row.position)
         }
-    }
-
-    function durationText(value) {
-        if (!value) return ""
-        const seconds = Math.floor(value)
-        return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
         Text {
-            text: picker.listing.title || "Choose videos"
+            text: picker.listing.title || "Review playlist"
             textFormat: Text.PlainText
             color: theme.text
-            font.pixelSize: 20
+            font.pixelSize: 23
             font.bold: true
             elide: Text.ElideRight
             Layout.fillWidth: true
         }
         Text {
-            text: picker.listing.message
-            textFormat: Text.PlainText
-            visible: text.length > 0
+            objectName: "playlistReviewSummary"
+            visible: picker.listing.rows.length > 0
+            text: picker.describe()
             color: theme.muted
+            font.pixelSize: 14
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
         RowLayout {
+            Layout.fillWidth: true
+            spacing: 7
             visible: picker.listing.rows.length > 0
-            Text {
-                objectName: "playlistSelectionCount"
-                text: picker.selectedPositions.length + " of " + picker.available.length + " selected" +
-                      (picker.gaps ? "  ·  " + picker.gaps + " unavailable" : "")
-                wrapMode: Text.WordWrap
-                color: theme.muted
+            TextField {
+                id: search
+                objectName: "playlistSearch"
+                Accessible.name: "Find videos by title, position, range or status"
+                placeholderText: "Filter or enter 1–20"
                 Layout.fillWidth: true
+                Layout.minimumWidth: 110
+                Layout.preferredHeight: 38
+                color: theme.text
+                placeholderTextColor: theme.muted
+                selectionColor: theme.accent_surface
+                selectedTextColor: theme.text
+                leftPadding: 12
+                font.pixelSize: 14
+                selectByMouse: true
+                maximumLength: 200
+                background: StoneField { focused: search.activeFocus }
             }
             StoneButton {
-                label: "Select all"
+                objectName: "playlistOnlyNeeded"
+                label: "New & missing"
+                size: "compact"
+                emphasized: true
+                enabled: picker.suggested.length > 0
+                onActivated: picker.selectedPositions = picker.suggested
+            }
+            StoneButton {
+                label: search.text.trim() ? "Add shown" : "Select all"
+                size: "compact"
                 objectName: "playlistSelectAll"
-                enabled: picker.available.length > 0
-                onActivated: picker.selectedPositions = picker.available.map(row => row.position)
+                enabled: picker.filtered.some(row => !!row.id)
+                onActivated: {
+                    const additions = picker.filtered.filter(row => row.id && !picker.selected[row.position])
+                    picker.selectedPositions = picker.selectedPositions.concat(additions.map(row => row.position))
+                }
             }
             StoneButton {
                 label: "Clear"
+                size: "compact"
+                objectName: "playlistClear"
                 enabled: picker.selectedPositions.length > 0
                 onActivated: picker.selectedPositions = []
             }
@@ -89,33 +163,118 @@ StonePopup {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: picker.listing.rows
+            model: picker.filtered
             ScrollBar.vertical: ScrollBar {}
-            delegate: StoneCheckBox {
+            delegate: RowLayout {
+                id: entry
                 required property var modelData
-                objectName: "playlistChoice" + modelData.position
-                width: videoList.width - 16
-                height: Math.max(36, implicitHeight)
-                text: modelData.position + ". " + modelData.title + (modelData.duration ? "  ·  " + picker.durationText(modelData.duration) : "")
-                enabled: !!modelData.id
-                checked: enabled && picker.selectedPositions.includes(modelData.position)
-                onToggled: {
-                    if (checked) picker.selectedPositions = picker.selectedPositions.concat([modelData.position])
-                    else picker.selectedPositions = picker.selectedPositions.filter(value => value !== modelData.position)
+                width: videoList.width - 14
+                height: 42
+                spacing: 12
+                StoneCheckBox {
+                    id: choice
+                    objectName: "playlistChoice" + entry.modelData.position
+                    singleLine: true
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 40
+                    Layout.preferredHeight: 40
+                    text: entry.modelData.position + ".   " + entry.modelData.title
+                    enabled: !!entry.modelData.id
+                    checked: enabled && !!picker.selected[entry.modelData.position]
+                    Accessible.name: text + ", " + picker.stateName(entry.modelData)
+                    onToggled: {
+                        if (checked) picker.selectedPositions = picker.selectedPositions.concat([entry.modelData.position])
+                        else picker.selectedPositions = picker.selectedPositions.filter(value => value !== entry.modelData.position)
+                    }
+                }
+                Text {
+                    text: picker.durationText(entry.modelData.duration)
+                    color: theme.muted
+                    font.pixelSize: 13
+                }
+                Text {
+                    text: (entry.modelData.repeated ? "Repeat  ·  " :
+                           entry.modelData.previous ? "Was " + entry.modelData.previous + "  ·  " : "") +
+                          picker.stateName(entry.modelData)
+                    color: entry.modelData.state === "verified" ? theme.success :
+                           entry.modelData.state === "new" ? theme.action :
+                           entry.modelData.suggested || entry.modelData.state === "changed" ? theme.warning : theme.muted
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
                 }
             }
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 32
+                text: picker.listing.message || "No matching positions"
+                visible: !videoList.count
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 5
+                elide: Text.ElideRight
+                color: theme.muted
+                font.pixelSize: 16
+            }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.muted; opacity: 0.22 }
+        Text {
+            Layout.fillWidth: true
+            text: picker.listing.message || (picker.summary.changed || picker.summary.offline ?
+                "Changed or inaccessible copies are left out of New & missing. Review them in the Library." :
+                picker.summary.isMix ? "This Mix may change. Only the positions shown here will be used." :
+                picker.summary.remaining < picker.selectedPositions.length ?
+                    picker.summary.remaining + " free Library slots. Existing entries may be reused." :
+                "Verified files match their original checksum. This review never removes saved files.")
+            visible: picker.listing.rows.length > 0 && !!(picker.listing.message || picker.summary.verified ||
+                     picker.summary.changed || picker.summary.offline || picker.summary.isMix ||
+                     picker.summary.remaining < picker.selectedPositions.length)
+            textFormat: Text.PlainText
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            wrapMode: Text.Wrap
+            color: picker.listing.message ? theme.warning : theme.muted
+            font.pixelSize: 13
         }
         RowLayout {
-            Layout.alignment: Qt.AlignRight
+            visible: !!picker.summary.profile
+            Text {
+                text: picker.summary.profile || ""
+                textFormat: Text.PlainText
+                color: theme.text
+                font.pixelSize: 14
+            }
+            Text {
+                text: picker.summary.destination || ""
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                Layout.fillWidth: true
+                color: theme.muted
+                font.pixelSize: 13
+            }
+            Text { text: picker.summary.free || ""; font.pixelSize: 13; color: theme.muted }
+        }
+        RowLayout {
+            Text {
+                objectName: "playlistSelectionCount"
+                visible: picker.listing.rows.length > 0
+                text: picker.selectedPositions.length + " of " + picker.available.length + " selected" +
+                      (picker.gaps ? "  ·  " + picker.gaps + " unavailable" : "")
+                wrapMode: Text.WordWrap
+                color: theme.text
+                font.pixelSize: 14
+                Layout.fillWidth: true
+            }
+            Item { Layout.fillWidth: true; visible: !picker.listing.rows.length }
             StoneButton { label: "Cancel"; onActivated: picker.close() }
             StoneButton {
                 objectName: "submitPlaylistChoices"
-                label: (bridge.running ? "Queue" : "Download") + (picker.selectedPositions.length ? " " + picker.selectedPositions.length + " selected" : " selected")
+                label: (bridge.running ? "Queue" : "Download") + (picker.selectedPositions.length ? " " + picker.selectedPositions.length : " selected")
                 primary: true
                 emphasized: true
                 enabled: picker.selectedPositions.length > 0
                 onActivated: {
-                    if (bridge.submitPlaylistChoices(picker.sourceLink, picker.outputFormat, picker.selectedPositions))
+                    if (bridge.submitPlaylistChoices(picker.listing.source, picker.outputFormat, picker.selectedPositions))
                         picker.close()
                 }
             }

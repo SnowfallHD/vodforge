@@ -87,6 +87,17 @@ def _read_output_digest(
     return {"bytes": count, "sha256": digest.hexdigest()}
 
 
+def matches_saved_output(
+    path: Path, expected: dict[str, Any], *, check: Callable[[], None] | None = None
+) -> bool:
+    """Recheck a Library receipt without decoding or rewriting the user's file."""
+    with _stable_output(path) as source:
+        return (
+            os.fstat(source.fileno()).st_size == expected["bytes"]
+            and _read_output_digest(source, check) == expected
+        )
+
+
 def verify_published_output(path: Path, expected: dict[str, Any]) -> None:
     # Publication has already happened. Finish recording the committed bytes
     # even when a stop arrives between the atomic move and this readback.

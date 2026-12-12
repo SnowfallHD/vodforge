@@ -2572,6 +2572,7 @@ Window {
 
         LibraryScene {
             id: libraryBrowseScene
+            onPlaylistRequested: function(source) { playlistPicker.review(true, source) }
             visible: bridge.selection === "Library"
             Layout.fillWidth: true
             Layout.fillHeight: true

@@ -1,0 +1,210 @@
+"""The Library is compared with one immutable provider listing, on demand."""
+
+import hashlib
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from tests.test_run_identity import make_job
+from yt_downloader import playlist_review as review
+from yt_downloader.history import sanitize_history_record, upsert_history_records
+from yt_downloader.playlist_selection import YouTubeLink
+from yt_downloader.run_identity import annotate_job_metadata
+
+URL = "https://www.youtube.com/playlist?list=PLreview"
+
+
+def fixture_job(root):
+    return replace(make_job(root), single_video_only=False, url=URL, urls=[URL])
+
+
+def video(n):
+    return f"rec{n:08d}"
+
+
+def listing(indices):
+    return [
+        {
+            "position": i,
+            "title": f"Part {n}",
+            "id": video(n) if n else "",
+            "duration": 30,
+        }
+        for i, n in enumerate(indices, 1)
+    ]
+
+
+def save_file(job, n, *, body=None, position=None):
+    data = body if body is not None else f"recording {n}".encode()
+    dest = job.output_dir / "Series" / f"{video(n)}.mp4"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    info = annotate_job_metadata(
+        job,
+        {
+            "title": f"Recording {n}",
+            "id": video(n),
+            "playlist_id": "PLreview",
+            "webpage_url": YouTubeLink(video(n)).public_url(),
+            "playlist_index": position or n,
+            "vodforge_output_path": str(dest),
+            "vodforge_output_type": "MP4",
+        },
+    )
+    info["vodforge_output_integrity"] = {
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+    return sanitize_history_record(info, dest.parent)
+
+
+def compare(job, ids, history):
+    return review.review_playlist_rows(listing(ids), "PLreview", history, job)
+
+
+def test_one_hundred_positions_only_two_retries_preserve_verified_files(tmp_path):
+    job = fixture_job(tmp_path)
+    source = [*range(1, 97), 0, 0, 0, 0]
+    history = [save_file(job, n) for n in range(1, 13)]
+    rows, counts = compare(job, source, history)
+    assert counts["verified"] == 12
+    assert counts["unavailable"] == 4
+    assert sum(row["suggested"] for row in rows) == 84
+    history.extend(save_file(job, n) for n in range(13, 97))
+    for r in history[-2:]:
+        Path(r["vodforge_output_path"]).unlink()
+    rows, counts = compare(job, source, history)
+    assert counts["verified"] == 94 and counts["missing"] == 2
+    assert [r["position"] for r in rows if r["suggested"]] == [95, 96]
+    for n in [95, 96]:
+        history[n - 1] = save_file(job, n)
+    before = [Path(r["vodforge_output_path"]).stat().st_mtime_ns for r in history]
+    rows, counts = compare(job, source, history)
+    assert counts["verified"] == 96 and not any(r["suggested"] for r in rows)
+    assert counts["unavailable"] == 4
+    assert before == [
+        Path(r["vodforge_output_path"]).stat().st_mtime_ns for r in history
+    ]
+    changed, summary = compare(job, [3, 2, 1, 97, 3, 0], history)
+    assert summary["notListed"] == 93 and summary["reordered"] == 2
+    assert [r["position"] for r in changed if r["suggested"]] == [4]
+    assert (
+        changed[4]["repeated"]
+        and changed[0]["state"] == changed[4]["state"] == "verified"
+    )
+
+
+def test_different_edits_locations_providers_variants_and_uncertainty(tmp_path):
+    job = fixture_job(tmp_path / "here")
+    rows = [save_file(job, n) for n in range(1, 10)]
+    Path(rows[0]["vodforge_output_path"]).write_bytes(b"RECORDING 1")
+    Path(rows[1]["vodforge_output_path"]).write_bytes(b"")
+    rows[2].pop("vodforge_output_integrity")
+    rows[3]["vodforge_output_variant"] = "MP4 HEVC [1234567812345678]"
+    rows[4]["webpage_url"] = "https://example.com/video"
+    rows[5]["playlist_id"] = "other"
+    rows[6] = save_file(fixture_job(tmp_path / "away"), 7)
+    rows[7]["vodforge_output_integrity"] = {"bytes": True, "sha256": "f" * 64}
+    rows[8]["vodforge_output_path"] = str(tmp_path / "different" / "missing.mp4")
+    checked, counts = compare(job, range(1, 10), rows)
+    assert [r["state"] for r in checked] == [
+        "changed",
+        "changed",
+        "unverified",
+        "variant",
+        "new",
+        "new",
+        "elsewhere",
+        "unverified",
+        "unverified",
+    ]
+    assert [r["position"] for r in checked if r["suggested"]] == [5, 6]
+    assert counts["changed"] == 2
+    assert Path(rows[0]["vodforge_output_path"]).read_bytes() == b"RECORDING 1"
+
+
+def test_absent_volume_and_symlink_are_protected(tmp_path, monkeypatch):
+    from yt_downloader import history
+
+    job = fixture_job(tmp_path)
+    row = save_file(job, 1)
+    dest = Path(row["vodforge_output_path"])
+    dest.unlink()
+    monkeypatch.setattr(
+        history, "_external_storage_root", lambda *_: str(tmp_path / "disconnected")
+    )
+    assert review.saved_file_state(row) == "offline"
+    try:
+        dest.symlink_to(tmp_path / "absent")
+    except OSError:
+        pytest.skip("Symlinks unsupported")
+    assert review.saved_file_state(row) == "changed"
+
+
+def test_deduplicates_read_work_without_equating_different_hashes(
+    tmp_path, monkeypatch
+):
+    job = fixture_job(tmp_path)
+    row = save_file(job, 1)
+    calls = []
+    real = review.matches_saved_output
+
+    def check(*args, **kwargs):
+        calls.append(args[0])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(review, "matches_saved_output", check)
+    rows, _ = compare(job, [1, 1, 1, 2, 2], [row])
+    assert len(calls) == 1
+    assert [r["position"] for r in rows if r["suggested"]] == [4]
+    assert [r["state"] for r in rows] == ["verified"] * 3 + ["new"] * 2
+
+
+def test_large_verification_cancels_between_blocks(tmp_path):
+    row = save_file(fixture_job(tmp_path), 1, body=b"0" * 3_000_000)
+    checks = []
+
+    def check():
+        checks.append(None)
+        if len(checks) == 2:
+            raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        review.saved_file_state(row, check=check)
+    assert len(checks) == 2
+
+
+def test_new_download_never_discards_a_missing_alternative_version(tmp_path):
+    old = save_file(fixture_job(tmp_path / "a"), 1)
+    Path(old["vodforge_output_path"]).unlink()
+    other = save_file(replace(fixture_job(tmp_path / "b"), quality_label="720p HD"), 1)
+    updated = upsert_history_records([old], [other], replace_missing_media=True)
+    assert updated == [other, old]
+
+
+def test_review_does_not_write_to_destination_and_full_library_stops_before_launch(
+    tmp_path, monkeypatch
+):
+    from yt_downloader.playlist_selection import PlaylistSelection
+    from yt_downloader.qt_quick import runtime as module
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    owner = module.DownloadRuntime()
+    out = tmp_path / "no-files"
+    try:
+        job = owner.prepare_job(URL, out, "MP4", "Everyday", for_playlist_review=True)
+        assert not out.exists() and not job.single_video_only
+        monkeypatch.setattr(module, "MAX_HISTORY_ITEMS", 1)
+        out.mkdir()
+        selection = PlaylistSelection(
+            "PLreview", "Session", ((1, video(1)), (2, video(2)))
+        )
+        with pytest.raises(ValueError, match="at least 2"):
+            owner.start_job(replace(job, playlist_selection=selection))
+        assert owner.active_job is None and not owner.queued
+    finally:
+        owner.close()

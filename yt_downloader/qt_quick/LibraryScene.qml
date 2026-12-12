@@ -12,6 +12,7 @@ Item {
     // point: where a right-click happened, in anchor coordinates (else null).
     signal actionsRequested(string owner, var anchor, var scrollViewport, var point)
     signal collectionRequested()
+    signal playlistRequested(string source)
     signal importRequested()
     signal selectionActionRequested(string action, var owners)
 
@@ -621,10 +622,20 @@ Item {
                               scene.route === "group" ? scene.projection.groupTitle :
                               scene.route === "all" ? "All Media" :
                               scene.route.charAt(0).toUpperCase() + scene.route.slice(1)
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
                         color: theme.text
                         font.pixelSize: 23
                         font.bold: true
                         Layout.fillWidth: true
+                    }
+                    StoneButton {
+                        objectName: "checkSavedPlaylist"
+                        visible: !!scene.projection.playlistSource
+                        label: "Check playlist"
+                        size: "compact"
+                        emphasized: true
+                        onActivated: scene.playlistRequested(scene.projection.playlistSource)
                     }
                     StoneButton {
                         visible: scene.route !== "home"

@@ -677,6 +677,10 @@ def upsert_history_records(
             and not (
                 replace_missing_media
                 and history_media_identity(item) == media_identity
+                # A different format or quality is a separate Library item
+                # even when the old copy is missing from its recorded path.
+                and item.get("vodforge_output_variant")
+                == record.get("vodforge_output_variant")
                 and history_media_file_state(item) == HISTORY_MEDIA_MISSING
             )
         ]

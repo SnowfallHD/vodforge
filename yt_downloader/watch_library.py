@@ -151,6 +151,7 @@ def watch_rails(
     *,
     channel: str = "",
     collection_mode: bool = False,
+    playlist_mode: bool = False,
     query: str = "",
 ) -> tuple[WatchRail, ...]:
     """Only canonical saved exports; playlists contain their own downloaded videos.
@@ -193,10 +194,21 @@ def watch_rails(
             playlist = str(
                 record.get("playlist_id") or record.get("playlist_title") or ""
             )
-            key = (creator_key, playlist)
+            # A curated playlist can have an entirely different creator on
+            # each row. Channel navigation still uses the creator's own key.
+            if (
+                playlist_mode
+                and not channel
+                and record.get("playlist_id")
+                and media_source_identity(record)[0] == "youtube"
+            ):
+                key = ("youtube:playlist", playlist)
+                creators.setdefault(key[0], "")
+            else:
+                key = (creator_key, playlist)
             label = str(record.get("playlist_title") or playlist or "Saved videos")
         groups[key].append(index)
-        labels[key] = label
+        labels.setdefault(key, label)
     rails: list[WatchRail] = []
     for group, indices in groups.items():
         videos: dict[str, list[int]] = defaultdict(list)

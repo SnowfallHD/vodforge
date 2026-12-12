@@ -91,7 +91,6 @@ from yt_downloader.cloud_funnel import (
 from yt_downloader.cookie_inputs import (
     available_cookie_browsers,
     browser_cookie_value,
-    cookie_inputs_for_source,
 )
 from yt_downloader.download_error_presentation import download_error_message
 from yt_downloader.download_service import (
@@ -8518,18 +8517,77 @@ class Bridge(QObject):
             "title": picker.title,
             "rows": picker.rows,
             "message": picker.message,
+            "summary": picker.summary,
         }
 
-    @Slot(str, result=bool)
-    def openPlaylistChoices(self, source: str) -> bool:
+    def _forge_inputs(
+        self,
+        value: str,
+        output_format: str,
+        *,
+        this_video: bool = False,
+    ) -> tuple[
+        tuple[
+            str,
+            Path,
+            str,
+            str,
+            str,
+            DownloadPreferences,
+            ManualExportSettings | None,
+            Mp3ExportSettings | None,
+        ],
+        _SubmitJobOptions,
+    ]:
+        selected_type = OutputType(output_format)
+        manual, mp3 = self._current_export_inputs(selected_type)
+        job_arguments = (
+            value,
+            Path(
+                self._media_recovery.destination_for(value, self._output_path)
+                if self._recovery_source_url
+                else self._output_path
+            ),
+            output_format,
+            self.exportMode,
+            self._quality,
+            replace(self._download_preferences, single_video_only=True)
+            if this_video
+            else self._download_preferences,
+            manual,
+            mp3,
+        )
+        job_options: _SubmitJobOptions = {
+            "urls": self._batch_urls if self._batch_urls else None,
+            "batch_mode": bool(self._batch_urls),
+            "batch_list_path": self._batch_path,
+            "cookie_source": self._cookie_source,
+            "cookie_file": self._cookie_file,
+            "cookie_browser": self._cookie_browser,
+            "tags": self._current_extra_tags(),
+            "nvenc_applicable": self.nvencAvailable,
+            "translated_subtitle_language": self._translated_subtitle_language,
+        }
+        return job_arguments, job_options
+
+    @Slot(str, bool, result=bool)
+    def openPlaylistChoices(self, source: str, from_library: bool = False) -> bool:
         if self.batchLoaded or self.composerResume or self._closed:
+            self._set_status("Finish the current list or resume draft in Forge first.")
+            return False
+        if from_library and self._recovery_source_url:
+            self._set_status("Finish the saved-file recovery in Forge first.")
             return False
         try:
-            cookies = cookie_inputs_for_source(
-                self._cookie_source, self._cookie_file, self._cookie_browser
-            )
+            args, options = self._forge_inputs(source, self.outputFormat)
+            job = self._runtime.prepare_job(*args, **options, for_playlist_review=True)
             self._playlist_picker.begin(
-                source, cookies, DownloadWorkerCore._find_deno()
+                source,
+                (job.use_cookies, job.cookie_file, job.cookie_browser),
+                DownloadWorkerCore._find_deno(),
+                job=job,
+                history=tuple(self._runtime.history),
+                from_library=from_library,
             )
         except (ValueError, OSError, RuntimeError) as exc:
             self._set_status(str(exc))
@@ -8552,7 +8610,14 @@ class Bridge(QObject):
         except ValueError as exc:
             self._set_status(str(exc))
             return False
-        return self._submit(source, output_format, playlist_selection=selection)
+        if self.batchLoaded or self.composerResume:
+            self._set_status("The active draft changed. Review the playlist again.")
+            return False
+        accepted = self._submit(source, output_format, playlist_selection=selection)
+        if not accepted:
+            self._playlist_picker.message = self._status
+            self.playlistChoicesChanged.emit()
+        return accepted
 
     @Slot(str, str, result=bool)
     def submit(self, value: str, output_format: str) -> bool:
@@ -8590,35 +8655,9 @@ class Bridge(QObject):
                 raise SettingsError(
                     "Settings need attention before a download can start."
                 )
-            selected_type = OutputType(output_format)
-            manual, mp3 = self._current_export_inputs(selected_type)
-            job_arguments = (
-                value,
-                Path(
-                    self._media_recovery.destination_for(value, self._output_path)
-                    if self._recovery_source_url
-                    else self._output_path
-                ),
-                output_format,
-                self.exportMode,
-                self._quality,
-                replace(self._download_preferences, single_video_only=True)
-                if this_video
-                else self._download_preferences,
-                manual,
-                mp3,
+            job_arguments, job_options = self._forge_inputs(
+                value, output_format, this_video=this_video
             )
-            job_options: _SubmitJobOptions = {
-                "urls": self._batch_urls if self._batch_urls else None,
-                "batch_mode": bool(self._batch_urls),
-                "batch_list_path": self._batch_path,
-                "cookie_source": self._cookie_source,
-                "cookie_file": self._cookie_file,
-                "cookie_browser": self._cookie_browser,
-                "tags": self._current_extra_tags(),
-                "nvenc_applicable": self.nvencAvailable,
-                "translated_subtitle_language": self._translated_subtitle_language,
-            }
             preview = self._preview_download_info
             if (
                 preview is None
@@ -8655,6 +8694,7 @@ class Bridge(QObject):
                         **job_options,
                         playlist_selection=playlist_selection,
                     )
+                    self._playlist_picker.check_output(job)
                     self._runtime.start_job(job)
                 else:
                     job = self._runtime.start(*job_arguments, **job_options)
@@ -8678,8 +8718,9 @@ class Bridge(QObject):
                 self._recovery_source_url = ""
                 self.outputPathChanged.emit()
                 self.exportModeChanged.emit()
-            self._reset_batch_composer()
-            self.sourceAccepted.emit()
+            if playlist_selection is None or not self._playlist_picker.from_library:
+                self._reset_batch_composer()
+                self.sourceAccepted.emit()
             self.historyChanged.emit()
             self._progress = 0.0
             self.progressChanged.emit()

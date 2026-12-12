@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -18,14 +19,16 @@ from yt_downloader.download_service import (
     playlist_choice_rows,
 )
 from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
-from yt_downloader.history import sanitize_durable_text
+from yt_downloader.history import MAX_HISTORY_ITEMS, sanitize_durable_text
 from yt_downloader.library_diagnostics import begin_metadata_preview
-from yt_downloader.models import CookieSource, OutputType
+from yt_downloader.models import CookieSource, DownloadJob, OutputType
+from yt_downloader.playlist_review import review_playlist_rows
 from yt_downloader.playlist_selection import (
     PlaylistSelection,
     picker_playlist_id,
     playlist_lookup_url,
 )
+from yt_downloader.run_identity import job_output_profile, job_output_variant
 
 # The link in the box can't be previewed (empty, incomplete, or a playlist link
 # while playlists are ignored). The user is told why; this is not a fault.
@@ -164,23 +167,48 @@ class QtPlaylistPicker:
         self.title = ""
         self.rows: list[dict[str, Any]] = []
         self.message = ""
+        self.summary: dict[str, Any] = {}
+        self._progress = [""]
+        self._variant = ""
+        self._destination: Path | None = None
+        self.from_library = False
 
     def reset(self) -> None:
         if self.work is not None:
             self.work.cancel()
         self.source = self.title = self.message = ""
         self.rows = []
+        self.summary = {}
+        self._progress = [""]
+        self._variant = ""
+        self._destination = None
+        self.from_library = False
 
     def begin(
-        self, url: str, cookies: tuple[bool, Path | None, str | None], deno: str | None
+        self,
+        url: str,
+        cookies: tuple[bool, Path | None, str | None],
+        deno: str | None,
+        *,
+        job: DownloadJob | None = None,
+        history: tuple[dict[str, Any], ...] = (),
+        from_library: bool = False,
     ) -> None:
         playlist_id = picker_playlist_id(url)
         canonical = playlist_lookup_url(url)
         if self.work is None:
             self.work = ArchiveWorkOwner()
         self.reset()
+        progress = self._progress
 
         def fetch(cancelled: Any) -> dict[str, Any]:
+            def check() -> None:
+                if cancelled.is_set():
+                    raise InterruptedError
+
+            def report(index: int, count: int) -> None:
+                progress[0] = f"Checking saved files · {index + 1:,} of {count:,}"
+
             try:
                 info = (
                     fetch_metadata_preview(
@@ -197,9 +225,34 @@ class QtPlaylistPicker:
                     )
                     or {}
                 )
-                rows = playlist_choice_rows(info, canonical)
+                check()
+                rows, counts = review_playlist_rows(
+                    playlist_choice_rows(info, canonical),
+                    playlist_id,
+                    history,
+                    job,
+                    check=check,
+                    progress=report,
+                )
+                free = ""
+                if job:
+                    try:
+                        available = shutil.disk_usage(job.output_dir).free
+                        free = f"{available / 1_000_000_000:.1f} GB free"
+                    except OSError:
+                        pass
+                check()
                 return {
                     "rows": rows,
+                    "summary": {
+                        **counts,
+                        "isMix": playlist_id.startswith("RD"),
+                        "remaining": max(0, MAX_HISTORY_ITEMS - len(history)),
+                        "profile": job_output_profile(job) if job else "",
+                        "destination": str(job.output_dir) if job else "",
+                        "free": free,
+                    },
+                    "variant": job_output_variant(job) if job else "",
                     "title": sanitize_durable_text(info.get("title") or playlist_id)[
                         :500
                     ],
@@ -211,13 +264,22 @@ class QtPlaylistPicker:
             raise ValueError("The previous lookup is finishing. Try again in a moment.")
         self.source = url.strip()
         self.message = "Reading playlist…"
+        self.from_library = from_library
+        self._destination = job.output_dir if job else None
 
     def poll(self) -> bool:
         result = self.work.poll() if self.work is not None else None
         if result is None:
+            message = self._progress[0]
+            if message and message != self.message:
+                self.message = message
+                return True
             return False
+        self._progress = [""]
         value = result.value if isinstance(result.value, dict) else {}
         self.rows = value.get("rows", [])
+        self.summary = value.get("summary", {})
+        self._variant = value.get("variant", "")
         self.title = value.get("title", "")
         self.message = (
             ""
@@ -226,6 +288,12 @@ class QtPlaylistPicker:
             or "Could not read the playlist. Check access and try again."
         )
         return True
+
+    def check_output(self, job: DownloadJob) -> None:
+        if self._destination != job.output_dir or self._variant != job_output_variant(
+            job
+        ):
+            raise ValueError("Output settings changed. Review the playlist again.")
 
     def selection(self, source: str, positions: list[Any]) -> PlaylistSelection:
         if (

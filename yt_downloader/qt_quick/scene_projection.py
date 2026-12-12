@@ -12,6 +12,7 @@ from typing import Any
 from yt_downloader.history import history_annotation_owner, history_archive_owner
 from yt_downloader.library_state import format_duration
 from yt_downloader.playback_progress import WatchedProgress
+from yt_downloader.playlist_review import saved_playlist_source
 from yt_downloader.watch_library import (
     WatchChannel,
     WatchRail,
@@ -89,7 +90,7 @@ def collection_picker(
 
     return {
         "videos": list(videos.values()),
-        "playlists": groups(watch_rails(records), "playlist"),
+        "playlists": groups(watch_rails(records, playlist_mode=True), "playlist"),
         "channels": groups(watch_channels(records), "channel"),
     }
 
@@ -185,7 +186,7 @@ def library_scene(
     ]
     audio_indices = {index for index, _ in audio}
     channels = watch_channels(records, query=query)
-    playlists = watch_rails(records, query=query)
+    playlists = watch_rails(records, query=query, playlist_mode=True)
     named_playlists = tuple(rail for rail in playlists if rail.key.rsplit("\0", 1)[-1])
     collections = watch_rails(records, collection_mode=True, query=query)
     counts = {
@@ -218,6 +219,7 @@ def library_scene(
             if rail.videos
         ]
     group_title = ""
+    playlist_source = ""
     if route == "audio":
         media = audio
     elif route == "videos":
@@ -240,6 +242,8 @@ def library_scene(
             else set()
         )
         media = [(index, record) for index, record in saved if index in indices]
+        if group_kind == "playlist":
+            playlist_source = saved_playlist_source([record for _, record in media])
     elif route in {"channels", "playlists", "collections"}:
         media = []
     else:
@@ -299,6 +303,7 @@ def library_scene(
         "groups": groups,
         "media": [_media(record, index, media_image) for index, record in media],
         "groupTitle": group_title,
+        "playlistSource": playlist_source,
     }
 
 
@@ -335,7 +340,7 @@ def watch_scene(
     query = query.strip()
     effective_route = "videos" if query else route
     channels = watch_channels(records, query=query)
-    playlists = watch_rails(records, query=query)
+    playlists = watch_rails(records, query=query, playlist_mode=True)
     named_playlists = tuple(rail for rail in playlists if rail.key.rsplit("\0", 1)[-1])
     collections = watch_rails(records, collection_mode=True, query=query)
     selected = None
