@@ -276,6 +276,69 @@ def test_qt_player_runtime_is_collected_without_legacy_widget_dependencies(tmp_p
     assert not (ROOT / ".github/workflows/playback-windows-e2e.yml").exists()
 
 
+def test_desktop_builds_use_the_shared_qml_hook(tmp_path):
+    hook_dir = ROOT / "scripts" / "pyinstaller_hooks"
+    assert (hook_dir / "hook-PySide6.QtQml.py").is_file()
+    assert str(hook_dir) in _option_values(
+        _macos_package_options(tmp_path), "--additional-hooks-dir"
+    )
+    windows = (ROOT / "build_windows.ps1").read_text(encoding="utf-8")
+    assert '--additional-hooks-dir "scripts/pyinstaller_hooks"' in windows
+    # Reassess packaging if the desktop ever grows an embedded web view.
+    for path in (ROOT / "yt_downloader").rglob("*"):
+        if path.suffix in {".qml", ".py"}:
+            assert not re.search(
+                r"\b(?:QtWeb(?:Engine|View)\w*|WebEngineView|WebView)\b",
+                path.read_text(encoding="utf-8"),
+            ), path
+
+
+@pytest.mark.parametrize(
+    "prefix", ["PySide6/Qt/qml/", "PySide6/qml/", "PySide6\\qml\\"]
+)
+def test_qml_hook_removes_only_browser_plugin_families(prefix, monkeypatch):
+    import runpy
+    from types import SimpleNamespace
+
+    from PyInstaller.utils.hooks import qt
+
+    hook = ROOT / "scripts" / "pyinstaller_hooks" / "hook-PySide6.QtQml.py"
+    required = [
+        "QtQuick",
+        "QtQuick/Dialogs",
+        "QtMultimedia",
+        "QtQml",
+        "QtWebChannel",
+        "QtWebSockets",
+        "QtQuick/QtWebEngine",
+        "QtWebEngineExtras",
+    ]
+    browser = ["QtWebView", "QtWebEngine", "QtWebEngine/ControlsDelegates"]
+
+    def collect(kind, names):
+        return [(name + kind, prefix + name) for name in names]
+
+    def normal_dependencies(path):
+        assert Path(path) == hook
+        return ["PySide6.QtCore"], [("qt", ".")], [("locale", ".")]
+
+    monkeypatch.setattr(qt, "add_qt6_dependencies", normal_dependencies)
+    monkeypatch.setattr(
+        qt,
+        "pyside6_library_info",
+        SimpleNamespace(
+            collect_qtqml_files=lambda: (
+                collect(".plugin", required + browser),
+                collect("/qmldir", required + browser),
+            )
+        ),
+    )
+    result = runpy.run_path(str(hook))
+    assert result["hiddenimports"] == ["PySide6.QtCore"]
+    assert result["binaries"] == [("qt", "."), *collect(".plugin", required)]
+    assert result["datas"] == [("locale", "."), *collect("/qmldir", required)]
+
+
 def test_live_qt_playback_uses_one_media_player_and_native_video_outputs():
     main = (ROOT / "yt_downloader/qt_quick/Main.qml").read_text(encoding="utf-8")
     player = (ROOT / "yt_downloader/qt_quick/PlayerScene.qml").read_text(

@@ -68,6 +68,8 @@ def pyinstaller_options(
         BUNDLE_IDENTIFIER,
         "--icon",
         str(root / ICON),
+        "--additional-hooks-dir",
+        str(root / "scripts" / "pyinstaller_hooks"),
         "--collect-all",
         "yt_dlp",
         "--collect-all",

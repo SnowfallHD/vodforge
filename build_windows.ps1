@@ -141,6 +141,7 @@ python -m PyInstaller `
   --clean `
   --windowed `
   --name "VODForge" `
+  --additional-hooks-dir "scripts/pyinstaller_hooks" `
   --collect-all yt_dlp `
   --collect-all curl_cffi `
   @iconArgs `

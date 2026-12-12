@@ -427,8 +427,12 @@ To package an unsigned ZIP for internal testing:
 ./build_and_package_macos.sh 0.1.0
 ```
 
-The Qt build bundles FFmpeg, ffprobe, Deno, and Qt Multimedia playback dependencies.
-It does not require an external player or shell `PATH` configuration for packaged playback. Public distribution still requires an Apple Developer ID signature and notarization; the build scripts do not claim or perform those steps.
+The Qt build bundles FFmpeg, ffprobe, Deno and Qt Multimedia for standalone playback.
+The Mac and Windows recipes share a [PyInstaller hook](scripts/pyinstaller_hooks/hook-PySide6.QtQml.py)
+that omits the unused Qt WebEngine and WebView plugins before dependency discovery.
+When updating Qt or PyInstaller, check the resulting packages for these libraries and
+exercise file dialogs, playback and captions with the bundled runtime. Public Mac
+distribution requires a Developer ID signature and notarization.
 
 ## Release workflow
 
