@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
 from .archive_paths import ArchivePath
+from .playlist_selection import youtube_link
 from .private_files import private_document_lock, read_text, replace_file
 
 APP_NAME = "VODForge"
@@ -247,21 +248,6 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-def _safe_url_identifier(value: Any) -> str:
-    text = str(value or "").strip()
-    if (
-        not text
-        or len(text) > 128
-        or any(
-            character
-            not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-            for character in text
-        )
-    ):
-        return ""
-    return text
-
-
 def sanitize_durable_url(value: Any, *, preserve_youtube_context: bool) -> str | None:
     """Retain useful URL identity without credentials, fragments, or untrusted query data."""
     text = str(value or "").strip()
@@ -280,31 +266,12 @@ def sanitize_durable_url(value: Any, *, preserve_youtube_context: bool) -> str |
     if scheme not in {"http", "https"} or not parsed.hostname:
         return None
 
-    hostname = parsed.hostname.casefold()
-    youtube_host = hostname.removeprefix("www.")
-    if preserve_youtube_context and youtube_host in {
-        "youtube.com",
-        "m.youtube.com",
-        "youtu.be",
-    }:
-        query = urllib.parse.parse_qs(parsed.query)
-        video_id = ""
-        if youtube_host == "youtu.be":
-            video_id = _safe_url_identifier(parsed.path.strip("/").split("/", 1)[0])
-        else:
-            video_id = _safe_url_identifier((query.get("v") or [""])[0])
-        playlist_id = _safe_url_identifier((query.get("list") or [""])[0])
-        if video_id:
-            canonical_query = {"v": video_id}
-            if playlist_id:
-                canonical_query["list"] = playlist_id
-            return "https://www.youtube.com/watch?" + urllib.parse.urlencode(
-                canonical_query
-            )
-        if playlist_id:
-            return "https://www.youtube.com/playlist?" + urllib.parse.urlencode(
-                {"list": playlist_id}
-            )
+    if preserve_youtube_context:
+        identity = youtube_link(text, strip_credentials=True)
+        if identity.invalid:
+            return None
+        if canonical := identity.public_url():
+            return canonical
 
     safe_host = parsed.hostname
     if ":" in safe_host and not safe_host.startswith("["):

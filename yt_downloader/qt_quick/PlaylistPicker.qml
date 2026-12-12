@@ -8,7 +8,15 @@ StonePopup {
     required property string sourceLink
     required property string outputFormat
     property var selectedPositions: []
+    property bool initiallySelectAll: false
+    function review(all) {
+        if (!bridge.openPlaylistChoices(sourceLink)) return
+        initiallySelectAll = all
+        open()
+    }
     readonly property var listing: bridge.playlistChoices
+    readonly property var available: listing.rows.filter(row => row.id)
+    readonly property int gaps: listing.rows.length - available.length
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(560, parent.width - 32)
@@ -18,7 +26,13 @@ StonePopup {
     closePolicy: Popup.CloseOnEscape
     onAboutToShow: selectedPositions = []
     onClosed: bridge.dismissPlaylistChoices()
-    onListingChanged: if (visible && !listing.source) close()
+    onListingChanged: {
+        if (visible && !listing.source) close()
+        else if (visible && initiallySelectAll && listing.rows.length) {
+            initiallySelectAll = false
+            selectedPositions = listing.rows.filter(row => row.id).map(row => row.position)
+        }
+    }
 
     function durationText(value) {
         if (!value) return ""
@@ -49,13 +63,18 @@ StonePopup {
         RowLayout {
             visible: picker.listing.rows.length > 0
             Text {
-                text: picker.selectedPositions.length + " of " + picker.listing.rows.length + " selected"
+                objectName: "playlistSelectionCount"
+                text: picker.selectedPositions.length + " of " + picker.available.length + " selected" +
+                      (picker.gaps ? "  ·  " + picker.gaps + " unavailable" : "")
+                wrapMode: Text.WordWrap
                 color: theme.muted
                 Layout.fillWidth: true
             }
             StoneButton {
                 label: "Select all"
-                onActivated: picker.selectedPositions = picker.listing.rows.map(row => row.position)
+                objectName: "playlistSelectAll"
+                enabled: picker.available.length > 0
+                onActivated: picker.selectedPositions = picker.available.map(row => row.position)
             }
             StoneButton {
                 label: "Clear"
@@ -78,7 +97,8 @@ StonePopup {
                 width: videoList.width - 16
                 height: Math.max(36, implicitHeight)
                 text: modelData.position + ". " + modelData.title + (modelData.duration ? "  ·  " + picker.durationText(modelData.duration) : "")
-                checked: picker.selectedPositions.includes(modelData.position)
+                enabled: !!modelData.id
+                checked: enabled && picker.selectedPositions.includes(modelData.position)
                 onToggled: {
                     if (checked) picker.selectedPositions = picker.selectedPositions.concat([modelData.position])
                     else picker.selectedPositions = picker.selectedPositions.filter(value => value !== modelData.position)
@@ -90,7 +110,7 @@ StonePopup {
             StoneButton { label: "Cancel"; onActivated: picker.close() }
             StoneButton {
                 objectName: "submitPlaylistChoices"
-                label: bridge.running ? "Queue selected" : "Download selected"
+                label: (bridge.running ? "Queue" : "Download") + (picker.selectedPositions.length ? " " + picker.selectedPositions.length + " selected" : " selected")
                 primary: true
                 emphasized: true
                 enabled: picker.selectedPositions.length > 0

@@ -26,9 +26,9 @@ from yt_downloader.download_service import (
     DownloadWorkerCore,
     ProviderNetworkCoordinator,
     canonical_youtube_url,
+    download_link_error,
     retry_url_for_item,
     set_active_child_process_observer,
-    single_video_url_requires_video_id_error,
     terminate_all_active_child_processes,
     validate_output_directory_access,
     youtube_url_video_id,
@@ -427,10 +427,13 @@ class DownloadRuntime:
             parsed = urlparse(item)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 raise ValueError("Every URL must be a complete video URL.")
-            if preferences.single_video_only and playlist_selection is None:
-                source_error = single_video_url_requires_video_id_error(item)
-                if source_error:
-                    raise ValueError(source_error)
+            source_error = download_link_error(
+                item,
+                single_video_only=preferences.single_video_only
+                and playlist_selection is None,
+            )
+            if source_error:
+                raise ValueError(source_error)
         url = selected_urls[0]
         selected_type = OutputType(output_type)
         selected_mode = ExportMode(export_mode)

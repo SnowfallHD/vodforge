@@ -7,7 +7,18 @@ import QtMultimedia
 Window {
     id: window
     RunStatusTone { id: runStatusTone }
-    readonly property bool menuNavigationAllowed: !analyticsPopup.visible && !editorialPopup.visible &&
+    readonly property string playlistScope: bridge && !bridge.batchLoaded && !bridge.composerResume ?
+            bridge.playlistScope(urlInput.text) : ""
+    readonly property bool reviewWholeList: playlistScope === "list" ||
+            (playlistScope === "video" && !bridge.downloadOptions.single_video_only)
+
+    function submitComposer() {
+        if (reviewWholeList) playlistPicker.review(true)
+        else if (playlistScope === "video") bridge.submitThisVideo(urlInput.text, window.outputFormat)
+        else bridge.submit(urlInput.text, window.outputFormat)
+    }
+
+    readonly property bool menuNavigationAllowed: !playlistPicker.visible && !analyticsPopup.visible && !editorialPopup.visible &&
             !socialInvitationPopup.visible && !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
             !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
             !fileActionPopup.visible && !libraryRemovalPopup.visible &&
@@ -1995,7 +2006,7 @@ Window {
                             placeholderTextColor: theme.muted
                             background: Item {}
                             font.pixelSize: 16
-                            onAccepted: bridge.submit(text, window.outputFormat)
+                            onAccepted: window.submitComposer()
                             onTextChanged: { if (bridge) bridge.sourceInputChanged(text) }
                         }
                         Rectangle {
@@ -2014,12 +2025,14 @@ Window {
                 }
                 StoneButton {
                     objectName: "forgeDownloadButton"
-                    label: bridge.composerResume ? "Resume" : bridge.running ? "Queue" : "Download"
+                    label: bridge.composerResume ? "Resume" : window.reviewWholeList ? "Review all" :
+                           window.playlistScope === "video" ? (bridge.running ? "Queue video" : "This video") :
+                           bridge.running ? "Queue" : "Download"
                     emphasized: true
                     primary: true
                     Layout.preferredWidth: 131
                     Layout.preferredHeight: 44
-                    onActivated: bridge.submit(urlInput.text, window.outputFormat)
+                    onActivated: window.submitComposer()
                 }
                 StoneButton {
                     objectName: "forgeOptionsButton"
@@ -2051,9 +2064,19 @@ Window {
                     id: choosePlaylistButton
                     objectName: "forgeChoosePlaylist"
                     label: "Choose videos"
-                    visible: !!bridge && !bridge.batchLoaded && !bridge.composerResume && bridge.canChoosePlaylist(urlInput.text)
+                    visible: window.playlistScope.length > 0
                     Layout.preferredHeight: 44
-                    onActivated: if (bridge.openPlaylistChoices(urlInput.text)) playlistPicker.open()
+                    onActivated: playlistPicker.review(false)
+                }
+                StoneButton {
+                    objectName: "forgeAlternateScope"
+                    visible: window.playlistScope === "video"
+                    label: window.reviewWholeList ? (bridge.running ? "Queue video" : "This video") : "Review all"
+                    Layout.preferredHeight: 44
+                    onActivated: {
+                        if (window.reviewWholeList) bridge.submitThisVideo(urlInput.text, window.outputFormat)
+                        else playlistPicker.review(true)
+                    }
                 }
                 RowLayout {
                     id: forgeComposerAuxRow
@@ -2079,6 +2102,7 @@ Window {
                 Text { text: "Have local audio?"; visible: window.width >= 880 && !choosePlaylistButton.visible; color: theme.muted; font.pixelSize: 15 }
                 StoneButton {
                     objectName: "forgeCreateVideoButton"
+                    visible: !choosePlaylistButton.visible
                     label: "Create video"
                     Layout.preferredWidth: 131
                     Layout.preferredHeight: 44

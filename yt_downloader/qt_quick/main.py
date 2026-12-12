@@ -218,7 +218,11 @@ from yt_downloader.playback_backend import PlaybackSnapshot, PlaybackStatus
 from yt_downloader.playback_progress import PlaybackProgressOwner
 from yt_downloader.playback_progress_binding import PlaybackProgressBinding
 from yt_downloader.player_related import player_related_plan
-from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
+from yt_downloader.playlist_selection import (
+    PlaylistSelection,
+    picker_playlist_id,
+    youtube_link,
+)
 from yt_downloader.product_telemetry import BoundProductOperation, product_output_kind
 from yt_downloader.product_theme import (
     CUSTOM_THEME_NAME,
@@ -8490,9 +8494,21 @@ class Bridge(QObject):
         finally:
             self._preview_download_info = None
 
-    @Slot(str, result=bool)
-    def canChoosePlaylist(self, source: str) -> bool:
-        return bool(picker_playlist_id(source))
+    @Slot(str, result=str)
+    def playlistScope(self, source: str) -> str:
+        if not picker_playlist_id(source):
+            return ""
+        return "video" if youtube_link(source).video else "list"
+
+    @Slot(str, str, result=bool)
+    def submitThisVideo(self, source: str, output_format: str) -> bool:
+        if (
+            self.batchLoaded
+            or self.composerResume
+            or self.playlistScope(source) != "video"
+        ):
+            return False
+        return self._submit(source, output_format, this_video=True)
 
     @Property(_QVARIANT_MAP, notify=playlistChoicesChanged)
     def playlistChoices(self) -> dict[str, Any]:
@@ -8548,6 +8564,7 @@ class Bridge(QObject):
         output_format: str,
         *,
         playlist_selection: PlaylistSelection | None = None,
+        this_video: bool = False,
     ) -> bool:
         if not self._check_batch_list_file():
             return False
@@ -8585,7 +8602,9 @@ class Bridge(QObject):
                 output_format,
                 self.exportMode,
                 self._quality,
-                self._download_preferences,
+                replace(self._download_preferences, single_video_only=True)
+                if this_video
+                else self._download_preferences,
                 manual,
                 mp3,
             )

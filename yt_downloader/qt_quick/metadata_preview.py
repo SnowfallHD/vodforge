@@ -11,17 +11,21 @@ from yt_downloader.cookie_inputs import cookie_inputs_for_source
 from yt_downloader.download_service import (
     ProviderNetworkCoordinator,
     QueueLogger,
+    download_link_error,
     fetch_metadata_preview,
     format_ytdlp_user_error,
     iter_video_infos,
     playlist_choice_rows,
-    single_video_url_requires_video_id_error,
 )
 from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
 from yt_downloader.history import sanitize_durable_text
 from yt_downloader.library_diagnostics import begin_metadata_preview
 from yt_downloader.models import CookieSource, OutputType
-from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
+from yt_downloader.playlist_selection import (
+    PlaylistSelection,
+    picker_playlist_id,
+    playlist_lookup_url,
+)
 
 # The link in the box can't be previewed (empty, incomplete, or a playlist link
 # while playlists are ignored). The user is told why; this is not a fault.
@@ -62,14 +66,10 @@ class QtMetadataPreview:
             self.message = "Paste a complete video URL first."
             observation.emit("rejected", "validation", failure_detail=_INPUT_REFUSED)
             return False
-        if ignore_playlists:
-            error = single_video_url_requires_video_id_error(source)
-            if error:
-                self.message = error
-                observation.emit(
-                    "rejected", "validation", failure_detail=_INPUT_REFUSED
-                )
-                return False
+        if error := download_link_error(source, single_video_only=ignore_playlists):
+            self.message = error
+            observation.emit("rejected", "validation", failure_detail=_INPUT_REFUSED)
+            return False
         try:
             cookies = cookie_inputs_for_source(
                 cookie_source, cookie_file, cookie_browser
@@ -175,12 +175,10 @@ class QtPlaylistPicker:
         self, url: str, cookies: tuple[bool, Path | None, str | None], deno: str | None
     ) -> None:
         playlist_id = picker_playlist_id(url)
-        if not playlist_id:
-            raise ValueError("Paste a YouTube playlist link first.")
+        canonical = playlist_lookup_url(url)
         if self.work is None:
             self.work = ArchiveWorkOwner()
         self.reset()
-        canonical = f"https://www.youtube.com/playlist?list={playlist_id}"
 
         def fetch(cancelled: Any) -> dict[str, Any]:
             try:
@@ -238,7 +236,11 @@ class QtPlaylistPicker:
         ):
             raise ValueError("Choose videos from the current playlist.")
         wanted = set(positions)
-        items = [(r["position"], r["id"]) for r in self.rows if r["position"] in wanted]
+        items = [
+            (r["position"], r["id"])
+            for r in self.rows
+            if r["id"] and r["position"] in wanted
+        ]
         if len(items) != len(positions):
             raise ValueError("The playlist selection changed. Choose the videos again.")
         return PlaylistSelection.from_record(

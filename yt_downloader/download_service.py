@@ -118,7 +118,12 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
-from .playlist_selection import MAX_PICKER_ITEMS, picker_playlist_id
+from .playlist_selection import (
+    MAX_PICKER_ITEMS,
+    YOUTUBE_HOSTS,
+    picker_playlist_id,
+    youtube_link,
+)
 from .private_files import (
     open_private_text_file,
     replace_file,
@@ -1597,31 +1602,23 @@ def _url_query_pairs(
     return parsed, urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
 
 
-def youtube_url_has_video_id(url: str) -> bool:
-    parsed, query = _url_query_pairs(url)
-    if any(key.lower() == "v" and value.strip() for key, value in query):
-        return True
-    host = parsed.netloc.lower().removeprefix("www.")
-    path_parts = [part for part in parsed.path.split("/") if part]
-    return host == "youtu.be" and bool(path_parts and path_parts[0].strip())
-
-
-def single_video_url_requires_video_id_error(url: str) -> str | None:
-    parsed, query = _url_query_pairs(url)
-    has_playlist_context = any(
-        key.lower() == "list" and value.strip() for key, value in query
-    )
-    if has_playlist_context and not youtube_url_has_video_id(
-        urllib.parse.urlunsplit(parsed)
-    ):
+def download_link_error(url: str, *, single_video_only: bool = True) -> str | None:
+    link = youtube_link(url)
+    if link.invalid:
+        return "This link has an invalid or conflicting video or playlist ID. Copy a fresh link."
+    if single_video_only and link.playlist and not link.video:
         return SINGLE_VIDEO_PLAYLIST_ERROR
     return None
 
 
 def clean_single_video_url(url: str) -> str:
-    if not youtube_url_has_video_id(url):
-        return url.strip()
     parsed, query = _url_query_pairs(url)
+    # The extractor can supply a relative watch link.
+    identity = url.strip()
+    if not parsed.netloc and not parsed.scheme and parsed.path.lstrip("/") == "watch":
+        identity = "https://www.youtube.com/" + identity.lstrip("/")
+    if not youtube_url_video_id(identity):
+        return url.strip()
     filtered = [
         (key, value)
         for key, value in query
@@ -1639,23 +1636,11 @@ def clean_single_video_url(url: str) -> str:
 
 
 def youtube_url_video_id(url: str) -> str | None:
-    parsed, query = _url_query_pairs(url)
-    for key, value in query:
-        if key.lower() == "v" and value.strip():
-            return value.strip()
-    host = parsed.netloc.lower().removeprefix("www.")
-    path_parts = [part for part in parsed.path.split("/") if part]
-    if host == "youtu.be" and path_parts:
-        return path_parts[0].strip() or None
-    return None
+    return youtube_link(url).video or None
 
 
 def youtube_url_playlist_id(url: str) -> str | None:
-    _parsed, query = _url_query_pairs(url)
-    for key, value in query:
-        if key.lower() == "list" and value.strip():
-            return value.strip()
-    return None
+    return youtube_link(url).playlist or None
 
 
 def prepare_batch_item_url(url: str) -> tuple[str, bool]:
@@ -1667,9 +1652,9 @@ def prepare_batch_item_url(url: str) -> tuple[str, bool]:
     identity stays intact so output location and later playlist deduplication use
     one canonical path. Real playlist-only URLs remain playlist jobs.
     """
-    if youtube_url_has_video_id(url):
-        return url.strip(), True
-    return url.strip(), False
+    if error := download_link_error(url, single_video_only=False):
+        raise ValueError(error)
+    return url.strip(), bool(youtube_url_video_id(url))
 
 
 def retry_url_for_item(info: dict[str, Any], fallback_url: str) -> str:
@@ -1698,18 +1683,9 @@ def canonical_youtube_url(info: dict[str, Any], fallback_url: str = "") -> str |
     video_id = str(info.get("id") or "").strip()
     playlist_id = str(info.get("playlist_id") or "").strip()
     for candidate in candidates:
-        parsed = urllib.parse.urlsplit(candidate)
-        host = parsed.netloc.casefold().removeprefix("www.")
-        if parsed.scheme not in {"http", "https"} or host not in {
-            "youtube.com",
-            "m.youtube.com",
-            "youtu.be",
-        }:
-            continue
-        video_id = video_id or str(youtube_url_video_id(candidate) or "").strip()
-        playlist_id = (
-            playlist_id or str(youtube_url_playlist_id(candidate) or "").strip()
-        )
+        identity = youtube_link(candidate)
+        video_id = video_id or identity.video
+        playlist_id = playlist_id or identity.playlist
     if video_id:
         query: dict[str, str] = {"v": video_id}
         if playlist_id:
@@ -1720,13 +1696,13 @@ def canonical_youtube_url(info: dict[str, Any], fallback_url: str = "") -> str |
             {"list": playlist_id}
         )
     for candidate in candidates:
+        if youtube_link(candidate).invalid:
+            continue
         parsed = urllib.parse.urlsplit(candidate)
-        host = parsed.netloc.casefold().removeprefix("www.")
-        if parsed.scheme in {"http", "https"} and host in {
-            "youtube.com",
-            "m.youtube.com",
-            "youtu.be",
-        }:
+        if (
+            parsed.scheme in {"http", "https"}
+            and parsed.netloc.casefold() in YOUTUBE_HOSTS
+        ):
             return urllib.parse.urlunsplit(
                 (parsed.scheme, parsed.netloc, parsed.path, "", "")
             )
@@ -4542,26 +4518,7 @@ def _verified_youtube_playlist_item_id(entry: dict[str, Any]) -> str:
     if not candidate or candidate == reported_id:
         video_id = reported_id if extractor == "Youtube" else ""
     else:
-        try:
-            parsed, query = _url_query_pairs(candidate)
-        except ValueError:
-            return ""
-        if parsed.scheme not in {"http", "https"}:
-            return ""
-        host = parsed.netloc.casefold().removeprefix("www.")
-        parts = parsed.path.strip("/").split("/")
-        if host == "youtu.be" and len(parts) == 1:
-            video_id = parts[0]
-        elif host in {"youtube.com", "m.youtube.com", "music.youtube.com"}:
-            if parts == ["watch"]:
-                video_ids = [value for key, value in query if key == "v"]
-                video_id = video_ids[0] if len(video_ids) == 1 else ""
-            elif len(parts) == 2 and parts[0] in {"shorts", "live", "embed"}:
-                video_id = parts[1]
-            else:
-                return ""
-        else:
-            return ""
+        video_id = youtube_link(candidate).video
     if reported_id and reported_id != video_id:
         return ""
     return video_id if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) else ""
@@ -4581,28 +4538,39 @@ def playlist_choice_rows(info: dict[str, Any], url: str) -> list[dict[str, Any]]
             f"This playlist exceeds the picker limit of {MAX_PICKER_ITEMS:,} entries."
         )
     rows: list[dict[str, Any]] = []
-    for position, entry in enumerate(entries, 1):
-        if not isinstance(entry, dict) or not (
-            video_id := _verified_youtube_playlist_item_id(entry)
-        ):
-            continue
-        index = entry.get("playlist_index") or position
-        if (
-            type(index) is not int
-            or index < 1
-            or (rows and index <= rows[-1]["position"])
-        ):
+
+    def unavailable(position: int) -> dict[str, Any]:
+        return {
+            "position": position,
+            "id": "",
+            "title": "Unavailable · no verified video ID",
+            "duration": 0,
+        }
+
+    for raw in entries:
+        entry = raw if isinstance(raw, dict) else {}
+        index = entry.get("playlist_index")
+        if index is None:
+            index = len(rows) + 1
+        if type(index) is not int or index <= len(rows) or index > MAX_PICKER_ITEMS:
             raise ValueError("The provider returned conflicting playlist positions.")
+        # Positions cannot be renumbered when a provider omits a row, and a
+        # hole must never create a guessed ID, download, or retry.
+        rows.extend(unavailable(n) for n in range(len(rows) + 1, index))
+        video_id = _verified_youtube_playlist_item_id(entry)
+        if not video_id:
+            rows.append(unavailable(index))
+            continue
         rows.append(
             {
                 "position": index,
                 "id": video_id,
-                "title": str(entry.get("title") or video_id)[:500],
+                "title": sanitize_durable_text(entry.get("title") or video_id)[:500],
                 "duration": _float_or_none(entry.get("duration")) or 0,
             }
         )
     if not rows:
-        raise ValueError("This playlist has no identifiable videos to choose.")
+        raise ValueError("The provider did not return any playlist entries.")
     return rows
 
 
@@ -6181,10 +6149,21 @@ class DownloadWorkerCore:
         if job.exact_item_retry:
             raise RuntimeError("The saved playlist item's link could not be verified.")
 
+        link = youtube_link(job.url)
+        if link.invalid:
+            raise ValueError("This saved link has conflicting IDs. Paste a fresh link.")
+        if job.single_video_only and link.video and link.playlist.startswith("RD"):
+            # A dynamic mix can be huge or unavailable. Only the pasted video
+            # was requested. Its public list ID is still useful for organization.
+            control_check()
+            return _ExpandedDownloadSource(
+                playlist_info={"playlist_id": link.playlist},
+                entries=[
+                    {"id": link.video, "webpage_url": clean_single_video_url(job.url)}
+                ],
+            )
         single_playlist_context = bool(
-            job.single_video_only
-            and youtube_url_video_id(job.url)
-            and youtube_url_playlist_id(job.url)
+            job.single_video_only and link.video and link.playlist
         )
         if job.single_video_only and not single_playlist_context:
             # The source URL was already normalized and playlist expansion is
@@ -6335,9 +6314,16 @@ class DownloadWorkerCore:
             raise RuntimeError(  # noqa: TRY004 - provider protocol failures use RuntimeError
                 f"{item.label}: YouTube source analysis did not return metadata"
             )
-        if job.exact_item_retry and preflight_info.get("id") != youtube_url_video_id(
-            job.url
-        ):
+        requested = youtube_url_video_id(job.url)
+        if (
+            job.exact_item_retry
+            or (
+                job.single_video_only
+                and requested
+                and len(requested) == 11
+                and youtube_url_playlist_id(job.url)
+            )
+        ) and preflight_info.get("id") != requested:
             raise ValueError("YouTube did not return the requested playlist item.")
         if item.total == 1 and not job.batch_mode and preflight_info.get("id"):
             # The extractor identified the one video analysed, even if planning fails.

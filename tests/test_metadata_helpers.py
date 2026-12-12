@@ -53,6 +53,7 @@ from yt_downloader.download_service import (
     create_staging_dir,
     diagnostics_dir,
     download_bounded_url_bytes,
+    download_link_error,
     embed_custom_mp3_cover_art,
     existing_cached_thumbnail_path,
     existing_output_candidate_dirs,
@@ -82,7 +83,6 @@ from yt_downloader.download_service import (
     save_cached_thumbnail_image,
     save_custom_cached_thumbnail_image,
     save_thumbnail_image,
-    single_video_url_requires_video_id_error,
     staging_output_template,
     terminate_and_reap_process,
     transcode_temp_paths,
@@ -976,22 +976,16 @@ def test_single_video_toggle_blocks_playlist_url_without_video_id():
     url = "https://www.youtube.com/playlist?list=PL"
 
     assert clean_single_video_url(url) == url
-    assert single_video_url_requires_video_id_error(url) == (
+    assert download_link_error(url) == (
         "This link is a playlist. Turn off ‘Ignore playlists’ to download every item."
     )
 
 
 def test_single_video_toggle_allows_watch_and_short_urls_with_video_id():
     assert (
-        single_video_url_requires_video_id_error(
-            "https://www.youtube.com/watch?list=PL&v=abc&t=30s"
-        )
-        is None
+        download_link_error("https://www.youtube.com/watch?list=PL&v=abc&t=30s") is None
     )
-    assert (
-        single_video_url_requires_video_id_error("https://youtu.be/abc?list=PL&t=30s")
-        is None
-    )
+    assert download_link_error("https://youtu.be/abc?list=PL&t=30s") is None
 
 
 def test_ignore_playlists_is_the_safe_default():
