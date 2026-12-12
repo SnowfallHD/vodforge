@@ -209,7 +209,13 @@ def test_release_builds_pin_yt_dlp_with_matching_ejs_scripts():
     assert not any(line.startswith("yt-dlp>=") for line in requirements)
     # The packaged smoke check refuses any other yt-dlp than the pinned one.
     assert f'PINNED_YTDLP_VERSION = "{pins[0]}"' in app_source
-    assert 'PINNED_YTDLP_EJS_VERSION = "0.8.0"' in app_source
+    solvers = [
+        line.split("==", 1)[1]
+        for line in requirements
+        if line.startswith("yt-dlp-ejs==")
+    ]
+    assert len(solvers) == 1
+    assert f'PINNED_YTDLP_EJS_VERSION = "{solvers[0]}"' in app_source
 
 
 def test_packaged_apps_receive_the_requested_operating_system_version_metadata():

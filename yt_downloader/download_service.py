@@ -250,9 +250,9 @@ def load_yt_dlp() -> Any | None:
 
 APP_NAME = "VODForge"
 
-PINNED_YTDLP_VERSION = "2026.11.23"
+PINNED_YTDLP_VERSION = "2026.12.06"
 
-PINNED_YTDLP_EJS_VERSION = "0.8.0"
+PINNED_YTDLP_EJS_VERSION = "0.9.0"
 
 YTDLP_EJS_SOLVER_RESOURCES = ("core.min.js", "lib.min.js")
 

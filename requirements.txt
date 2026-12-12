@@ -1,4 +1,5 @@
-yt-dlp[default,curl-cffi]==2026.11.23
+yt-dlp[default,curl-cffi]==2026.12.06
+yt-dlp-ejs==0.9.0
 Pillow>=10.0
 PySide6==6.11.3
 pyobjc-framework-Cocoa==12.2.2; sys_platform == "darwin"
