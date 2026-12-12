@@ -3757,9 +3757,9 @@ Window {
                 ]
                 ColumnLayout {
                     required property var modelData
-                    // NVIDIA encoding never applies on macOS; elsewhere it stays visible as Unavailable.
+                    // Source copy never invokes a video encoder.
                     visible: window.outputFormat === "MP4" &&
-                             !(modelData.key === "use_nvenc" && Qt.platform.os === "osx")
+                             !(modelData.key === "use_nvenc" && (Qt.platform.os === "osx" || bridge.exportMode === "Source copy"))
                     Layout.fillWidth: true
                     spacing: 3
                     Text {
@@ -4621,7 +4621,7 @@ Window {
                         ]
                         RowLayout {
                             required property var modelData
-                            visible: window.outputFormat === "MP4" && !(modelData.key === "use_nvenc" && Qt.platform.os === "osx")
+                            visible: window.outputFormat === "MP4" && !(modelData.key === "use_nvenc" && (Qt.platform.os === "osx" || bridge.exportMode === "Source copy"))
                             width: parent.width; height: visible ? 34 : 0
                             Text { text: modelData.label; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
                             PreferenceSwitch {

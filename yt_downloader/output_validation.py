@@ -643,6 +643,36 @@ def _video_rate_and_audio_shape_mismatches(
     return mismatches
 
 
+def _copied_stream_mismatches(view: _ProbeView, plan: ExportPlan) -> list[str]:
+    problems = _video_geometry_mismatches(view, plan)
+    videos = [
+        stream
+        for stream in view.video_streams
+        if not int((stream.get("disposition") or {}).get("attached_pic") or 0)
+    ]
+    if not ({"mp4", "mov"} & view.container_tokens):
+        problems.append("the copied streams are not in an MP4 container")
+    if (
+        len(videos) != 1
+        or plan.video_codec not in {"h264", "vp9", "av1"}
+        or view.video.get("codec_name") != plan.video_codec
+    ):
+        problems.append("the selected video stream changed")
+    if (
+        len(view.audio_streams) != 1
+        or plan.audio_codec not in {"aac", "opus"}
+        or view.audio.get("codec_name") != plan.audio_codec
+    ):
+        problems.append("the selected audio stream changed")
+    for key, expected in (
+        ("sample_rate", plan.audio_sample_rate),
+        ("channels", plan.audio_channels),
+    ):
+        if expected and not _exact_numeric(view.audio.get(key), expected):
+            problems.append(f"the copied audio {key} changed")
+    return problems
+
+
 def _video_plan_mismatches(
     view: _ProbeView,
     plan: ExportPlan,
@@ -650,6 +680,14 @@ def _video_plan_mismatches(
     *,
     require_sidecar: bool,
 ) -> list[str]:
+    if plan.mode is ExportMode.SOURCE_COPY:
+        problems = _copied_stream_mismatches(view, plan)
+        if (
+            require_sidecar
+            and summary.get("Output rate-control mode") != plan.mode.value
+        ):
+            problems.append("the saved file was not made with Source copy")
+        return problems
     return [
         *_video_sidecar_target_mismatches(
             plan,
@@ -804,6 +842,10 @@ def _validate_mp4_structure(
     if not ({"mp4", "mov"} & view.container_tokens):
         container = ",".join(sorted(view.container_tokens)) or "unknown"
         raise RuntimeError(f"the output container is not MP4 ({container})")
+    if plan is not None and plan.mode is ExportMode.SOURCE_COPY:
+        # The required source codecs and stream counts are checked together
+        # with geometry by _copied_stream_mismatches.
+        return
     if not any(
         str(stream.get("codec_name") or "").lower() == "h264"
         and not int((stream.get("disposition") or {}).get("attached_pic") or 0)

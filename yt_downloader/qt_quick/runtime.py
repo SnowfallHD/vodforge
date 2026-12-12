@@ -510,6 +510,7 @@ class DownloadRuntime:
             cookie_browser=selected_browser,
             use_nvenc=preferences.use_nvenc
             if selected_type == OutputType.MP4
+            and selected_mode is not ExportMode.SOURCE_COPY
             else False,
             embed_thumbnail=preferences.embed_thumbnail
             if selected_type == OutputType.MP4
@@ -526,6 +527,7 @@ class DownloadRuntime:
             tags=list(tags or []),
             nvenc_applicable=nvenc_applicable
             if selected_type == OutputType.MP4
+            and selected_mode is not ExportMode.SOURCE_COPY
             else False,
         )
         return job

@@ -56,6 +56,9 @@ def test_mp4_chosen_fields(tmp_path, mode):
         "Extra tags",
     } <= rows.keys()
     assert rows["Extra tags"] == "alpha, beta"
+    if mode == ExportMode.SOURCE_COPY:
+        assert rows["Video"] == rows["Audio"] == "Copy source stream"
+        assert rows["NVENC requested"] == "N/A (source copy)"
     if mode == ExportMode.MANUAL_OVERRIDE:
         assert {
             "Rate control",

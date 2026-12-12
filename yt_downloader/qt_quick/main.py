@@ -4739,6 +4739,8 @@ class Bridge(QObject):
                 )
             }
             flags["single_video_only"] = True
+            if config["export_mode"] == ExportMode.SOURCE_COPY.value:
+                flags["use_nvenc"] = False
             flags["include_captions"] = selected_type == OutputType.MP4 and config.get(
                 "include_captions", True
             )

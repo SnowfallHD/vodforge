@@ -3029,6 +3029,7 @@ def test_export_mode_labels_mark_auto_recommended_without_changing_canonical_val
         "Streaming",
         "Editing",
         "Sharing",
+        "Source copy",
         "CTV",
         "Custom",
     ]
@@ -6067,6 +6068,7 @@ def test_ytdlp_format_probes_use_the_per_run_staging_directory(
         format_selector="251" if output_type == OutputType.MP3 else "137+251",
     )
 
+    assert opts["format"] == ("251" if output_type == OutputType.MP3 else "137+251")
     assert opts["concurrent_fragment_downloads"] == 4
     assert (
         app._build_ydl_options(replace(job, use_cookies=True), staging_dir)[

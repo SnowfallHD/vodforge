@@ -198,3 +198,16 @@ def test_track_binding_requires_one_youtube_source(tmp_path, change):
     job = replace(make_job(tmp_path), url=URL, urls=[URL], audio_track="en:dubbed")
     with pytest.raises(RunStateError):
         deserialize_download_job({**serialize_download_job(job), **change})
+
+
+def test_copy_preview_names_the_codec_and_preserves_the_selected_dub():
+    from yt_downloader.qt_quick.metadata_preview import preview_source_facts
+
+    record = {"type": "MP4", "source": URL, "audioTrack": "en:dubbed"}
+    info = multitrack()
+    facts = preview_source_facts(info, record, "1080p Full HD", "Source copy")
+    assert facts["usable"] and "H.264" in facts["transfer"]
+    assert "English" in facts["audio"] and "Dubbed" in facts["audio"]
+    info["formats"][0]["dynamic_range"] = "HDR10"
+    blocked = preview_source_facts(info, record, "1080p Full HD", "Source copy")
+    assert not blocked["usable"] and "Everyday" in blocked["transfer"]

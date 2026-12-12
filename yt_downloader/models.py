@@ -39,6 +39,7 @@ class ExportMode(str, Enum):
     STREAMING = "Streaming"
     EDITING = "Editing"
     SHARING = "Sharing"
+    SOURCE_COPY = "Source copy"
     # Keep durable values for existing settings, retry snapshots and identities.
     AUTO_CBR = "Auto CBR"
     STRICT_COMPLIANCE = "Strict Compliance"
@@ -91,6 +92,8 @@ class ExportPlan:
 
     @property
     def video_target_label(self) -> str:
+        if self.mode is ExportMode.SOURCE_COPY:
+            return "Preserve source"
         if self.video_crf is None:
             return f"{self.video_bitrate_kbps} kbps"
         cap = (

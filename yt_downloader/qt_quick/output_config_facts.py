@@ -87,6 +87,7 @@ def chosen_config_facts(
     mp4 = output == OutputType.MP4.value
     mp3 = output == OutputType.MP3.value
     mode = str(config["mode"])
+    copying = mp4 and mode == ExportMode.SOURCE_COPY.value
     add("Format", output)
     if config.get("audio_track"):
         add("Requested track", track_label(str(config["audio_track"])))
@@ -117,7 +118,9 @@ def chosen_config_facts(
     )
     add(
         "NVENC requested",
-        (toggle("use_nvenc") + " (capability not recorded)")
+        "N/A (source copy)"
+        if copying
+        else (toggle("use_nvenc") + " (capability not recorded)")
         if mp4 and nvenc_available is None
         else toggle("use_nvenc")
         if mp4 and nvenc_available
@@ -126,7 +129,7 @@ def chosen_config_facts(
         else "N/A (audio only)",
     )
     if mp4:
-        add("Video", "H.264")
+        add("Video", "Copy source stream" if copying else "H.264")
         manual = config.get("manual") or {}
         if mode == ExportMode.MANUAL_OVERRIDE.value:
             rate = manual["manual_rate_control"]
@@ -148,7 +151,7 @@ def chosen_config_facts(
             add("Sample rate", f"{manual['manual_sample_rate']} Hz")
             add("Channels", manual["manual_channels"])
         else:
-            add("Audio", "AAC")
+            add("Audio", "Copy source stream" if copying else "AAC")
         add("Embed thumbnail", toggle("embed_thumbnail"))
         add("Embed metadata", toggle("embed_metadata"))
     elif mp3:

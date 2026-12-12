@@ -87,6 +87,7 @@ def job_output_settings(job: DownloadJob) -> dict[str, Any]:
         "quality_label": job.quality_label,
         "export_mode": job.export_mode.value,
         "use_nvenc": job.use_nvenc
+        and job.export_mode is not ExportMode.SOURCE_COPY
         and not (
             job.export_mode == ExportMode.MANUAL_OVERRIDE
             and job.manual_settings.video_crf is not None

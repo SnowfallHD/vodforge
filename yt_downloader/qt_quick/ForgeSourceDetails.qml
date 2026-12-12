@@ -30,9 +30,10 @@ ColumnLayout {
     Repeater {
         model: details.selectedFacts.rows.length ? details.recordedRows : [
             { label: "Format", value: details.displayType },
-            { label: "Video", value: details.preview ? "Not downloaded" : details.outputFormat === "MP4" ? "H.264" : "None" },
+            { label: "Video", value: details.preview ? "Not downloaded" : details.outputFormat !== "MP4" ? "None" :
+                                     details.appBridge.exportMode === "Source copy" ? "Source" : "H.264" },
             { label: "Audio", value: details.preview ? "Not downloaded" : details.outputFormat === "MP3" ? "MP3" :
-                                     details.outputFormat === "Original audio" ? "Source" :
+                                     details.outputFormat === "Original audio" || details.appBridge.exportMode === "Source copy" ? "Source" :
                                      details.appBridge.exportMode === "Manual Override" ? details.appBridge.manualValues.manual_audio_codec : "AAC" },
             { label: "Output mode", value: details.preview ? "Preview only" : details.appBridge.exportModeLabel },
             { label: "Save to", value: details.appBridge.outputPath }

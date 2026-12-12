@@ -215,6 +215,7 @@ def test_legacy_preferences_preserve_delivery_and_custom_choices():
         "Streaming",
         "Editing",
         "Sharing",
+        "Source copy",
         "CTV",
         "Custom",
     ]
@@ -245,13 +246,17 @@ def test_hdr_only_is_rejected_with_an_explanation_instead_of_wrong_colors():
 @pytest.mark.parametrize("tier", [360, 480, 720, 1080, 1440, 2160])
 def test_each_task_respects_source_ceiling_and_dimensions(label, tier, use_nvenc):
     info = source_info(height=tier, width=round(tier * 16 / 9))
+    # Include an exact selector usable by the copy-only path.
+    info["formats"][0]["format_id"] = "137"
+    info["formats"][1]["format_id"] = "140"
     info["formats"].insert(
         0, {**info["formats"][0], "format_id": "larger", "height": 4320, "width": 7680}
     )
     plan = build_auto_export_plan(
         info, mode=label, max_height=tier, use_nvenc=use_nvenc
     )
-    assert plan.video_format_id == "v"
+    assert plan.video_format_id == "137"
+    assert plan.format_selector == "137+140"
     assert plan.output_height == tier
     assert plan.output_width == round(tier * 16 / 9)
 

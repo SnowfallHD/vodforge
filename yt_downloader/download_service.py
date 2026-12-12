@@ -1125,6 +1125,8 @@ def _hdr_status(fmt: dict[str, Any]) -> str:
 
 
 def _source_selection_reason(plan: ExportPlan) -> str:
+    if plan.mode is ExportMode.SOURCE_COPY:
+        return "Selected video and audio streams for MP4 without re-encoding"
     reasons: list[str] = []
     if plan.output_height == 1080:
         reasons.append("true 1080p available")
@@ -1248,8 +1250,13 @@ def build_encoding_summary_metadata(
         "Reason selected": _source_selection_reason(plan),
     }
     output = _planned_output_summary(plan, output_path)
+    if plan.mode is ExportMode.SOURCE_COPY:
+        source.pop("Effective H.264-equivalent video bitrate", None)
+        source.pop("Effective AAC-equivalent audio bitrate", None)
     if ffprobe_data:
         output.update(_ffprobe_output_summary(ffprobe_data, output_path))
+        if plan.mode is ExportMode.SOURCE_COPY and plan.video_codec != "h264":
+            output["Video profile"] = output.pop("H.264 profile", "Unknown")
         output["Validation status"] = validation_status or "Validated"
     elif validation_status:
         output["Validation status"] = validation_status
@@ -1351,6 +1358,23 @@ def _planned_output_summary(
             "Output duration": "Pending",
             "Validation status": "Pending",
         }
+    if plan.mode is ExportMode.SOURCE_COPY:
+        return {
+            "Output status": "Planned Output",
+            "Output file path": str(output_path) if output_path else "Pending",
+            "Output container": "mp4",
+            "Output resolution": f"{plan.output_width}x{plan.output_height}",
+            "Output frame rate": _format_fractional_fps(plan.fps),
+            "Output video codec": plan.video_codec,
+            "Output rate-control mode": plan.mode.value,
+            "Video rate control": "No re-encoding",
+            "Output audio codec": plan.audio_codec,
+            "Audio sample rate": plan.audio_sample_rate or "Preserve source",
+            "Audio channels": plan.audio_channels or "Preserve source",
+            "Output file size": "Pending",
+            "Output duration": "Pending",
+            "Validation status": "Pending",
+        }
     return {
         "Output status": "Planned Output",
         "Output file path": str(output_path) if output_path else "Pending",
@@ -1411,7 +1435,13 @@ def _ffprobe_output_summary(
         if isinstance(stream, dict)
     ]
     video = next(
-        (stream for stream in streams if stream.get("codec_type") == "video"), {}
+        (
+            stream
+            for stream in streams
+            if stream.get("codec_type") == "video"
+            and not int((stream.get("disposition") or {}).get("attached_pic") or 0)
+        ),
+        {},
     )
     audio = next(
         (stream for stream in streams if stream.get("codec_type") == "audio"), {}
@@ -2157,6 +2187,15 @@ def _validate_existing_output_candidate(
     on_rejection: Callable[[str, FailureDiagnostic | None], None] | None = None,
 ) -> dict[str, Any] | None:
     """Return probe data only when one candidate satisfies the reuse contract."""
+    # Codec names alone cannot distinguish a copied track from an encode.
+    # Require the matching job's original signed-off bytes for source reuse.
+    if (
+        isinstance(requirements.plan, ExportPlan)
+        and requirements.plan.mode is ExportMode.SOURCE_COPY
+        and not saved_output_integrity((requirements.integrity_by_path or {}).get(path))
+    ):
+        _report_reuse_rejection(on_rejection, "plan_mismatch")
+        return None
     try:
         probe_data = validate_output_artifact(
             path,
@@ -5218,6 +5257,8 @@ def _download_item_plan_log_lines(
                 ),
             )
         )
+    elif plan.mode is ExportMode.SOURCE_COPY:
+        lines.append(f"{label}: {plan.summary}")
     else:
         target_label = f"{export_mode_display_name(plan.mode)} target"
         limit = _quality_max_height(job.quality_label)
@@ -5692,7 +5733,10 @@ class DownloadWorkerCore:
                 f"{label}: FFprobe is required to validate the final output."
             )
 
-        if isinstance(plan, ExportPlan):
+        if isinstance(plan, ExportPlan) and plan.mode is ExportMode.SOURCE_COPY:
+            self._emit_job_log(job, f"{label}: copied MP4 streams without re-encoding")
+            progress_callback(1.0)
+        elif isinstance(plan, ExportPlan):
             total_mp4 = len(staged_media)
             for encode_index, (staged_info, staged_mp4) in enumerate(
                 staged_media,
@@ -6531,6 +6575,8 @@ class DownloadWorkerCore:
                 if job.output_type == OutputType.ORIGINAL
                 else "MP3 audio"
                 if isinstance(plan, AudioExportPlan)
+                else "source copy MP4"
+                if plan.mode is ExportMode.SOURCE_COPY
                 else f"H.264 / {plan.output_audio_codec.value} MP4 video"
             )
             raise RuntimeError(
@@ -6675,6 +6721,14 @@ class DownloadWorkerCore:
             raise DownloadArtifactError(
                 f"{item.label}: download did not return metadata",
                 code="download_metadata_missing",
+            )
+        if (
+            isinstance(plan, ExportPlan)
+            and plan.mode is ExportMode.SOURCE_COPY
+            and (str(info.get("format_id") or "") != plan.format_selector)
+        ):
+            raise RuntimeError(
+                "Source copy could not confirm the selected video and audio streams."
             )
         info = mark_metadata_output_type(
             apply_playlist_context(
@@ -7853,8 +7907,15 @@ class DownloadWorkerCore:
             if audio_args:
                 postprocessor_args["extractaudio+ffmpeg_o"] = audio_args
         else:
+            copying = (
+                job.output_type is OutputType.MP4
+                and job.export_mode is ExportMode.SOURCE_COPY
+            )
             postprocessors = [
-                {"key": "FFmpegVideoConvertor", "preferedformat": "mp4"},
+                {
+                    "key": "FFmpegVideoRemuxer" if copying else "FFmpegVideoConvertor",
+                    "preferedformat": "mp4",
+                },
             ]
             if job.embed_metadata:
                 postprocessors.append(
@@ -7868,9 +7929,11 @@ class DownloadWorkerCore:
                 postprocessors.append(
                     {"key": "EmbedThumbnail", "already_have_thumbnail": False}
                 )
-            selected_format = (
-                format_selector or QUALITY_OPTIONS[job.quality_label]
-            ) + "/best"
+            if copying and not format_selector:
+                raise RuntimeError("Source copy requires an exact stream selection.")
+            # An explicit selector already resolved the ceiling and track.
+            # Appending /best could substitute a different edition or dub.
+            selected_format = format_selector or QUALITY_OPTIONS[job.quality_label]
             # A separate thumbnail is fetched through VODForge's bounded,
             # redirect-aware authority policy after the media commit. yt-dlp
             # needs thumbnail network authority only when it must embed one.

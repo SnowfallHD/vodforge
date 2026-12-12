@@ -593,6 +593,7 @@ Column {
                             StoneButton {
                                 required property var modelData
                                 width: parent.width; height: 36
+                                visible: modelData.key !== "use_nvenc" || inspector.issueSettings.export_mode !== "Source copy"
                                 label: (inspector.issueSettings[modelData.key] ? "✓  " : "    ") + modelData.label
                                 enabled: (!(inspector.item.missing || inspector.item.exactItemRetry || inspector.issueSettings.audio_track) || modelData.key !== "single_video_only")
                                          && (modelData.key !== "use_nvenc" || inspector.appBridge.nvencAvailable

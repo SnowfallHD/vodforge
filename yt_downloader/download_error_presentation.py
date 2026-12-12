@@ -2,7 +2,7 @@
 
 from typing import Self
 
-from .export_planning import QUALITY_OPTIONS
+from .export_planning import QUALITY_OPTIONS, SourceCopyUnavailable
 from .failure_diagnostics import (
     FailureDiagnostic,
     SourceSelectionError,
@@ -288,6 +288,8 @@ def download_error_message(error: object) -> str:
     path_error = _output_path_budget_error(error)
     if path_error is not None:
         return DownloadErrorMessage(str(path_error))
+    if isinstance(error, SourceCopyUnavailable):
+        return SourceCopyUnavailable.message
     text = str(error)[:16384].lower()
     diagnostic = capture_failure(error) if isinstance(error, BaseException) else None
     reason = diagnostic.reason if diagnostic is not None else classify_failure(text)

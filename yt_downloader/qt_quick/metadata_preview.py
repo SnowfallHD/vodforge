@@ -23,13 +23,19 @@ from yt_downloader.download_service import (
     plan_source_media,
     playlist_choice_rows,
 )
-from yt_downloader.export_planning import source_format_rows
+from yt_downloader.export_planning import SourceCopyUnavailable, source_format_rows
 from yt_downloader.failure_diagnostics import FailureDiagnostic, capture_failure
 from yt_downloader.history import MAX_HISTORY_ITEMS, sanitize_durable_text
 from yt_downloader.library_diagnostics import begin_metadata_preview
 from yt_downloader.library_state import PROJECTION_OWNER_KEY
 from yt_downloader.library_verification import FileReport
-from yt_downloader.models import CookieSource, DownloadJob, ExportMode, OutputType
+from yt_downloader.models import (
+    CookieSource,
+    DownloadJob,
+    ExportMode,
+    ExportPlan,
+    OutputType,
+)
 from yt_downloader.playlist_review import review_playlist_rows
 from yt_downloader.playlist_selection import (
     PlaylistSelection,
@@ -117,6 +123,10 @@ def preview_source_facts(
         source = build_encoding_summary_metadata(info, plan)[
             "vodforge_encoding_summary"
         ]["source"]
+    except SourceCopyUnavailable:
+        result["audio"] = "Source copy unavailable"
+        result["transfer"] = "Choose another quality or switch to Everyday."
+        return result
     except (RuntimeError, ValueError, ArithmeticError, TypeError, KeyError):
         result["audio"] = "No matching stream in this preview"
         result["transfer"] = (
@@ -138,6 +148,7 @@ def preview_source_facts(
     if "-" in language:
         name += f" ({language.upper()})"
     result["audio"] = "  ·  ".join([name, source["Audio track"], codec])
+    copying = output == OutputType.MP4 and mode == ExportMode.SOURCE_COPY.value
     size = source["File size estimate"]
     resolution = source.get("Source resolution", "").replace("x", " × ")
     result["transfer"] = "  ·  ".join(
@@ -145,6 +156,9 @@ def preview_source_facts(
             None,
             (
                 resolution if resolution != "Unknown" else "",
+                ("H.264" if plan.video_codec == "h264" else plan.video_codec.upper())
+                if copying and isinstance(plan, ExportPlan)
+                else "",
                 f"{size} to transfer" if size != "Unknown" else "Transfer size unknown",
             ),
         )

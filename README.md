@@ -210,10 +210,18 @@ In **Forge → Options → Output mode**, choose the task you need:
 | **Streaming** | Playback in reaction or presentation workflows | Capped CRF 20, constant frame rate, two-second keyframes |
 | **Editing** | Cutting and exporting again | CRF 18, constant frame rate, one-second keyframes |
 | **Sharing** | Smaller files when some detail loss is acceptable | CRF 25, five-second keyframes |
+| **Source copy** | Preserving the supplied audio and video without another encode | Copy the selected streams into MP4 |
 | **CTV** | An upload master for a TV distribution workflow | Source-informed constrained CBR, two-second keyframes |
 | **Custom** | A known delivery specification | Your CBR target or explicit x264 CRF |
 
-Automatic presets use a suitable SDR source within your quality ceiling and
+**Source copy** keeps the delivered streams, including their existing compression.
+Preview the codecs and language first. Supported combinations include SDR H.264,
+VP9 or AV1 video with AAC or Opus audio. Some players have limited support for
+these combinations. If the app cannot copy the chosen pair it stops. Choose
+Everyday for broader playback compatibility. Captions, artwork and file metadata
+can still change the MP4 container.
+
+The automatic encoding presets use a suitable SDR source within your quality ceiling and
 produce H.264 MP4 with AAC stereo. They preserve source dimensions and aspect
 ratio; choosing 4K does not upscale a smaller source. Streaming exports a local
 file, not a live stream; Editing remains H.264, not a mezzanine format.
