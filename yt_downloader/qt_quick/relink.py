@@ -94,12 +94,17 @@ class QtRelinkSession:
             snapshot, selected=[index], exact_files={index: str(destination)}
         )
 
+        def mark_read() -> None:
+            self._started = time.monotonic()
+
         def verify(cancelled: Any) -> tuple[RelinkPreview, bytes]:
             on_disk = load_history(self.history_path)
             if _content_fingerprints(on_disk) != _content_fingerprints(snapshot):
                 raise ValueError("Library changed before file verification")
             document_hash = hashlib.sha256(self.history_path.read_bytes()).digest()
-            return verify_relink(proposal, snapshot, cancelled=cancelled), document_hash
+            return verify_relink(
+                proposal, snapshot, cancelled=cancelled, heartbeat=mark_read
+            ), document_hash
 
         generation = self.work.submit("verify", verify)
         if generation is None:
@@ -178,8 +183,9 @@ class QtRelinkSession:
             if self.ready_indices:
                 self.phase = "preview"
                 self.status = (
-                    "Review the selected file before updating its saved location. "
-                    "Other files will stay unchanged. Identical content is not confirmed."
+                    "The file matches the saved SHA-256 checksum. Confirm the new location to update Library."
+                    if self.preview.entries[0].checksum_matched
+                    else "This file has no saved checksum. Confirm the contents yourself before updating the location."
                 )
             else:
                 self.phase = "error"
@@ -192,7 +198,16 @@ class QtRelinkSession:
                     if self.preview.entries
                     else "unavailable"
                 )
-                self.status = f"This file cannot be linked ({state})."
+                self.status = {
+                    "identity_mismatch": "The file does not match the saved export. Choose the original file.",
+                    "collision": "Another Library entry already points here. Choose a different file.",
+                    "unavailable": "The file could not be read. Check the drive and folder permissions.",
+                    "missing": "The selected file is missing or empty. Choose a readable file.",
+                    "unchanged": "The Library already uses this location.",
+                    "timed_out": "The drive stopped responding. Check the connection and try again.",
+                }.get(
+                    state, "This location could not be verified. Choose another file."
+                )
             return True
         if result.kind == "commit" and self.phase == "working":
             if result.error or not isinstance(result.value, list):

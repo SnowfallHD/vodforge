@@ -523,3 +523,54 @@ def test_preview_reuses_validated_sources_only_within_one_snapshot(monkeypatch):
     result = preview_relink(rows, selected=[0, 1], exact_files={0: "/dest/a.mp4"})
     assert result.counts == {"pending": 1, "invalid_record": 1}
     assert calls == ["video", "other"]
+
+
+@pytest.mark.parametrize("interruption", ["slow", "stalled", "cancel"])
+def test_relink_checksum_extends_only_a_progressing_read(
+    tmp_path, monkeypatch, interruption
+):
+    from pathlib import Path
+    from threading import Event
+
+    from tests.test_playlist_review import fixture_job, save_file
+    from yt_downloader import archive_relink as owner
+
+    row = save_file(fixture_job(tmp_path / "old"), 1, body=b"\x01" * 4_000_000)
+    source = Path(row["vodforge_output_path"])
+    candidate = tmp_path / source.name
+    source.rename(candidate)
+    preview = owner.preview_relink([row], exact_files={0: str(candidate)})
+    ticks = [0.0]
+    beat = []
+    cancelled = Event()
+    original = owner.matches_saved_output
+
+    def slow(path, expected, *, check):
+        def tick():
+            ticks[0] += 6
+            if ticks[0] == 12:
+                if interruption == "cancel":
+                    cancelled.set()
+                if interruption == "stalled":
+                    ticks[0] += 22
+            check()
+
+        return original(path, expected, check=tick)
+
+    monkeypatch.setattr(owner, "matches_saved_output", slow)
+    result = owner.verify_relink(
+        preview,
+        [row],
+        cancelled=cancelled,
+        clock=lambda: ticks[0],
+        heartbeat=lambda: beat.append(ticks[0]),
+    )
+    desired = {"slow": "ready", "stalled": "timed_out", "cancel": "cancelled"}[
+        interruption
+    ]
+    assert result.counts == {desired: 1}
+    assert result.entries[0].checksum_matched == (interruption == "slow")
+    if interruption == "slow":
+        assert result.elapsed_ms > 20_000 and len(beat) >= 4
+    else:
+        assert beat == [6]

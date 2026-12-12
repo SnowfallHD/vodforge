@@ -14,6 +14,11 @@ from threading import Event
 from typing import Any, Literal
 
 from .archive_paths import ArchivePath
+from .output_validation import (
+    OutputIntegrityError,
+    matches_saved_output,
+    saved_output_integrity,
+)
 
 RelinkState = Literal[
     "pending",
@@ -78,6 +83,7 @@ class RelinkEntry:
     # Private, ephemeral OS evidence. Never serialized as product diagnostics.
     stamp: tuple[int, int, int, int] | None = None
     companions: tuple[str, ...] = ()
+    checksum_matched: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,6 +291,7 @@ def verify_relink(
     *,
     cancelled: Event | None = None,
     budget_seconds: float = 15.0,
+    heartbeat: Callable[[], None] | None = None,
     observe: Callable[..., FileObservation] = observe_destination,
     clock: Callable[[], float] = time.monotonic,
     peer_identity: Callable[[ArchivePath], tuple[int, int] | None] = _existing_identity,
@@ -294,12 +301,27 @@ def verify_relink(
     OS filesystem calls can block beyond the budget. The UI owner must keep only
     one worker and retire its generation on timeout; it must never wait for it.
     """
-    started = clock()
+    started = last_progress = clock()
+
+    def check_read() -> None:
+        # Reading a large recording may exceed the metadata budget. Only
+        # ongoing reads extend it. A stalled file still times out.
+        nonlocal last_progress
+        now = clock()
+        if (
+            cancelled is not None and cancelled.is_set()
+        ) or now - last_progress >= budget_seconds:
+            raise InterruptedError
+        last_progress = now
+        if heartbeat:
+            heartbeat()
+
     if tuple(record_fingerprint(record) for record in records) != preview.snapshot:
         return replace(
             preview,
             entries=tuple(
-                replace(entry, state="stale", stamp=None) for entry in preview.entries
+                replace(entry, state="stale", stamp=None, checksum_matched=False)
+                for entry in preview.entries
             ),
         )
     result: list[RelinkEntry] = []
@@ -307,10 +329,12 @@ def verify_relink(
     for entry in preview.entries:
         if cancelled is not None and cancelled.is_set():
             interrupted = "cancelled"
-        elif clock() - started >= budget_seconds:
+        elif clock() - last_progress >= budget_seconds:
             interrupted = "timed_out"
         if interrupted is not None:
-            result.append(replace(entry, state=interrupted, stamp=None))
+            result.append(
+                replace(entry, state=interrupted, stamp=None, checksum_matched=False)
+            )
         elif entry.state != "pending" or entry.destination is None:
             result.append(entry)
         else:
@@ -318,20 +342,45 @@ def verify_relink(
                 entry.destination,
                 records[entry.index],
             )
+            proof = saved_output_integrity(
+                records[entry.index].get("vodforge_output_integrity")
+            )
+            if observation.state == "ready" and proof:
+                try:
+                    if not matches_saved_output(
+                        Path(str(entry.destination)), proof, check=check_read
+                    ):
+                        observation = FileObservation("identity_mismatch")
+                except InterruptedError:
+                    interrupted = (
+                        "cancelled"
+                        if cancelled is not None and cancelled.is_set()
+                        else "timed_out"
+                    )
+                except OutputIntegrityError:
+                    observation = FileObservation("identity_mismatch")
+                except OSError:
+                    observation = FileObservation("unavailable")
             result.append(
                 replace(
                     entry,
                     state=observation.state,
+                    checksum_matched=bool(
+                        proof and observation.state == "ready" and not interrupted
+                    ),
                     stamp=observation.stamp,
                     companions=observation.companions,
                 )
             )
     if cancelled is not None and cancelled.is_set():
         interrupted = "cancelled"
-    elif clock() - started >= budget_seconds:
+    elif clock() - last_progress >= budget_seconds:
         interrupted = "timed_out"
     if interrupted:
-        result = [replace(entry, state=interrupted, stamp=None) for entry in result]
+        result = [
+            replace(entry, state=interrupted, stamp=None, checksum_matched=False)
+            for entry in result
+        ]
     aliases: dict[tuple[int, int], list[int]] = {}
     for entry in result:
         if entry.state == "ready" and entry.stamp and entry.stamp[1]:
@@ -346,7 +395,7 @@ def verify_relink(
             if cancelled is not None and cancelled.is_set():
                 interrupted = "cancelled"
                 break
-            if clock() - started >= budget_seconds:
+            if clock() - last_progress >= budget_seconds:
                 interrupted = "timed_out"
                 break
             try:
@@ -358,15 +407,18 @@ def verify_relink(
                 aliases[identity].append(index)
     if cancelled is not None and cancelled.is_set():
         interrupted = "cancelled"
-    elif clock() - started >= budget_seconds:
+    elif clock() - last_progress >= budget_seconds:
         interrupted = "timed_out"
     if interrupted:
-        result = [replace(entry, state=interrupted, stamp=None) for entry in result]
+        result = [
+            replace(entry, state=interrupted, stamp=None, checksum_matched=False)
+            for entry in result
+        ]
     colliding = {
         index for indices in aliases.values() if len(indices) > 1 for index in indices
     }
     result = [
-        replace(entry, state="collision", stamp=None)
+        replace(entry, state="collision", stamp=None, checksum_matched=False)
         if entry.state == "ready" and entry.index in colliding
         else entry
         for entry in result
@@ -452,7 +504,7 @@ def commit_relink(
     pending = replace(
         preview,
         entries=tuple(
-            replace(entry, state="pending", stamp=None)
+            replace(entry, state="pending", stamp=None, checksum_matched=False)
             if entry.index in accepted_indices
             else entry
             for entry in preview.entries

@@ -54,7 +54,7 @@ def test_qt_relink_requires_review_and_preserves_failed_or_stale_history(tmp_pat
         assert not session.accept(rows)
         _settle(session)
         assert session.phase == "preview"
-        assert session.eligible
+        assert session.eligible and "no saved checksum" in session.status
         assert not session.accept([{**rows[0], "title": "Changed"}])
         assert session.phase == "stale"
         # Telemetry gets the cause; relink failures used to read "unknown".
@@ -301,3 +301,49 @@ def test_qt_missing_media_redownload_keeps_card_until_replacement_commits(
         assert history_identity(persisted[0]) == history_identity(baseline[0])
     finally:
         bridge.close()
+
+
+def test_relink_with_a_saved_receipt_requires_matching_bytes_twice(tmp_path):
+    import os
+    from pathlib import Path
+
+    from tests.test_playlist_review import fixture_job, save_file
+
+    row = save_file(fixture_job(tmp_path / "previous"), 1, body=b"original")
+    source = Path(row["vodforge_output_path"])
+    candidate = tmp_path / "returned" / source.name
+    candidate.parent.mkdir()
+    source.rename(candidate)
+    history = tmp_path / "history.json"
+    rows = save_history(history, [row])
+    before = history.read_bytes()
+    owner = history_archive_owner(rows[0])
+    session = QtRelinkSession(history)
+    try:
+        candidate.write_bytes(b"replaced")
+        assert session.begin(owner, candidate, rows)
+        _settle(session)
+        assert session.phase == "error" and not session.eligible
+        assert "does not match" in session.status and not session.accept(rows)
+        assert history.read_bytes() == before
+        candidate.write_bytes(b"original")
+        assert session.begin(owner, candidate, rows)
+        _settle(session)
+        assert session.eligible and "SHA-256" in session.status
+        seen = candidate.stat()
+        candidate.write_bytes(b"replaced")
+        os.utime(candidate, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+        assert session.accept(rows)
+        _settle(session)
+        assert session.phase == "error" and history.read_bytes() == before
+        assert candidate.read_bytes() == b"replaced"
+        candidate.write_bytes(b"original")
+        assert session.begin(owner, candidate, rows)
+        _settle(session)
+        assert session.accept(rows)
+        _settle(session)
+        assert session.phase == "done"
+        assert load_history(history)[0]["vodforge_output_path"] == str(candidate)
+        assert candidate.read_bytes() == b"original"
+    finally:
+        session.close()
