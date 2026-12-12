@@ -46,6 +46,11 @@ StonePopup {
         if (s.new) parts.push(s.new + " new")
         if (s.missing) parts.push(s.missing + " missing")
         if (s.changed) parts.push(s.changed + " changed")
+        if (s.offline) parts.push(s.offline + " inaccessible")
+        if (s.unverified) parts.push(s.unverified + " unverified")
+        if (s.variant) parts.push(s.variant + " other versions")
+        if (s.elsewhere) parts.push(s.elsewhere + " in another folder")
+        if (gaps) parts.push(gaps + " unavailable")
         if (s.reordered) parts.push(s.reordered + " moved")
         if (s.notListed) parts.push(s.notListed + " saved but absent here")
         return parts.join("  ·  ")
@@ -245,7 +250,14 @@ StonePopup {
                 font.pixelSize: 14
             }
             Text {
-                text: picker.summary.destination || ""
+                objectName: "playlistDestination"
+                text: picker.summary.folder || picker.summary.destination || ""
+                Accessible.name: picker.summary.destination || ""
+                HoverHandler { id: destinationHover }
+                LiquidToolTip {
+                    visible: destinationHover.hovered
+                    text: picker.summary.destination || ""
+                }
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true

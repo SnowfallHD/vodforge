@@ -279,6 +279,17 @@ class QtMetadataPreview:
         self._work.close()
 
 
+def playlist_destination_label(path: Path) -> str:
+    """Keep a destination inside the home directory readable, without probing it."""
+    try:
+        relative = path.relative_to(Path.home())
+        if ".." not in relative.parts:
+            return str(Path("~") / relative)
+    except (ValueError, RuntimeError, OSError):
+        pass
+    return str(path)
+
+
 class QtPlaylistPicker:
     """Read a flat listing on demand. Only a confirmed subset becomes a job."""
 
@@ -372,6 +383,9 @@ class QtPlaylistPicker:
                         "remaining": max(0, MAX_HISTORY_ITEMS - len(history)),
                         "profile": job_output_profile(job) if job else "",
                         "destination": str(job.output_dir) if job else "",
+                        "folder": playlist_destination_label(job.output_dir)
+                        if job
+                        else "",
                         "free": free,
                     },
                     "variant": job_output_variant(job) if job else "",

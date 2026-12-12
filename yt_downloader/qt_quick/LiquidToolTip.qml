@@ -45,6 +45,7 @@ ToolTip {
         id: tooltipLabel
         objectName: "liquidTooltipLabel"
         text: tooltip.text
+        textFormat: Text.PlainText
         color: theme.text
         font.pixelSize: 13
         wrapMode: tooltip.singleLine ? Text.NoWrap : Text.WrapAnywhere

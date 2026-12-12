@@ -717,3 +717,14 @@ def test_picker_handles_reported_tail_and_rejects_impossible_counts():
     assert [row["id"] for row in rows] == [IDS[0], "", ""]
     with pytest.raises(ValueError, match="limit"):
         service.playlist_choice_rows(dict(payload, playlist_count=5001), URL)
+
+
+def test_destination_is_short_only_within_the_home_directory(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    home = tmp_path / "Sample"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    label = metadata_preview.playlist_destination_label
+    assert label(home / "Music") == str(Path("~") / "Music")
+    assert label(tmp_path / "Sample two") == str(tmp_path / "Sample two")
+    assert label(home / ".." / "External") == str(home / ".." / "External")
