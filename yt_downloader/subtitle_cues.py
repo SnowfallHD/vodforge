@@ -11,6 +11,7 @@ import subprocess  # nosec B404 - local decoder argv, no shell; call is bounded.
 import tempfile
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -68,22 +69,38 @@ def sanitize_subtitle_tracks(value: Any) -> list[dict[str, str]]:
     return result
 
 
-def saved_subtitle_catalog(data: dict[str, Any], summary: Any = None) -> dict[str, Any]:
-    """Never classify an unlabeled track as original merely by its position."""
+def _text_streams(data: dict[str, Any]) -> list[dict[str, Any]]:
     streams = data.get("streams", [])
     if not isinstance(streams, list) or len(streams) > 128:
-        return {"original": None, "translations": []}
-    proven = sanitize_caption_summary(summary)
-    rows: list[dict[str, Any]] = []
+        return []
+    indices: set[int] = set()
+    supported = []
     for stream in streams:
         if not isinstance(stream, dict) or stream.get("codec_type") != "subtitle":
             continue
-        if stream.get("codec_name") not in TEXT_CODECS:
+        if str(stream.get("codec_name") or "") not in TEXT_CODECS:
             continue
         index = stream.get("index")
-        tags = stream.get("tags", {})
-        if not isinstance(index, int) or index < 0 or not isinstance(tags, dict):
+        if (
+            type(index) is not int
+            or not 0 <= index < 128
+            or not isinstance(stream.get("tags", {}), dict)
+        ):
             continue
+        if index in indices:
+            return []
+        indices.add(index)
+        supported.append(stream)
+    return supported
+
+
+def saved_subtitle_catalog(data: dict[str, Any], summary: Any = None) -> dict[str, Any]:
+    """Never classify an unlabeled track as original merely by its position."""
+    proven = sanitize_caption_summary(summary)
+    rows: list[dict[str, Any]] = []
+    for stream in _text_streams(data):
+        index = stream["index"]
+        tags = stream.get("tags", {})
         language = language_code(tags.get("language"))
         if not language:
             continue
@@ -220,6 +237,8 @@ def probe_saved_subtitles(
             ffprobe,
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-show_entries",
             "stream=index,codec_type,codec_name:stream_tags=language,title,handler_name",
             "-of",
@@ -232,7 +251,17 @@ def probe_saved_subtitles(
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise TypeError("Invalid saved subtitle catalog")
-    return saved_subtitle_catalog(data, summary)
+    catalog = saved_subtitle_catalog(data, summary)
+    # Imported media may include valid tracks with no proof of original language.
+    # Let the owner read those without changing playback language attribution.
+    catalog["readable"] = [
+        {
+            "index": row["index"],
+            "language": language_code(row.get("tags", {}).get("language")),
+        }
+        for row in _text_streams(data)
+    ]
+    return catalog
 
 
 def extract_saved_cues(
@@ -244,6 +273,8 @@ def extract_saved_cues(
             "-nostdin",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             str(path),
             "-map",
@@ -259,3 +290,68 @@ def extract_saved_cues(
         cancel,
     )
     return parse_srt(raw.decode("utf-8", errors="replace"))
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """One local text stream and ranges of cues matching a literal phrase."""
+
+    cues: tuple[Cue, ...]
+    matches: tuple[tuple[int, int], ...]
+    phrase: str
+
+    def page(self, first: int, limit: int) -> list[dict[str, int | str]]:
+        rows: list[dict[str, int | str]] = []
+        for position, (start, end) in enumerate(
+            self.matches[first : first + limit], first
+        ):
+            cue = self.cues[start]
+            # Show the complete context for phrases that straddle a caption cut.
+            text = " ".join(
+                " ".join(c.text.split()) for c in self.cues[start : end + 1]
+            )
+            rows.append({"number": position, "startMs": cue.start_ms, "text": text})
+        return rows
+
+    @classmethod
+    def search(
+        cls, cues: tuple[Cue, ...], phrase: str, cancel: threading.Event
+    ) -> Transcript:
+        """Match across consecutive cues but never bridge an unrelated long pause."""
+
+        def folded(value: str) -> str:
+            return unicodedata.normalize("NFC", " ".join(value.split())).casefold()
+
+        clean = " ".join(phrase.split())
+        if len(clean) > 160:
+            raise ValueError("Caption search phrase too long")
+        key = folded(clean)
+        if not key:
+            return cls(cues, tuple((i, i) for i in range(len(cues))), "")
+        offsets: list[int] = []
+        words: list[str] = []
+        length = 0
+        for i, cue in enumerate(cues):
+            if cancel.is_set():
+                raise InterruptedError("Caption search cancelled")
+            if i:
+                words.append("\n" if cue.start_ms - cues[i - 1].end_ms > 1500 else " ")
+                length += 1
+            offsets.append(length)
+            value = folded(cue.text)
+            words.append(value)
+            length += len(value)
+        haystack = "".join(words)
+        matches = []
+        position = 0
+        while (position := haystack.find(key, position)) >= 0:
+            if cancel.is_set():
+                raise InterruptedError("Caption search cancelled")
+            start = bisect.bisect_right(offsets, position) - 1
+            end = bisect.bisect_right(offsets, position + len(key) - 1) - 1
+            matches.append((start, end))
+            # One jump per starting cue, even for a repeated word.
+            if start + 1 >= len(offsets):
+                break
+            position = offsets[start + 1]
+        return cls(cues, tuple(matches), clean)

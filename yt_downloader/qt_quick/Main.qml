@@ -37,7 +37,7 @@ Window {
         else bridge.submit(urlInput.text, window.outputFormat)
     }
 
-    readonly property bool menuNavigationAllowed: !playlistPicker.visible && !fileReviewDialog.visible && !analyticsPopup.visible && !editorialPopup.visible &&
+    readonly property bool menuNavigationAllowed: !playerScene.transcriptDialog.visible && !playlistPicker.visible && !fileReviewDialog.visible && !analyticsPopup.visible && !editorialPopup.visible &&
             !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
             !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
             !fileActionPopup.visible && !libraryRemovalPopup.visible &&
@@ -199,6 +199,7 @@ Window {
     }
     // Another dialog keeps the screen until it closes; the update waits for it.
     readonly property var updateOfferBlockers: [editorialPopup, outputDetailsPopup,
+        playerScene.transcriptDialog,
         noticePopup, supportPopup, supportDiagnostics, failureReportPopup, analyticsPopup,
         outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
         libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup,

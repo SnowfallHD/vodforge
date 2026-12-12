@@ -36,6 +36,16 @@ Item {
         return subtitleSession ? subtitleSession.textAt(player ? player.position : 0) : ({original: "", translation: ""})
     }
     onCaptionsActiveChanged: captionTrackChanged()
+    readonly property alias transcriptDialog: transcript
+    onVisibleChanged: if (!visible && transcript.visible) transcript.close()
+    TranscriptDialog {
+        id: transcript
+        session: scene.subtitleSession
+        captions: scene.captionState
+        timeLabel: scene.chapterTimestamp
+        canSeek: !!scene.player && scene.player.seekable && scene.player.duration > 0
+        onSeekRequested: function(seconds) { scene.seekTo(seconds) }
+    }
 
     readonly property var activeVideoSurface: presentationMode === "embedded" ? videoSurface : presentationVideo
     readonly property string activeSurfaceName: activeVideoSurface.objectName
@@ -196,6 +206,7 @@ Item {
         previousPresentationMode = presentationMode
         playerOptions.close()
         captionsMenu.close()
+        transcript.close()
         presentationCaptionMenu.close()
         // Register native completion before requesting an asynchronous Space exit.
         appBridge.syncPresentationWindow(presentationWindow, scene)
@@ -423,6 +434,15 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                     }
+                }
+                StoneButton {
+                    objectName: "playerOpenTranscript"
+                    visible: !!scene.captionState.readable?.length && scene.presentationMode === "embedded"
+                    label: "Transcript"
+                    sceneIcon: "search"
+                    size: "compact"
+                    Layout.preferredWidth: 133
+                    onActivated: transcript.open()
                 }
                 StoneButton {
                     label: "View in Library"
