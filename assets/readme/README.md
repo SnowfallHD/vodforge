@@ -1,16 +1,29 @@
 # Public README screenshots
 
-`current-design/mac/` and `current-design/windows/` hold the screenshots the
-main README shows: the same seven screens (Forge, Library, Library item details,
-Watch, the player, My Files, Issues & Recovery) on each platform. Each is an
-unmodified window capture of the real app placed on a desktop wallpaper: macOS
-with its own window shadow on the Catalina night wallpaper, Windows with a soft
-added shadow on the Windows 10 default wallpaper. They show VODForge 0.3.0 with a
-fictional sample library and telemetry off; no personal media or paths appear.
-`current-design/manifest.json` records each file's hash, platform, app build and
-capture date.
+`forge-library-watch.gif` is an accelerated recording of the Qt development
+app at 1120 × 744 logical pixels, captured offscreen at 1.5× and reduced to
+784 × 520. The arrow and click rings follow the actual pointer events. The
+sample profile uses four fictional videos based on the repository’s nature art.
 
-## Retaking them
+The listing, source formats, capacity reading and interruption are fixtures.
+The app transfers media over loopback and uses its real encoding, history,
+restart, verification and browsing paths. Recording pauses during shutdown
+and relaunch. The first two selected files keep their checksums. Only the last
+video is fetched on Resume. This demonstrates local behavior. It cannot
+measure service availability or live transfer speed.
+
+The images in `../onboarding/` show the same interface with an existing sample
+library. When replacing them, check for account names, private paths, URLs,
+notes, real media and overlays before publication.
+
+## Earlier desktop captures
+
+`current-design/mac/` and `current-design/windows/` retain the same seven
+screens from the 0.3.0 release. Each is a window capture placed on a desktop
+wallpaper with fictional media and telemetry off. The hashes, platform, app
+build and dates are in `current-design/manifest.json`.
+
+### Retaking the platform screenshots
 
 1. Make the sample library with `scripts/seed_public_design_profile.py --home
    <new folder> --media <folder>`. On a Mac, put the media on a separate disk

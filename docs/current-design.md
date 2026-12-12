@@ -11,7 +11,7 @@ features. [Architecture](architecture.md) identifies the code that owns each vie
 | Forge | Composer, current/selected run, full friendly activity or technical log, output facts, Run Deck | Download/Queue (Resume for a paused run), Options, Create video, run actions |
 | Library | Saved video/audio, channels, playlists, collections, search and item details | Open item, organize, play, inspect files |
 | Watch | Continue watching and saved-media discovery | Resume/Play, See All for a nonempty section |
-| Activity | Recorded technical activity | Inspect, copy where offered |
+| Activity | Recorded technical activity | Search, jump to results, copy where offered |
 | My Files | Physical folders and files at their real location | Browse, Back, Open this folder, select file |
 | All media | Saved media independent of directory hierarchy | Select item, open details, play |
 | Issues & Recovery | Interrupted attempts without an export (including Paused and Partial runs) and missing saved media | Locate, recover, Resume, Retry |
@@ -25,9 +25,12 @@ Catalogs scroll vertically without unused Previous/Next controls.
 
 ## Composition
 
-Forge activity and output facts are equal-width peers separated by padding and a
-fixed hairline. Keep the steps that actually happened after any terminal outcome;
-never substitute only a final status or invent stages absent from the record.
+Forge starts with a link, output defaults and a route for local files. Clipboard
+access and source preview require explicit actions. A completed save foregrounds
+the file, destination and playback. Show the recorded stages in the log and
+output facts on demand. Playlist scope is visible beside the link. Keep unknown
+positions in the review and exclude them from submission.
+
 Run cards retain identity, artwork and open menus while progress changes.
 Watch also retains its featured item and rails during playback, while its progress
 label and Resume/Play state follow the current saved playback position, including
@@ -47,7 +50,14 @@ In recovery, group identity/status, source, retry settings and actions. Reuse Fo
 output choices and Custom component. Expanded choices stay directly under their
 trigger. Retry remains in recovery with live preparing/downloading/conversion
 state and clears only on success. Removing queued work is removal, not a stop.
-Each empty Watch section owns its placeholders and disabled See All state.
+Library opens with recent files and collections. Its sidebar owns category
+navigation. **Check playlist** compares a fresh listing and preserves the existing
+files. **Check files** works locally. A measured file has no prior proof. A verified
+file has matching prior proof. File reports are disposable views of history.
+
+Watch gives the first local video room for its artwork. Empty rails stay hidden.
+A new profile offers a direct route to Forge and local import. Text caption search
+belongs to the player. Closing a video retires its transcript and pending searches.
 
 ## Controls and overlays
 
@@ -69,7 +79,9 @@ fixed public account URL, without media or installation context.
 
 ## Public screenshots and reproduction
 
-The README shows seven screens on macOS and Windows, in
+The current development preview and the historical release captures have
+[separate recording notes](../assets/readme/README.md). The earlier release
+has seven screens on macOS and Windows in
 `assets/readme/current-design/mac/` and `windows/`: Forge, Library, Watch, the
 player, Library details, My Files and Issues & Recovery. They are unmodified
 window captures of VODForge 0.3.0 placed on a desktop wallpaper, made from a

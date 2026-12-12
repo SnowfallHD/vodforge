@@ -2,35 +2,39 @@
   <img src="assets/VODForge.png" width="88" alt="VODForge icon">
 </p>
 <h1 align="center">VODForge</h1>
-<p align="center">Your media. Your way.</p>
+<p align="center">Save, organize and play media on your own computer.</p>
 <p align="center">
   <a href="https://getvodforge.com/"><img src="https://img.shields.io/badge/Website-getvodforge.com-7067FF?style=for-the-badge&amp;logo=safari&amp;logoColor=white" alt="Visit the VODForge website"></a>
   <a href="https://github.com/SnowfallHD/vodforge/releases/latest"><img src="https://img.shields.io/badge/Download-latest_release-242833?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Download the latest release"></a>
   <a href="https://github.com/SnowfallHD/vodforge/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/SnowfallHD/vodforge/tests.yml?branch=main&amp;style=for-the-badge&amp;label=Tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-242833?style=for-the-badge" alt="MIT license"></a>
 </p>
-<p align="center">Windows · macOS · Native desktop app · No Electron</p>
+<p align="center">Free and open source · Windows and macOS · No VODForge account required</p>
 
-Turn YouTube videos and playlists into organized **MP4 video**, **MP3 audio**, or
-**Original audio**. Choose your quality, follow clear progress, and keep everything
-in a searchable Library with built-in playback.
+Paste a YouTube link. Save **MP4 video**, **MP3 audio** or the **original audio stream**.
+Choose a few recordings from a playlist or bring in files you already have.
+Browse them together in Library and play them offline in Watch.
 
-![A video link is saved as an MP4 in Forge, appears in Library, and plays in Watch.](assets/readme/forge-library-watch.gif)
+**Development preview** · The current source can check a playlist against your files,
+resume an interrupted selection and verify a collection. Packaged downloads still
+provide the [latest public release](https://github.com/SnowfallHD/vodforge/releases/latest).
+Only save material you have permission to download.
 
-**Which export preset should I use?** In one measured CPU export, a six-second
-static chart took **58 KB** with Everyday and **1.82 MB** with CTV. Everyday
-compresses a still scene efficiently. CTV maintains the bitrate a delivery
-specification may require. Motion and grain produce different results.
-[See the preset measurements](fine-tuning/results/2026-09-10-nvenc-report.md#original-four-scenes).
+![Forge saves an MP4 and resumes a playlist. Library verifies the files and Watch shows the local collection.](assets/readme/forge-library-watch.gif)
+
+This accelerated recording uses local sample videos. A simulated source lists
+four playlist entries, one unavailable. The app closes after saving two videos.
+Resume checks the saved files and fetches the third. Library verifies all four
+files, including the first, separate MP4. [Recording notes](assets/readme/README.md)
 
 <details>
-<summary>See VODForge 0.3.0 on macOS and Windows</summary>
+<summary>Earlier release screenshots on macOS and Windows</summary>
 
 ![VODForge Watch on macOS with a fictional nature library](assets/readme/current-design/mac/watch.jpg)
 
 ![VODForge Watch on Windows with a fictional nature library](assets/readme/current-design/windows/watch.jpg)
 
-The 19-second demo follows one real export in VODForge 0.3.0. The demo and screenshots use fictional media. Browse the [Windows screenshots](assets/readme/current-design/windows),
+These images show VODForge 0.3.0 with fictional media. Browse the [Windows screenshots](assets/readme/current-design/windows),
 [screenshot provenance](assets/readme/current-design/manifest.json) and [press assets](https://getvodforge.com/press/).
 
 </details>
@@ -39,41 +43,36 @@ The 19-second demo follows one real export in VODForge 0.3.0. The demo and scree
 [Privacy](#privacy-and-usage-analytics) · [Welcome & feedback](docs/welcome-feedback-reviews.md) · [Development](#development) ·
 [Architecture](docs/architecture.md) · [Fine-tuning](fine-tuning/README.md)
 
-## For humans
+## The desktop app
 
-Start with install and usage below. For development, follow [Development](#development),
-[architecture and repository map](docs/architecture.md), the
-[shared UI catalog](docs/ui-components.md) and [current product guide](docs/current-design.md), and
-[harness operating and maintenance guide](engineering-quality/HARNESS_GUIDE.md), with
-[testing setup and commands](engineering-quality/README.md).
-The [release gate](engineering-quality/RELEASE_GATE.md) defines required evidence.
-The [Mac/Windows owner map](docs/architecture.md#platforms)
-separates native implementations while keeping one shared product UI and behavior contract.
-
-## The current app
+The sections below describe the development version. The playlist picker shipped
+in 0.3.1. That release uses **Choose videos** and **Download selected** or
+**Queue selected**. File checks, playlist comparison, explicit audio track choices
+and transcript search are part of the development preview.
 
 ### Forge: save and follow every run
 
-Paste a video URL or load a list, choose **MP4**, **MP3**, or **Original audio**, and
-choose where to save it. The development version adds **Choose videos** for
-YouTube playlists. It shows titles and durations. Check the entries you want and select **Download selected** or **Queue
-selected**. The run remembers those videos and their original playlist positions.
-**Options** holds output modes, quality ceilings and access
-settings. Custom reveals its controls directly below the choice. Use **Create video**
-to turn local audio and a still image into an MP4.
+Paste a video link and press Return for a straightforward save. **Paste link**
+reads the clipboard only when you ask. Use **Preview** to inspect the source and
+choose a language for a single video when the provider identifies multiple tracks.
+**Original audio** preserves the delivered audio stream. That stream can be dubbed.
+Forge distinguishes a provider-marked original track from one with no language label.
 
-The activity view keeps the steps that actually happened, including completed and
-interrupted runs. Switch to Technical for the detailed, vertically scrolling log.
-The Run Deck shows artwork, state and progress; **All N runs** opens the full scrollable
-card list. Active and queued work, stopped/canceled, failed and skipped runs remain
-visible alongside completed exports. Removing a queued item removes that item.
-Removing a run that saved no files works while other downloads run, and the
-confirmation says what will happen: files go to the Trash or Recycle Bin, an
-unfinished download is deleted, or nothing changes. Quitting while downloads are
-running or waiting asks first; they return as Paused, and the Run Deck offers
-**Resume all**.
+A link containing both a video and a playlist offers **This video**, **Choose videos**
+and **Review all**. A playlist by itself opens a review. Check positions, search titles
+or enter ranges. A Mix is a snapshot and its contents can change. Unidentified
+entries stay visible and cannot be selected. The run keeps the selected IDs and positions.
 
-![Forge with a completed run, its output facts and the Run Deck](assets/readme/current-design/mac/forge.jpg)
+Choose an output folder and format. **Options** holds quality ceilings, export
+settings and access controls. Use **Load list** to open a text file with one link
+per line. Use **Create video** to turn local audio and a still image into an MP4.
+
+During a run, follow the stages or open the technical log. **Activity** searches
+the retained log. After a save, check the measured resolution, file size and
+folder, then play the result or show it in Library. The row of recent items also
+shows queued and interrupted work. Open **All** for the complete list.
+
+![Forge shows a finished MP4, where it was saved and how to play it](assets/onboarding/forge.png)
 
 ### Library: find it and keep the details
 
@@ -82,21 +81,30 @@ scoped to Library. Item details keep source descriptions, tags, private notes, s
 versions and output facts together. Copy controls preserve full source URLs and text.
 Local description edits retain the original provider information.
 
-![Library with channels, playlists and collections](assets/readme/current-design/mac/library.jpg)
+Open a saved playlist and choose **Check playlist** to compare the current
+listing with local files. Review **New & missing** before you start. A different
+version, changed file or unavailable drive deserves a separate decision. A new
+listing never edits an interrupted selection or deletes local files.
 
-![Library item details with description, tags and notes](assets/readme/current-design/mac/library-detail.jpg)
+Use **Check files** to compare saved media with its recorded size and SHA-256.
+An older file without an export checksum gets a first measurement for this
+report. A checksum match confirms the bytes are unchanged. It cannot guarantee
+the source was complete. Save a JSON report or export an M3U8 playlist into
+a folder that contains the checked files. The playlist uses relative paths.
+Review names before sharing. Copy the checked files or drag the Copy button
+to an editor that accepts local file drops.
+
+![Library opens on recent saves, collections and local storage](assets/onboarding/library.png)
 
 ### Watch: a place for your saved media
 
-Continue a video, browse playlists and channels, or play something from your library.
-Each empty section keeps its own placeholders, even when other sections contain media.
-**See All** becomes available when that section has at least one real item.
+Continue a video or browse saved playlists, channels and collections. The built-in
+player keeps the full picture in Fit mode. When a file has a supported embedded
+text track, open **Transcript**, find a phrase and select the timestamp to jump
+there. Copy a line to take its timestamp with you. Transcript search works
+locally and requires no speech recognition service.
 
-The internal player preserves the full picture in Fit mode, supports playback controls
-and local previews, and returns to the route that opened it. More to Watch and source
-and output information remain accessible around the player.
-
-![The built-in player with More to Watch](assets/readme/current-design/mac/player.jpg)
+![Watch opens on a ready-to-play video and a row of recent saves](assets/onboarding/watch.png)
 
 ### My Files: browse locations on your computer
 
@@ -110,19 +118,14 @@ location. Select a video, thumbnail or metadata file for its relevant details.
 
 ### Issues & Recovery: resolve interrupted runs and missing files
 
-The recovery list surfaces failed, stopped/canceled and skipped attempts without a
-saved export, plus missing saved media. Select an issue
-to locate moved media or retry using its recorded configuration. The same output and
-Custom controls used by Forge appear here. A retry stays in this view, updates its
-state as work advances, and leaves the list only after success. Ordinary new downloads
-are not added to recovery just because they are running.
+Quitting with work in progress asks for confirmation. Paused selections retain
+the original playlist order. **Resume** checks earlier outputs before deciding
+what remains to download. If a file moved, locate it in **Issues & Recovery**.
+Reconnect an unavailable drive before retrying. Review access settings if a
+source needs permission. A failed optional extra can be retried separately
+when the saved media is still valid.
 
-![Issues & Recovery with a stopped run](assets/readme/current-design/mac/recovery.jpg)
-
-The app uses shared vector symbols, floating popup shadows and native control
-semantics. Support offers separate, plain checkboxes for a reply and optional deeper
-diagnostics; submitting feedback is an explicit action. The quiet X emblem beside
-Settings opens [@VODForge](https://x.com/VODForge).
+Support offers separate choices for a reply and optional diagnostics.
 
 ## Install a packaged release
 
@@ -175,15 +178,13 @@ FFmpeg is required. Deno is strongly recommended because current YouTube extract
 
 ## Using VODForge
 
-1. Paste a YouTube URL or load a text file with one URL per line.
-2. Choose the output format and save location.
-3. Open **Options**, review the output mode and quality ceiling, and use Custom
-   for explicit bitrate, codec, channel, sample-rate and encoding controls.
-4. Choose **Download**, or queue the run while another is active.
-5. Find the result in Library, play it in Watch, or browse its files in My Files.
+1. In **Forge**, choose a folder and format. **Everyday** is a good first MP4 preset.
+2. Paste a video link, or review the entries in a playlist. **Preview** is optional.
+3. Choose **Download**. If work is in progress, add the new request to the queue.
+4. Play the result, reveal it in its folder or organize it in **Library**.
 
 Quality ceilings preserve aspect ratio and accept the source's named tier. A source
-labeled 1080p can have a frame height below 1080; VODForge does not add pixels merely
+labeled 1080p can have a frame height below 1080. VODForge does not add pixels merely
 to match a tier name. A 4K ceiling does not upscale smaller footage.
 
 For local audio, choose **Create video**. Its own saved profile is independent of
@@ -207,6 +208,11 @@ Automatic presets use a suitable SDR source within your quality ceiling and
 produce H.264 MP4 with AAC stereo. They preserve source dimensions and aspect
 ratio; choosing 4K does not upscale a smaller source. Streaming exports a local
 file, not a live stream; Editing remains H.264, not a mezzanine format.
+
+In one measured CPU export, a six-second static chart took **58 KB** with Everyday and **1.82 MB** with CTV. Everyday
+compresses a still scene efficiently. CTV maintains the bitrate a delivery
+specification may require. Motion and grain produce different results.
+[See the preset measurements](fine-tuning/results/2026-09-10-nvenc-report.md#original-four-scenes).
 
 CPU encoding is the default. Windows users can enable **NVIDIA GPU** for
 separately tuned NVENC quality controls: CQ 24/23/20/27 for Everyday, Streaming,
@@ -419,7 +425,11 @@ and relaunches the app with rollback.
 
 ## Development
 
-Two complementary harnesses make changes reviewable:
+See the [architecture map](docs/architecture.md), [UI catalog](docs/ui-components.md),
+[current product guide](docs/current-design.md), [harness guide](engineering-quality/HARNESS_GUIDE.md)
+and [release checks](engineering-quality/RELEASE_GATE.md).
+
+Two complementary harnesses make changes reviewable.
 
 - [Engineering quality](engineering-quality/README.md) verifies application behavior,
   failure handling, validation, and real worker lifecycles.

@@ -78,7 +78,8 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Palette and foreground meaning | `../product_theme.py` | Semantic role, never a local palette copy |
 | Button sizes/type/padding | `../button_metrics.py`, `main.py` context `buttonMetrics` | Named variant and content width |
 | Action/navigation material and activation | `StoneButton.qml` | Label, icon, selected state and scoped action |
-| Boolean consent/preference | `StoneCheckBox.qml` | Plain label, checked/enabled state and scoped toggle |
+| Consent | `StoneCheckBox.qml` | Plain label, checked/enabled state and scoped toggle |
+| Output preferences | `PreferenceSwitch.qml`, `OutputChoice.qml`, `OutputChoiceMenu.qml`, `Mp3Options.qml` | Current values and a scoped change handler |
 | Recessed field/panel paint | `StoneField.qml`, `main.py:Materials`, `../visual_chrome.py`, `../visual_materials.py` | Geometry; native editing stays in its existing control |
 | Floating surface elevation and trigger intent | `StonePopup.qml`, `../visual_chrome.py` | Content, modality, dismissal policy and trigger |
 | Anchor/viewport tracking | `AnchoredPopup.qml` | Trigger and enclosing scrolling viewport |
@@ -87,6 +88,9 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Artwork | `ArtworkImage.qml`, `artwork.py` | Owner identity, source, fit/crop policy and explicit size |
 | Run card/status/progress | `RunDeckCard.qml`, `RunStatusTone.qml`, `RunProgress.qml`, `ActivityLines.qml` | Existing run projection; preserve delegate identity during progress |
 | Catalogs, files and inspector | `LibraryScene.qml`, `LibraryFolders.qml`, `LibraryFolderInspector.qml`, `WatchScene.qml` | Scoped projection and retained navigation/selection |
+| Playlist review | `PlaylistPicker.qml` and `metadata_preview.py` | Validated link, captured profile and current history |
+| File check | `FileReviewDialog.qml` and `file_review.py` | Captured selection and ordered history rows |
+| Transcript | `TranscriptDialog.qml` with `subtitle_session.py` | Active playback generation and local text track |
 | Player transport | `PlayerScene.qml`, `PlayerOverlay.qml`, `PlayerTrack.qml` | Existing playback owner and return origin |
 | Durable state and execution | `main.py` bridge and the existing runtime/archive owners | Captured current owner; UI must not invent a second source of truth |
 
@@ -246,9 +250,8 @@ main view; contextual Back returns to the preceding view.
 
 ### Empty, loading, partial and recovery states
 
-Each region owns its empty state. An empty Playlists section keeps its approved
-placeholders even when Videos has content; See All is inactive until that section
-has at least one item. Placeholders never impersonate real items. Loading preserves
+Watch shows only populated rails. An empty Library or Watch home offers direct
+actions for adding media. Keep empty groups out of the keyboard order. Loading preserves
 known content and geometry, defers brief transient messages, and shows truthful
 feedback when a wait persists. Verified empty/error results replace stale content.
 
@@ -319,10 +322,9 @@ filenames and SHA-256 hashes for these scene mockups. The brand source,
 that the running application has passed a usability review. Earlier application
 screenshots are regression observations, not replacement design specifications.
 
-Preserve the approved Library category cards, sidebar, collections and recent
-downloads composition. The mockup explicitly includes the local media search row.
-Restraint means coherent hierarchy and contextual actions within this design;
-it is not permission to remove approved structure based on a generic preference.
+Library uses the sidebar for category navigation, leaving room for recent saves
+and collections. Keep local search available. The current [product guide](current-design.md)
+describes the opening screens and playback behavior.
 
 Later explicit user instructions supersede conflicting reference details:
 the earlier Library texture omission is superseded by the matte material contract
