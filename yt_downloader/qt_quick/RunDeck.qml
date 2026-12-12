@@ -31,12 +31,12 @@ Item {
         if (workRecords.length === 0) return "No runs in progress"
         const parts = []
         for (const [kind, label] of [["active", "active"], ["queued", "queued"],
-                                     ["completed", "completed"],
+                                     ["completed", "saved"],
                                      ["terminal", "interrupted"]]) {
             const count = workRecords.filter(record => record.kind === kind).length
             if (count) parts.push(count + " " + label)
         }
-        return workRecords.length + " run" + (workRecords.length === 1 ? "" : "s") +
+        return workRecords.length + " item" + (workRecords.length === 1 ? "" : "s") +
                "  •  " + parts.join("  •  ")
     }
     property int hoverFence: 0
@@ -171,7 +171,7 @@ Item {
                 id: allRunsButton
                 objectName: "allRunsButton"
                 visible: deck.workRecords.length > 0
-                readonly property string label: deck.workRecords.length === 1 ? "All runs" : "All " + deck.workRecords.length + " runs"
+                readonly property string label: deck.workRecords.length === 1 ? "All items" : "All " + deck.workRecords.length + " items"
                 property bool liveHover: false
                 readonly property bool hovered: liveHover
                 readonly property bool held: hovered || allRunsPopup.visible

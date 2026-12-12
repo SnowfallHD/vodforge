@@ -335,3 +335,47 @@ def test_resume_restores_just_missing_cover_from_cache(tmp_path, monkeypatch):
     thumb.write_bytes(b"My own cover")
     assert not worker._resume_requested_extras(job, row, path)
     assert calls == [True] and thumb.read_bytes() == b"My own cover"
+
+
+def test_paused_playlist_uses_recorded_positions_not_last_child_or_foreign_attempt(
+    tmp_path,
+):
+    from yt_downloader.playlist_selection import PlaylistSelection
+
+    job = fixture_job(tmp_path)
+    job.playlist_selection = PlaylistSelection(
+        "PLreview", "Field notes", tuple((i, video(i)) for i in range(1, 5))
+    )
+    job.preview_info = {"title": "Already saved"}
+    job.terminal_status = "Paused"
+    job.retry_of_run_id = "earlier"
+    rows = [
+        dict(save_file(job, i), vodforge_run_id=owner)
+        for i, owner in enumerate(("oldest", "earlier", job.run_id, "other"), 1)
+    ]
+    rows[-1]["vodforge_attempt_signature"] = "unrelated"
+    rows.extend(
+        [
+            rows[0],
+            dict(rows[0], playlist_index=4),
+            dict(
+                rows[-1],
+                playlist_id="PLother",
+                vodforge_attempt_signature=rows[0]["vodforge_attempt_signature"],
+            ),
+        ]
+    )
+    assert not review.paused_playlist_progress(
+        [replace(job, terminal_status="Queued")], rows
+    )
+    assert not review.paused_playlist_progress(
+        [replace(job, exact_item_retry=True)], rows
+    )
+    details = review.paused_playlist_progress([job], rows)[job.run_id]
+    assert details["title"] == "Field notes"
+    assert details["progress"] == 75
+    assert details["detail"] == "3 of 4 selected in Library"
+    assert details["duration"] == ""
+    assert (
+        review.paused_playlist_progress([job], [rows[0]])[job.run_id]["progress"] == 0
+    )

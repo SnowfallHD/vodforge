@@ -176,3 +176,74 @@ def selection_retry_candidates(
         ):
             result.setdefault((position, video_id), []).append(record)
     return result
+
+
+def paused_playlist_progress(
+    jobs: Sequence[DownloadJob], history: Sequence[Row]
+) -> dict[str, Row]:
+    """Show recorded positions under a paused selection without touching disk.
+
+    A Library row is a progress marker. Only the resume worker can verify
+    bytes and decide whether to skip a transfer.
+    """
+    by_run: dict[str, set[str]] = defaultdict(set)
+    recorded: dict[tuple[str, str, str], set[tuple[int, str]]] = defaultdict(set)
+    selections = [
+        job
+        for job in jobs
+        if job.terminal_status == "Paused"
+        and job.playlist_selection
+        and not job.exact_item_retry
+    ]
+    if not selections:
+        return {}
+    for record in history:
+        run_id = record.get("vodforge_run_id")
+        signature = metadata_attempt_signature(record)
+        pos = record.get("playlist_index")
+        video_id = record.get("id")
+        if (
+            isinstance(run_id, str)
+            and run_id
+            and signature
+            and type(pos) is int
+            and isinstance(video_id, str)
+            and saved_output_integrity(record.get("vodforge_output_integrity"))
+        ):
+            by_run[run_id].add(signature)
+            recorded[
+                (
+                    signature,
+                    str(record.get("playlist_id")),
+                    str(record.get("vodforge_output_type")),
+                )
+            ].add((pos, video_id))
+    summaries = {}
+    for job in selections:
+        selected = job.playlist_selection
+        assert selected is not None
+        # Repeated interruptions can leave files under several previous run IDs.
+        # Only include matching receipts anchored to this selection's lineage.
+        signatures: set[str] = set()
+        for key in {job.run_id, job.retry_of_run_id, job.execution_run_id}:
+            if key:
+                signatures.update(by_run.get(key, ()))
+        positions = {
+            pos
+            for pos, video_id in selected.items
+            if any(
+                (pos, video_id)
+                in recorded[(sig, selected.playlist_id, job.output_type.value)]
+                for sig in signatures
+            )
+        }
+        total = len(selected.items)
+        count = len(positions)
+        summaries[job.run_id] = {
+            "title": selected.title or "Playlist selection",
+            "detail": f"{count:,} of {total:,} selected in Library",
+            "progress": 100 * count / max(1, total),
+            "duration": "",
+            "pausedSelection": True,
+        }
+    return summaries

@@ -222,6 +222,7 @@ from yt_downloader.playback_backend import PlaybackSnapshot, PlaybackStatus
 from yt_downloader.playback_progress import PlaybackProgressOwner
 from yt_downloader.playback_progress_binding import PlaybackProgressBinding
 from yt_downloader.player_related import player_related_plan
+from yt_downloader.playlist_review import paused_playlist_progress
 from yt_downloader.playlist_selection import (
     PlaylistSelection,
     picker_playlist_id,
@@ -3360,8 +3361,13 @@ class Bridge(QObject):
                 else str(selection.get("status") or "")
             )
             return {
-                "friendly": friendly_saved_activity(
-                    status, lines, job.terminal_message if job is not None else ""
+                "friendly": (
+                    "The original selection and playlist order are saved.\n"
+                    "Resume checks saved files before downloading any remaining videos."
+                    if selection.get("pausedSelection")
+                    else friendly_saved_activity(
+                        status, lines, job.terminal_message if job is not None else ""
+                    )
                 ),
                 "technical": technical or "No technical activity for this run yet.",
             }
@@ -3520,6 +3526,9 @@ class Bridge(QObject):
                     "_artwork_info": preview,
                 }
             )
+        paused = paused_playlist_progress(
+            self._runtime.recovered, self._runtime.history
+        )
         for kind, jobs in (
             ("queued", self._runtime.queued),
             ("terminal", self._runtime.recovered),
@@ -3552,6 +3561,7 @@ class Bridge(QObject):
                         / max(1, len(job.urls)),
                         "duration": format_duration(preview.get("duration")),
                         "_artwork_info": preview,
+                        **paused.get(job.run_id, {}),
                     }
                 )
         for record in records:

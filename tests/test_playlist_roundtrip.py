@@ -24,7 +24,7 @@ import pytest
 from yt_downloader import download_service as service
 from yt_downloader.history import history_output_path
 from yt_downloader.library_verification import verify_files
-from yt_downloader.playlist_review import review_playlist_rows
+from yt_downloader.playlist_review import paused_playlist_progress, review_playlist_rows
 from yt_downloader.playlist_selection import PlaylistSelection, YouTubeLink
 from yt_downloader.qt_quick.runtime import DownloadRuntime
 
@@ -149,6 +149,7 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
     requests = []
     analyzed = []
     blocked, release = Event(), Event()
+    blocked_again, release_again = Event(), Event()
     started = time.monotonic()
 
     class Handler(SimpleHTTPRequestHandler):
@@ -171,6 +172,12 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         if identity == expected[-2] and not blocked.is_set():
             blocked.set()
             assert release.wait(30)
+            raise service._DownloadControlRequestError(
+                service._DownloadControlKind.CANCEL_RUN
+            )
+        if identity == expected[-1] and not blocked_again.is_set():
+            blocked_again.set()
+            assert release_again.wait(30)
             raise service._DownloadControlRequestError(
                 service._DownloadControlKind.CANCEL_RUN
             )
@@ -252,7 +259,40 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         print("After interruption", summary, "requests", len(requests), flush=True)
         assert requests == expected[:-2] and len(before) == count - 2
         assert initial.items() <= before.items()
+        assert paused_playlist_progress([suspended], runtime.history)[suspended.run_id][
+            "progress"
+        ] == 100 * (count - seed - 2) / (count - seed)
+        # See a newer listing before resume. It must not edit the original selection.
+        changed = original_listing(count)
+        changed[0]["id"], changed[1]["id"] = changed[1]["id"], changed[0]["id"]
+        changed[2]["id"] = item_id(count + 1)
+        changed[-1]["id"] = item_id(1)
+        pending = runtime.prepare_job(
+            SOURCE, output, "MP3", "Everyday", for_playlist_review=True
+        )
+        _, changes = review_playlist_rows(changed, LIST_ID, runtime.history, pending)
+        assert changes["reordered"] == 2 and changes["notListed"] == 1
+        assert suspended.playlist_selection == chosen
         runtime.retry_terminal(suspended.run_id)
+        finished(runtime, blocked_again)
+        runtime.begin_shutdown()
+        release_again.set()
+        runtime.worker.join(30)
+        assert not runtime.worker.is_alive()
+        runtime.close()
+        runtime = DownloadRuntime()
+        interrupted = next(row for row in runtime.recovered if row.playlist_selection)
+        assert (
+            interrupted.playlist_selection == chosen
+            and interrupted.terminal_status == "Paused"
+        )
+        summary = paused_playlist_progress([interrupted], runtime.history)[
+            interrupted.run_id
+        ]
+        print("Second interruption", summary["detail"], flush=True)
+        assert summary["progress"] == 100 * (count - seed - 1) / (count - seed)
+        assert requests == expected[:-1]
+        runtime.retry_terminal(interrupted.run_id)
         finished(runtime)
         runtime.close()
         runtime = DownloadRuntime()
@@ -290,11 +330,7 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
             assert detail["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
             verify_tone(ffmpeg, path, i)
 
-        # The next listing is a proposal and never mutates the original order.
-        changed = original_listing(count)
-        changed[0]["id"], changed[1]["id"] = changed[1]["id"], changed[0]["id"]
-        changed[2]["id"] = item_id(count + 1)
-        changed[-1]["id"] = item_id(1)
+        # The newer listing is still a proposal after both interruptions.
         job = runtime.prepare_job(
             SOURCE, output, "MP3", "Everyday", for_playlist_review=True
         )
@@ -306,6 +342,7 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         print("Decoded every tone in order. New listing", counts, flush=True)
     finally:
         release.set()
+        release_again.set()
         runtime.close()
         server.shutdown()
         server.server_close()

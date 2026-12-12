@@ -3833,7 +3833,7 @@ def test_qt_all_runs_hover_shows_work_above_button_and_click_opens_library(
         popup = window.findChild(QObject, "allRunsPopup")
         popup_hover = window.findChild(QObject, "allRunsPopupHover")
         assert button.isVisible()
-        assert button.property("label") == "All 2 runs"
+        assert button.property("label") == "All 2 items"
         deck_records = (
             window.findChild(QObject, "forgeRunDeck")
             .property("workRecords")
