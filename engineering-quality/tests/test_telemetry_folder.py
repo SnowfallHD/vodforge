@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from quality_harness import telemetry_library_routes as routes
 from quality_harness import telemetry_native
 from quality_harness.telemetry_folder import (
     reviewed_folder_source,
@@ -20,6 +21,43 @@ from quality_harness.telemetry_visual import (
 )
 
 
+def control_files():
+    root = Path(__file__).resolve().parents[2]
+    paths = (
+        set(telemetry_native._COLLECTION_CONTROLS)
+        | {
+            "yt_downloader/qt_quick/" + name
+            for name in (
+                "PlayerOverlay.qml",
+                "ChapterSeekTrack.qml",
+                "previews.py",
+                "presentation.py",
+                "library_window_model.py",
+                "runtime.py",
+                "main.py",
+            )
+        }
+        | {
+            "yt_downloader/playback_progress_binding.py",
+            "yt_downloader/library_state.py",
+            "yt_downloader/library_annotations.py",
+            "yt_downloader/library_media_recovery.py",
+            "yt_downloader/library_diagnostics.py",
+        }
+    )
+    return {
+        name: {
+            "kind": "file",
+            "sha256": hashlib.sha256(
+                (root / name).read_bytes()
+                if name.endswith(("/main.py", "/runtime.py"))
+                else (root / name).read_text(encoding="utf-8").encode()
+            ).hexdigest(),
+        }
+        for name in paths
+    }
+
+
 def test_reviewed_renderers_require_one_complete_reviewed_revision(monkeypatch):
     expected = {"Library.qml": "previous-library", "Watch.qml": "previous-watch"}
     monkeypatch.setattr(
@@ -30,37 +68,23 @@ def test_reviewed_renderers_require_one_complete_reviewed_revision(monkeypatch):
 
     def reviewed(library, watch):
         files = {"Library.qml": {"sha256": library}, "Watch.qml": {"sha256": watch}}
-        return telemetry_native.reviewed_source_files({"manifest": {"files": files}}, expected)
+        return telemetry_native.reviewed_source_files(
+            {"manifest": {"files": files}}, expected
+        )
 
     assert reviewed("previous-library", "previous-watch")
     assert reviewed("current-library", "current-watch")
     assert not reviewed("previous-library", "current-watch")
     assert not reviewed("current-library", "unknown-watch")
-    assert not telemetry_native.reviewed_source_files({"manifest": {"files": {}}}, expected)
+    assert not telemetry_native.reviewed_source_files(
+        {"manifest": {"files": {}}}, expected
+    )
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
 def test_native_producer_rules_bind_each_feature_to_its_qt_methods(tmp_path, newline):
     root = Path(__file__).resolve().parents[2]
-    manifest = {"files": {}}
-    for filename in (
-        "LibraryDetail.qml",
-        "LibraryScene.qml",
-        "LibraryFolders.qml",
-        "Main.qml",
-        "PlayerOverlay.qml",
-        "PlayerScene.qml",
-        "ChapterSeekTrack.qml",
-        "previews.py",
-        "presentation.py",
-        "main.py",
-    ):
-        path = "yt_downloader/qt_quick/" + filename
-        content = (root / path).read_text(encoding="utf-8").encode()
-        manifest["files"][path] = {
-            "kind": "file",
-            "sha256": hashlib.sha256(content).hexdigest(),
-        }
+    manifest = {"files": control_files()}
     name = "yt_downloader/qt_quick/main.py"
     bridge = tmp_path / name
     bridge.parent.mkdir(parents=True)
@@ -129,20 +153,7 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
         "d" * 64,
         "e" * 64,
     )
-    qt_root = Path(__file__).resolve().parents[2] / "yt_downloader/qt_quick"
-    # Model the reviewed QML in the package and bind the Python methods to the
-    # exact bridge file this fixture supplies, including its checkout line endings.
-    files = {}
-    for name in ("LibraryDetail.qml", "LibraryScene.qml", "LibraryFolders.qml"):
-        content = (qt_root / name).read_text(encoding="utf-8").encode()
-        files[f"yt_downloader/qt_quick/{name}"] = {
-            "kind": "file",
-            "sha256": hashlib.sha256(content).hexdigest(),
-        }
-    files["yt_downloader/qt_quick/main.py"] = {
-        "kind": "file",
-        "sha256": hashlib.sha256((qt_root / "main.py").read_bytes()).hexdigest(),
-    }
+    files = control_files()
     source = {
         "commit": revision,
         "manifest_sha256": manifest,
@@ -348,3 +359,49 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
     after["events"].pop()
     Path(proof["missing"]["missing_frame"]["path"]).write_bytes(b"different capture")
     assert not signed_folder_handoff(data, publication)
+
+
+def test_changed_renderer_cannot_be_mixed_into_a_reviewed_collection():
+    files = control_files()
+    source = {"manifest": {"files": files}}
+    assert reviewed_storage_source(source)
+    for name in telemetry_native._COLLECTION_CONTROLS:
+        entry = files[name]
+        files[name] = {"kind": "file", "sha256": "0" * 64}
+        assert not reviewed_storage_source(source), name
+        files[name] = entry
+    assert routes.reviewed_catalog(source)
+    files["yt_downloader/qt_quick/library_window_model.py"]["sha256"] = "1" * 64
+    assert not routes.reviewed_catalog(source)
+
+
+@pytest.mark.parametrize(
+    "rule,owner,method",
+    [
+        (routes.reviewed_catalog, "main", "openSavedPlaylist"),
+        (routes.reviewed_file_browser, "main", "_admit_retry"),
+        (routes.reviewed_relink, "main", "_relink_started"),
+        (routes.reviewed_relink, "main", "_follow_relocated_owners"),
+        (routes.reviewed_duplicate, "main", "_forge_inputs"),
+        (routes.reviewed_duplicate, "runtime", "prepare_job"),
+        (routes.reviewed_annotation, "main", "_download_missing_issue"),
+    ],
+)
+def test_changed_delegate_retires_the_reviewed_control_group(
+    tmp_path, rule, owner, method
+):
+    root = Path(__file__).resolve().parents[2]
+    files = control_files()
+    source = {"manifest": {"files": files}}
+    assert rule(source)
+    for module in ("main", "runtime"):
+        path = f"yt_downloader/qt_quick/{module}.py"
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        code = (root / path).read_text(encoding="utf-8")
+        if owner == module:
+            assert f"def {method}(" in code
+            code = code.replace(f"def {method}(", "def unreviewedHandler(")
+        target.write_text(code, encoding="utf-8")
+        files[path]["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+    assert not rule(source, root=tmp_path)

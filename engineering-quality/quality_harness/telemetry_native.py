@@ -35,19 +35,109 @@ _REVIEWED_SCROLL_RENDERERS = {
 }
 
 
+# A file check can now hand off to folder recovery, and the player, Library
+# and Forge navigate to the same playlist. Bind the changed producers as a
+# single revision. Older per-route checks still apply to unchanged files.
+# This does not admit a runtime or satisfy a signed observation.
+_COLLECTION_CONTROLS = (
+    "yt_downloader/archive_relink.py",
+    "yt_downloader/library_verification.py",
+    "yt_downloader/playlist_review.py",
+    "yt_downloader/playlist_selection.py",
+    "yt_downloader/qt_quick/FileReviewDialog.qml",
+    "yt_downloader/qt_quick/LibraryDetail.qml",
+    "yt_downloader/qt_quick/LibraryFolderInspector.qml",
+    "yt_downloader/qt_quick/LibraryFolders.qml",
+    "yt_downloader/qt_quick/LibraryScene.qml",
+    "yt_downloader/qt_quick/Main.qml",
+    "yt_downloader/qt_quick/PlayerScene.qml",
+    "yt_downloader/qt_quick/PlaylistPicker.qml",
+    "yt_downloader/qt_quick/RelinkDialog.qml",
+    "yt_downloader/qt_quick/RunDeck.qml",
+    "yt_downloader/qt_quick/TranscriptDialog.qml",
+    "yt_downloader/qt_quick/WatchScene.qml",
+    "yt_downloader/qt_quick/artwork.py",
+    "yt_downloader/qt_quick/file_review.py",
+    "yt_downloader/qt_quick/metadata_preview.py",
+    "yt_downloader/qt_quick/relink.py",
+    "yt_downloader/qt_quick/scene_projection.py",
+    "yt_downloader/qt_quick/subtitle_session.py",
+    "yt_downloader/run_identity.py",
+    "yt_downloader/watch_library.py",
+)
+_COLLECTION_DIGEST = "cbc46b79751ace6a25c6a7760220ed4605ba7ac8cebfaae4f8f30cae56357b2f"
+
+# Each original method group is replaced in full, including new delegates.
+_COLLECTION_METHODS = {
+    # reviewed_catalog, Bridge
+    "49581676d1f2a512203787aaa6093323e8af6a75d1bfd08eea0949f26420d905": (
+        ("openSavedPlaylist", "navigateLibraryGroup", "setLibrarySort", "librarySort"),
+        "81ce6ff8e6052ad0d2f777e0e801b39694d6f84e2bbde0ed2a12821f0204885e",
+    ),
+    # reviewed_file_browser, Bridge
+    "2ab4089fbcc3c8af48845baaed8a28dee05cfadafa9475395a58d1189c3cb979": (
+        ("_inspector_recovery_actions", "retryTerminal", "_admit_retry"),
+        "2473c14b723a3e548fa721f08d2c8a113da0b41a9cd82d72f326ce829a3457b3",
+    ),
+    # reviewed_relink, Bridge
+    "7d42273e27df89ba5898acfe3e478372413e86d91fcd51e609e5c37a8aca0b70": (
+        (
+            "_can_update_library_files",
+            "_relink_started",
+            "locateCheckedFolder",
+            "_follow_relocated_owners",
+            "rememberCheckedFiles",
+            "_measurements_finished",
+        ),
+        "7cc9973f4a42c2fb8fc869308cb4fbeb68ced9289c511c60ff55203d1826488f",
+    ),
+    # reviewed_duplicate, Bridge
+    "bd47fc5233ff50ce5649ce818ce3c5a649bc24d7b857b27188750bc70661f9ca": (
+        ("_forge_inputs", "submitThisVideo", "submitPlaylistChoices"),
+        "14cb0301068082ab43b3de5ce79d5d21299d0da1ba62980f58cda170155c4317",
+    ),
+    # reviewed_duplicate, DownloadRuntime
+    "e993bc5d15d5172ad2e30665c51af8096f54c226ec6878ed55c0c863dc75c6f9": (
+        ("prepare_job", "retry_terminal", "terminal_retry_source"),
+        "1e65f7769c05080ffdee49d1cd73a008d55e8b3164fa8126d45224a315237b68",
+    ),
+    # reviewed_annotation, Bridge
+    "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
+        (),
+        "1768efa822b88558148a9aede9f13cc57089250b4b85856d6ad395a0d998acd5",
+    ),
+}
+
+
+def _collection_controls(source):
+    files = source["manifest"]["files"]
+    controls = {
+        name: files.get(name, {}).get("sha256") for name in _COLLECTION_CONTROLS
+    }
+    data = json.dumps(controls, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest() == _COLLECTION_DIGEST
+
+
 def reviewed_source_files(source, expected):
     files = source["manifest"]["files"]
     observed = {path: files.get(path, {}).get("sha256") for path in expected}
-    if observed == expected:
-        return True
-    return observed == {
+    scrolled = {
         path: _REVIEWED_SCROLL_RENDERERS.get(digest, digest)
         for path, digest in expected.items()
     }
+    if "yt_downloader/qt_quick/FileReviewDialog.qml" not in files:
+        return observed == expected or observed == scrolled
+    return _collection_controls(source) and all(
+        path in _COLLECTION_CONTROLS or observed[path] == scrolled[path]
+        for path in expected
+    )
 
 
 def reviewed_qt_methods(source, names, expected_digest, *, root=None, runtime=False):
     """Verify the Qt slots covered by a native test, including their decorators."""
+    if expected_digest in _COLLECTION_METHODS and _collection_controls(source):
+        additional, expected_digest = _COLLECTION_METHODS[expected_digest]
+        names = (*names, *additional)
     owner = "DownloadRuntime" if runtime else "Bridge"
     path = "yt_downloader/qt_quick/" + ("runtime.py" if runtime else "main.py")
     try:

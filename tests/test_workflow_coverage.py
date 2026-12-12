@@ -164,7 +164,9 @@ def test_source_discovery_finds_product_actions_and_flags_unmapped():
 
 
 @pytest.mark.parametrize("same_output", (False, True), ids=("independent", "duplicate"))
-def test_real_runtime_retry_views_and_durable_outcome(tmp_path, monkeypatch, same_output):
+def test_real_runtime_retry_views_and_durable_outcome(
+    tmp_path, monkeypatch, same_output
+):
     # Run Deck -> Issues -> queue removal -> Run Deck, with another active owner.
     from tests.test_qt_scene_port import make_job, qt_app, qt_main
 
@@ -195,7 +197,9 @@ def test_real_runtime_retry_views_and_durable_outcome(tmp_path, monkeypatch, sam
             assert runtime.active_job == active
             assert not runtime.queued
             assert not runtime.recovery.store.load_queued_jobs()
-            assert runtime.recovery.store.load_terminal_jobs()[0].run_id == failed.run_id
+            assert (
+                runtime.recovery.store.load_terminal_jobs()[0].run_id == failed.run_id
+            )
             return
         assert bridge.retryTerminal(failed.run_id)
         retry = runtime.queued[0]
