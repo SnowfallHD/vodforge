@@ -116,9 +116,23 @@ def settle_popups(window):
 def wait_for_scene_frame(window):
     """Wait for the shown or resized scene to present before sending input."""
     assert QTest.qWaitForWindowExposed(window, 3000), "Window was never exposed"
+    # QSignalSpy.wait holds the Python lock while dispatching QML timers.
+    # A timer may request a new image while Qt's image reader holds its
+    # pixmap mutex and needs that lock. Let the ordinary Qt event loop run.
     frame = QSignalSpy(window.frameSwapped)
-    window.update()
-    assert frame.count() or frame.wait(3000), "Window did not present a frame"
+    loop = QEventLoop()
+    deadline = QTimer(loop)
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(loop.quit)
+    connection = window.frameSwapped.connect(loop.quit, Qt.QueuedConnection)
+    try:
+        deadline.start(3000)
+        window.update()
+        if not frame.count():
+            loop.exec()
+        assert frame.count(), "Window did not present a frame"
+    finally:
+        QObject.disconnect(connection)
 
 
 def hover_pointer(window, point):

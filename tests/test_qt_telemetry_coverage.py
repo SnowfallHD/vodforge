@@ -819,6 +819,13 @@ def test_rendered_watch_scroll_reports_input_movement_not_layout_restoration(
         page = window.findChild(QObject, "watchViewport").property("contentItem")
         horizontal = rail.property("contentItem")
         horizontal.setProperty("contentX", 40)
+        # The featured video can put the playlist rail below the fold.
+        # Restore both axes without input, leaving room for a vertical wheel.
+        rail_point = rail.mapToScene(QPointF(120, 60))
+        page.setProperty(
+            "contentY",
+            page.property("contentY") + max(0, rail_point.y() - window.height() * 0.75),
+        )
         for _ in range(5):
             app.processEvents()
         from PySide6.QtCore import QEventLoop, QTimer
