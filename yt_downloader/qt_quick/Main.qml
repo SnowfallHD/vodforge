@@ -1621,6 +1621,12 @@ Window {
         y: window.nativeToolbarActive ? window.nativeToolbar.settingsAnchor.y : 0
         width: window.nativeToolbarActive ? window.nativeToolbar.settingsAnchor.width : 0
         height: window.nativeToolbarActive ? window.nativeToolbar.settingsAnchor.height : 0
+        LiquidToolTip {
+            objectName: "nativeSettingsToolTip"
+            visible: window.nativeToolbarActive && window.nativeToolbar.hoveredUtility === "settings" && window.menuNavigationAllowed
+            delay: 420
+            text: "Settings"
+        }
     }
     Item {
         id: nativeXAnchor
@@ -1632,7 +1638,8 @@ Window {
         height: window.nativeToolbarActive ? window.nativeToolbar.xAnchor.height : 0
         LiquidToolTip {
             objectName: "nativeXToolTip"
-            visible: window.nativeToolbarActive && window.nativeToolbar.xHovered && window.menuNavigationAllowed
+            visible: window.nativeToolbarActive && window.nativeToolbar.hoveredUtility === "x" && window.menuNavigationAllowed
+            delay: 420
             text: "VODForge on X"
         }
     }
@@ -1905,9 +1912,8 @@ Window {
                     width: 28; height: 40
                     onActivated: bridge.openSocialAccount()
                     LiquidToolTip {
-                        x: (headerXButton.width - width) / 2
-                        y: headerXButton.height + 6
-                        visible: headerXButton.hovered
+                        visible: headerXButton.hovered && window.menuNavigationAllowed
+                        delay: 420
                         text: "VODForge on X"
                     }
                 }
@@ -1917,6 +1923,11 @@ Window {
                     accessibilityLabel: "Settings"
                     width: 36; height: 40
                     onActivated: settingsPopup.toggleFrom(this)
+                    LiquidToolTip {
+                        visible: parent.hovered && window.menuNavigationAllowed
+                        delay: 420
+                        text: "Settings"
+                    }
                 }
             }
         }

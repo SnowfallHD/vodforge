@@ -167,7 +167,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
              NSForegroundColorAttributeName: [_header color:accent ? @"accent" : @"text"]};
 }
 - (NSSize)intrinsicContentSize {
-    if (!_label.length) return NSMakeSize(_leading + 28 + _trailing, 40);
+    if (!_label.length) return NSMakeSize(_leading + (_quiet ? 34 : 40) + _trailing, 40);
     CGFloat text = ceil([_label sizeWithAttributes:[self labelAttributes]].width);
     // StoneButton: max(86, 2 * padding + caption + icon + spacing), default height.
     return NSMakeSize(_leading + MAX(86, 2 * 16 + text + 18 + 8) + _trailing, 44);
@@ -212,9 +212,11 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 - (void)keyDown:(NSEvent *)event {
     if ([_header dimmed]) return;  // inactive behind a modal popup
-    if ([event.charactersIgnoringModifiers isEqual:@" "] || [event.charactersIgnoringModifiers isEqual:@"\r"])
-        [_header activate:_identifier];
-    else
+    NSString *key = event.charactersIgnoringModifiers;
+    unichar pressed = key.length == 1 ? [key characterAtIndex:0] : 0;
+    if (pressed == ' ' || pressed == NSCarriageReturnCharacter || pressed == NSEnterCharacter) {
+        if (!event.isARepeat) [_header activate:_identifier];
+    } else
         [super keyDown:event];
 }
 - (NSRect)focusRingMaskBounds { return [self face]; }
@@ -236,8 +238,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         attributes = [self labelAttributes];
         contentWidth += 8 + [_label sizeWithAttributes:attributes].width;
     }
-    // Quiet controls align their icon 8pt from the leading edge (StoneButton).
-    CGFloat x = NSMinX(bounds) + (_quiet ? 8 : round((NSWidth(bounds) - contentWidth) / 2));
+    CGFloat x = NSMinX(bounds) + round((NSWidth(bounds) - contentWidth) / 2);
     NSRect icon = NSMakeRect(x, round(NSMidY(bounds) - 9), 18, 18);
     if (_imageIcon) VFTBDrawTinted([_header icon:_icon], icon, tone);
     else VFTBStrokeIcon(_icon, icon, tone);
@@ -478,14 +479,16 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         _buttons[button->_identifier] = button;
         [button release];
     }
-    VFTBButton *x = [[VFTBButton alloc] initWithFrame:NSMakeRect(0, 0, 28, 40)];
+    // The 18pt gear needs a square face after the material's shadow inset.
+    // Keep a draggable gap between the utilities at the minimum window width.
+    VFTBButton *x = [[VFTBButton alloc] initWithFrame:NSZeroRect];
     x->_header = self; x->_identifier = [VFTBXID copy]; x->_icon = [@"x" copy]; x->_quiet = YES;
-    x->_leading = 8;
+    x->_leading = 4;
     _buttons[VFTBXID] = x; [x release];
-    VFTBButton *settings = [[VFTBButton alloc] initWithFrame:NSMakeRect(0, 0, 28, 40)];
+    VFTBButton *settings = [[VFTBButton alloc] initWithFrame:NSZeroRect];
     settings->_header = self; settings->_identifier = [VFTBSettingsID copy];
     settings->_icon = [@"icons/lucide/settings.png" copy]; settings->_imageIcon = YES;
-    settings->_leading = 8; settings->_trailing = 4;
+    settings->_leading = 4; settings->_trailing = 2;
     _buttons[VFTBSettingsID] = settings; [settings release];
     [self sizeSearch];
 
@@ -612,6 +615,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 
 - (void)hover:(NSString *)identifier inside:(BOOL)inside {
     if ([identifier isEqual:VFTBXID]) [self emit:@"x_hover" value:inside ? @"1" : @"0"];
+    else if ([identifier isEqual:VFTBSettingsID]) [self emit:@"settings_hover" value:inside ? @"1" : @"0"];
 }
 
 - (void)windowChanged:(NSNotification *)note {

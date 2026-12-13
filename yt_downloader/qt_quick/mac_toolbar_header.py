@@ -125,7 +125,7 @@ class NativeToolbarHeader(QObject):
     settingsActivated = Signal()
     searchEdited = Signal(str)
     searchFocusedChanged = Signal()
-    xHoveredChanged = Signal()
+    hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
 
     def __init__(self, window: Any, native_pointer: int, assets: Path):
@@ -138,7 +138,7 @@ class NativeToolbarHeader(QObject):
         if not self._handle:
             raise RuntimeError("Native toolbar header refused this window")
         self._closed = False
-        self._x_hovered = False
+        self._hovered_utility = ""
         self._search_focused = False
         self._toolbar_height = 0.0
         self._anchors = {name: QRectF() for name in ("settings", "x", "search")}
@@ -199,13 +199,18 @@ class NativeToolbarHeader(QObject):
             if focused != self._search_focused:
                 self._search_focused = focused
                 self.searchFocusedChanged.emit()
-        elif kind == "x_hover":
-            hovered = value == "1"
-            if hovered:
+        elif kind in {"x_hover", "settings_hover"}:
+            button = kind.removesuffix("_hover")
+            if value == "1":
                 self._refresh_geometry()
-            if hovered != self._x_hovered:
-                self._x_hovered = hovered
-                self.xHoveredChanged.emit()
+                hovered = button
+            elif self._hovered_utility == button:
+                hovered = ""
+            else:
+                return  # AppKit can deliver the previous exit after a new entry.
+            if hovered != self._hovered_utility:
+                self._hovered_utility = hovered
+                self.hoveredUtilityChanged.emit()
         elif kind == "layout":
             self._refresh_geometry()
         elif kind == "outside_press":
@@ -275,9 +280,9 @@ class NativeToolbarHeader(QObject):
     def xAnchor(self) -> QRectF:
         return self._anchors["x"]
 
-    @Property(bool, notify=xHoveredChanged)
-    def xHovered(self) -> bool:
-        return self._x_hovered
+    @Property(str, notify=hoveredUtilityChanged)
+    def hoveredUtility(self) -> str:
+        return self._hovered_utility
 
     @Property(bool, notify=searchFocusedChanged)
     def searchFocused(self) -> bool:

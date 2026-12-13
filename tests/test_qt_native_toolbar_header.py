@@ -29,14 +29,14 @@ class FakeToolbar(QObject):
     settingsActivated = Signal()
     searchEdited = Signal(str)
     searchFocusedChanged = Signal()
-    xHoveredChanged = Signal()
+    hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
 
     def __init__(self):
         super().__init__()
         self.calls = []
         self.focused = False
-        self.hovered = False
+        self.hovered = ""
         self.chrome = {"fullscreen": False, "transition": 0, "revealed": 0.0, "x": 6.0}
 
     def settle_focus(self, focused):
@@ -59,8 +59,8 @@ class FakeToolbar(QObject):
     def xAnchor(self):
         return QRectF(1020, 6, 36, 40)
 
-    @Property(bool, notify=xHoveredChanged)
-    def xHovered(self):
+    @Property(str, notify=hoveredUtilityChanged)
+    def hoveredUtility(self):
         return self.hovered
 
     @Property(bool, notify=searchFocusedChanged)
@@ -130,6 +130,16 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         ) in toolbar.calls
         assert ("selection", "Forge") in toolbar.calls
         assert any(c[0] == "search" and c[1] is False for c in toolbar.calls)
+        hint = window.findChild(QObject, "nativeSettingsToolTip")
+        toolbar.hovered = "settings"
+        toolbar.hoveredUtilityChanged.emit()
+        QTest.qWait(640)
+        assert hint.property("visible")
+        assert hint.property("text") == "Settings"
+        toolbar.settingsActivated.emit()
+        QTest.qWait(200)
+        assert not hint.property("visible")
+        assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
     finally:
         _close(bridge, engine, window)
 

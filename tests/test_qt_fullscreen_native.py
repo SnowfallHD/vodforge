@@ -45,11 +45,15 @@ def source_window_control_library(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def bind_source_window_control_library(source_window_control_library, monkeypatch):
     from yt_downloader.platforms.macos import window_controls
+    from yt_downloader.qt_quick import mac_toolbar_header
 
     window_controls._library.cache_clear()
+    mac_toolbar_header._library.cache_clear()
     monkeypatch.setattr(window_controls, "_LIBRARY", source_window_control_library)
+    monkeypatch.setattr(mac_toolbar_header, "_LIBRARY", source_window_control_library)
     yield
     window_controls._library.cache_clear()
+    mac_toolbar_header._library.cache_clear()
 
 
 def test_main_header_covers_native_frame_across_fullscreen_and_escape(
@@ -122,9 +126,25 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
     try:
         assert qt_main.integrate_qt_main_window(window)
         native = objc.objc_object(c_void_p=int(window.winId())).window()
+        bridge.selectHome("Library")
+        window.resize(820, 584)
         window.requestActivate()
         QTest.qWait(250)
         assert_header(native)
+        utilities = {
+            item.view().accessibilityLabel(): item.view()
+            for item in native.toolbar().visibleItems()
+            if item.view() and hasattr(item.view(), "face")
+        }
+        assert {"Forge", "Library", "Watch", "Activity", "VODForge on X"} <= set(
+            utilities
+        )
+        gear = utilities["Settings"]
+        face = gear.face()
+        assert face.size.width == face.size.height == 40
+        for x in (face.origin.x + 1, face.origin.x + 39):
+            pt = gear.convertPoint_toView_((x, 20), gear.superview())
+            assert gear.hitTest_(pt) == gear
         window.showFullScreen()
         assert until(
             lambda: (
