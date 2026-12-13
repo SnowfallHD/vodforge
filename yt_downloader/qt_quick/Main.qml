@@ -89,21 +89,34 @@ Window {
     // Qt retains normal geometry; retain maximized state separately so exiting
     // fullscreen does not turn a previously maximized window into a normal one.
     property int applicationRestoreVisibility: Window.Windowed
+    property var pendingFullscreen: null
+    readonly property bool wantsFullscreen: pendingFullscreen !== null ? pendingFullscreen : visibility === Window.FullScreen
     onVisibilityChanged: function(visibility) {
         if (visibility === Window.Windowed || visibility === Window.Maximized)
             applicationRestoreVisibility = visibility
+        if (visibility === Window.Hidden || visibility === Window.Minimized)
+            pendingFullscreen = null
     }
-    function restoreApplicationWindow() {
-        if (applicationRestoreVisibility === Window.Maximized) showMaximized()
+    function setApplicationFullscreen(requested) {
+        // AppKit can ignore a reversal mid-animation while Qt reports that
+        // it succeeded. Keep only the latest intent until the native layout
+        // reports completion, including a second press cancelling the first.
+        const phase = nativeToolbar ? nativeToolbar.chromeState().transition : 0
+        if (phase) {
+            pendingFullscreen = requested === (phase === 1) ? null : requested
+            return
+        }
+        pendingFullscreen = null
+        if (requested === (visibility === Window.FullScreen)) return
+        if (requested) showFullScreen()
+        else if (applicationRestoreVisibility === Window.Maximized) showMaximized()
         else showNormal()
     }
-    function toggleApplicationFullscreen() {
-        if (visibility === Window.FullScreen) restoreApplicationWindow()
-        else showFullScreen()
-    }
+    function toggleApplicationFullscreen() { setApplicationFullscreen(!wantsFullscreen) }
     Shortcut {
         objectName: "mainFullscreenToggle"
         sequence: "F11"
+        autoRepeat: false
         context: Qt.WindowShortcut
         enabled: Qt.platform.os === "windows"
         onActivated: window.toggleApplicationFullscreen()
@@ -111,9 +124,10 @@ Window {
     Shortcut {
         objectName: "mainFullscreenEscape"
         sequence: "Escape"
+        autoRepeat: false
         context: Qt.WindowShortcut
-        enabled: window.visibility === Window.FullScreen && window.menuNavigationAllowed
-        onActivated: window.restoreApplicationWindow()
+        enabled: (window.visibility === Window.FullScreen || window.wantsFullscreen) && window.menuNavigationAllowed
+        onActivated: window.setApplicationFullscreen(false)
     }
     WindowsFrame { id: mainFrame; appWindow: window }
     // AppKit slides the toolbar down when the hidden system menu appears.
@@ -1723,6 +1737,9 @@ Window {
     Connections {
         target: window.nativeToolbar
         ignoreUnknownSignals: true
+        function onChromeChanged() {
+            if (window.pendingFullscreen !== null) window.setApplicationFullscreen(window.pendingFullscreen)
+        }
         // A press on AppKit's toolbar never reaches Qt. Apply the same outcome a
         // Qt header press had: it dismisses the modal Settings popup and is
         // consumed, and any other modal surface blocks header navigation.

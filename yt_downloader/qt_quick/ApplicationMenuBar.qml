@@ -54,7 +54,7 @@ MenuBar {
         MenuSeparator {}
         Action {
             objectName: "mainFullscreenAction"
-            text: appWindow.visibility === Window.FullScreen ? qsTr("Exit Full Screen") : qsTr("Enter Full Screen")
+            text: appWindow.wantsFullscreen ? qsTr("Exit Full Screen") : qsTr("Enter Full Screen")
             shortcut: StandardKey.FullScreen
             // Window controls remain available while a modal surface blocks
             // navigation, including when fullscreen was entered natively.

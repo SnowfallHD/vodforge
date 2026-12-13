@@ -127,6 +127,7 @@ class NativeToolbarHeader(QObject):
     searchFocusedChanged = Signal()
     hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
+    chromeChanged = Signal()
 
     def __init__(self, window: Any, native_pointer: int, assets: Path):
         super().__init__(window)
@@ -213,6 +214,8 @@ class NativeToolbarHeader(QObject):
                 self.hoveredUtilityChanged.emit()
         elif kind == "layout":
             self._refresh_geometry()
+            # The Space can finish moving without changing the toolbar bounds.
+            self.chromeChanged.emit()
         elif kind == "outside_press":
             self._press_dimmed_background()
 

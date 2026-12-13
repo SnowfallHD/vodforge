@@ -11,8 +11,8 @@ there only.
 import sys
 
 import pytest
-from PySide6.QtCore import Property, QMetaObject, QObject, QRectF, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Property, QMetaObject, QObject, QRectF, Qt, Signal, Slot
+from PySide6.QtGui import QColor, QWindow
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
@@ -31,6 +31,7 @@ class FakeToolbar(QObject):
     searchFocusedChanged = Signal()
     hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
+    chromeChanged = Signal()
 
     def __init__(self):
         super().__init__()
@@ -140,6 +141,43 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         QTest.qWait(200)
         assert not hint.property("visible")
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_fullscreen_reversal_waits_for_appkit_and_honors_the_last_key(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
+    try:
+        window.showMaximized()
+        window.requestActivate()
+        _settle(app, window)
+        window.showFullScreen()
+        toolbar.chrome.update(fullscreen=True, transition=1)
+        _settle(app, window)
+        for _ in range(2):
+            QTest.keyClick(window, Qt.Key_Escape)
+            toolbar.chromeChanged.emit()
+            assert window.visibility() == QWindow.FullScreen
+            assert not window.property("wantsFullscreen")
+        toolbar.chrome.update(transition=0)
+        toolbar.chromeChanged.emit()
+        _settle(app, window)
+        assert window.visibility() == QWindow.Maximized
+
+        # An extra pair during exit cancels out. Only the last request
+        # should take effect, even if the header sends multiple layout events.
+        toolbar.chrome.update(fullscreen=False, transition=2)
+        for desired in (True, False, True):
+            window.toggleApplicationFullscreen()
+            assert window.property("wantsFullscreen") is desired
+            assert window.visibility() == QWindow.Maximized
+        toolbar.chrome.update(transition=0)
+        toolbar.chromeChanged.emit()
+        toolbar.chromeChanged.emit()
+        _settle(app, window)
+        assert window.visibility() == QWindow.FullScreen
     finally:
         _close(bridge, engine, window)
 

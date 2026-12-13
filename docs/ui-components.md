@@ -263,6 +263,11 @@ naming/length budgets belong to the existing path planner, not the UI renderer.
 
 ### Player windows
 
+The View menu and the application shortcut restore the same window state.
+During a macOS Space animation keep the most recent requested state until
+AppKit finishes its transition. A repeated Escape remains a request to exit.
+When a menu is open it receives Escape first.
+
 Keep one media player across Watch, the floating window and fullscreen. Escape
 closes open menus first. Exiting fullscreen restores its origin, including a
 manually sized pop-out. The system fullscreen control and the player button use
