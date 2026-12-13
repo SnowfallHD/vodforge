@@ -853,6 +853,7 @@ Column {
                 height: 28
                 size: "inline"
                 label: "Remove run"
+                destructive: true
                 accessibilityLabel: "Remove this run"
                 onActivated: inspector.appBridge.requestRunRemoval(inspector.recoveryActions.dismissRunId)
             }
@@ -863,6 +864,7 @@ Column {
                 height: 28
                 size: "inline"
                 label: "Move to " + inspector.appBridge.trashName
+                destructive: true
                 accessibilityLabel: "Review this item's files before moving them to the " + inspector.appBridge.trashName
                 onActivated: inspector.appBridge.requestInspectorLibraryRemoval(inspector.recoveryActions.selectionKey)
             }

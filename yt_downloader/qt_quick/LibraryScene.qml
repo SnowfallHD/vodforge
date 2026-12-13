@@ -837,13 +837,14 @@ Item {
                             { label: "Add to Collection…", action: "collection" },
                             { label: "Check files…", action: "check" },
                             { label: "Move to…", action: "move" },
-                            { label: "Delete…", action: "delete" }
+                            { label: "Move media to " + scene.appBridge.trashName + "…", action: "delete" }
                         ]
                         StoneButton {
                             required property var modelData
                             width: parent.width; height: menuMetrics.row
                             size: "compact"
                             objectName: "librarySelectionAction_" + modelData.action
+                            destructive: modelData.action === "delete"
                             label: modelData.label
                             onActivated: {
                                 var owners = scene.appBridge.resolveScopedLibrarySelection(scene.selectionSection, scene.selectionTargets())
@@ -990,7 +991,7 @@ Item {
         scrollViewport: viewport
         preferAbove: true
         alignRight: true
-        width: 200
+        width: scene.groupMenuLabel === "collection" ? 248 : 200
         Column {
             width: parent.width
             spacing: menuMetrics.gap
@@ -1024,7 +1025,8 @@ Item {
                 visible: scene.groupMenuLabel === "collection"
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
-                label: "Delete " + scene.groupMenuLabel + "…"
+                label: "Move media to " + scene.appBridge.trashName + "…"
+                destructive: true
                 onActivated: {
                     const group = scene.currentMenuGroup()
                     groupMenu.close()

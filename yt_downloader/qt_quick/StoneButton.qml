@@ -11,7 +11,9 @@ ActionItem {
     property bool selected: false
     property bool pressedWhenSelected: false
     property int labelFontWeight: control.primary || control.selected ? Font.DemiBold : Font.Normal
-    property color labelTone: control.primary ? theme.primary_text : control.selected ? theme.accent : control.emphasized ? theme.action :
+    property bool destructive: false
+    property color labelTone: control.primary ? theme.primary_text : control.destructive ? theme.danger :
+        control.selected ? theme.accent : control.emphasized ? theme.action :
         control.quiet && !control.hovered && !control.activeFocus ? theme.muted : theme.text
     property bool emphasized: false
     // Keep the primary fill legible even with translucent secondary controls.

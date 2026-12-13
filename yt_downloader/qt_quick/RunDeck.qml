@@ -448,6 +448,8 @@ Item {
             }
             StoneButton {
                 objectName: "dismissTerminalRun"
+                destructive: true
+                accessibilityLabel: "Remove run"
                 visible: (deck.selectedRecord.kind === "terminal" || deck.selectedRecord.retrySidecarsOnly === true) && deck.selectedRecord.removable !== false
                 label: "Remove"
                 Layout.fillWidth: true

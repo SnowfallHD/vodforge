@@ -2609,6 +2609,8 @@ Window {
                     StoneButton {
                         id: forgeRemoveControl
                         objectName: "forgeFailedRemove"
+                        destructive: true
+                        accessibilityLabel: "Remove run"
                         Connections { target: forgeRemoveControl; function onActivated() { forgeSecondaryPopup.close() } }
                         Binding { target: forgeRemoveControl; property: "x"; value: 0; when: forgeSelectedActionRow.useOverflow && forgeRemoveControl.primaryAction }
                         Binding { target: forgeRemoveControl; property: "y"; value: 0; when: forgeSelectedActionRow.useOverflow && forgeRemoveControl.primaryAction }
@@ -2928,6 +2930,7 @@ Window {
             }
             StoneButton {
                 label: "Move media to " + bridge.trashName
+                destructive: true
                 Layout.fillWidth: true
                 Layout.preferredHeight: menuMetrics.row
                 size: "compact"
@@ -2947,6 +2950,8 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(490, window.width - 40)
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
         height: Math.min(window.height - topMargin - bottomMargin,
                 fileActionContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
@@ -2971,13 +2976,11 @@ Window {
                 id: fileActionBody
                 objectName: "fileActionBodyScroll"
                 Layout.fillWidth: true
-                // Long reports scroll inside the same shared shell; footer stays visible.
-                Layout.preferredHeight: Math.min(fileActionBodyContent.implicitHeight,
-                    Math.max(48, window.height - 40 - fileActionPopup.topPadding -
-                        fileActionPopup.bottomPadding - fileActionHeading.implicitHeight -
-                        fileActionFooter.implicitHeight -
-                        (fileActionReviewRow.visible ? fileActionReviewRow.implicitHeight : 0) -
-                        fileActionContent.spacing * (fileActionReviewRow.visible ? 3 : 2)))
+                // The dialog owns the height limit. Only the report shrinks
+                // when a toolbar, wrapping heading or review actions need room.
+                Layout.fillHeight: true
+                Layout.minimumHeight: 48
+                Layout.preferredHeight: fileActionBodyContent.implicitHeight
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 Column {
@@ -3058,6 +3061,7 @@ Window {
                 Layout.fillWidth: true
                 StoneButton {
                     objectName: "fileActionConfirmButton"
+                    destructive: bridge.fileActionName !== "move"
                     visible: bridge.fileActionEligible
                     label: bridge.fileActionName === "move" ? "Move verified media" : bridge.fileActionName === "remove_run" ? "Remove run" : "Move to " + bridge.trashName
                     Layout.fillWidth: true
@@ -3129,6 +3133,7 @@ Window {
                 }
                 StoneButton {
                     objectName: "closeConfirmationClose"
+                    destructive: true
                     label: "Close anyway"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 42
@@ -3177,6 +3182,7 @@ Window {
                 }
                 StoneButton {
                     label: "Remove card"
+                    destructive: true
                     Layout.fillWidth: true
                     Layout.preferredHeight: 42
                     onActivated: { bridge.confirmLibraryRemoval(); libraryRemovalPopup.close() }
@@ -4067,6 +4073,8 @@ Window {
                 StoneButton {
                     required property var modelData
                     objectName: modelData.objectName + "Overflow"
+                    destructive: modelData.destructive
+                    accessibilityLabel: modelData.accessibilityLabel
                     visible: modelData.available && !modelData.primaryAction
                     label: modelData.label
                     enabled: modelData.enabled

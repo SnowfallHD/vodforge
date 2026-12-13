@@ -277,6 +277,7 @@ Item {
                     Repeater {
                         model: browser.model.components || []
                         StoneButton {
+                            id: folderRow
                             required property var modelData
                             objectName: "libraryFolderComponent_" + modelData.key
                             doubleActivationEnabled: true
@@ -302,24 +303,14 @@ Item {
                             }
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) {
-                                    if (browser.appBridge.selectLibraryFolderComponent(modelData.key)) {
-                                        issueContext.anchorItem = parent
-                                        issueContext.open()
-                                        event.accepted = true
-                                    }
+                                    event.accepted = issueContext.openFor(folderRow, modelData.key, null)
                                 }
                             }
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton
                                 enabled: browser.model.mode === "issues"
-                                onPressed: function(mouse) {
-                                    if (browser.appBridge.selectLibraryFolderComponent(modelData.key)) {
-                                        issueContext.anchorItem = parent
-                                        issueContext.anchorPoint = Qt.point(mouse.x, mouse.y)
-                                        issueContext.open()
-                                    }
-                                }
+                                onPressed: mouse => issueContext.openFor(folderRow, modelData.key, Qt.point(mouse.x, mouse.y))
                             }
                             RowLayout {
                                 anchors.fill: parent
@@ -468,13 +459,33 @@ Item {
     AnchoredPopup {
         id: issueContext
         objectName: "libraryIssueContextMenu"
-        width: 180
+        width: 224
+        scrollViewport: viewport
+        alignRight: true
         property string capturedKey: ""
-        onOpened: capturedKey = browser.model.selectedKey || ""
+        function openFor(row, key, point) {
+            if (browser.model.mode !== "issues" || !browser.appBridge.selectLibraryFolderComponent(key))
+                return false
+            capturedKey = key
+            anchorItem = row
+            anchorPoint = point
+            open()
+            return true
+        }
+        onClosed: {
+            capturedKey = ""
+            anchorPoint = null
+            anchorItem = null
+        }
         Column {
             width: parent.width
             StoneButton {
-                label: "Remove"
+                objectName: "issueContextRemoval"
+                label: browser.recoveryActions.savedOwner
+                    ? "Move to " + browser.appBridge.trashName : "Remove run"
+                destructive: true
+                enabled: issueContext.capturedKey === browser.recoveryActions.selectionKey &&
+                         !!(browser.recoveryActions.dismissRunId || browser.recoveryActions.savedOwner)
                 width: parent.width
                 height: menuMetrics.row
                 size: "compact"

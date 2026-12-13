@@ -185,6 +185,9 @@ Cancel preserves the draft. The notes and description panels share one row.
 Picking a replacement collection stages a choice until Apply. Explain that an
 item belongs to one collection at a time. Reserve both text insets and the
 selection mark in a choice row. Reveal truncated labels in full on hover.
+An action that can move media to Trash or the Recycle Bin says so in the menu,
+including for a whole collection. Keep its danger color through overflow and
+review. Removing a Library card leaves the original media in place.
 
 Floating surfaces use `StonePopup`'s opaque face and diffuse outer shadow. A
 showcase with its own opaque background can suppress that face. Embedded fields

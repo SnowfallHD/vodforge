@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtTest import QTest
 
+from tests.test_qt_interaction_invariants import _close
 from tests.test_qt_scene_port import polish_scene, qt_app, saved, visual_item
 from yt_downloader.qt_quick import main as qt_main
 
@@ -49,10 +50,7 @@ def library(tmp_path, monkeypatch):
         app.processEvents()
     scene = window.findChild(QObject, "libraryBrowseScene")
     yield app, bridge, window, scene
-    bridge.close()
-    window.close()
-    engine.deleteLater()
-    app.processEvents()
+    _close(bridge, engine, window)
 
 
 def click(window, name, app):
@@ -185,6 +183,8 @@ def test_group_delete_dispatch_contains_only_selected_members(library, monkeypat
     )
     assert expected and len(expected) < len(bridge.libraryScene["media"])
     click(window, "libraryCollectionsSelectionActionsButton", app)
+    delete = visual_item(window.contentItem(), "librarySelectionAction_delete")
+    assert delete.property("label") == f"Move media to {bridge.trashName}…"
     click(window, "librarySelectionAction_delete", app)
     assert requested == [("delete", expected)]
     click(window, "librarySelectButton", app)
@@ -226,7 +226,7 @@ def test_collection_context_delete_uses_existing_guard_without_selection(
     for name, label in [
         ("Open", "Open collection"),
         ("Select", "Select collection"),
-        ("Delete", "Delete collection…"),
+        ("Delete", f"Move media to {bridge.trashName}…"),
     ]:
         assert (
             window.findChild(QObject, "libraryGroup" + name + "Button").property(
