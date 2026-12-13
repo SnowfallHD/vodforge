@@ -632,10 +632,19 @@ Item {
                             // The picture can be narrower than the controls or shorter
                             // than the captions. Only the outer viewport clips them.
                             readonly property real letterbox: (height - parent.height) / 2
+                            // AppKit can reveal the main window's last painted
+                            // frame before Qt draws the return from fullscreen.
+                            // Keep that frame in place under the moving video.
+                            // A visit to Watch in a separate Space still offers
+                            // the return button. Only one sink receives frames.
+                            readonly property bool behindFullscreen: Qt.platform.pluginName === "cocoa" &&
+                                scene.presentationMode === "fullscreen" && scene.fullscreenReturnMode === "embedded" &&
+                                (scene.changingPresentationWindow || presentationWindow.contentItem.activeFocus) &&
+                                videoSurface.sourceRect.width > 0
                             VideoOutput {
                                 id: videoSurface
                                 objectName: "watchVideoSurface"
-                                visible: scene.presentationMode === "embedded"
+                                visible: scene.presentationMode === "embedded" || mediaStage.behindFullscreen
                                 endOfStreamPolicy: VideoOutput.KeepLastFrame
                                 x: (parent.width - width) / 2
                                 y: (parent.height - height) / 2
@@ -654,7 +663,7 @@ Item {
                                 anchors.centerIn: parent
                                 width: stageViewport.width
                                 height: stageViewport.height
-                                visible: scene.presentationMode !== "embedded"
+                                visible: scene.presentationMode !== "embedded" && !mediaStage.behindFullscreen
                                 color: "#09090d"
                                 ArtworkImage {
                                     anchors.fill: parent

@@ -7,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
@@ -54,6 +55,32 @@ def bind_source_window_control_library(source_window_control_library, monkeypatc
     yield
     window_controls._library.cache_clear()
     mac_toolbar_header._library.cache_clear()
+
+
+def _post_escape(native):
+    from AppKit import NSApp, NSEvent, NSEventTypeKeyDown, NSEventTypeKeyUp
+
+    # Deliver a held key to this application's real native queue. QTest.keyClick
+    # alone bypasses AppKit's filtering while switching Spaces.
+    key_event = NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_
+    for kind, repeat in (
+        (NSEventTypeKeyDown, False),
+        (NSEventTypeKeyDown, True),
+        (NSEventTypeKeyUp, False),
+    ):
+        event = key_event(
+            kind,
+            (0, 0),
+            0,
+            time.monotonic(),
+            native.windowNumber(),
+            None,
+            "\x1b",
+            "\x1b",
+            repeat,
+            53,
+        )
+        NSApp.postEvent_atStart_(event, False)
 
 
 def test_main_header_covers_native_frame_across_fullscreen_and_escape(
@@ -216,6 +243,23 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         assert exited
         QTest.qWait(400)
         assert_header(native)
+        header = window._native_window_controls
+        assert until(lambda: not header.chromeState()["transition"])
+        original = window.geometry()
+        routed = QSignalSpy(header.fullscreenShortcut)
+        window.toggleApplicationFullscreen()
+        assert until(lambda: window.visibility() == QWindow.Visibility.FullScreen)
+        assert native.isKeyWindow()
+        _post_escape(native)
+        assert until(
+            lambda: (
+                window.visibility() == QWindow.Visibility.Windowed
+                and not header.chromeState()["transition"]
+            )
+        )
+        assert routed.count() == 1 and routed.at(0) == [False, True]
+        assert window.geometry() == original
+        assert_header(native)
     finally:
         app.removeEventFilter(trace)
         window.showNormal()
@@ -294,6 +338,13 @@ def test_retiring_fullscreen_exits_native_space(
         native = objc.objc_object(c_void_p=int(presentation.winId())).window()
         assert native.styleMask() & NSWindowStyleMaskFullScreen
         assert native.alphaValue() == 1
+        # The main window is revealed before the return frame arrives. It
+        # must still show the picture, not the "playing elsewhere" overlay.
+        inline = window.findChild(QObject, "watchVideoSurface")
+        elsewhere = window.findChild(QObject, "inlinePlaybackElsewhere")
+        assert inline.isVisible() and not elsewhere.isVisible()
+        assert inline.property("videoSink").videoFrame().isValid()
+        assert scene.property("activeSurfaceName") == "watchPresentationVideoSurface"
         center = NSNotificationCenter.defaultCenter()
         at_exit = []
         observer = center.addObserverForName_object_queue_usingBlock_(

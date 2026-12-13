@@ -16,14 +16,23 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QRectF, QSocketNotifier, Signal, Slot
+from PySide6.QtCore import (
+    Property,
+    QAbstractNativeEventFilter,
+    QCoreApplication,
+    QObject,
+    QRectF,
+    QSocketNotifier,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QColor
 
 from yt_downloader.platforms.macos.native_runtime import class_pointer, send
 from yt_downloader.platforms.macos.window_controls import _LIBRARY
 
 _POINTER = ctypes.c_void_p
-_ABI_VERSION = 2
+_ABI_VERSION = 3
 # Nine-part materials: logical size, 2x pixels, equal corner caps.
 _BUTTON_SIZE = (120, 44)
 _FIELD_SIZE = (200, 40)
@@ -36,6 +45,7 @@ def _library():
     library = ctypes.CDLL(str(_LIBRARY))
     signatures = {
         "abi_version": (ctypes.c_uint, []),
+        "transition_key": (ctypes.c_int, [_POINTER, _POINTER]),
         "set_presentation": (ctypes.c_int, [_POINTER, _POINTER]),
         "create": (_POINTER, [_POINTER, ctypes.c_char_p]),
         "event_fd": (ctypes.c_int, [_POINTER]),
@@ -118,6 +128,20 @@ def _rgba(value: Any) -> tuple[float, float, float, float]:
     return color.redF(), color.greenF(), color.blueF(), color.alphaF()
 
 
+class _FullscreenShortcuts(QAbstractNativeEventFilter):
+    """Pass the borrowed Cocoa event to its owner before AppKit dispatch."""
+
+    def __init__(self, library: Any, handle: int):
+        super().__init__()
+        self._consume = library.vf_toolbar_transition_key
+        self._handle = handle
+
+    def nativeEventFilter(self, event_type: Any, message: int) -> tuple[bool, int]:
+        if event_type != b"mac_generic_NSEvent":
+            return False, 0
+        return bool(self._consume(self._handle, int(message))), 0
+
+
 class NativeToolbarHeader(QObject):
     """One AppKit toolbar generation installed on the exact Qt main window."""
 
@@ -154,6 +178,8 @@ class NativeToolbarHeader(QObject):
             )
             self._notifier.activated.connect(self._drain)
             window.destroyed.connect(self.close)
+            self._shortcuts = _FullscreenShortcuts(self._library, self._handle)
+            QCoreApplication.instance().installNativeEventFilter(self._shortcuts)
             self.applyTheme({})
             self._refresh_geometry()
         except Exception:
@@ -381,6 +407,9 @@ class NativeToolbarHeader(QObject):
         if self._closed:
             return
         self._closed = True
+        shortcuts = getattr(self, "_shortcuts", None)
+        if shortcuts is not None and (app := QCoreApplication.instance()) is not None:
+            app.removeNativeEventFilter(shortcuts)
         notifier = getattr(self, "_notifier", None)
         if notifier is not None:
             notifier.setEnabled(False)

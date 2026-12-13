@@ -45,7 +45,6 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     int _transition;  // 1 entering, 2 exiting fullscreen, 0 otherwise
     NSWindow *_presentation;
     BOOL _presentationMoving;
-    id _transitionKeys;
 }
 - (void)emit:(NSString *)kind value:(NSString *)value;
 - (NSColor *)color:(NSString *)role;
@@ -58,7 +57,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
 - (void)applyDim:(NSRect)rect;
 - (void)outsidePress;
 - (void)installCatcher;
-- (void)syncTransitionKeys;
+- (BOOL)consumeTransitionKey:(NSEvent *)event;
 @end
 
 static NSFont *VFTBFont(CGFloat size, BOOL bold) {
@@ -527,7 +526,6 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 
 - (void)dealloc {
-    if (_transitionKeys) [NSEvent removeMonitor:_transitionKeys];
     [_presentation release];
     [_window release]; [_toolbar release]; [_assets release]; [_colors release]; [_materials release];
     [_icons release]; [_events release]; [_buttons release]; [_brand release]; [_searchBox release];
@@ -541,7 +539,6 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 - (void)close {
     if (_closed) return;
     _closed = YES;
-    [self syncTransitionKeys];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     _searchField.delegate = nil;
     if (_window.toolbar == _toolbar) {
@@ -625,37 +622,25 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     else if ([identifier isEqual:VFTBSettingsID]) [self emit:@"settings_hover" value:inside ? @"1" : @"0"];
 }
 
-// During a Space animation AppKit can accept a key event without dispatching
-// it to Qt. Forward only the existing fullscreen shortcuts, for the exact
-// moving key window, through the normal toolbar queue. Qt still owns intent.
-- (NSEvent *)transitionKey:(NSEvent *)event {
+// Qt's native event filter runs before AppKit can discard a shortcut while
+// changing Spaces. Check for a moving window before looking at the event.
+// Only route that window's existing commands, through the usual Qt queue.
+- (BOOL)consumeTransitionKey:(NSEvent *)event {
+    if ((!_transition && !_presentationMoving) || event.type != NSEventTypeKeyDown) return NO;
     BOOL player = _presentationMoving && event.window == _presentation;
-    if (_closed || !event.window.isKeyWindow || event.window.attachedSheet ||
-        (!player && (!_transition || event.window != _window))) return event;
+    if (!event.window.isKeyWindow || event.window.attachedSheet ||
+        (!player && (!_transition || event.window != _window))) return NO;
     NSEventModifierFlags toggle = NSEventModifierFlagCommand | NSEventModifierFlagControl;
     NSEventModifierFlags flags = event.modifierFlags &
         (toggle | NSEventModifierFlagShift | NSEventModifierFlagOption);
     BOOL escape = flags == 0 && event.keyCode == 53;
     BOOL shortcut = (flags == toggle || (player && flags == 0)) &&
         [event.charactersIgnoringModifiers.lowercaseString isEqual:@"f"];
-    if (!escape && !shortcut) return event;
-    if (escape && !player && (!_searchField.enabled || _searchField.currentEditor)) return event;
+    if (!escape && !shortcut) return NO;
+    if (escape && !player && (!_searchField.enabled || _searchField.currentEditor)) return NO;
     if (!event.isARepeat)
         [self emit:player ? @"player_fullscreen" : @"window_fullscreen" value:escape ? @"escape" : @"toggle"];
-    return nil;
-}
-
-- (void)syncTransitionKeys {
-    if (_closed || (!_transition && !_presentationMoving)) {
-        if (_transitionKeys) [NSEvent removeMonitor:_transitionKeys];
-        _transitionKeys = nil;
-    } else if (!_transitionKeys) {
-        // Non-retaining under manual reference counting. Removed on close,
-        // even when AppKit never finishes the transition.
-        __block VFTBHeader *owner = self;
-        _transitionKeys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
-            handler:^NSEvent *(NSEvent *event) { return [owner transitionKey:event]; }];
-    }
+    return YES;
 }
 
 - (void)setPresentationWindow:(NSWindow *)window {
@@ -665,7 +650,6 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     [_presentation release];
     _presentation = [window retain];
     _presentationMoving = NO;
-    [self syncTransitionKeys];
     if (!window) return;
     for (NSNotificationName name in @[NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
                                        NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification,
@@ -676,16 +660,13 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 - (void)presentationChanged:(NSNotification *)note {
     _presentationMoving = [note.name isEqual:NSWindowWillEnterFullScreenNotification] ||
         [note.name isEqual:NSWindowWillExitFullScreenNotification];
-    [self syncTransitionKeys];
 }
 
 - (void)windowChanged:(NSNotification *)note {
-    int prior = _transition;
     if ([note.name isEqual:NSWindowWillEnterFullScreenNotification]) _transition = 1;
     else if ([note.name isEqual:NSWindowWillExitFullScreenNotification]) _transition = 2;
     else if ([note.name isEqual:NSWindowDidEnterFullScreenNotification] ||
              [note.name isEqual:NSWindowDidExitFullScreenNotification]) _transition = 0;
-    if (prior != _transition) [self syncTransitionKeys];
     BOOL compact = NSWidth(_window.frame) < 960;
     if (compact != _compact) {
         _compact = compact;
@@ -901,7 +882,12 @@ static NSRect VFTBContentRect(NSWindow *main, NSView *view) {
 
 #define VFTB_GUARD(h) if (!NSThread.isMainThread || !(h) || ((VFTBHeader *)(h))->_closed) return 0
 
-unsigned vf_toolbar_abi_version(void) { return 2; }
+unsigned vf_toolbar_abi_version(void) { return 3; }
+
+int vf_toolbar_transition_key(void *handle, void *event) {
+    VFTB_GUARD(handle);
+    return event && [(VFTBHeader *)handle consumeTransitionKey:(NSEvent *)event];
+}
 
 int vf_toolbar_set_presentation(void *handle, void *window) {
     VFTB_GUARD(handle);
