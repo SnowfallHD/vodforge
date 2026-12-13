@@ -134,15 +134,14 @@ class SubtitleSession(QObject):
             for number, row in enumerate(self.catalog["translations"], 1):
                 if labels.count(row["label"]) > 1:
                     row["label"] += f" ({number})"
-            self.message = (
-                "Saved captions unavailable"
-                if error
-                else (
-                    ""
-                    if self.catalog["original"]
-                    else "Original caption language is not identified in this file"
-                )
-            )
+            if error:
+                self.message = "Saved captions unavailable"
+            elif self.catalog["original"]:
+                self.message = ""
+            elif self.catalog.get("readable"):
+                self.message = "Original track unknown. Choose a saved track in Sub."
+            else:
+                self.message = "No supported text tracks in this file"
         elif error:
             if role == "original":
                 self.enabled = False
@@ -157,17 +156,22 @@ class SubtitleSession(QObject):
 
     @Property(cast(type, "QVariantMap"), notify=changed)
     def state(self) -> dict[str, Any]:
+        readable = self._track_options()
         return {
             "generation": self.generation,
-            "readable": self._track_options(),
+            "readable": readable,
             "originalAvailable": bool(self.catalog["original"]),
             "originalEnabled": self.enabled,
-            "translations": self.catalog["translations"],
-            "translationIndex": self.selected,
+            # A file can contain readable text without identifying the
+            # original. Let Sub select it without inventing a language role.
+            "subtitleTracks": self.catalog["translations"]
+            if self.catalog["original"]
+            else readable,
+            "subtitleIndex": self.selected,
             "loading": self.loading,
             "message": self.message,
             "originalPending": "original" in self.requests,
-            "translationPending": "translation" in self.requests,
+            "subtitlePending": "translation" in self.requests,
         }
 
     @Slot()
@@ -193,11 +197,11 @@ class SubtitleSession(QObject):
         self.changed.emit()
 
     @Slot(int)
-    def selectTranslation(self, index: int) -> None:
+    def selectSubtitle(self, index: int) -> None:
         if index == self.selected:
             return
         row = next(
-            (row for row in self.catalog["translations"] if row["index"] == index), None
+            (row for row in self.state["subtitleTracks"] if row["index"] == index), None
         )
         if index != -1 and row is None:
             return

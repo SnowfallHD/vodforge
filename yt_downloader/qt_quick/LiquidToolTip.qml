@@ -9,7 +9,9 @@ ToolTip {
     popupType: independentWindow ? Popup.Window : Popup.Item
     property real reveal: 0
     property bool singleLine: false
+    property bool preferAbove: false
     readonly property var overlayItem: independentWindow ? null : Overlay.overlay
+    readonly property var hostWindow: parent ? parent.Window.window : null
     // Optional pointer x in the parent's coordinates. When set, the tip opens
     // centered on the pointer instead of the middle of a wide parent.
     property real pointerX: NaN
@@ -19,23 +21,43 @@ ToolTip {
     property point anchorPosition: Qt.point(0, 0)
     property real openedPointerX: NaN
     function measureAnchor() {
-        anchorPosition = parent && overlayItem ? parent.mapToItem(overlayItem, 0, 0) : Qt.point(0, 0)
+        const origin = parent && overlayItem ? parent.mapToItem(overlayItem, 0, 0) : Qt.point(0, 0)
+        if (anchorPosition.x !== origin.x || anchorPosition.y !== origin.y) anchorPosition = origin
+    }
+    onAboutToShow: {
+        measureAnchor()
         openedPointerX = pointerX
     }
-    onAboutToShow: measureAnchor()
+    Connections {
+        // A header, scroll view or player can move while the pointer stays
+        // still. Follow its layout, preserving the pointer that opened the tip.
+        target: tooltip.visible && tooltip.overlayItem ? tooltip.hostWindow : null
+        function onAfterAnimating() { tooltip.measureAnchor() }
+    }
     readonly property real centerX: parent ? (isNaN(openedPointerX) ? parent.width / 2 : openedPointerX) : 0
     padding: 10
     margins: 12
+    topMargin: overlayItem && hostWindow && hostWindow.integratedHeaderHeight
+        ? hostWindow.integratedHeaderHeight + 8 : margins
     x: parent ? Math.max(margins - anchorPosition.x,
             Math.min(centerX - width / 2,
                 (overlayItem ? overlayItem.width : width + margins * 2) - margins - anchorPosition.x - width)) : 0
-    y: parent ? (overlayItem && anchorPosition.y + parent.height + 6 + height > overlayItem.height - margins
-            ? Math.max(margins - anchorPosition.y, -height - 6) : parent.height + 6) : 0
+    y: {
+        if (!parent) return 0
+        const below = parent.height + 6
+        if (!overlayItem) return below
+        const above = -height - 6
+        const top = topMargin - anchorPosition.y
+        const bottom = overlayItem.height - margins - anchorPosition.y - height
+        const target = below > bottom || (preferAbove && above >= top) ? above : below
+        return Math.max(top, Math.min(bottom, target))
+    }
+    height: overlayItem ? Math.min(implicitHeight, Math.max(1, overlayItem.height - topMargin - margins)) : implicitHeight
     width: Math.min(singleLine ? Number.MAX_VALUE : 420,
             overlayItem ? Math.max(1, overlayItem.width - margins * 2) : 420,
             tooltipLabel.implicitWidth + leftPadding + rightPadding)
     enter: Transition {
-        NumberAnimation { target: tooltip; property: "reveal"; from: 0; to: 1; duration: motion.tipIn; easing.type: Easing.OutCubic }
+        NumberAnimation { target: tooltip; property: "reveal"; to: 1; duration: motion.tipIn; easing.type: Easing.OutCubic }
     }
     exit: Transition {
         NumberAnimation { target: tooltip; property: "reveal"; to: 0; duration: motion.tipOut; easing.type: Easing.OutCubic }
@@ -49,7 +71,8 @@ ToolTip {
         color: theme.text
         font.pixelSize: 13
         wrapMode: tooltip.singleLine ? Text.NoWrap : Text.WrapAnywhere
-        elide: tooltip.singleLine ? Text.ElideRight : Text.ElideNone
+        elide: Text.ElideRight
+        clip: true
         opacity: Math.max(0, (tooltip.reveal - 0.6) / 0.4)
     }
 }

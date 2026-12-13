@@ -115,6 +115,12 @@ Canvas {
         } else if (name === "pause") {
             line([[.28, .14], [.28, .86]])
             line([[.72, .14], [.72, .86]])
+        } else if (name === "replay") {
+            c.beginPath()
+            c.arc(.50 * s, .53 * s, .36 * s, -Math.PI / 2, Math.PI)
+            c.stroke()
+            line([[.64, .03], [.47, .17], [.64, .31]])
+            line([[.44, .40], [.62, .53], [.44, .66], [.44, .40]])
         } else if (name === "backward" || name === "forward") {
             // Both directions share a continuous arc/arrow junction; mirror
             // only the arrow, keeping the number upright and centered.
@@ -147,6 +153,15 @@ Canvas {
             line([[.63, .08], [.92, .08], [.92, .37]])
             line([[.08, .63], [.08, .92], [.37, .92]])
             line([[.63, .92], [.92, .92], [.92, .63]])
+        } else if (name === "exit-fullscreen") {
+            line([[.08, .36], [.36, .36], [.36, .08]])
+            line([[.64, .08], [.64, .36], [.92, .36]])
+            line([[.08, .64], [.36, .64], [.36, .92]])
+            line([[.64, .92], [.64, .64], [.92, .64]])
+        } else if (name === "dock") {
+            c.strokeRect(.08 * s, .15 * s, .84 * s, .70 * s)
+            line([[.64, .66], [.35, .36], [.60, .36]])
+            line([[.35, .36], [.35, .61]])
         } else if (name === "floating") {
             c.strokeRect(.08 * s, .15 * s, .84 * s, .70 * s)
             c.fillRect(.47 * s, .49 * s, .37 * s, .28 * s)

@@ -41,7 +41,7 @@ StonePopup {
     onCaptionsChanged: if (visible && playbackGeneration !== captions.generation) close()
     onAboutToShow: {
         playbackGeneration = captions.generation
-        stream = captions.translationIndex >= 0 ? captions.translationIndex : Number(tracks[0]?.code ?? -1)
+        stream = captions.subtitleIndex >= 0 ? captions.subtitleIndex : Number(tracks[0]?.code ?? -1)
     }
     onOpened: {
         phrase.forceActiveFocus()

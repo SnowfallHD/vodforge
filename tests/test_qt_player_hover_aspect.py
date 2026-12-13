@@ -1,7 +1,8 @@
 """Floating controls and client geometry follow hover and displayed video."""
 
 import pytest
-from PySide6.QtCore import QObject, QPoint
+from PySide6.QtCore import QObject, QPoint, Qt
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 
 from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
@@ -10,6 +11,95 @@ from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
 def flush(app):
     for _ in range(12):
         app.processEvents()
+
+
+def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_scene_port import visual_item
+    from tests.test_qt_transcript import (
+        click,
+        local_record,
+        until,
+        wait_for_player_artwork,
+    )
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [local_record(tmp_path)]
+    )
+    presentation = window.findChild(QObject, "watchPresentationWindow")
+    try:
+        assert bridge.openLibraryItem(0)
+        player = window.property("mediaPlayer")
+        inline = window.findChild(QObject, "embeddedPlayerOverlay")
+        controls = presentation.findChild(QObject, "presentationPlayerOverlay")
+        scene = window.findChild(QObject, "watchPlayerScene")
+        window.requestActivate()
+        wait_for_player_artwork(window)
+        until(
+            lambda: (
+                player.playbackState() == QMediaPlayer.PlayingState
+                and inline.property("shortcutsActive")
+            )
+        )
+        QTest.keyClick(window, Qt.Key_Space)
+        until(lambda: player.playbackState() == QMediaPlayer.PausedState)
+        position = player.position()
+        QTest.keyClick(window, Qt.Key_Right)
+        until(lambda: abs(player.position() - position - 10000) < 200)
+        QTest.keyClick(window, Qt.Key_Left)
+        until(lambda: abs(player.position() - position) < 200)
+        QTest.keyClick(window, Qt.Key_F)
+        until(presentation.isVisible)
+        presentation.requestActivate()
+        wait_for_player_artwork(window)
+        until(lambda: controls.property("shortcutsActive"))
+        QTest.mouseMove(presentation, QPoint(82, 72))
+        timer = controls.findChild(QObject, "playerIdleTimer")
+        timer.setProperty("interval", 140)
+        QTest.qWait(300)
+        assert controls.isVisible() and not timer.property("running")
+        QTest.keyClick(presentation, Qt.Key_Space)
+        until(lambda: player.playbackState() == QMediaPlayer.PlayingState)
+        until(lambda: not controls.isVisible())
+        assert controls.property("idle")
+        QTest.mouseMove(presentation, QPoint(160, 160))
+        until(controls.isVisible)
+        button = controls.findChild(QObject, "playerOverlayOptions")
+        QTest.mouseMove(
+            presentation, button.mapToScene(button.boundingRect().center()).toPoint()
+        )
+        until(lambda: not controls.property("canRest"))
+        QTest.qWait(300)
+        assert controls.isVisible()
+        click(presentation, button)
+        popup = window.findChild(QObject, "playerOptionsMenu")
+        until(lambda: popup.property("opened"))
+        QTest.mouseMove(presentation, QPoint(120, 82))
+        QTest.qWait(300)
+        assert controls.isVisible() and not controls.property("shortcutsActive")
+        QTest.keyClick(presentation, Qt.Key_Escape)
+        until(lambda: not popup.property("visible"))
+        assert scene.property("presentationMode") == "fullscreen"
+        seek = controls.findChild(QObject, "playerOverlaySeek")
+        seek.forceActiveFocus()
+        QTest.qWait(300)
+        assert controls.isVisible() and not controls.property("shortcutsActive")
+        QTest.keyClick(presentation, Qt.Key_Escape)
+        until(lambda: not presentation.isVisible())
+        window.requestActivate()
+        until(window.isActive)
+        click(window, visual_item(window.contentItem(), "playerOpenTranscript"))
+        query = window.findChild(QObject, "transcriptQuery")
+        until(query.hasActiveFocus)
+        QTest.keyClick(window, Qt.Key_F)
+        QTest.keyClick(window, Qt.Key_Space)
+        QTest.keyClick(window, Qt.Key_M)
+        assert query.property("text").lower() == "f m"
+        assert scene.property("presentationMode") == "embedded"
+        assert player.playbackState() == QMediaPlayer.PlayingState
+    finally:
+        presentation.close()
+        _close(bridge, engine, window)
 
 
 def test_immediate_hover_and_menu_retention(player_scene):  # noqa: F811

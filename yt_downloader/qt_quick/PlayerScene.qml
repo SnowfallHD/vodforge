@@ -15,6 +15,7 @@ Item {
             Math.floor(total / 60) + ":" + tail
     }
     property var player
+    property bool allowShortcuts: false
     signal retryRequested(int generation)
     property real volume: 0.8
     property alias videoSurface: videoSurface
@@ -29,11 +30,42 @@ Item {
     property bool restoreFillAfterCaptions: false
     property int requestedCaptionTrack: -2
     readonly property var subtitleSession: appBridge.playbackCaptions || null
-    readonly property var captionState: subtitleSession ? subtitleSession.state : ({originalAvailable: false, originalEnabled: false, translations: [], translationIndex: -1, message: "No saved captions available"})
-    readonly property bool captionsActive: captionState.originalEnabled || captionState.translationIndex >= 0
+    readonly property var captionState: subtitleSession ? subtitleSession.state : ({originalAvailable: false, originalEnabled: false, subtitleTracks: [], subtitleIndex: -1, message: "No saved captions available"})
+    readonly property bool captionsActive: captionState.originalEnabled || captionState.subtitleIndex >= 0
     readonly property var captionText: {
         const state = captionState
         return subtitleSession ? subtitleSession.textAt(player ? player.position : 0) : ({original: "", translation: ""})
+    }
+    component PlayerCaptions: Text {
+        required property Item transport
+        required property real viewportHeight
+        property real letterboxOffset: 0
+        property real clearance: transport.controlsShown ? transport.height + 6 :
+            Math.max(14, Math.round(viewportHeight * 0.045))
+        Behavior on clearance {
+            enabled: visible
+            NumberAnimation { duration: motion.fade; easing.type: Easing.OutCubic }
+        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: letterboxOffset + clearance
+        width: Math.max(1, transport.width - 32)
+        height: Math.max(1, viewportHeight - clearance - 8)
+        text: [scene.captionText.original, scene.captionText.translation]
+            .filter(function(value) { return value.length > 0 }).join("\n\n")
+        textFormat: Text.PlainText
+        visible: transport.presentationAvailable && !!text
+        color: "white"
+        style: Text.Outline
+        styleColor: "#09090d"
+        font.pixelSize: Math.min(34, Math.max(18, Math.round(width / 52)))
+        font.weight: Font.Medium
+        minimumPixelSize: 13
+        fontSizeMode: Text.Fit
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignBottom
+        elide: Text.ElideRight
     }
     onCaptionsActiveChanged: captionTrackChanged()
     readonly property alias transcriptDialog: transcript
@@ -173,7 +205,7 @@ Item {
         if (subtitleSession) subtitleSession.toggleOriginal()
     }
     function selectCaption(index) {
-        if (subtitleSession) subtitleSession.selectTranslation(index)
+        if (subtitleSession) subtitleSession.selectSubtitle(index)
     }
     function toggleFill() {
         if (!videoFill && captionsActive) {
@@ -247,7 +279,8 @@ Item {
         width: 780
         height: 480
         minimumWidth: Math.ceil(presentationOverlay.minimumControlsWidth)
-        minimumHeight: presentationOverlay.height + playerFrame.headerHeight
+        minimumHeight: presentationOverlay.height + playerFrame.headerHeight +
+            (scene.captionsActive ? 114 : 0)
         readonly property int integratedHeaderHeight: playerFrame.headerHeight
         property bool pendingSpaceExit: false
         function returnFromPresentation(leavingFullscreen) {
@@ -379,24 +412,30 @@ Item {
                 target: presentationVideo.videoSink
                 function onVideoFrameChanged() { Qt.callLater(presentationWindow.applyNaturalInitialSize) }
             }
-            TapHandler { onTapped: scene.togglePlayback() }
+            TapHandler {
+                enabled: scene.presentationMode !== "embedded"
+                onTapped: {
+                    presentationWindow.contentItem.forceActiveFocus(Qt.MouseFocusReason)
+                    scene.togglePlayback()
+                }
+            }
         }
-        HoverHandler { id: presentationHover }
-        Text {
+        HoverHandler {
+            id: presentationHover
+            property point lastPosition: Qt.point(-1, -1)
+            cursorShape: presentationOverlay.idle ? Qt.BlankCursor : undefined
+            onHoveredChanged: if (hovered && presentationOverlay.fullscreen) presentationOverlay.reveal()
+            onPointChanged: {
+                // Qt also updates the hover point when video frames repaint.
+                if (lastPosition.x === point.position.x && lastPosition.y === point.position.y) return
+                lastPosition = point.position
+                if (hovered && presentationOverlay.fullscreen) presentationOverlay.reveal()
+            }
+        }
+        PlayerCaptions {
             objectName: "presentationCaptionText"
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 68
-            width: parent.width - 36
-            text: [scene.captionText.original, scene.captionText.translation].filter(function(value) { return value.length > 0 }).join("\n\n")
-            textFormat: Text.PlainText
-            visible: text.length > 0
-            color: "white"
-            style: Text.Outline
-            styleColor: "#09090d"
-            font.pixelSize: 18
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            transport: presentationOverlay
+            viewportHeight: presentationWindow.height - playerFrame.headerHeight
         }
         PlayerOverlay {
             id: presentationOverlay
@@ -404,6 +443,8 @@ Item {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             controlPrefix: "presentation"
+            presentationAvailable: scene.presentationMode !== "embedded"
+            allowShortcuts: !presentationWindow.pendingSpaceExit
             surfaceHovered: presentationHover.hovered
             menuOpen: playerOptions.visible || presentationCaptionMenu.visible
             chapters: scene.appBridge.playbackChapters
@@ -421,8 +462,8 @@ Item {
             onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
             originalCaptionsAvailable: scene.captionState.originalAvailable
             originalCaptionsEnabled: scene.captionState.originalEnabled
-            translatedSubtitlesAvailable: scene.captionState.translations.length > 0
-            translatedSubtitlesEnabled: scene.captionState.translationIndex >= 0
+            subtitleTracks: scene.captionState.subtitleTracks
+            subtitleIndex: scene.captionState.subtitleIndex
             captionStatus: scene.captionState.message
             onCaptionsRequested: scene.toggleOriginalCaptions()
             onSubtitlesRequested: function(anchor) { presentationCaptionMenu.anchorItem = anchor; presentationCaptionMenu.toggleFrom(anchor) }
@@ -433,8 +474,9 @@ Item {
             id: presentationCaptionMenu
             objectName: "presentationCaptionsMenu"
             parent: presentationWindow.contentItem
-            tracks: scene.captionState.translations
-            selectedIndex: scene.captionState.translationIndex
+            playbackGeneration: scene.captionState.generation ?? -1
+            tracks: scene.captionState.subtitleTracks
+            selectedIndex: scene.captionState.subtitleIndex
             onTrackRequested: function(index) { scene.selectCaption(index) }
         }
     }
@@ -547,7 +589,10 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             enabled: scene.presentationMode === "embedded"
-                            onClicked: scene.togglePlayback()
+                            onClicked: {
+                                scene.Window.window.contentItem.forceActiveFocus(Qt.MouseFocusReason)
+                                scene.togglePlayback()
+                            }
                         }
                         Item {
                             id: mediaStage
@@ -571,21 +616,11 @@ Item {
                                 height: stageViewport.height
                                 fillMode: scene.videoFill ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
                             }
-                            Text {
+                            PlayerCaptions {
                                 objectName: "embeddedCaptionText"
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 110 + mediaStage.letterbox
-                                width: Math.max(1, stageViewport.width - 28)
-                                text: [scene.captionText.original, scene.captionText.translation].filter(function(value) { return value.length > 0 }).join("\n\n")
-                                textFormat: Text.PlainText
-                                visible: scene.presentationMode === "embedded" && text.length > 0
-                                color: "white"
-                                style: Text.Outline
-                                styleColor: "#09090d"
-                                font.pixelSize: 18
-                                horizontalAlignment: Text.AlignHCenter
-                                wrapMode: Text.WordWrap
+                                transport: embeddedOverlay
+                                viewportHeight: stageViewport.height
+                                letterboxOffset: mediaStage.letterbox
                             }
                             Rectangle {
                                 objectName: "inlinePlaybackElsewhere"
@@ -614,7 +649,8 @@ Item {
                             }
                             PlayerOverlay {
                                 id: embeddedOverlay
-                                presentationAvailable: scene.presentationMode === "embedded"
+                                presentationAvailable: scene.presentationMode === "embedded" && scene.visible
+                                allowShortcuts: scene.allowShortcuts
                                 width: stageViewport.width
                                 x: (parent.width - width) / 2
                                 anchors.bottom: parent.bottom
@@ -634,8 +670,8 @@ Item {
                                 onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
                                 originalCaptionsAvailable: scene.captionState.originalAvailable
                                 originalCaptionsEnabled: scene.captionState.originalEnabled
-                                translatedSubtitlesAvailable: scene.captionState.translations.length > 0
-                                translatedSubtitlesEnabled: scene.captionState.translationIndex >= 0
+                                subtitleTracks: scene.captionState.subtitleTracks
+                                subtitleIndex: scene.captionState.subtitleIndex
                                 captionStatus: scene.captionState.message
                                 onCaptionsRequested: scene.toggleOriginalCaptions()
                                 onSubtitlesRequested: function(anchor) { captionsMenu.anchorItem = anchor; captionsMenu.toggleFrom(anchor) }
@@ -948,12 +984,15 @@ Item {
         objectName: "playerCaptionsMenu"
         parent: scene
         scrollViewport: viewport
-        tracks: scene.captionState.translations
-        selectedIndex: scene.captionState.translationIndex
+        playbackGeneration: scene.captionState.generation ?? -1
+        tracks: scene.captionState.subtitleTracks
+        selectedIndex: scene.captionState.subtitleIndex
         onTrackRequested: function(index) { scene.selectCaption(index) }
     }
     AnchoredPopup {
         id: playerOptions
+        property bool showFitReason: false
+        onAboutToShow: showFitReason = false
         objectName: "playerOptionsMenu"
         parent: scene.presentationMode === "embedded" ? scene : presentationWindow.contentItem
         scrollViewport: scene.presentationMode === "embedded" ? viewport : null
@@ -978,7 +1017,21 @@ Item {
                 label: "Fill frame (crop)"
                 selected: scene.videoFill
                 enabled: !scene.player || scene.player.activeSubtitleTrack < 0
-                onActivated: { if (!scene.videoFill) scene.toggleFill(); playerOptions.close() }
+                onActivated: {
+                    if (!scene.videoFill) scene.toggleFill()
+                    if (scene.captionsActive) playerOptions.showFitReason = true
+                    else playerOptions.close()
+                }
+            }
+            Text {
+                objectName: "playerFitExplanation"
+                visible: playerOptions.showFitReason && scene.captionsActive
+                width: parent.width
+                padding: 5
+                text: "Turn off captions and subtitles to crop the video."
+                font.pixelSize: 13
+                color: theme.text
+                wrapMode: Text.WordWrap
             }
         }
     }

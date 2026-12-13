@@ -16,7 +16,7 @@ from yt_downloader.qt_quick import subtitle_session
 from yt_downloader.subtitle_cues import Cue, Transcript, file_identity
 
 
-def local_record(tmp_path):
+def local_record(tmp_path, *, identified=True):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or not shutil.which("ffprobe"):
         pytest.skip("Existing FFmpeg toolchain is required")
@@ -72,7 +72,9 @@ def local_record(tmp_path):
             "-metadata:s:s:0",
             "language=eng",
             "-metadata:s:s:0",
-            "handler_name=Original captions (manual)",
+            "handler_name=Original captions (manual)"
+            if identified
+            else "handler_name=Text",
             "-metadata:s:s:1",
             "language=spa",
             record["vodforge_output_path"],
@@ -99,6 +101,25 @@ def click(window, item):
     assert item.isVisible() and item.isEnabled()
     assert 0 < point.x() < window.width() and 0 < point.y() < window.height()
     QTest.mouseClick(window, Qt.LeftButton, pos=point)
+
+
+def wait_for_player_artwork(window):
+    # Deliver the initial thumbnail timers through Qt's event loop. QTest's
+    # synchronous input dispatch can otherwise hold the Python lock while
+    # waiting on the pixmap reader, whose provider needs that same lock.
+    wait_for_scene_frame(window)
+    pictures = [
+        item
+        for item in window.findChildren(QObject)
+        if item.property("hasArtwork")
+        and item.property("circular") is False
+        and item.property("adoptedSource") is not None
+    ]
+    until(
+        lambda: all(
+            not picture.property("adoptedSource").isEmpty() for picture in pictures
+        )
+    )
 
 
 def test_real_transcript_seeks_copies_and_rejects_an_old_owner(tmp_path, monkeypatch):
@@ -162,6 +183,56 @@ def test_real_transcript_seeks_copies_and_rejects_an_old_owner(tmp_path, monkeyp
         assert session.transcriptTime(last, 0) == -1
         assert not session.copyTranscriptLine(last, 0)
         assert len(copied) == 1 and not query.property("text")
+        assert file_identity(tmp_path / "Above the tree line.mp4") == before
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_unattributed_text_can_be_displayed_without_claiming_an_original(
+    tmp_path, monkeypatch
+):
+    record = local_record(tmp_path, identified=False)
+    before = file_identity(tmp_path / "Above the tree line.mp4")
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        assert bridge.openLibraryItem(0)
+        session = bridge._subtitles
+        until(lambda: not session.loading and len(session.state["readable"]) == 2)
+        wait_for_player_artwork(window)
+        assert not session.state["originalAvailable"]
+        assert not session.catalog["translations"]
+        assert session.state["subtitleTracks"] == session.state["readable"]
+        session.selectSubtitle(96)
+        assert session.selected == -1
+        overlay = window.findChild(QObject, "embeddedPlayerOverlay")
+        stage = window.findChild(QObject, "playerMediaStage")
+        QTest.mouseMove(
+            window, stage.mapToScene(stage.boundingRect().center()).toPoint()
+        )
+        until(overlay.isVisible)
+        captions = overlay.findChild(QObject, "playerCaptionsButton")
+        assert not captions.isEnabled()
+        assert "Sub" in captions.property("accessibilityLabel")
+        button = overlay.findChild(QObject, "playerSubtitlesButton")
+        assert button.isEnabled() and "Translated" not in button.property(
+            "accessibilityLabel"
+        )
+        click(window, button)
+        menu = window.findChild(QObject, "playerCaptionsMenu")
+        until(lambda: menu.property("opened"))
+        row = visual_item(menu.property("contentItem"), "playerCaptionsMenu_track_2")
+        click(window, row)
+        until(lambda: session.textAt(6000)["translation"] == "Otro idioma")
+        assert session.textAt(6000)["original"] == ""
+        assert not session.enabled and session.selected == 2
+        assert button.property("selected")
+        assert "Original track unknown" in captions.property("accessibilityLabel")
+        until(lambda: not menu.property("visible"))
+        click(window, button)
+        until(lambda: menu.property("opened"))
+        session.load(None)
+        until(lambda: not menu.property("visible"))
+        assert session.selected == -1
         assert file_identity(tmp_path / "Above the tree line.mp4") == before
     finally:
         _close(bridge, engine, window)

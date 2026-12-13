@@ -253,7 +253,7 @@ def probe_saved_subtitles(
         raise TypeError("Invalid saved subtitle catalog")
     catalog = saved_subtitle_catalog(data, summary)
     # Imported media may include valid tracks with no proof of original language.
-    # Let the owner read those without changing playback language attribution.
+    # Reading or displaying one by stream index does not assign it a language role.
     catalog["readable"] = [
         {
             "index": row["index"],

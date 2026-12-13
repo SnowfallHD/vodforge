@@ -138,9 +138,9 @@ pickers remain platform-owned.
   8 px inside the window (not inside a page that sits within it), and snaps to
   device pixels. Right-click menus open on press, at the pointer, through
   `anchorPoint`.
-- `LiquidToolTip` measures where its item is each time it opens; never map a
-  position in a binding, which runs before layouts place the item. Give a
-  wide item's tip `pointerX` so it opens at the pointer, not the item's middle.
+- `LiquidToolTip` measures its item on opening and follows layout changes
+  while visible. Keep tips clear of the integrated header. Use `preferAbove`
+  on player controls and `pointerX` to anchor a wide item's tip at the pointer.
 - Picking an output format never opens Options by itself; Options sits beside
   the format menu. Options shows only choices that change the file: Original
   audio is a stream copy, so it lists what gets saved instead of controls, and
@@ -250,6 +250,18 @@ Center the picture inside a single playback surface. Portrait, rotated and
 ultrawide video keep their displayed aspect with Fit. The controls, captions
 and their hit areas use the whole viewport, including the side bars. Fill
 crops to that viewport. Captions return to Fit so the whole frame stays visible.
+
+Show playback controls on pointer movement, keyboard use and while menus are
+open. In fullscreen, hide the controls and pointer together after 2.4 seconds
+of playing without interaction. Keep them visible while paused, dragging,
+focused or hovering over a control. Respect Reduce Motion for fades and sizing.
+With focus on the video, Space toggles playback, the left and right arrows
+seek ten seconds, M toggles mute and F toggles fullscreen. Editors, sliders
+and dialogs retain their own keys.
+
+CC toggles a known original track. Sub offers translations when the original
+is known, or readable text tracks by name when it is unknown. Transcript
+search and playback use the same stream identities.
 
 ### Interaction, accessibility and state contract
 

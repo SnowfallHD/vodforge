@@ -5,6 +5,8 @@ AnchoredPopup {
     id: menu
     property var tracks: []
     property int selectedIndex: -1
+    property int playbackGeneration: -1
+    onPlaybackGenerationChanged: if (visible) close()
     signal trackRequested(int index)
     preferAbove: true
     alignRight: true
@@ -39,6 +41,7 @@ AnchoredPopup {
                 model: menu.tracks
                 StoneButton {
                     required property var modelData
+                    objectName: menu.objectName + "_track_" + modelData.index
                     width: parent.width; height: menuMetrics.row
                     size: "compact"
                     label: modelData.label

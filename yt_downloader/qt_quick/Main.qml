@@ -2727,6 +2727,8 @@ Window {
         PlayerScene {
             id: playerScene
             objectName: "watchPlayerScene"
+            allowShortcuts: window.menuNavigationAllowed && !window.editingText &&
+                !(window.nativeToolbar && window.nativeToolbar.searchFocused)
             visible: bridge.selection === "Watch" && bridge.playbackUrl.toString().length > 0 &&
                      !window.miniPlayerActive
             Layout.fillWidth: true

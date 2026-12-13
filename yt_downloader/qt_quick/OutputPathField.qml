@@ -14,14 +14,11 @@ StoneField {
         id: pathTooltip
         objectName: "outputPathTooltip"
         parent: field
-        x: (field.width - width) / 2
-        y: field.height + 6
         margins: 16
         padding: 10
         visible: pathHover.hovered && !!field.path
         text: field.path
         width: Math.min(420, Math.max(80, field.Window.window ? field.Window.window.width - 32 : 420))
-        height: Math.min(implicitHeight, field.Window.window ? field.Window.window.height - 32 : 480)
         contentItem: Flickable {
             objectName: "outputPathTooltipViewport"
             opacity: Math.max(0, (pathTooltip.reveal - 0.6) / 0.4)
