@@ -33,6 +33,7 @@ Item {
     readonly property bool overflowGlyph: !icon.length && !sceneIcon.length &&
             ["⋯", "⋮", "…"].indexOf(label) >= 0
     readonly property bool hovered: mouse.containsMouse
+    readonly property bool labelTruncated: caption.truncated
     readonly property bool pressed: mouse.pressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
             (persistentMaterial && (activeFocus || selected)) || (pressedWhenSelected && selected)
@@ -121,7 +122,7 @@ Item {
             textFormat: Text.PlainText
             readonly property real availableWidth: Math.max(0, control.width - control.trailingInset
                     - ((control.icon.length || control.sceneIcon.length) ? buttonMetrics[control.size].iconPixels + (control.label.length ? 8 : 0) : 0))
-            readonly property real sidePadding: Math.min(
+            readonly property real sidePadding: control.quiet ? control.quietInset : Math.min(
                     buttonMetrics[control.size].horizontalPadding,
                     Math.max(8, (availableWidth - implicitWidth) / 2))
             width: Math.min(implicitWidth, Math.max(0, availableWidth - 2 * sidePadding))

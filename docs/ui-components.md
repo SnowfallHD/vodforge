@@ -179,6 +179,9 @@ line should never be the only way to open an editor. Library details keep
 Play, Organize, Show in Folder and More alongside the cover through the minimum
 window width. Organize starts with any current note draft for that item and
 Cancel preserves the draft. The notes and description panels share one row.
+Picking a replacement collection stages a choice until Apply. Explain that an
+item belongs to one collection at a time. Reserve both text insets and the
+selection mark in a choice row. Reveal truncated labels in full on hover.
 
 Floating surfaces use `StonePopup`'s opaque face and diffuse outer shadow. A
 showcase with its own opaque background can suppress that face. Embedded fields

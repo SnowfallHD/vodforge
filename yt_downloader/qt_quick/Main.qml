@@ -3196,6 +3196,7 @@ Window {
         property var selectedOwners: []
         property string pickerMode: "videos"
         property string pickerSearch: ""
+        property string editError: ""
         function toggleOwners(owners) {
             const next = selectedOwners.slice()
             const allSelected = owners.every(owner => next.indexOf(owner) >= 0)
@@ -3206,13 +3207,14 @@ Window {
             }
             selectedOwners = next
         }
-        onOpened: {
+        onAboutToShow: {
+            editError = ""
             selectedOwners = selectionPreset.slice()
             pickerMode = "videos"
             pickerSearch = ""
             collectionName.text = ""
-            collectionName.forceActiveFocus()
         }
+        onOpened: collectionName.forceActiveFocus()
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(680, window.width - 40)
@@ -3226,7 +3228,7 @@ Window {
             spacing: 12
             Text { text: "Create a collection"; color: theme.text; font.pixelSize: 23; font.bold: true }
             Text {
-                text: "Choose individual media or select every item in a playlist or channel."
+                text: "Choose media, playlists or channels. Saving replaces each selected item’s previous collection."
                 color: theme.muted
                 font.pixelSize: 14
                 wrapMode: Text.WordWrap
@@ -3346,7 +3348,14 @@ Window {
                     }
                 }
             }
-            Text { text: collectionPopup.selectedOwners.length + " selected"; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true }
+            Text {
+                Layout.fillWidth: true
+                text: collectionPopup.editError || collectionPopup.selectedOwners.length + " selected"
+                textFormat: Text.PlainText
+                color: collectionPopup.editError ? theme.warning : theme.muted
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
@@ -3360,63 +3369,20 @@ Window {
                     onActivated: {
                         if (bridge.createCollection(collectionName.text, collectionPopup.selectedOwners))
                             collectionPopup.close()
+                        else collectionPopup.editError = bridge.status
                     }
                 }
             }
         }
     }
-    StonePopup {
+    CollectionTargetDialog {
         id: collectionTargetPopup
-        objectName: "libraryCollectionTargetPopup"
-        property var selectedOwners: []
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        width: Math.min(420, window.width - 40)
-        topMargin: modalTopMargin(20)
-        bottomMargin: 20
-        height: Math.min(430, window.height - topMargin - bottomMargin)
-        padding: 16
-        modal: true
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-            Text { text: "Add to collection"; color: theme.text; font.pixelSize: 21; font.bold: true }
-            Text { text: collectionTargetPopup.selectedOwners.length + " selected item(s)"; color: theme.muted; font.pixelSize: 13 }
-            ListView {
-                id: collectionTargetList
-                VerticalScrollChain { scrolledItem: collectionTargetList }
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                spacing: 5
-                model: window.libraryCategories.slice(1)
-                delegate: StoneButton {
-                    required property string modelData
-                    width: collectionTargetList.width
-                    height: 44
-                    label: modelData
-                    onActivated: {
-                        if (bridge.addToCollection(modelData, collectionTargetPopup.selectedOwners))
-                            collectionTargetPopup.close()
-                    }
-                }
-            }
-            Text {
-                visible: collectionTargetList.count === 0
-                text: "No collections yet. Create one for these items."
-                color: theme.muted
-                font.pixelSize: 13
-            }
-            StoneButton {
-                label: "Create new collection…"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 42
-                onActivated: {
-                    collectionPopup.selectionPreset = collectionTargetPopup.selectedOwners.slice()
-                    collectionTargetPopup.close()
-                    collectionPopup.open()
-                }
-            }
+        parent: window.contentItem
+        appBridge: bridge
+        collections: window.libraryCategories.slice(1)
+        onCreateRequested: function(owners) {
+            collectionPopup.selectionPreset = owners
+            collectionPopup.open()
         }
     }
     OrganizeDialog {

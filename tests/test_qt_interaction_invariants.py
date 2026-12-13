@@ -821,6 +821,57 @@ def test_all_media_loads_more_by_scrolling_without_losing_selected_item(
         _close(bridge, engine, window)
 
 
+def test_existing_collection_choice_is_a_draft_until_apply(tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    records = [saved(tmp_path, "Lake", "MP4"), saved(tmp_path, "Trail", "MP4")]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(820, 584)
+        bridge.selectHome("Library")
+        owners = [row["owner"] for row in bridge.collectionCandidates]
+        assert bridge.createCollection("Coast", [owners[0]])
+        forest = "Forest " + "photography and field recordings " * 2 + "2026"
+        assert bridge.createCollection(forest, [owners[1]])
+        before = bridge._annotations.snapshot
+        dialog = window.findChild(QObject, "libraryCollectionTargetPopup")
+        apply = window.findChild(QObject, "collectionTargetApply")
+        choices = window.findChild(QObject, "collectionTargetList")
+        dialog.setProperty("selectedOwners", owners)
+        for confirm in (False, True):
+            dialog.open()
+            QTest.qWait(120)
+            assert dialog.property("height") < 350 and not apply.isEnabled()
+            assert dialog.property("destination") == ""
+            row = next(
+                candidate
+                for candidate in _visual_descendants(choices)
+                if candidate.property("label") == forest
+            )
+            point = row.mapToScene(row.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, pos=point)
+            app.processEvents()
+            assert row.property("selected") and apply.isEnabled()
+            caption = row.findChild(QObject, "stoneButtonCaption")
+            mark = row.findChild(QObject, "outputChoiceCheck")
+            assert caption.property("truncated")
+            assert caption.mapToItem(row, 0, 0).x() + caption.width() <= mark.x() - 7
+            assert dialog.property("visible") and bridge._annotations.snapshot == before
+            if confirm:
+                apply.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key_Return)
+            else:
+                QTest.keyClick(window, Qt.Key_Escape)
+                assert bridge._annotations.snapshot == before
+            assert not dialog.property("visible")
+        assert all(
+            bridge._annotations.annotation_for(owner).category == forest
+            for owner in owners
+        )
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_empty_library_can_clear_both_filters_and_show_matching_media(
     tmp_path, monkeypatch
 ):

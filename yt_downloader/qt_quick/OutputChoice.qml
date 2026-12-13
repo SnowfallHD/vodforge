@@ -11,6 +11,15 @@ StoneButton {
     Accessible.checkable: true
     Accessible.onToggleAction: Accessible.pressAction()
     Accessible.checked: choice.selected
+    Loader {
+        active: choice.labelTruncated && choice.visible
+        sourceComponent: LiquidToolTip {
+            parent: choice
+            visible: choice.hovered && !choice.pressed
+            delay: 400
+            text: choice.label
+        }
+    }
     SceneIcon {
         objectName: "outputChoiceCheck"
         visible: choice.selected
