@@ -209,6 +209,8 @@ resize and fullscreen changes. Follow the trigger on rendered frames and close
 when it scrolls away. When neither vertical space fits, place the menu beside
 its button if possible. Submenus open beside the parent row and flip sides at
 the window edge. Reserve the header and a bottom inset for modal actions too.
+On Mac fullscreen, floating surfaces leave room for AppKit to reveal the
+system menu bar above the toolbar. Keep the page still while it moves.
 
 The analytics consent surface retains four passive privacy summaries from
 `ANALYTICS_BENEFITS`: violet vector emblems above short, single-line labels.

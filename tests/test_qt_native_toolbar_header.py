@@ -47,6 +47,10 @@ class FakeToolbar(QObject):
     def toolbarHeight(self):
         return 52.0
 
+    @Property(float, notify=geometryChanged)
+    def menuBarHeight(self):
+        return 30.0
+
     @Property(QRectF, notify=geometryChanged)
     def settingsAnchor(self):
         return QRectF(1060, 6, 32, 40)
@@ -126,6 +130,34 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         ) in toolbar.calls
         assert ("selection", "Forge") in toolbar.calls
         assert any(c[0] == "search" and c[1] is False for c in toolbar.calls)
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_fullscreen_settings_clear_the_revealed_toolbar_without_following_it(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
+    try:
+        popup = window.findChild(QObject, "downloadSettingsPopup")
+        popup.open()
+        _settle(app, window)
+        assert window.property("integratedHeaderHeight") == toolbar.toolbarHeight
+        window.showFullScreen()
+        toolbar.chrome["fullscreen"] = True
+        _settle(app, window)
+        position = popup.property("y")
+        for offset in (0, 15, 30, 0):
+            toolbar.chrome["revealed"] = offset
+            toolbar.geometryChanged.emit()
+            _settle(app, window)
+            assert popup.property("y") == position
+            assert position >= toolbar.toolbarHeight + offset + 8
+            assert position + popup.property("height") <= window.height() - 12
+        window.showNormal()
+        _settle(app, window)
+        assert window.property("integratedHeaderHeight") == toolbar.toolbarHeight
+        assert popup.property("y") == 66
     finally:
         _close(bridge, engine, window)
 

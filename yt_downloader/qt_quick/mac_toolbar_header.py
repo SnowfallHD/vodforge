@@ -19,6 +19,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, QRectF, QSocketNotifier, Signal, Slot
 from PySide6.QtGui import QColor
 
+from yt_downloader.platforms.macos.native_runtime import class_pointer, send
 from yt_downloader.platforms.macos.window_controls import _LIBRARY
 
 _POINTER = ctypes.c_void_p
@@ -256,6 +257,15 @@ class NativeToolbarHeader(QObject):
     @Property(float, notify=geometryChanged)
     def toolbarHeight(self) -> float:
         return self._toolbar_height
+
+    @Property(float, notify=geometryChanged)
+    def menuBarHeight(self) -> float:
+        """Reserve the system menu's full travel even when it is hidden."""
+        if self._closed:
+            return 0.0
+        app = send(class_pointer(b"NSApplication"), b"sharedApplication", _POINTER)
+        menu = send(app, b"mainMenu", _POINTER)
+        return float(send(menu, b"menuBarHeight", ctypes.c_double)) if menu else 0.0
 
     @Property(QRectF, notify=geometryChanged)
     def settingsAnchor(self) -> QRectF:

@@ -116,8 +116,11 @@ Window {
         onActivated: window.restoreApplicationWindow()
     }
     WindowsFrame { id: mainFrame; appWindow: window }
-    readonly property real integratedHeaderHeight: nativeToolbarActive ? nativeToolbar.toolbarHeight
-                                                                      : focusHeader.y + focusHeader.height
+    // AppKit slides the toolbar down when the hidden system menu appears.
+    // Reserve its travel for floating surfaces without moving the dashboard.
+    readonly property real integratedHeaderHeight: nativeToolbarActive
+        ? nativeToolbar.toolbarHeight + (visibility === Window.FullScreen ? nativeToolbar.menuBarHeight : 0)
+        : focusHeader.y + focusHeader.height
     color: Qt.platform.os === "osx" ? "transparent" : theme.bg
     // macOS default: the header is real AppKit toolbar items (mac_toolbar_header.py).
     // AppKit draws and moves them; this scene keeps every action and state.
