@@ -22,7 +22,7 @@ StoneField {
         contentItem: Flickable {
             objectName: "outputPathTooltipViewport"
             opacity: Math.max(0, (pathTooltip.reveal - 0.6) / 0.4)
-            implicitHeight: fullPathText.implicitHeight
+            implicitHeight: Math.min(fullPathText.implicitHeight, pathTooltip.availableTextHeight)
             contentHeight: fullPathText.implicitHeight
             contentWidth: width
             clip: true

@@ -793,3 +793,37 @@ def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
         assert left >= tip.property("margins") - 0.5
     finally:
         _close(bridge, engine, window)
+
+
+def test_long_hint_wraps_clear_of_its_title_then_shrinks(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "Autumn", "MP4")]
+    )
+    try:
+        window.resize(820, 584)
+        _tip_settle(app)
+        title = window.findChild(QObject, "forgeSelectedTitle")
+        tip = window.findChild(QObject, "forgeSelectedTitleTip")
+        text = tip.findChild(QObject, "liquidTooltipLabel")
+        assert title.isVisible()
+        tip.setProperty("text", "Autumn by the river " * 120)
+        tip.open()
+        for size in ((820, 584), (1160, 760), (820, 584)):
+            window.resize(*size)
+            _tip_settle(app)
+            y = title.mapToScene(QPointF()).y()
+            top = y + tip.property("y")
+            bottom = top + tip.property("height")
+            assert top >= tip.property("topMargin") - 0.5
+            assert bottom <= window.height() - tip.property("margins") + 0.5
+            assert bottom < y or top > y + title.height()
+            assert 1 < text.property("lineCount") <= 12
+            assert text.property("truncated")
+        tip.setProperty("text", "See all\nTwo items")
+        _tip_settle(app)
+        assert text.property("lineCount") == 2
+        assert not text.property("truncated")
+        assert 0 < tip.property("width") < 140
+        assert 0 < tip.property("height") < 80
+    finally:
+        _close(bridge, engine, window)

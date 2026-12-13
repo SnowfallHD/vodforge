@@ -42,20 +42,26 @@ ToolTip {
     x: parent ? Math.max(margins - anchorPosition.x,
             Math.min(centerX - width / 2,
                 (overlayItem ? overlayItem.width : width + margins * 2) - margins - anchorPosition.x - width)) : 0
+    readonly property int anchorGap: 6
+    readonly property real availableTextHeight: {
+        if (!overlayItem || !parent) return Number.MAX_VALUE
+        const above = anchorPosition.y - topMargin - anchorGap
+        const below = overlayItem.height - margins - anchorPosition.y - parent.height - anchorGap
+        return Math.max(1, Math.max(above, below) - topPadding - bottomPadding)
+    }
     y: {
         if (!parent) return 0
-        const below = parent.height + 6
+        const below = parent.height + anchorGap
         if (!overlayItem) return below
-        const above = -height - 6
+        const above = -height - anchorGap
         const top = topMargin - anchorPosition.y
         const bottom = overlayItem.height - margins - anchorPosition.y - height
         const target = below > bottom || (preferAbove && above >= top) ? above : below
         return Math.max(top, Math.min(bottom, target))
     }
-    height: overlayItem ? Math.min(implicitHeight, Math.max(1, overlayItem.height - topMargin - margins)) : implicitHeight
     width: Math.min(singleLine ? Number.MAX_VALUE : 420,
             overlayItem ? Math.max(1, overlayItem.width - margins * 2) : 420,
-            tooltipLabel.implicitWidth + leftPadding + rightPadding)
+            Math.ceil(tooltipLabel.naturalWidth) + leftPadding + rightPadding)
     enter: Transition {
         NumberAnimation { target: tooltip; property: "reveal"; to: 1; duration: motion.tipIn; easing.type: Easing.OutCubic }
     }
@@ -70,7 +76,17 @@ ToolTip {
         textFormat: Text.PlainText
         color: theme.text
         font.pixelSize: 13
-        wrapMode: tooltip.singleLine ? Text.NoWrap : Text.WrapAnywhere
+        // Bound the lines before layout. Constraining the popup's height
+        // by its own elided text can cause a binding loop on long titles.
+        FontMetrics { id: metrics; font: tooltipLabel.font }
+        // advanceWidth() does not subscribe a binding to font changes.
+        // Wait for the pixel font above before measuring static labels.
+        readonly property real naturalWidth: metrics.font.pixelSize > 0
+            ? text.split("\n").reduce((widest, line) => Math.max(widest, metrics.advanceWidth(line)), 0)
+            : 0
+        maximumLineCount: tooltip.singleLine ? 1 :
+            Math.max(1, Math.min(12, Math.floor(tooltip.availableTextHeight / Math.ceil(metrics.height))))
+        wrapMode: tooltip.singleLine ? Text.NoWrap : Text.Wrap
         elide: Text.ElideRight
         clip: true
         opacity: Math.max(0, (tooltip.reveal - 0.6) / 0.4)

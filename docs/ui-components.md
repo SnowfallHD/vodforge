@@ -151,6 +151,8 @@ pickers remain platform-owned.
 - `LiquidToolTip` measures its item on opening and follows layout changes
   while visible. Keep tips clear of the integrated header. Use `preferAbove`
   on player controls and `pointerX` to anchor a wide item's tip at the pointer.
+  Wrap whole words when possible. Leave the trigger clear, limit ordinary
+  hints to 12 lines and preserve the full scrollable destination path.
 - Picking an output format never opens Options by itself; Options sits beside
   the format menu. Options shows only choices that change the file: Original
   audio is a stream copy, so it lists what gets saved instead of controls, and
