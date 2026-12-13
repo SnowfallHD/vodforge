@@ -4512,12 +4512,18 @@ def test_qt_settings_fit_minimum_window_and_access_returns_to_settings(
         assert bridge.nvencAvailable is False
         bridge.setDownloadOption("use_nvenc", True)
         assert bridge.downloadOptions["use_nvenc"] is False
-        window.setWidth(820)
-        window.setHeight(560)
-        app.processEvents()
-        assert settings.property("x") >= 30
-        assert settings.property("y") >= 60
-        assert settings.property("y") + settings.property("height") <= window.height()
+        for width, height in ((820, 560), (1190, 920), (880, 640), (820, 584)):
+            window.resize(width, height)
+            app.processEvents()
+            assert settings.property("x") >= 30
+            assert settings.property("y") >= 60
+            assert settings.property("y") == max(
+                66, window.property("integratedHeaderHeight") + 8
+            )
+            assert (
+                settings.property("y") + settings.property("height")
+                <= window.height() - 12
+            )
         access_button = next(
             item
             for item in settings.findChildren(QObject)

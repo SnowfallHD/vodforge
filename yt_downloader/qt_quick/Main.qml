@@ -3650,9 +3650,12 @@ Window {
             Qt.callLater(observeVisiblePro)
         }
         x: Math.max(0, (window.width - width) / 2)
-        y: 66
+        // Derive both bounds from the intended inset. Qt can reposition a
+        // popup mid-resize, so its transient y must not drive its height.
+        topMargin: modalTopMargin(66)
+        y: topMargin
         width: Math.min(820, window.width - 70)
-        height: Math.min(752, window.height - y - 12)
+        height: Math.min(752, window.height - topMargin - bottomMargin)
         padding: 18
         modal: true
         ColumnLayout {
