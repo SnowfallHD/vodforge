@@ -58,7 +58,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
 - (void)applyDim:(NSRect)rect;
 - (void)outsidePress;
 - (void)installCatcher;
-- (void)syncTransitionKeys;
+- (NSEvent *)transitionKey:(NSEvent *)event;
 @end
 
 static NSFont *VFTBFont(CGFloat size, BOOL bold) {
@@ -516,6 +516,15 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     [self setSearchVisible:NO];
 
+    // One local registration for this toolbar. Never look at a key outside
+    // a transition. Do not change registration order halfway into a Space.
+    __block VFTBHeader *owner = self;  // Non-retaining under manual reference counting.
+    _transitionKeys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+        handler:^NSEvent *(NSEvent *event) {
+            if (!owner->_transition && !owner->_presentationMoving) return event;
+            return [owner transitionKey:event];
+        }];
+
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidEnterFullScreenNotification,
                                        NSWindowDidExitFullScreenNotification, NSWindowWillEnterFullScreenNotification,
@@ -541,7 +550,8 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 - (void)close {
     if (_closed) return;
     _closed = YES;
-    [self syncTransitionKeys];
+    if (_transitionKeys) [NSEvent removeMonitor:_transitionKeys];
+    _transitionKeys = nil;
     [NSNotificationCenter.defaultCenter removeObserver:self];
     _searchField.delegate = nil;
     if (_window.toolbar == _toolbar) {
@@ -645,19 +655,6 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     return nil;
 }
 
-- (void)syncTransitionKeys {
-    if (_closed || (!_transition && !_presentationMoving)) {
-        if (_transitionKeys) [NSEvent removeMonitor:_transitionKeys];
-        _transitionKeys = nil;
-    } else if (!_transitionKeys) {
-        // Non-retaining under manual reference counting. Removed on close,
-        // even when AppKit never finishes the transition.
-        __block VFTBHeader *owner = self;
-        _transitionKeys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
-            handler:^NSEvent *(NSEvent *event) { return [owner transitionKey:event]; }];
-    }
-}
-
 - (void)setPresentationWindow:(NSWindow *)window {
     if (_presentation == window) return;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -665,7 +662,6 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     [_presentation release];
     _presentation = [window retain];
     _presentationMoving = NO;
-    [self syncTransitionKeys];
     if (!window) return;
     for (NSNotificationName name in @[NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
                                        NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification,
@@ -676,16 +672,13 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 - (void)presentationChanged:(NSNotification *)note {
     _presentationMoving = [note.name isEqual:NSWindowWillEnterFullScreenNotification] ||
         [note.name isEqual:NSWindowWillExitFullScreenNotification];
-    [self syncTransitionKeys];
 }
 
 - (void)windowChanged:(NSNotification *)note {
-    int prior = _transition;
     if ([note.name isEqual:NSWindowWillEnterFullScreenNotification]) _transition = 1;
     else if ([note.name isEqual:NSWindowWillExitFullScreenNotification]) _transition = 2;
     else if ([note.name isEqual:NSWindowDidEnterFullScreenNotification] ||
              [note.name isEqual:NSWindowDidExitFullScreenNotification]) _transition = 0;
-    if (prior != _transition) [self syncTransitionKeys];
     BOOL compact = NSWidth(_window.frame) < 960;
     if (compact != _compact) {
         _compact = compact;
