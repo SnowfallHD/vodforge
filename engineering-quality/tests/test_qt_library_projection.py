@@ -145,6 +145,7 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
         assert "Saved" in reopened.libraryCategories
         assert reopened.openAnnotation(1)
         assert reopened.annotationValues == {
+            "title": "Research audio",
             "note": "Private note",
             "tags": "serendipity, audio",
             "category": "Saved",

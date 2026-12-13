@@ -15,7 +15,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Q
 from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QGuiApplication
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick.main import SHOWCASE_ID, Bridge, create_engine
@@ -372,7 +372,12 @@ def test_compact_header_and_player_transport_stay_inside_minimum_window(
             application.processEvents()
         assert inside(visible_button("← Back"))
         hover_embedded_video(window_object)
-        assert inside(visible_button("Play"))
+        retry = visible_button("Retry playback")
+        assert inside(retry)
+        requests = QSignalSpy(bridge.playbackRequested)
+        retry.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+        assert requests.count() == 1
+        assert Path(bridge.playbackUrl.toLocalFile()) == media
     finally:
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
