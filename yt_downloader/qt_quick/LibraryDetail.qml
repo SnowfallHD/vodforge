@@ -409,7 +409,7 @@ Item {
                                     objectName: "librarySourceCopyMenuButton"
                                     visible: factsPanel.section === "source"
                                     label: "⋯"; size: "inline"; width: 32; height: 32
-                                    onActivated: sourceCopyMenu.open()
+                                    onActivated: sourceCopyMenu.toggleFrom(this)
                                 }
                                 AnchoredPopup {
                                     id: sourceCopyMenu

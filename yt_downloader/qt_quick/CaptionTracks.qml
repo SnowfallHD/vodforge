@@ -8,6 +8,7 @@ AnchoredPopup {
     property int playbackGeneration: -1
     onPlaybackGenerationChanged: if (visible) close()
     signal trackRequested(int index)
+    onOpened: focusSelection(true)
     preferAbove: true
     alignRight: true
     width: Math.min(245, parent.width - 24)

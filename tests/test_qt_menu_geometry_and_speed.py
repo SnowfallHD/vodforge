@@ -124,6 +124,119 @@ def _rows(popup):
     ]
 
 
+def test_only_the_focused_menu_handles_arrows_and_disabled_rows(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path))
+    try:
+        window.requestActivate()
+        _go(app, bridge, window, "Library")
+        trigger = _trigger(window, "librarySortButton")
+        trigger.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        popup = window.findChild(QObject, "librarySortPopup")
+        QTest.qWait(230)
+        first, second = _rows(popup)
+        QTest.keyClick(window, Qt.Key_Down)
+        assert first.hasActiveFocus()
+        second.setEnabled(False)
+        QTest.keyClick(window, Qt.Key_Down)
+        assert first.hasActiveFocus()
+        second.setEnabled(True)
+        QTest.keyClick(window, Qt.Key_Up)
+        assert second.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        assert bridge.librarySort == "title"
+        assert trigger.hasActiveFocus() and not popup.property("visible")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_keyboard_can_enter_scroll_leave_and_choose_a_collection(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path, 10))
+    try:
+        for index, row in enumerate(bridge.collectionCandidates):
+            assert bridge.createCollection(f"Trips {index}", [row["owner"]])
+        window.resize(860, 600)
+        window.requestActivate()
+        _go(app, bridge, window, "Library")
+        trigger = _trigger(window, "libraryFilterButton")
+        trigger.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(220)
+        parent = window.findChild(QObject, "libraryFilterPopup")
+        child = window.findChild(QObject, "libraryCollectionsSubmenu")
+        row = _trigger(window, "libraryCollectionsFilterButton")
+        QTest.keyClick(window, Qt.Key_End)
+        assert row.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Right)
+        QTest.qWait(230)
+        assert parent.property("opened") and child.property("opened")
+        QTest.keyClick(window, Qt.Key_End)
+        QTest.qWait(80)
+        last = window.activeFocusItem()
+        assert last.property("label") == bridge.libraryCategories[-1]
+        x, y, width, height = _rect(last, window.contentItem())
+        px, py, pw, ph = _popup_rect(child, window.contentItem())
+        assert px <= x and x + width <= px + pw
+        assert py <= y and y + height <= py + ph
+        # The shared overlap is measured from the trigger row, inside
+        # the parent popup's padding. The submenu flipped to its left.
+        row_left = _rect(row, window.contentItem())[0]
+        assert px + pw == pytest.approx(row_left + child.property("overlap"), abs=0.5)
+        QTest.keyClick(window, Qt.Key_Left)
+        QTest.qWait(170)
+        assert row.hasActiveFocus() and not child.property("visible")
+        assert parent.property("opened") and bridge.libraryCategory == "All categories"
+        QTest.keyClick(window, Qt.Key_Right)
+        QTest.qWait(230)
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        assert not child.property("visible") and not parent.property("visible")
+        assert trigger.hasActiveFocus() and bridge.libraryCategory == "Trips 0"
+        assert len(bridge.libraryScene["media"]) == 1
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_long_choice_menu_keeps_the_focused_row_inside_its_own_viewport(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.requestActivate()
+        _go(app, bridge, window, "Settings")
+        trigger, popup = _open_from(
+            app, window, "translatedSubtitleButton", "translatedSubtitleMenu"
+        )
+        original = trigger.property("label")
+        choices = _rows(popup)
+        assert len(choices) > 14
+        scroll = window.findChild(QObject, "settingsBodyViewport").property(
+            "contentItem"
+        )
+        start = scroll.property("contentY")
+        for key, index in (
+            (Qt.Key_End, -1),
+            (Qt.Key_Up, -2),
+            (Qt.Key_Home, 0),
+            (Qt.Key_Down, 1),
+            *((Qt.Key_Tab, index) for index in range(2, 12)),
+        ):
+            QTest.keyClick(window, key)
+            focused = window.activeFocusItem()
+            assert focused == choices[index]
+            _, y, _, height = _rect(focused, popup.property("contentItem"))
+            assert y >= 0 and y + height <= popup.property("availableHeight") + 1
+            assert scroll.property("contentY") == start
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(170)
+        assert not popup.property("visible") and trigger.property("label") == original
+        assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
+    finally:
+        _close(bridge, engine, window)
+
+
 # (view setup, trigger, popup, is a value dropdown)
 MENUS = [
     ("Forge", "forgeFormatButton", "forgeFormatPopup", True),

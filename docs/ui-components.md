@@ -138,6 +138,10 @@ pickers remain platform-owned.
   8 px inside the window (not inside a page that sits within it), and snaps to
   device pixels. Right-click menus open on press, at the pointer, through
   `anchorPoint`.
+- Only the focused menu responds to arrows, Home and End. Skip unavailable
+  actions, keep focus inside a scrolling list and leave the page behind it
+  still. Right enters the collections submenu and Left returns to the parent.
+  Escape closes one layer at a time. Virtual lists own their current index.
 - `LiquidToolTip` measures its item on opening and follows layout changes
   while visible. Keep tips clear of the integrated header. Use `preferAbove`
   on player controls and `pointerX` to anchor a wide item's tip at the pointer.

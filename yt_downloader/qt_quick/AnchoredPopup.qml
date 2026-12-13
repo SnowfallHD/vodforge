@@ -19,6 +19,58 @@ StonePopup {
     // Distance kept from the window edge.
     property int edgeMargin: 8
 
+    // Keep navigation local to the focused menu. Virtualized lists (like
+    // All runs) own their own current index, identity and scrolling.
+    readonly property Item menuGroup: contentChildren.length === 1 && !(contentChildren[0] instanceof StoneButton)
+        ? contentChildren[0] : contentItem
+    readonly property Item menuFlickable: menuGroup instanceof PageScrollView ? menuGroup.contentItem : null
+    readonly property Item menuRows: menuFlickable && menuGroup.contentChildren.length ? menuGroup.contentChildren[0] : menuGroup
+    function availableActions() {
+        const buttons = []
+        if (!menuRows || menuRows instanceof ListView) return buttons
+        for (const child of menuRows.children) {
+            if (child instanceof StoneButton && child.visible && child.enabled && child.activeFocusOnTab)
+                buttons.push(child)
+        }
+        return buttons
+    }
+    function focusSelection(fallback) {
+        const buttons = availableActions()
+        const row = buttons.find(action => action.selected) || (fallback && buttons[0])
+        if (row) row.forceActiveFocus(Qt.PopupFocusReason)
+    }
+    function navigate(key) {
+        const buttons = availableActions()
+        if (!buttons.length) return
+        const index = buttons.findIndex(action => action.activeFocus)
+        const last = buttons.length - 1
+        let target
+        if (key === "Down") target = index === last ? 0 : index + 1
+        else if (key === "Up") target = index <= 0 ? last : index - 1
+        else target = key === "Home" ? 0 : last
+        buttons[target].forceActiveFocus(key === "Up" ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+    }
+    Instantiator {
+        active: popup.visible && popup.activeFocus && !popup.exitInProgress &&
+                !!popup.menuGroup && !(popup.menuGroup instanceof ListView)
+        model: ["Down", "Up", "Home", "End"]
+        delegate: Shortcut {
+            required property string modelData
+            sequence: modelData
+            onActivated: popup.navigate(modelData)
+        }
+    }
+    Connections {
+        target: popup.visible && popup.menuFlickable && popup.parent ? popup.parent.Window.window : null
+        function onActiveFocusItemChanged() {
+            const row = target.activeFocusItem
+            if (!row || !popup.menuFlickable || row.parent !== popup.menuRows) return
+            const top = row.mapToItem(popup.menuFlickable.contentItem, 0, 0).y
+            const bottom = top + row.height
+            popup.menuFlickable.contentY = Math.max(0, Math.min(top, Math.max(popup.menuFlickable.contentY, bottom - popup.menuFlickable.height)))
+        }
+    }
+
     // A value dropdown (a field showing its current choice) is at least as
     // wide as that field; action menus keep their own width.
     function fieldWidth(minimum) {

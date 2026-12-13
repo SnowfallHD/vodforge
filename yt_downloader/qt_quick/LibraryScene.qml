@@ -894,6 +894,7 @@ Item {
                         size: "compact"
                         label: "Collections  ›"
                         selected: scene.appBridge.libraryCategory !== "All categories"
+                        Keys.onRightPressed: if (!collectionsSubmenu.visible) activated()
                         onHoveredChanged: {
                             if (hovered) {
                                 collectionsSubmenu.anchorItem = this
@@ -915,13 +916,28 @@ Item {
                 openRight: true
                 anchorItem: collectionsFilterButton
                 width: 212
-                height: Math.min(280, rowsHeight(scene.categories.length))
+                height: rowsHeight(Math.min(6, scene.categories.length))
+                onOpened: {
+                    categoryList.currentIndex = Math.max(0, scene.categories.indexOf(scene.appBridge.libraryCategory))
+                    categoryList.positionViewAtIndex(categoryList.currentIndex, ListView.Contain)
+                    categoryList.forceActiveFocus(Qt.PopupFocusReason)
+                }
                 ListView {
+                    id: categoryList
                     objectName: "libraryCollectionsFilterList"
                     anchors.fill: parent
                     clip: true
                     spacing: menuMetrics.gap
                     model: scene.categories
+                    keyNavigationWraps: true
+                    highlightMoveDuration: 0
+                    Keys.onLeftPressed: collectionsSubmenu.close()
+                    Keys.onPressed: function(event) {
+                        if (event.key !== Qt.Key_Home && event.key !== Qt.Key_End) return
+                        currentIndex = event.key === Qt.Key_Home ? 0 : count - 1
+                        event.accepted = true
+                    }
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                     delegate: StoneButton {
                         required property string modelData
                         width: ListView.view.width; height: menuMetrics.row

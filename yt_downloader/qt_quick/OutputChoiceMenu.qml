@@ -6,15 +6,7 @@ AnchoredPopup {
     required property string selectedValue
     signal chosen(string value)
 
-    onOpened: {
-        for (let i = 0; i < entries.count; i++) {
-            const entry = entries.itemAt(i)
-            if (entry && entry.selected) {
-                entry.forceActiveFocus(Qt.PopupFocusReason)
-                break
-            }
-        }
-    }
+    onOpened: focusSelection(false)
     Column {
         width: parent.width
         spacing: menuMetrics.gap
@@ -31,8 +23,6 @@ AnchoredPopup {
                 label: typeof modelData === "string" ? modelData : modelData.label
                 size: "compact"
                 selected: menu.selectedValue === value
-                Keys.onUpPressed: entries.itemAt((index + entries.count - 1) % entries.count).forceActiveFocus(Qt.BacktabFocusReason)
-                Keys.onDownPressed: entries.itemAt((index + 1) % entries.count).forceActiveFocus(Qt.TabFocusReason)
                 onActivated: {
                     const choice = value
                     menu.close()
