@@ -326,6 +326,9 @@ canceled, failed, skipped, partial and paused. A Paused run (interrupted when
 VODForge closed) offers Resume; other unfinished runs offer Retry. Issues & Recovery
 represents unresolved problems; normal downloads do not become issues. A retry
 stays visible there with its live state until success. Removed queued items are removed, not mislabeled as stopped.
+Mark the card that owns the details above the deck. Compact cards may abbreviate
+a completed file as Saved. Keep the full name, outcome and any warning in the
+accessible name and hover hint.
 
 My Files uses recognizable filled vector folder icons in its list. The current
 folder inspector shows a larger unframed folder emblem with its name below; actual

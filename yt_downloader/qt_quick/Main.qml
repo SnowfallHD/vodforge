@@ -2663,6 +2663,7 @@ Window {
             RunDeck {
                 id: forgeRunDeck
                 objectName: "forgeRunDeck"
+                currentKey: window.selectedForgeRun.selectionKey || ""
                 visible: workRecords.length > 0
                 appBridge: bridge
                 compact: window.compactHeight

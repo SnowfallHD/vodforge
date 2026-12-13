@@ -7,6 +7,7 @@ Item {
     id: deck
     property var appBridge
     property bool compact: false
+    property string currentKey: ""
     // One measured slot keeps active controls in the deck's header allocation.
     property Component headerActions: null
     property bool headerActionsEnabled: true
@@ -281,6 +282,8 @@ Item {
                     RunDeckCard {
                         required property int index
                         record: deck.visibleRecords[index] || ({})
+                        selected: !!deck.currentKey && record.selectionKey === deck.currentKey
+                        hintsEnabled: deck.hoverAdmissible && !actionsPopup.visible && !allRunsPopup.visible
                         artworkSource: record.artwork ||
                             deck.appBridge.runDeckArtwork(record.selectionKey || "")
                         slotIndex: index
@@ -553,7 +556,9 @@ Item {
                 objectName: "allRunsCard_" + index
                 readonly property var displayedRecord: deck.allRunsRecords[index] || ({})
                 record: displayedRecord
-                focused: !!deck.keyboardRun && deck.keyboardRun === displayedRecord.selectionKey
+                selected: !!deck.currentKey && displayedRecord.selectionKey === deck.currentKey
+                hintsEnabled: deck.hoverAdmissible && !actionsPopup.visible
+                focused: deck.keyboardRun ? deck.keyboardRun === displayedRecord.selectionKey : selected
                 artworkSource: displayedRecord.artwork ||
                     deck.appBridge.runDeckArtwork(displayedRecord.selectionKey || "")
                 showActions: true

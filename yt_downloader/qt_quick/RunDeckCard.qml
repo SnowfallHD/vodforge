@@ -7,6 +7,8 @@ StoneField {
     property var record: ({})
     property string artworkSource: record.artwork || ""
     property bool compact: false
+    property bool selected: false
+    property bool hintsEnabled: true
     property bool showActions: true
     property int slotIndex: -1
     signal chosen()
@@ -14,10 +16,15 @@ StoneField {
     signal actionsRequested(var anchor, var point)
 
     interactive: true
+    focused: selected
+    Accessible.selected: selected
     accessibilityLabel: (record.title || "Run") + ", " + (record.status || "") +
                         (record.optionalWarning ? ", " + record.optionalWarning : "")
     implicitHeight: compact ? 50 : 68
-    onActivated: chosen()
+    onActivated: {
+        if (textHover.hovered) textHover.acknowledged = true
+        chosen()
+    }
 
     MouseArea {
         objectName: "runCardContextArea"
@@ -56,10 +63,26 @@ StoneField {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 3
+            HoverHandler {
+                id: textHover
+                property bool acknowledged: false
+                onHoveredChanged: if (!hovered) acknowledged = false
+            }
+            LiquidToolTip {
+                parent: card
+                visible: card.visible && card.hintsEnabled && textHover.hovered && !textHover.acknowledged &&
+                    (title.truncated || status.truncated || status.text !== card.record.status || warning.truncated)
+                delay: 450
+                preferAbove: true
+                text: title.text + "\n" + (card.record.status || "") +
+                    (warning.visible ? "  ·  " + warning.text : "")
+            }
             Text {
+                id: title
                 objectName: "runDeckCardTitle"
                 text: card.record.title || ""
-                color: theme.text
+                textFormat: Text.PlainText
+                color: card.selected ? theme.accent : theme.text
                 font.pixelSize: 13
                 font.bold: true
                 elide: Text.ElideRight
@@ -69,8 +92,18 @@ StoneField {
                 Layout.fillWidth: true
                 spacing: 6
                 Text {
+                    id: status
                     objectName: "runDeckStatus"
-                    text: card.record.status || ""
+                    // Abbreviate only a completed file. Never collapse
+                    // failure, recovery or pending states into success.
+                    FontMetrics { id: metrics; font: status.font }
+                    text: {
+                        const full = card.record.status || ""
+                        if (card.record.kind !== "completed" || metrics.advanceWidth(full) <= width) return full
+                        const short = "Saved · " + card.record.type
+                        return card.record.type && metrics.advanceWidth(short) <= width ? short : "Saved"
+                    }
+                    textFormat: Text.PlainText
                     color: runStatusTone.colorFor(card.record.kind,
                                                   card.record.phase === "failed" ? "Failed" : card.record.status,
                                                   theme)
@@ -79,7 +112,9 @@ StoneField {
                     Layout.fillWidth: true
                 }
                 Text {
+                    id: warning
                     objectName: "runDeckOptionalWarning"
+                    textFormat: Text.PlainText
                     visible: !!card.record.optionalWarning
                     text: card.record.optionalWarning || ""
                     color: theme.warning

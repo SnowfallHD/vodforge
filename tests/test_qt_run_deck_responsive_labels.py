@@ -6,7 +6,8 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
-from tests.test_qt_scene_port import make_job, wait_for_scene_frame
+from tests.test_qt_interaction_invariants import _close, _launch
+from tests.test_qt_scene_port import make_job, saved, visual_item, wait_for_scene_frame
 from yt_downloader.button_metrics import BUTTON_METRICS
 
 
@@ -15,6 +16,51 @@ def text_items(item):
         if child.property("text") is not None:
             yield child
         yield from text_items(child)
+
+
+def test_saved_card_identifies_the_selection_and_preserves_clipped_text(
+    tmp_path, monkeypatch
+):
+    records = [
+        saved(tmp_path, f"Mountain trail study number {i}", "MP4") for i in range(4)
+    ]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(820, window.minimumHeight())
+        wait_for_scene_frame(window)
+        cards = [
+            visual_item(window.contentItem(), f"runDeckAction_{i}")
+            .parentItem()
+            .parentItem()
+            for i in range(4)
+        ]
+        for card in cards:
+            title = card.findChild(QObject, "runDeckCardTitle")
+            status = card.findChild(QObject, "runDeckStatus")
+            assert title.property("truncated")
+            assert not status.property("truncated")
+            assert status.property("text").startswith("Saved")
+            assert title.property("text") in card.property("accessibilityLabel")
+            assert "Completed" in card.property("accessibilityLabel")
+        for index in (0, 2, 3):
+            cards[index].activated.emit()
+            app.processEvents()
+            assert [card.property("selected") for card in cards] == [
+                i == index for i in range(4)
+            ]
+            assert (
+                cards[index].property("record")["selectionKey"]
+                == bridge.forgeSelection["selectionKey"]
+            )
+        window.resize(1550, 900)
+        wait_for_scene_frame(window)
+        assert all(
+            card.findChild(QObject, "runDeckStatus").property("text")
+            == "Completed  •  MP4"
+            for card in cards
+        )
+    finally:
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize("width", [280, 320, 400, 560, 800])
