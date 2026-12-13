@@ -23,6 +23,7 @@ Item {
     signal playPauseRequested()
     signal seekRequested(real seconds)
     signal volumeRequested(real value)
+    signal muteRequested()
     signal fullscreenRequested()
     signal floatingRequested()
     signal optionsRequested(var anchor)
@@ -309,11 +310,7 @@ Item {
             objectName: "playerOverlayMute"
             sceneIcon: controls.volume <= 0 ? "muted" : "volume"
             accessibilityLabel: controls.volume <= 0 ? "Unmute" : "Mute"
-            property real previousVolume: 0.8
-            onActivated: {
-                if (controls.volume > 0) { previousVolume = controls.volume; controls.volumeRequested(0) }
-                else controls.volumeRequested(previousVolume)
-            }
+            onActivated: controls.muteRequested()
         }
         Basic.Slider {
             id: volumeSlider

@@ -18,6 +18,8 @@ Item {
     property bool allowShortcuts: false
     signal retryRequested(int generation)
     property real volume: 0.8
+    property real lastAudibleVolume: 0.8
+    onVolumeChanged: if (volume > 0) lastAudibleVolume = volume
     property alias videoSurface: videoSurface
     property string presentationMode: "embedded"
     property bool videoFill: false
@@ -35,6 +37,41 @@ Item {
     readonly property var captionText: {
         const state = captionState
         return subtitleSession ? subtitleSession.textAt(player ? player.position : 0) : ({original: "", translation: ""})
+    }
+    component PlaybackControls: PlayerOverlay {
+        required property CaptionTracks trackMenu
+        anchors.bottom: parent.bottom
+        menuOpen: playerOptions.visible || trackMenu.visible
+        chapters: scene.appBridge.playbackChapters
+        player: scene.player
+        volume: scene.volume
+        previews: scene.appBridge.playbackPreviews
+        fallbackArtwork: scene.projection.artwork || ""
+        onPlayPauseRequested: scene.togglePlayback()
+        onSeekRequested: function(seconds) { scene.seekTo(seconds) }
+        onVolumeRequested: function(value) { scene.volumeRequested(value) }
+        onMuteRequested: scene.volumeRequested(scene.volume > 0 ? 0 : scene.lastAudibleVolume)
+        onFullscreenRequested: fullscreen ? scene.exitPresentation() : scene.setPresentation("fullscreen")
+        onFloatingRequested: scene.setPresentation(floating ? "embedded" : "floating")
+        onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
+        originalCaptionsAvailable: scene.captionState.originalAvailable
+        originalCaptionsEnabled: scene.captionState.originalEnabled
+        subtitleTracks: scene.captionState.subtitleTracks
+        subtitleIndex: scene.captionState.subtitleIndex
+        captionStatus: scene.captionState.message
+        onCaptionsRequested: scene.toggleOriginalCaptions()
+        onSubtitlesRequested: function(anchor) {
+            trackMenu.anchorItem = anchor
+            trackMenu.toggleFrom(anchor)
+        }
+        onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
+        onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
+    }
+    component TrackMenu: CaptionTracks {
+        playbackGeneration: scene.captionState.generation ?? -1
+        tracks: scene.captionState.subtitleTracks
+        selectedIndex: scene.captionState.subtitleIndex
+        onTrackRequested: function(index) { scene.selectCaption(index) }
     }
     component PlayerCaptions: Text {
         required property Item transport
@@ -180,10 +217,11 @@ Item {
     function scheduleRetainedFrame() {
         const epoch = presentationEpoch
         const owner = displayedOwner
-        const surface = activeVideoSurface
+        const surface = player?.videoOutput
+        if (!surface) return
         Qt.callLater(function() {
             if (scene.presentationEpoch === epoch && scene.displayedOwner === owner &&
-                    scene.activeVideoSurface === surface)
+                    scene.player?.videoOutput === surface)
                 scene.appBridge.restorePlaybackFrame(surface, owner)
         })
     }
@@ -437,47 +475,22 @@ Item {
             transport: presentationOverlay
             viewportHeight: presentationWindow.height - playerFrame.headerHeight
         }
-        PlayerOverlay {
+        PlaybackControls {
             id: presentationOverlay
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
             controlPrefix: "presentation"
             presentationAvailable: scene.presentationMode !== "embedded"
             allowShortcuts: !presentationWindow.pendingSpaceExit
             surfaceHovered: presentationHover.hovered
-            menuOpen: playerOptions.visible || presentationCaptionMenu.visible
-            chapters: scene.appBridge.playbackChapters
-            player: scene.player
-            volume: scene.volume
-            previews: scene.appBridge.playbackPreviews
-            fallbackArtwork: scene.projection.artwork || ""
+            trackMenu: presentationCaptionMenu
             fullscreen: scene.presentationMode === "fullscreen"
             floating: scene.presentationMode === "floating"
-            onPlayPauseRequested: scene.togglePlayback()
-            onSeekRequested: function(seconds) { scene.seekTo(seconds) }
-            onVolumeRequested: function(value) { scene.volumeRequested(value) }
-            onFullscreenRequested: scene.presentationMode === "fullscreen" ? scene.exitPresentation() : scene.setPresentation("fullscreen")
-            onFloatingRequested: scene.setPresentation(scene.presentationMode === "floating" ? "embedded" : "floating")
-            onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
-            originalCaptionsAvailable: scene.captionState.originalAvailable
-            originalCaptionsEnabled: scene.captionState.originalEnabled
-            subtitleTracks: scene.captionState.subtitleTracks
-            subtitleIndex: scene.captionState.subtitleIndex
-            captionStatus: scene.captionState.message
-            onCaptionsRequested: scene.toggleOriginalCaptions()
-            onSubtitlesRequested: function(anchor) { presentationCaptionMenu.anchorItem = anchor; presentationCaptionMenu.toggleFrom(anchor) }
-            onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
-            onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
         }
-        CaptionTracks {
+        TrackMenu {
             id: presentationCaptionMenu
             objectName: "presentationCaptionsMenu"
             parent: presentationWindow.contentItem
-            playbackGeneration: scene.captionState.generation ?? -1
-            tracks: scene.captionState.subtitleTracks
-            selectedIndex: scene.captionState.subtitleIndex
-            onTrackRequested: function(index) { scene.selectCaption(index) }
         }
     }
 
@@ -647,36 +660,15 @@ Item {
                                     onActivated: scene.setPresentation("embedded")
                                 }
                             }
-                            PlayerOverlay {
+                            PlaybackControls {
                                 id: embeddedOverlay
                                 presentationAvailable: scene.presentationMode === "embedded" && scene.visible
                                 allowShortcuts: scene.allowShortcuts
                                 width: stageViewport.width
                                 x: (parent.width - width) / 2
-                                anchors.bottom: parent.bottom
                                 anchors.bottomMargin: mediaStage.letterbox
                                 surfaceHovered: embeddedHover.hovered
-                                menuOpen: playerOptions.visible || captionsMenu.visible
-                                chapters: scene.appBridge.playbackChapters
-                                player: scene.player
-                                volume: scene.volume
-                                previews: scene.appBridge.playbackPreviews
-                                fallbackArtwork: scene.projection.artwork || ""
-                                onPlayPauseRequested: scene.togglePlayback()
-                                onSeekRequested: function(seconds) { scene.seekTo(seconds) }
-                                onVolumeRequested: function(value) { scene.volumeRequested(value) }
-                                onFullscreenRequested: scene.setPresentation("fullscreen")
-                                onFloatingRequested: scene.setPresentation("floating")
-                                onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
-                                originalCaptionsAvailable: scene.captionState.originalAvailable
-                                originalCaptionsEnabled: scene.captionState.originalEnabled
-                                subtitleTracks: scene.captionState.subtitleTracks
-                                subtitleIndex: scene.captionState.subtitleIndex
-                                captionStatus: scene.captionState.message
-                                onCaptionsRequested: scene.toggleOriginalCaptions()
-                                onSubtitlesRequested: function(anchor) { captionsMenu.anchorItem = anchor; captionsMenu.toggleFrom(anchor) }
-                                onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
-                                onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
+                                trackMenu: captionsMenu
                             }
                         }
                     }
@@ -979,15 +971,11 @@ Item {
             Item { width: 1; height: 14 }
         }
     }
-    CaptionTracks {
+    TrackMenu {
         id: captionsMenu
         objectName: "playerCaptionsMenu"
         parent: scene
         scrollViewport: viewport
-        playbackGeneration: scene.captionState.generation ?? -1
-        tracks: scene.captionState.subtitleTracks
-        selectedIndex: scene.captionState.subtitleIndex
-        onTrackRequested: function(index) { scene.selectCaption(index) }
     }
     AnchoredPopup {
         id: playerOptions

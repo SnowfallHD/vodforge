@@ -141,6 +141,86 @@ def test_unknown_sink_changed_source_and_close_reject_frame_reuse(player_scene):
     assert bridge._playback_record is None
 
 
+def test_muted_volume_follows_one_player_across_windows(player_scene):
+    app, window, scene, floating = player_scene
+    window.setProperty("playerVolume", 0.16)
+    inline = window.findChild(QObject, "embeddedPlayerOverlay")
+    inline.findChild(QObject, "playerOverlayMute").activated.emit()
+    assert window.property("playerVolume") == 0
+    scene.setProperty("presentationMode", "floating")
+    flush(app)
+    mute = floating.findChild(QObject, "playerOverlayMute")
+    mute.activated.emit()
+    assert window.property("playerVolume") == pytest.approx(0.16)
+    window.setProperty("playerVolume", 0.32)
+    mute.activated.emit()
+    scene.setProperty("presentationMode", "embedded")
+    inline.findChild(QObject, "playerOverlayMute").activated.emit()
+    assert window.property("playerVolume") == pytest.approx(0.32)
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_floating_player_keeps_its_surface_while_browsing(
+    tmp_path, monkeypatch, paused
+):
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_transcript import local_record, until
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [local_record(tmp_path)]
+    )
+    floating = window.findChild(QObject, "watchPresentationWindow")
+    try:
+        assert bridge.openLibraryItem(0)
+        player = window.property("mediaPlayer")
+        scene = window.findChild(QObject, "watchPlayerScene")
+        mini = window.findChild(QObject, "miniPlayer")
+        mini_sink = window.findChild(QObject, "miniVideoSurface").property("videoSink")
+        external = floating.findChild(QObject, "watchPresentationVideoSurface")
+        scene.setPresentation("floating")
+        until(
+            lambda: (
+                player.position() > 400 and player.videoSink().videoFrame().isValid()
+            )
+        )
+        if paused:
+            player.pause()
+        position = player.position()
+        for home in ("Library", "Watch", "Activity"):
+            window.activateHome(home)
+            until(lambda: bridge.selection == home)
+            assert (
+                floating.isVisible() and not mini.isVisible() and not scene.isVisible()
+            )
+            assert player.videoSink() == external.property("videoSink")
+        if not paused:
+            until(lambda: player.position() > position + 300)
+        player.pause()
+        position = player.position()
+        # Dock into the current page, including a paused last frame.
+        floating.findChild(QObject, "playerOverlayFloating").activated.emit()
+        until(lambda: mini.isVisible() and not floating.isVisible())
+        assert bridge.selection == "Activity"
+        assert player.videoSink() == mini_sink
+        until(lambda: mini_sink.videoFrame().isValid())
+        window.expandMiniPlayer()
+        until(lambda: scene.isVisible() and not mini.isVisible())
+        assert window.property("mediaPlayer") == player
+        assert window.property("playerSurfaceBound")
+        assert abs(player.position() - position) < 100
+        player.play()
+        until(player.isPlaying)
+        assert bridge.openWatchDetails(scene.property("displayedOwner"))
+        until(mini.isVisible)
+        assert player.videoSink() == mini_sink
+        bridge.backLibrary()
+        until(lambda: scene.isVisible() and not mini.isVisible())
+        assert window.property("playerSurfaceBound")
+    finally:
+        floating.close()
+        _close(bridge, engine, window)
+
+
 def test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame(player_scene):
     app, window, scene, _ = player_scene
     bridge = scene.property("appBridge")
@@ -154,7 +234,7 @@ def test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame(player_scen
     inline = window.findChild(QObject, "watchVideoSurface").property("videoSink")
     inline.setVideoFrame(QVideoFrame(first))
     flush(app)
-    window.setProperty("miniPlayerActive", True)
+    assert window.setProperty("browseWhilePlaying", True)
     flush(app)
     latest = QImage(160, 90, QImage.Format_RGBA8888)
     latest.fill(QColor("red"))
@@ -163,7 +243,7 @@ def test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame(player_scen
     flush(app)
     assert bridge._playback_retained_frame.toImage().pixelColor(80, 45) == QColor("red")
     inline.setVideoFrame(QVideoFrame())
-    window.setProperty("miniPlayerActive", False)
+    assert window.setProperty("browseWhilePlaying", False)
     flush(app)
     assert inline.videoFrame().toImage().pixelColor(80, 45) == QColor("red")
 

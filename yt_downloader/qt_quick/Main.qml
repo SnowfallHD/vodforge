@@ -248,10 +248,15 @@ Window {
     property string pendingRelinkOwner: ""
     property string missingAction: ""
     property var mediaPlayer: playerLoader.item
-    property bool miniPlayerActive: false
+    // Browsing changes the main page. An explicit pop-out keeps the only
+    // live video surface until the viewer docks it again. Details can also
+    // leave Watch temporarily without changing the Back destination.
+    property bool browseWhilePlaying: false
+    readonly property bool miniPlayerActive: playerScene.presentationMode === "embedded" &&
+        (browseWhilePlaying || (bridge.selection !== "Watch" && bridge.playbackUrl.toString().length > 0))
     property int miniPlayerCorner: 3
     function expandMiniPlayer() {
-        miniPlayerActive = false
+        browseWhilePlaying = false
         bridge.select("Watch")
     }
     readonly property var selectedForgeRun: bridge.forgeSelection
@@ -464,7 +469,7 @@ Window {
             // Retire the old provider object before a queued item opens. Any
             // late signal carries the old generation and cannot advance it.
             window.pendingPlaybackGeneration = generation
-            window.miniPlayerActive = false
+            window.browseWhilePlaying = false
             playerLoader.sourceComponent = null
             playerScene.clearVideoFrames()
             miniVideoSurface.clearOutput()
@@ -472,7 +477,7 @@ Window {
         }
         function onPlaybackUrlChanged() {
             if (bridge.playbackUrl.toString().length > 0) return
-            window.miniPlayerActive = false
+            window.browseWhilePlaying = false
             window.pendingPlaybackGeneration = -1
             if (window.mediaPlayer) window.mediaPlayer.stop()
             playerLoader.sourceComponent = null
@@ -1630,9 +1635,9 @@ Window {
         }
     }
     function activateHome(name) {
-        const keepPlaying = window.miniPlayerActive ||
+        const keepPlaying = window.miniPlayerActive || playerScene.presentationMode !== "embedded" ||
             (window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState)
-        window.miniPlayerActive = !!keepPlaying
+        window.browseWhilePlaying = !!keepPlaying
         bridge.selectHome(name, !!keepPlaying)
     }
     function syncNativeToolbar() {
@@ -2719,7 +2724,7 @@ Window {
             objectName: "watchBrowseScene"
             onImportRequested: libraryImportDialog.open()
             visible: bridge.selection === "Watch" &&
-                     (bridge.playbackUrl.toString().length === 0 || window.miniPlayerActive)
+                     (bridge.playbackUrl.toString().length === 0 || window.browseWhilePlaying)
             Layout.fillWidth: true
             Layout.fillHeight: true
             appBridge: bridge
@@ -2730,7 +2735,7 @@ Window {
             allowShortcuts: window.menuNavigationAllowed && !window.editingText &&
                 !(window.nativeToolbar && window.nativeToolbar.searchFocused)
             visible: bridge.selection === "Watch" && bridge.playbackUrl.toString().length > 0 &&
-                     !window.miniPlayerActive
+                     !window.browseWhilePlaying
             Layout.fillWidth: true
             Layout.fillHeight: true
             appBridge: bridge
@@ -2739,7 +2744,7 @@ Window {
             onCloseRequested: {
                 playerScene.presentationMode = "embedded"
                 if (window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState) {
-                    window.miniPlayerActive = true
+                    window.browseWhilePlaying = true
                     bridge.returnToPlaybackOrigin()
                 } else {
                     bridge.closePlayback()
@@ -2747,8 +2752,8 @@ Window {
             }
             onVolumeRequested: function(value) { window.playerVolume = value }
             onRetryRequested: function(generation) {
-                const keepMini = window.miniPlayerActive
-                if (bridge.retryPlayback(generation)) window.miniPlayerActive = keepMini
+                const keepBrowsing = window.browseWhilePlaying
+                if (bridge.retryPlayback(generation)) window.browseWhilePlaying = keepBrowsing
             }
             onEditDetailsRequested: function(owner) {
                 if (bridge.openAnnotationOwner(owner)) annotationPopup.open()

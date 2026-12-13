@@ -246,6 +246,11 @@ Reconcile the exact presentation window on the native state change, keep the
 outgoing frame through the handoff and retire it transparently. Test dismissal
 during entry as well as after it settles, with both paused and playing video.
 
+An explicit pop-out keeps its video while the main window browses. Docking
+returns to the current page, using the mini-player when away from the player.
+View in Library keeps playback available until Back returns to Watch. Preserve
+the paused frame and the last audible volume through these transitions.
+
 Center the picture inside a single playback surface. Portrait, rotated and
 ultrawide video keep their displayed aspect with Fit. The controls, captions
 and their hit areas use the whole viewport, including the side bars. Fill

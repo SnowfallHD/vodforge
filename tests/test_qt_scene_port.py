@@ -1808,7 +1808,7 @@ def test_closing_mini_player_refreshes_visible_watch_home_projection(
         # without resetting the page the viewer is looking at.
         bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Z Played.mp4"))
         bridge.playbackUrlChanged.emit()
-        window.setProperty("miniPlayerActive", True)
+        assert window.setProperty("browseWhilePlaying", True)
         for _ in range(5):
             app.processEvents()
         assert window.findChild(QObject, "miniPlayer").property("visible")
