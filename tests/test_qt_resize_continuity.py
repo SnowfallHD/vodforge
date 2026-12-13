@@ -6,12 +6,11 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QAccessible, QKeySequence, QWindow
-from PySide6.QtQml import QQmlComponent, QQmlEngine
-from PySide6.QtQuick import QQuickWindow
+from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
-from tests.test_qt_scene_port import qt_app
+from tests.test_qt_interaction_invariants import _close, _launch
 
 
 def test_main_header_intent_survives_toolkit_fullscreen_style_reset(run_scene):  # noqa: F811
@@ -159,11 +158,10 @@ def test_run_deck_entire_content_fits_its_scroll_extent(run_scene, height):  # n
 
 
 @pytest.mark.parametrize("navigation_allowed", [True, False])
-def test_main_menu_can_enter_and_leave_native_fullscreen(navigation_allowed):
-    app = qt_app()
-    engine = QQmlEngine()
-    window = QQuickWindow()
-    controller = QObject()
+def test_main_menu_can_enter_and_leave_native_fullscreen(
+    tmp_path, monkeypatch, navigation_allowed
+):
+    app, controller, engine, window = _launch(tmp_path, monkeypatch, [])
     component = QQmlComponent(
         engine,
         QUrl.fromLocalFile(
@@ -213,18 +211,30 @@ def test_main_menu_can_enter_and_leave_native_fullscreen(navigation_allowed):
         app.processEvents()
         assert window.visibility() == QWindow.Visibility.Windowed
         assert action.property("text") == "Enter Full Screen"
-    finally:
-        window.close()
-        menu.deleteLater()
-        engine.deleteLater()
+        window.showMaximized()
         app.processEvents()
+        assert window.visibility() == QWindow.Visibility.Maximized
+        assert QMetaObject.invokeMethod(action, "trigger")
+        app.processEvents()
+        assert window.visibility() == QWindow.Visibility.FullScreen
+        assert QMetaObject.invokeMethod(action, "trigger")
+        app.processEvents()
+        assert window.visibility() == QWindow.Visibility.Maximized
+        if navigation_allowed:
+            controller.selectHome("Library")
+            controller.navigateLibrary("channels")
+            link = next(c for c in navigation if c.property("text") == "Library")
+            assert QMetaObject.invokeMethod(link, "trigger")
+            assert controller.libraryScene["route"] == "home"
+    finally:
+        menu.deleteLater()
+        _close(controller, engine, window)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Native menu loader is macOS-only")
 def test_native_menu_proxy_has_no_in_window_visual_or_accessible_allocation(
     tmp_path, monkeypatch
 ):
-    from tests.test_qt_interaction_invariants import _close, _launch
     from tests.test_qt_scene_port import polish_scene
 
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
@@ -262,7 +272,6 @@ def test_native_menu_proxy_has_no_in_window_visual_or_accessible_allocation(
 def test_native_menu_allocation_stays_empty_when_style_padding_changes(
     tmp_path, monkeypatch
 ):
-    from tests.test_qt_interaction_invariants import _close, _launch
     from tests.test_qt_scene_port import polish_scene
 
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])

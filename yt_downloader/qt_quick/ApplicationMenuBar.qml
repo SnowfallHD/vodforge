@@ -47,10 +47,10 @@ MenuBar {
     }
     Menu {
         title: qsTr("View")
-        Action { text: qsTr("Forge"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+1"; onTriggered: controller.select("Forge") }
-        Action { text: qsTr("Library"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+2"; onTriggered: controller.select("Library") }
-        Action { text: qsTr("Watch"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+3"; onTriggered: controller.select("Watch") }
-        Action { text: qsTr("Activity"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+4"; onTriggered: controller.select("Activity") }
+        Action { text: qsTr("Forge"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+1"; onTriggered: appWindow.activateHome("Forge") }
+        Action { text: qsTr("Library"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+2"; onTriggered: appWindow.activateHome("Library") }
+        Action { text: qsTr("Watch"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+3"; onTriggered: appWindow.activateHome("Watch") }
+        Action { text: qsTr("Activity"); enabled: menuBar.navigationAllowed; shortcut: "Ctrl+4"; onTriggered: appWindow.activateHome("Activity") }
         MenuSeparator {}
         Action {
             objectName: "mainFullscreenAction"
@@ -58,7 +58,7 @@ MenuBar {
             shortcut: StandardKey.FullScreen
             // Window controls remain available while a modal surface blocks
             // navigation, including when fullscreen was entered natively.
-            onTriggered: appWindow.visibility === Window.FullScreen ? appWindow.showNormal() : appWindow.showFullScreen()
+            onTriggered: appWindow.toggleApplicationFullscreen()
         }
     }
     Menu {
