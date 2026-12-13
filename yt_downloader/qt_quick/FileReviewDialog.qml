@@ -27,7 +27,6 @@ StonePopup {
     bottomMargin: 20
     height: Math.min(620, parent.height - topMargin - bottomMargin)
     padding: 22
-    surfaceOpacity: 1
     modal: true
     closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
     onClosed: {

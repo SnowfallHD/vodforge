@@ -358,6 +358,10 @@ def test_press_on_dimmed_toolbar_is_a_background_press(tmp_path, monkeypatch):
         "libraryAnnotationPopup",
         "editorialPopup",
         "forgeOutputDetailsPopup",
+        "supportPopup",
+        "youtubeAccessRecoveryPopup",
+        "libraryFileActionPopup",
+        "localConversionPopup",
     ],
 )
 def test_modal_actions_clear_the_real_header_band_on_resize(
@@ -384,5 +388,45 @@ def test_modal_actions_clear_the_real_header_band_on_resize(
             assert top >= toolbar.toolbarHeight + 8, (width, name, top)
             assert end <= height - 12, (width, name, end)
         popup.close()
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_saved_actions_clear_toolbar_and_trigger_during_card_reflow(
+    tmp_path, monkeypatch
+):
+    from tests.test_qt_menu_geometry_and_speed import _records, _walk
+
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path, 4))
+    toolbar = FakeToolbar()
+    try:
+        window.setProperty("nativeToolbar", toolbar)
+        window.resize(820, 584)
+        bridge.selectHome("Library")
+        _settle(app, window)
+        triggers = [
+            item
+            for item in _walk(window.contentItem())
+            if item.isVisible() and item.property("label") == "More"
+        ]
+        trigger = triggers[1]
+        QMetaObject.invokeMethod(trigger, "activated")
+        popup = window.findChild(QObject, "librarySavedActionsPopup")
+        QTest.qWait(200)
+        for width, height in [(820, 584), (1190, 800), (1440, 900), (840, 595)]:
+            window.resize(width, height)
+            _settle(app, window)
+            assert popup.property("visible")
+            assert popup.property("anchorItem") is trigger
+            left, top = popup.property("x"), popup.property("y")
+            right = left + popup.property("width")
+            bottom = top + popup.property("height")
+            assert top >= toolbar.toolbarHeight + 8, (width, height, top)
+            assert left >= 8 and right <= width - 8 and bottom <= height - 8
+            # A tall menu between two short spaces can sit beside its trigger.
+            # Its repeat-click target must remain visible and reachable.
+            center = trigger.mapToScene(trigger.boundingRect().center())
+            assert not (left < center.x() < right and top < center.y() < bottom)
+        assert popup.property("surfaceOpacity") == 1
     finally:
         _close(bridge, engine, window)

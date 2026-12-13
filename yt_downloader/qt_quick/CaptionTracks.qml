@@ -9,7 +9,8 @@ AnchoredPopup {
     preferAbove: true
     alignRight: true
     width: Math.min(245, parent.width - 24)
-    height: Math.min(250, captionChoices.implicitHeight + topPadding + bottomPadding)
+    height: Math.min(250, Math.max(0, parent.height - chromeHeight - edgeMargin * 2),
+                     captionChoices.implicitHeight + topPadding + bottomPadding)
     PageScrollView {
         anchors.fill: parent
         clip: true

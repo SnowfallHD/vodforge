@@ -445,7 +445,6 @@ Item {
         y: (parent.height - height) / 2
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        surfaceOpacity: 0.99
         Connections {
             target: browser
             function onNavigationKeyChanged() { compactIssuePopup.close() }

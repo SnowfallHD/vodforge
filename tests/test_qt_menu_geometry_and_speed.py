@@ -231,6 +231,33 @@ def _component(engine, window, source):
     return item
 
 
+def test_tall_card_menu_follows_window_header_and_avoids_its_trigger(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path, 4))
+    try:
+        window.resize(1190, 800)
+        _go(app, bridge, window, "Library")
+        more = next(
+            item
+            for item in _walk(window.contentItem())
+            if _shown(item) and item.property("label") == "More"
+        )
+        QMetaObject.invokeMethod(more, "activated")
+        popup = window.findChild(QObject, "librarySavedActionsPopup")
+        for size in [(1190, 800), (1190, 584), (820, 584)]:
+            window.resize(*size)
+            QTest.qWait(220)
+            assert popup.property("visible")
+            x, y, width, height = _popup_rect(popup, window.contentItem())
+            assert y >= window.property("integratedHeaderHeight") + 8
+            assert y + height <= window.height() - 8
+            center = more.mapToScene(more.boundingRect().center())
+            assert not (x < center.x() < x + width and y < center.y() < y + height)
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_window_margin_applies_at_the_window_edge_only(tmp_path, monkeypatch):
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     probe = None

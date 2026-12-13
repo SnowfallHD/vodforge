@@ -23,7 +23,6 @@ StonePopup {
     bottomMargin: 22
     height: Math.min(634, parent.height - topMargin - bottomMargin)
     padding: 22
-    surfaceOpacity: 1
     modal: true
     closePolicy: Popup.CloseOnEscape
 
@@ -64,7 +63,6 @@ StonePopup {
         choices: dialog.tracks
         selectedCode: String(dialog.stream)
         choicePrefix: "transcriptTrack_"
-        surfaceOpacity: 1
         onChosen: function(code) {
             if (Number(code) === dialog.stream) return
             dialog.stream = Number(code)

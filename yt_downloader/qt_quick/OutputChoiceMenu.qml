@@ -5,7 +5,6 @@ AnchoredPopup {
     required property var choices
     required property string selectedValue
     signal chosen(string value)
-    surfaceOpacity: 0.99
 
     onOpened: {
         for (let i = 0; i < entries.count; i++) {

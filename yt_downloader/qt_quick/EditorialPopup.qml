@@ -13,7 +13,7 @@ StonePopup {
     property bool reducedMotion: false
     property bool compactWelcome: false
     property bool releaseShowcase: false
-    surfaceOpacity: releaseShowcase ? 0 : 0.99
+    surfaceOpacity: releaseShowcase ? 0 : 1
     readonly property var current: slides.length ? slides[Math.max(0, Math.min(index, slides.length - 1))] : ({})
     signal acknowledged(bool tryIt)
     function finish(tryIt) {

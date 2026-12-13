@@ -168,10 +168,17 @@ radio indicators retain their own plain choice shape. Keyboard focus stays
 visible through the shared focus treatment; never invent a screen-local bright
 border, underline or hover glow.
 
-Floating surfaces use `StonePopup`'s shared diffuse outer shadow. Embedded fields
+Floating surfaces use `StonePopup`'s opaque face and diffuse outer shadow. A
+showcase with its own opaque background can suppress that face. Embedded fields
 keep their inset material. Elevation must extend beyond the face without changing
 its hit area or clipping against the surrounding content. Never add an individual
 menu shadow or wrap the popup in another visual system.
+
+Keep anchored menus inside the window below the toolbar, including during
+resize and fullscreen changes. Follow the trigger on rendered frames and close
+when it scrolls away. When neither vertical space fits, place the menu beside
+its button if possible. Submenus open beside the parent row and flip sides at
+the window edge. Reserve the header and a bottom inset for modal actions too.
 
 The analytics consent surface retains four passive privacy summaries from
 `ANALYTICS_BENEFITS`: violet vector emblems above short, single-line labels.

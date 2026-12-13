@@ -4,18 +4,23 @@ import QtQuick.Controls
 Popup {
     id: popup
     focus: true
-    property real surfaceOpacity: 0.84
+    // Keep the page out of the spaces between menu rows. Translucency
+    // belongs to the dimmer, not to text or artwork behind the popup.
+    property real surfaceOpacity: 1
     property real materialWidth: width
     property real materialHeight: height
 
-    // The Mac toolbar floats above the Qt overlay. Keep modal actions below
-    // it while preserving ordinary centering in every other window.
-    function modalTopMargin(margin) {
+    // Native toolbar items and window controls sit above the Qt overlay.
+    readonly property real chromeHeight: {
         const host = parent ? parent.Window.window : null
-        return host && host.nativeToolbarActive
-                ? Math.max(margin, host.nativeToolbar.toolbarHeight + 8)
-                : margin
+        return host && host.integratedHeaderHeight || 0
     }
+    function modalTopMargin(margin) {
+        return chromeHeight > 0 ? Math.max(margin, chromeHeight + 8) : margin
+    }
+
+    topMargin: modal ? modalTopMargin(12) : -1
+    bottomMargin: modal ? 12 : -1
 
     // Opt in only app-owned dropdowns; modal/native surfaces keep their policy.
     property bool liquidMotion: false

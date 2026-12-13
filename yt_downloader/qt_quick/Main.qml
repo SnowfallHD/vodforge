@@ -112,6 +112,8 @@ Window {
         onActivated: window.restoreApplicationWindow()
     }
     WindowsFrame { id: mainFrame; appWindow: window }
+    readonly property real integratedHeaderHeight: nativeToolbarActive ? nativeToolbar.toolbarHeight
+                                                                      : focusHeader.y + focusHeader.height
     color: Qt.platform.os === "osx" ? "transparent" : theme.bg
     // macOS default: the header is real AppKit toolbar items (mac_toolbar_header.py).
     // AppKit draws and moves them; this scene keeps every action and state.
@@ -524,7 +526,6 @@ Window {
         y: Math.max(0, (window.height - height) / 2)
         padding: 24
         modal: true
-        surfaceOpacity: 0.99
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onOpened: detailsViewport.contentItem.contentY = 0
         ColumnLayout {
@@ -706,7 +707,6 @@ Window {
         property string failedTitle: ""
         modal: false
         focus: !urlInput.activeFocus
-        surfaceOpacity: 1
         x: Math.max(0, window.width - width - 16)
         y: Math.max(0, window.height - height - 16)
         width: Math.min(370, window.width - 24)
@@ -755,7 +755,6 @@ Window {
     StonePopup {
         id: supportPopup
         objectName: "supportPopup"
-        surfaceOpacity: 1
         property string reason: "Select one…"
         property int stars: 0
         property bool reply: false
@@ -765,7 +764,7 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(580, window.width - 18)
-        height: Math.min(supportLayout.implicitHeight + 2 * padding, window.height - 18)
+        height: Math.min(supportLayout.implicitHeight + 2 * padding, window.height - topMargin - bottomMargin)
         padding: 18
         modal: true
         closePolicy: bridge.supportBusy ? Popup.NoAutoClose : Popup.CloseOnEscape
@@ -1116,12 +1115,11 @@ Window {
         objectName: "youtubeAccessRecoveryPopup"
         property var details: ({})
         // Opaque enough that the Forge details behind it don't show through.
-        surfaceOpacity: 0.97
         readonly property var steps: details.steps || []
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(500, window.width - 30)
-        height: Math.min(window.height - 30, accessRecoveryContent.implicitHeight + topPadding + bottomPadding)
+        height: Math.min(window.height - topMargin - bottomMargin, accessRecoveryContent.implicitHeight + topPadding + bottomPadding)
         padding: 22
         modal: true
         ColumnLayout {
@@ -3013,7 +3011,7 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(490, window.width - 40)
-        height: Math.min(window.height - 40,
+        height: Math.min(window.height - topMargin - bottomMargin,
                 fileActionContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
         modal: true
@@ -3277,7 +3275,6 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(680, window.width - 40)
-        surfaceOpacity: 1
         topMargin: modalTopMargin(20)
         bottomMargin: 20
         height: Math.min(620, window.height - topMargin - bottomMargin)
@@ -3434,7 +3431,6 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(420, window.width - 40)
-        surfaceOpacity: 1
         topMargin: modalTopMargin(20)
         bottomMargin: 20
         height: Math.min(430, window.height - topMargin - bottomMargin)
@@ -3497,7 +3493,6 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(570, window.width - 40)
-        surfaceOpacity: 1
         topMargin: modalTopMargin(20)
         bottomMargin: 20
         height: Math.min(560, window.height - topMargin - bottomMargin)
@@ -3636,7 +3631,6 @@ Window {
     StonePopup {
         id: settingsPopup
         objectName: "downloadSettingsPopup"
-        surfaceOpacity: 0.99
         onClosed: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close(); settingsQualityMenu.close(); settingsOutputModeMenu.close(); appearanceThemeMenu.close(); helpMenu.close() }
         function observeVisiblePro() {
             if (!opened || !proButton.visible) return
@@ -4242,7 +4236,7 @@ Window {
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         width: Math.min(500, window.width - 40)
-        height: Math.min(window.height - 40, localConversionContent.implicitHeight + topPadding + bottomPadding)
+        height: Math.min(window.height - topMargin - bottomMargin, localConversionContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
         modal: true
         closePolicy: bridge.localRunning ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -4415,7 +4409,6 @@ Window {
     StonePopup {
         id: optionsMenu
         objectName: "optionsMenu"
-        surfaceOpacity: 0.99
         x: Math.max(0, (window.width - width) / 2)
         y: Math.max(0, (window.height - height) / 2)
         readonly property bool customTarget: window.outputFormat === "MP4" && bridge.exportMode === "Manual Override"

@@ -83,7 +83,6 @@ StonePopup {
     bottomMargin: 20
     height: Math.min(640, parent.height - topMargin - bottomMargin)
     padding: 22
-    surfaceOpacity: 1
     modal: true
     closePolicy: Popup.CloseOnEscape
     onClosed: bridge.dismissPlaylistChoices()

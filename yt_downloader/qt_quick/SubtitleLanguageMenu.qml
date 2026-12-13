@@ -8,8 +8,8 @@ AnchoredPopup {
     required property string choicePrefix
     readonly property string selectedLabel: choices.find(choice => choice.code === selectedCode)?.label || "Off"
     signal chosen(string code)
-    width: fieldWidth(270); height: Math.min(320, parent.height - 48, rowsHeight(menu.choices.length))
-    surfaceOpacity: 0.99
+    width: fieldWidth(270)
+    height: Math.min(parent.height - 48, rowsHeight(Math.min(7, menu.choices.length)))
     function focusChoice(index) {
         const row = entries.itemAt(index)
         if (!row) return
@@ -24,6 +24,7 @@ AnchoredPopup {
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: menu.choices.length > 7 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
         Column {
             width: parent.width
             spacing: menuMetrics.gap
