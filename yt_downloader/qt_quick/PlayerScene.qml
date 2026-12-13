@@ -7,13 +7,7 @@ import QtMultimedia
 Item {
     id: scene
     property var appBridge
-    function chapterTimestamp(seconds) {
-        const total = Math.max(0, Math.floor(seconds))
-        const tail = ("0" + (total % 60)).slice(-2)
-        return total >= 3600 ? Math.floor(total / 3600) + ":" +
-            ("0" + Math.floor((total % 3600) / 60)).slice(-2) + ":" + tail :
-            Math.floor(total / 60) + ":" + tail
-    }
+    MediaTime { id: mediaTime }
     property var player
     readonly property var playbackAction: {
         if (player?.error > MediaPlayer.NoError) return {icon: "replay", label: "Retry playback"}
@@ -118,7 +112,7 @@ Item {
         id: transcript
         session: scene.subtitleSession
         captions: scene.captionState
-        timeLabel: scene.chapterTimestamp
+        timeLabel: mediaTime.stamp
         canSeek: !!scene.player && scene.player.seekable && scene.player.duration > 0
         onSeekRequested: function(seconds) { scene.seekTo(seconds) }
     }
@@ -856,7 +850,7 @@ Item {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 10
                                     SelectableText {
                                         objectName: "playerChapterText_" + parent.parent.index
-                                        text: scene.chapterTimestamp(modelData.start_time) +
+                                        text: mediaTime.stamp(modelData.start_time) +
                                             "  " + (modelData.title || "Untitled chapter")
                                         color: theme.text; font.pixelSize: 14
                                         Layout.fillWidth: true; Layout.minimumWidth: 0

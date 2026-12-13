@@ -69,13 +69,7 @@ StonePopup {
         default: return "Unavailable"
         }
     }
-    function durationText(value) {
-        if (!value || value < 0) return ""
-        const seconds = Math.floor(value)
-        const h = Math.floor(seconds / 3600)
-        const minutes = String(Math.floor(seconds / 60) % 60)
-        return (h ? h + ":" + minutes.padStart(2, "0") : minutes) + ":" + String(seconds % 60).padStart(2, "0")
-    }
+    MediaTime { id: mediaTime }
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(750, parent.width - 40)
@@ -207,7 +201,7 @@ StonePopup {
                     }
                 }
                 Text {
-                    text: picker.durationText(entry.modelData.duration)
+                    text: entry.modelData.duration > 0 ? mediaTime.stamp(entry.modelData.duration) : ""
                     color: theme.muted
                     font.pixelSize: 13
                 }

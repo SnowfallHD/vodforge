@@ -60,17 +60,21 @@ Item {
     readonly property bool shortcutsActive: presentationAvailable && allowShortcuts && !!player && !menuOpen &&
         !!hostWindow && hostWindow.active && (!hostWindow.activeFocusItem ||
         hostWindow.activeFocusItem === hostWindow.contentItem)
-    readonly property int edgeInset: Math.max(6, Math.min(18, 18 + Math.floor((width - minimumControlsWidth) / 2)))
-    readonly property real minimumControlsWidth: playControl.width + backControl.width + forwardControl.width
-        + muteControl.width + 5 * 3 + 50 + compactTimeMetrics.advanceWidth
+    // Never size the window from the current playhead. Reserve a compact
+    // clock, two 6-point margins and a 12-point gap between the hit rows.
+    MediaTime { id: mediaTime }
+    readonly property string durationStamp: mediaTime.stamp(player ? player.duration / 1000 : 0)
+    readonly property real buttonsWidth: playControl.width + backControl.width + forwardControl.width + muteControl.width
         + captionsControl.width + subtitlesControl.width + optionsControl.width + floatingControl.width + fullscreenControl.width
-        + 4 * 3 + 48
+    readonly property real minimumControlsWidth: buttonsWidth + 9 * 3 + 50 + 52 + 2 * 6 + 12
+    readonly property real clockRoom: width - buttonsWidth - 9 * leftActions.spacing - volumeSlider.width - 12
+    readonly property int edgeInset: Math.max(6, Math.min(18, Math.floor((clockRoom - clockMetrics.advanceWidth) / 2)))
     TextMetrics {
-        id: compactTimeMetrics
+        id: clockMetrics
         font: timeLabel.font
         text: {
-            const position = Math.floor((controls.player ? controls.player.position : 0) / 1000)
-            return Math.floor(position / 60) + ":" + ("0" + position % 60).slice(-2)
+            const mask = controls.durationStamp.replace(/[0-9]/g, "8")
+            return controls.compact ? mask : mask + " / " + mask
         }
     }
     function focusInside(item) {
@@ -267,8 +271,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 5
-            text: Math.floor(controls.hoverSeconds / 60) + ":" +
-                  ("0" + Math.floor(controls.hoverSeconds % 60)).slice(-2)
+            objectName: "playerHoverTime"
+            text: mediaTime.stamp(controls.hoverSeconds)
             color: "white"
             font.pixelSize: 13
         }
@@ -328,12 +332,12 @@ Item {
             id: timeLabel
             objectName: "playerOverlayTime"
             anchors.verticalCenter: parent.verticalCenter
-            text: {
-                const position = Math.floor((controls.player ? controls.player.position : 0) / 1000)
-                const duration = Math.floor((controls.player ? controls.player.duration : 0) / 1000)
-                function clock(value) { return Math.floor(value / 60) + ":" + ("0" + value % 60).slice(-2) }
-                return clock(position) + (controls.compact ? "" : " / " + clock(duration))
-            }
+            text: mediaTime.stamp(controls.player ? controls.player.position / 1000 : 0)
+                + (controls.compact ? "" : " / " + controls.durationStamp)
+            width: Math.max(0, controls.clockRoom - 2 * controls.edgeInset)
+            font.features: { "tnum": 1 }
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 10
             color: "white"
             font.pixelSize: 13
         }
