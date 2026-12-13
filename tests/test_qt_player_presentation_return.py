@@ -162,8 +162,9 @@ def test_deferred_native_exit_does_not_retarget_new_presentation(player_scene):
 
 @pytest.mark.parametrize("mode", ["floating", "fullscreen"])
 @pytest.mark.parametrize("menu_name", ["playerOptionsMenu", "presentationCaptionsMenu"])
+@pytest.mark.parametrize("during_transition", [False, True])
 def test_external_menu_escape_dismisses_menu_before_player(
-    player_scene, mode, menu_name
+    player_scene, mode, menu_name, during_transition
 ):
     app, window, scene, floating = player_scene
     bridge = scene.property("appBridge")
@@ -181,7 +182,12 @@ def test_external_menu_escape_dismisses_menu_before_player(
     assert opened.count() or opened.wait(5000)
     assert menu.property("opened")
     closed = QSignalSpy(menu.closed)
-    QTest.keyClick(floating, Qt.Key_Escape)
+    if during_transition:
+        scene.handleTransitionShortcut(False)
+        assert menu.property("visible") and scene.property("presentationMode") == mode
+        scene.handleTransitionShortcut(True)
+    else:
+        QTest.keyClick(floating, Qt.Key_Escape)
     assert closed.count() or closed.wait(5000)
     assert not menu.property("visible")
     assert scene.property("presentationMode") == mode

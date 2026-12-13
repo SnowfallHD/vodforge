@@ -193,6 +193,18 @@ Item {
             appBridge.recordPresentation(fullscreenReturnMode === "embedded" ? "returned" : "floating")
         } else setPresentation("embedded")
     }
+    function handleTransitionShortcut(escapeOnly) {
+        // During a Space transition this event arrives before Qt can give
+        // the open menu first refusal. Preserve ordinary popup behavior.
+        const menu = presentationCaptionMenu.visible ? presentationCaptionMenu :
+            playerOptions.visible ? playerOptions : null
+        if (menu) {
+            if (escapeOnly) menu.close()
+            return
+        }
+        if (presentationMode === "fullscreen") exitPresentation()
+        else if (!escapeOnly && appBridge.playbackUrl.toString().length) setPresentation("fullscreen")
+    }
     function scheduleNativeFullscreenExit() {
         const epoch = presentationEpoch
         const owner = displayedOwner
