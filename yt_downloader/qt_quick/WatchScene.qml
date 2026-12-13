@@ -465,13 +465,14 @@ Item {
             Repeater {
                 objectName: "watchGroupRoutesRepeater"
                 model: [
-                    { route: "playlists", title: "Playlists", items: scene.projection.playlists || [] },
-                    { route: "channels", title: "Channels", items: scene.projection.channels || [] },
-                    { route: "collections", title: "Collections", items: scene.projection.collections || [] }
+                    { route: "playlists", title: "Playlists" },
+                    { route: "channels", title: "Channels" },
+                    { route: "collections", title: "Collections" }
                 ]
                 Column {
+                    id: section
                     required property var modelData
-                    readonly property var section: modelData
+                    readonly property var items: scene.projection[modelData.route] || []
                     visible: (scene.route === "home" && section.items.length > 0 && !scene.emptyHome && modelData.route !== "collections") || scene.route === modelData.route
                     width: parent.width
                     spacing: 9
@@ -503,7 +504,7 @@ Item {
                             horizontalView: homeRail
                             verticalView: viewport
                         }
-                        readonly property real cardStride: section.route === "channels" ? 272 : 237
+                        readonly property real cardStride: section.modelData.route === "channels" ? 272 : 237
                         readonly property int firstCard: Math.max(0, Math.min(section.items.length,
                             Math.floor(contentItem.contentX / cardStride) - 1))
                         readonly property int lastCard: Math.min(section.items.length,
@@ -546,7 +547,7 @@ Item {
                         visible: scene.route !== "home"
                         width: parent.width
                         spacing: 12
-                        readonly property var items: scene.route === modelData.route ? modelData.items : []
+                        readonly property var items: scene.route === modelData.route ? section.items : []
                         readonly property real cardWidth: Math.max(164, (width - 36) / 4)
                         readonly property real cardHeight: modelData.route === "channels" ? 82 * Math.max(1, Math.min(2, cardWidth / 260)) : Math.min(450, cardWidth * 9 / 16) + 53
                         readonly property int columns: Math.max(1, Math.floor((width + spacing) / (cardWidth + spacing)))

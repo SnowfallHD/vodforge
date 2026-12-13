@@ -258,15 +258,16 @@ Item {
             }
             Repeater {
                 model: [
-                    { route: "all", label: "All Media", icon: "folder", count: scene.counts.all || 0 },
-                    { route: "channels", label: "Channels", icon: "channels", count: scene.counts.channels || 0 },
-                    { route: "playlists", label: "Playlists", icon: "list", count: scene.counts.playlists || 0 },
-                    { route: "videos", label: "Videos", icon: "videos", count: scene.counts.videos || 0 },
-                    { route: "audio", label: "Audio", icon: "audio", count: scene.counts.audio || 0 }
+                    { route: "all", label: "All Media", icon: "folder" },
+                    { route: "channels", label: "Channels", icon: "channels" },
+                    { route: "playlists", label: "Playlists", icon: "list" },
+                    { route: "videos", label: "Videos", icon: "videos" },
+                    { route: "audio", label: "Audio", icon: "audio" }
                 ]
                 StoneButton {
                     id: categoryButton
                     required property var modelData
+                    readonly property int itemCount: scene.counts[modelData.route] || 0
                     objectName: "librarySidebarButton_" + modelData.route
                     Layout.fillWidth: true
                     Layout.preferredHeight: 45
@@ -274,7 +275,7 @@ Item {
                     Layout.rightMargin: 15
                     label: ""
                     flat: true
-                    accessibilityLabel: modelData.label + ", " + modelData.count
+                    accessibilityLabel: modelData.label + ", " + itemCount
                     selected: scene.route === modelData.route ||
                               (scene.route === "home" && modelData.route === "all")
                     onActivated: scene.appBridge.navigateLibrary(modelData.route)
@@ -300,7 +301,7 @@ Item {
                         width: Math.max(36, implicitWidth)
                         flat: true
                         height: 31
-                        label: String(categoryButton.modelData.count)
+                        label: String(categoryButton.itemCount)
                         size: "inline"
                         interactive: false
                         transientMaterial: false
