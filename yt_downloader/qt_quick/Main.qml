@@ -37,17 +37,21 @@ Window {
         else bridge.submit(urlInput.text, window.outputFormat)
     }
 
-    readonly property bool menuNavigationAllowed: !playerScene.transcriptDialog.visible && !playlistPicker.visible && !fileReviewDialog.visible && !analyticsPopup.visible && !editorialPopup.visible &&
-            !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
-            !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
-            !fileActionPopup.visible && !libraryRemovalPopup.visible &&
-            !collectionPopup.visible && !collectionTargetPopup.visible &&
-            !annotationPopup.visible && !settingsPopup.visible &&
-            !updatePopup.visible && !accessPopup.visible &&
-            !localConversionPopup.visible && !localProfilePopup.visible &&
-            !formatMenu.visible && !optionsMenu.visible && !mp3ChoiceMenu.visible && !outputDetailsPopup.visible &&
-            !settingsQualityMenu.visible && !settingsOutputModeMenu.visible && !translatedSubtitleMenu.visible &&
-            !(outputFolderDialog && outputFolderDialog.visible) && !urlListDialog.visible
+    // The menu bar, toolbar, shortcuts and automatic update prompt must
+    // yield to the same set of dialogs, including panels owned by a page.
+    readonly property bool dialogOpen: [
+        playerScene.transcriptDialog, playlistPicker, fileReviewDialog, libraryBrowseScene.issueDialog,
+        analyticsPopup, editorialPopup, noticePopup, supportPopup, supportDiagnostics, failureReportPopup,
+        outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
+        libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup, closeConfirmPopup,
+        settingsPopup, updatePopup, accessPopup, localConversionPopup, optionsMenu, outputDetailsPopup,
+        outputFolderDialog, urlListDialog, libraryImportDialog, libraryMoveFolderDialog, relinkFileDialog,
+        missingFolderDialog, localAudioDialog, localImageDialog, mp3CoverDialog, cookieFileDialog, accentColorDialog
+    ].some(dialog => dialog && dialog.visible)
+    readonly property bool menuNavigationAllowed: !dialogOpen &&
+        ![helpMenu, supportReasonMenu, libraryItemPopup, localProfilePopup, formatMenu, mp3ChoiceMenu,
+          settingsQualityMenu, settingsOutputModeMenu, translatedSubtitleMenu, appearanceThemeMenu,
+          previewTrackMenu, forgeSecondaryPopup, forgeRetryPopup].some(menu => menu.visible)
     // Native panels use the application's standard editing menu selectors.
     Loader {
         // A native macOS menu has no in-window visual allocation.
@@ -199,20 +203,11 @@ Window {
         outputFolderDialog.open()
         tracePickerPhase(4) // native open returned
     }
-    // Another dialog keeps the screen until it closes; the update waits for it.
-    readonly property var updateOfferBlockers: [editorialPopup, outputDetailsPopup,
-        playerScene.transcriptDialog,
-        noticePopup, supportPopup, supportDiagnostics, failureReportPopup, analyticsPopup,
-        outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
-        libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup,
-        settingsPopup, accessPopup, localConversionPopup]
     property bool updateOfferPending: false
     function offerUpdate() {
         if (updatePopup.visible) { updateOfferPending = false; return }
         if (!(bridge.updateAvailable || bridge.updateManualAvailable || bridge.updateRecovery)) { updateOfferPending = false; return }
-        for (const blocker of updateOfferBlockers) {
-            if (blocker && blocker.visible) { updateOfferPending = true; return }
-        }
+        if (window.dialogOpen) { updateOfferPending = true; return }
         updateOfferPending = false
         updatePopup.open()
     }

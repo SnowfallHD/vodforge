@@ -360,6 +360,11 @@ def test_press_on_dimmed_toolbar_is_a_background_press(tmp_path, monkeypatch):
         "forgeOutputDetailsPopup",
         "supportPopup",
         "youtubeAccessRecoveryPopup",
+        "outputFolderRecoveryPopup",
+        "missingMediaPopup",
+        "relinkPopup",
+        "closeConfirmation",
+        "libraryCollectionTargetPopup",
         "libraryFileActionPopup",
         "localConversionPopup",
     ],
@@ -383,11 +388,15 @@ def test_modal_actions_clear_the_real_header_band_on_resize(
                 assert not popup.property("visible")
                 continue
             assert popup.property("visible")
+            assert not window.property("menuNavigationAllowed"), name
+            assert ("interactive", False) in toolbar.calls
             top = popup.property("y")
             end = top + popup.property("height")
             assert top >= toolbar.toolbarHeight + 8, (width, name, top)
             assert end <= height - 12, (width, name, end)
         popup.close()
+        _settle(app, window)
+        assert window.property("menuNavigationAllowed")
     finally:
         _close(bridge, engine, window)
 

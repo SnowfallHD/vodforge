@@ -6,6 +6,7 @@ import QtQuick.Window
 Item {
     id: browser
     objectName: "libraryFolderBrowser"
+    readonly property alias issueDialog: compactIssuePopup
     property var appBridge
     property var model: ({mode: "", path: "", canGoUp: false, count: 0})
     property var inspectorItem: ({})

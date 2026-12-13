@@ -6,6 +6,7 @@ import VODForge.Models 1.0
 Item {
     id: scene
     objectName: "libraryBrowseScene"
+    readonly property alias issueDialog: folders.issueDialog
     property var appBridge
     signal annotationRequested(int index)
     signal annotationOwnerRequested(string owner)
@@ -174,6 +175,7 @@ Item {
     }
 
     LibraryFolders {
+        id: folders
         anchors.fill: parent
         visible: scene.route === "folders"
         appBridge: scene.appBridge
