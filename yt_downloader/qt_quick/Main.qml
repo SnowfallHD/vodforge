@@ -1919,6 +1919,29 @@ Window {
         }
 
     ColumnLayout {
+        id: workspace
+        objectName: "workspace"
+        // Keep one live page. Bring its content to full contrast in place,
+        // with no outgoing screenshot, moving targets or delayed navigation.
+        // Search edits, progress updates and the video sink stay steady.
+        readonly property string destination: {
+            if (bridge.selection === "Library") return "Library/" + libraryBrowseScene.route
+            if (bridge.selection === "Watch")
+                return playerScene.visible ? "" : "Watch/" + watchBrowseScene.route
+            return bridge.selection
+        }
+        onDestinationChanged: {
+            if (window.visible && destination && motion.fade) pageEntrance.restart()
+            else { pageEntrance.stop(); opacity = 1 }
+        }
+        NumberAnimation {
+            id: pageEntrance
+            target: workspace
+            property: "opacity"
+            from: 0.72; to: 1
+            duration: motion.fade
+            easing.type: Easing.OutCubic
+        }
         anchors.fill: parent
         anchors.leftMargin: window.gutter
         anchors.rightMargin: window.gutter

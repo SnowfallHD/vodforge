@@ -162,6 +162,10 @@ pickers remain platform-owned.
   content eases in over 120 ms on an opaque, stationary face. Focus and
   dismissal are immediate. Include each new dialog in the window's shared
   navigation and update check.
+- When a destination changes, its content reaches full contrast in place
+  over the same short fade. Keep the header steady and the new view usable
+  immediately. Skip the entrance on initial launch, while playing video and
+  for updates to the same page, including typing into search.
 - Moving around a view refreshes only that view. Library routes emit
   `libraryViewChanged`, Watch routes `watchSceneChanged`; `historyChanged` is
   for a change to saved history, which every view shows. Read a bridge

@@ -24,6 +24,38 @@ def midway(popup):
 
 
 @pytest.mark.parametrize("reduced", [False, True])
+def test_page_entrance_leaves_one_interactive_destination(
+    tmp_path, monkeypatch, reduced
+):
+    from yt_downloader.qt_quick import main as qt_main
+
+    monkeypatch.setattr(qt_main, "_system_reduced_motion", lambda: reduced)
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        body = window.findChild(QObject, "workspace")
+        assert body.opacity() == 1
+        library = window.findChild(QObject, "libraryBrowseScene")
+        watch = window.findChild(QObject, "watchBrowseScene")
+        bridge.selectHome("Library")
+        assert library.isVisible() and library.isEnabled() and not watch.isVisible()
+        assert body.opacity() == 1 if reduced else 0.65 <= body.opacity() < 1
+        bridge.selectHome("Watch")
+        assert watch.isVisible() and watch.isEnabled() and not library.isVisible()
+        if reduced:
+            assert body.opacity() == 1
+        else:
+            wait_until(lambda: body.opacity() == 1, "Watch entrance")
+        bridge.selectHome("Watch")
+        assert body.opacity() == 1
+        bridge.setWatchSearch("an")
+        wait_until(lambda: body.opacity() == 1, "search results")
+        bridge.setWatchSearch("another")
+        assert body.opacity() == 1
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("reduced", [False, True])
 def test_dialog_opens_in_place_and_never_holds_an_outgoing_click(
     tmp_path, monkeypatch, reduced
 ):
