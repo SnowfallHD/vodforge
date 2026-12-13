@@ -77,7 +77,7 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | --- | --- | --- |
 | Palette and foreground meaning | `../product_theme.py` | Semantic role, never a local palette copy |
 | Button sizes/type/padding | `../button_metrics.py`, `main.py` context `buttonMetrics` | Named variant and content width |
-| Action/navigation material and activation | `StoneButton.qml` | Label, icon, selected state and scoped action |
+| Action/navigation material and activation | `StoneButton.qml` and `ActionItem.qml` | Label, icon, selected state and scoped action. Accept Space, Return and keypad Enter once per press |
 | Consent | `StoneCheckBox.qml` | Plain label, checked/enabled state and scoped toggle |
 | Output preferences | `PreferenceSwitch.qml`, `OutputChoice.qml`, `OutputChoiceMenu.qml`, `Mp3Options.qml` | Current values and a scoped change handler |
 | Recessed field/panel paint | `StoneField.qml`, `main.py:Materials`, `../visual_chrome.py`, `../visual_materials.py` | Geometry; native editing stays in its existing control |

@@ -1,10 +1,10 @@
 import QtQuick
 import QtQuick.Window
 
-Item {
+ActionItem {
     id: control
     property string label: ""
-    property string accessibilityLabel: label
+    accessibilityLabel: label
     property string icon: ""
     property string sceneIcon: ""
     property color sceneIconTone: control.primary ? theme.primary_text : control.emphasized ? theme.action : theme.icon
@@ -22,7 +22,6 @@ Item {
     // Keyboard focus can remain distinct from a latched selected material.
     property bool persistentMaterial: true
     property bool deepHover: false
-    property bool interactive: true
     property bool doubleActivationEnabled: false
     property bool quiet: false
     property int quietInset: 8
@@ -34,27 +33,19 @@ Item {
             ["⋯", "⋮", "…"].indexOf(label) >= 0
     readonly property bool hovered: mouse.containsMouse
     readonly property bool labelTruncated: caption.truncated
-    readonly property bool pressed: mouse.pressed
+    readonly property bool pressed: mouse.pressed || keyPressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
             (persistentMaterial && (activeFocus || selected)) || (pressedWhenSelected && selected)
     // Artwork cards keep their content inside the same inset face in every state.
     readonly property int artworkFaceInset: 7 + (activeFace && transientMaterial ? 2 : 0)
-    signal activated()
     signal doubleActivated()
     implicitWidth: Math.max(2 * buttonMetrics[size].horizontalPadding + caption.implicitWidth
                             + ((icon.length || sceneIcon.length) ? buttonMetrics[size].iconPixels + (label.length ? 8 : 0) : 0), 44)
     implicitHeight: buttonMetrics[size].height
     opacity: control.enabled ? 1 : 0.5
-    activeFocusOnTab: control.interactive && control.enabled
     Accessible.role: control.interactive ? Accessible.Button : Accessible.StaticText
-    Accessible.name: control.accessibilityLabel
     Accessible.ignored: !control.interactive && control.accessibilityLabel.length === 0
-    Accessible.focusable: control.interactive && control.enabled
-    Accessible.focused: control.activeFocus
     Accessible.selected: control.selected
-    Accessible.onPressAction: {
-        if (control.interactive && control.enabled) control.activated()
-    }
 
     BorderImage {
         // All bevel and shadow detail is inside the outer 32 pixels. Share one
@@ -69,10 +60,10 @@ Item {
                  ? Window.window.glassControlOpacity : 1.0
         property string presentationRole: "control"
         anchors.fill: parent
-        visible: !control.customFace && (!(control.quiet || control.flat) || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
+        visible: !control.customFace && (!(control.quiet || control.flat) || control.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
         source: control.customFace || !bridge ? "" : "image://vodforge/button/" + faceWidth
                 + "/" + faceHeight + "/"
-                + (!control.transientMaterial || !control.enabled ? "normal" : mouse.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
+                + (!control.transientMaterial || !control.enabled ? "normal" : control.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
                 + "/" + (!control.primary && control.emphasized ? "1" : "0")
                 + (control.primary ? "/primary" : "")
                 + "/r" + bridge.themeRevision
@@ -174,6 +165,4 @@ Item {
         target: control.doubleActivationEnabled ? mouse : null
         function onDoubleClicked(event) { control.doubleActivated() }
     }
-    Keys.onReturnPressed: { if (control.interactive && control.enabled) control.activated() }
-    Keys.onSpacePressed: { if (control.interactive && control.enabled) control.activated() }
 }

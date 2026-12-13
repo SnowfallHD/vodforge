@@ -1,23 +1,15 @@
 import QtQuick
 import QtQuick.Window
 
-Item {
+ActionItem {
     id: field
     property bool focused: false
     property real surfaceOpacity: Window.window && Window.window.glassControlOpacity !== undefined
                                   ? Window.window.glassControlOpacity : 1.0
-    property bool interactive: false
+    interactive: false
     property real materialWidth: width
     property real materialHeight: height
-    property string accessibilityLabel: ""
-    signal activated()
     implicitHeight: 48
-    activeFocusOnTab: interactive
-    Accessible.role: interactive ? Accessible.Button : Accessible.NoRole
-    Accessible.name: accessibilityLabel
-    Accessible.focusable: interactive
-    Accessible.focused: activeFocus
-    Accessible.onPressAction: { if (interactive && enabled) activated() }
     Image {
         opacity: field.surfaceOpacity
         property string presentationRole: "control"
@@ -41,7 +33,7 @@ Item {
         color: "transparent"
         visible: field.interactive && field.enabled
         border.width: field.activeFocus || mouse.pressed ? 2 : 1
-        border.color: field.activeFocus ? theme.focus : theme.accent
+        border.color: field.activeFocus && !field.keyPressed ? theme.focus : theme.accent
         opacity: field.activeFocus || mouse.pressed ? 1 : mouse.containsMouse ? 0.55 : 0
         Behavior on opacity {
             enabled: !field.activeFocus && !mouse.pressed
@@ -56,6 +48,4 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: field.activated()
     }
-    Keys.onReturnPressed: { if (interactive && enabled) activated() }
-    Keys.onSpacePressed: { if (interactive && enabled) activated() }
 }

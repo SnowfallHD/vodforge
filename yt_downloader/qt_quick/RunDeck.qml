@@ -202,7 +202,7 @@ Item {
             }
             // This hover trigger has one held face. Pointer presses navigate;
             // they do not introduce StoneButton's separate click-face state.
-            Item {
+            ActionItem {
                 id: allRunsButton
                 objectName: "allRunsButton"
                 visible: deck.workRecords.length > 0
@@ -210,16 +210,10 @@ Item {
                 property bool liveHover: false
                 readonly property bool hovered: liveHover
                 readonly property bool held: hovered || allRunsPopup.visible
-                signal activated()
                 implicitHeight: buttonMetrics.inline.height
                 Layout.preferredWidth: 120
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: label
+                accessibilityLabel: label
                 Accessible.description: "Use the arrow keys to browse runs or press Enter to open Library."
-                Accessible.focusable: true
-                Accessible.focused: activeFocus
-                Accessible.onPressAction: activated()
                 Image {
                     objectName: "allRunsTriggerFace"
                     opacity: Window.window && Window.window.glassControlOpacity !== undefined
@@ -261,8 +255,6 @@ Item {
                 }
                 Keys.onDownPressed: deck.browseRuns(false)
                 Keys.onUpPressed: deck.browseRuns(true)
-                Keys.onReturnPressed: activated()
-                Keys.onSpacePressed: activated()
                 onHoveredChanged: {
                     // Never admit from cached hover: geometry changes can
                     // synthesize it while native resizing owns the pointer.

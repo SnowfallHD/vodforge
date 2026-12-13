@@ -13,6 +13,42 @@ def center(item):
     return QPoint(round(point.x()), round(point.y()))
 
 
+def test_held_keys_activate_an_action_once_and_release_its_face(tmp_path, monkeypatch):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]
+    )
+    try:
+        bridge.select("Library")
+        bridge.navigateLibrary("all")
+        QTest.qWait(100)
+        button = window.findChild(QObject, "librarySelectButton")
+        button.forceActiveFocus()
+        activations = []
+        button.activated.connect(lambda: activations.append(button.property("label")))
+        for key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            activations.clear()
+            QTest.keyPress(window, key)
+            for _ in range(3):
+                app.sendEvent(
+                    window,
+                    QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier, "", True),
+                )
+            assert len(activations) == 1
+            assert button.property("pressed")
+            QTest.keyRelease(window, key)
+            assert not button.property("pressed")
+        QTest.keyPress(window, Qt.Key_Space)
+        assert button.property("pressed")
+        window.findChild(QObject, "libraryFilterButton").forceActiveFocus()
+        assert not button.property("pressed")
+        QTest.keyRelease(window, Qt.Key_Space)
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_rapid_second_click_activates_selection_toggle(tmp_path, monkeypatch):
     _app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]
