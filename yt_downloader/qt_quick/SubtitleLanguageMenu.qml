@@ -10,8 +10,8 @@ AnchoredPopup {
     signal chosen(string code)
     width: fieldWidth(270)
     height: Math.min(parent.height - 48, rowsHeight(Math.min(7, menu.choices.length)))
-    onOpened: focusSelection(true)
     PageScrollView {
+        id: languageList
         anchors.fill: parent
         clip: true
         contentWidth: availableWidth
@@ -20,8 +20,12 @@ AnchoredPopup {
         Column {
             width: parent.width
             spacing: menuMetrics.gap
+            onPositioningComplete: if (menu.visible) Qt.callLater(languageList.revealAfterLayout)
             Repeater {
                 model: menu.visible ? menu.choices : []
+                // The language rows are created lazily on each open. Select
+                // once they exist, before the user can move to another row.
+                onCountChanged: if (count && menu.visible) menu.focusSelection(true)
                 OutputChoice {
                     required property var modelData
                     objectName: menu.choicePrefix + modelData.code

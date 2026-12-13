@@ -6,7 +6,7 @@ AnchoredPopup {
     required property string selectedValue
     signal chosen(string value)
 
-    onOpened: focusSelection(false)
+    onVisibleChanged: if (visible) focusSelection(false)
     Column {
         width: parent.width
         spacing: menuMetrics.gap

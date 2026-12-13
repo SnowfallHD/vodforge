@@ -945,7 +945,7 @@ Item {
                 anchorItem: collectionsFilterButton
                 width: 212
                 height: rowsHeight(Math.min(6, scene.categories.length))
-                onOpened: {
+                onVisibleChanged: if (visible) {
                     categoryList.currentIndex = Math.max(0, scene.categories.indexOf(scene.appBridge.libraryCategory))
                     categoryList.positionViewAtIndex(categoryList.currentIndex, ListView.Contain)
                     categoryList.forceActiveFocus(Qt.PopupFocusReason)

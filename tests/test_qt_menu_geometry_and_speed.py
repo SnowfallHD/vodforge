@@ -169,10 +169,9 @@ def test_keyboard_can_enter_scroll_leave_and_choose_a_collection(tmp_path, monke
         QTest.keyClick(window, Qt.Key_End)
         assert row.hasActiveFocus()
         QTest.keyClick(window, Qt.Key_Right)
+        QTest.keyClick(window, Qt.Key_End)
         QTest.qWait(230)
         assert parent.property("opened") and child.property("opened")
-        QTest.keyClick(window, Qt.Key_End)
-        QTest.qWait(80)
         last = window.activeFocusItem()
         assert last.property("label") == bridge.libraryCategories[-1]
         x, y, width, height = _rect(last, window.contentItem())
@@ -233,6 +232,49 @@ def test_long_choice_menu_keeps_the_focused_row_inside_its_own_viewport(
         QTest.qWait(170)
         assert not popup.property("visible") and trigger.property("label") == original
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
+        # A choice at the bottom must be in view on the next open, even
+        # though the list delegates are created and measured lazily.
+        _open_from(app, window, "translatedSubtitleButton", "translatedSubtitleMenu")
+        QTest.keyClick(window, Qt.Key_End)
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        _open_from(app, window, "translatedSubtitleButton", "translatedSubtitleMenu")
+        selected = _rows(popup)[-1]
+        assert selected.property("selected") and selected.hasActiveFocus()
+        _, y, _, height = _rect(selected, popup.property("contentItem"))
+        assert y >= 0 and y + height <= popup.property("availableHeight") + 1
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize(
+    ("trigger_name", "menu_name"),
+    [
+        ("translatedSubtitleButton", "translatedSubtitleMenu"),
+        ("settingsQualityButton", "settingsQualityMenu"),
+    ],
+)
+def test_keys_during_reveal_stay_on_the_chosen_row(
+    tmp_path, monkeypatch, trigger_name, menu_name
+):
+    monkeypatch.setattr(qt_main, "_system_reduced_motion", lambda: False)
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.requestActivate()
+        _go(app, bridge, window, "Settings")
+        trigger = _trigger(window, trigger_name)
+        _scroll_into_view(app, trigger)
+        trigger.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        menu = window.findChild(QObject, menu_name)
+        assert menu.property("visible") and not menu.property("opened")
+        choices = _rows(menu)
+        selected = next(row for row in choices if row.property("selected"))
+        index = (choices.index(selected) + 1) % len(choices)
+        QTest.keyClick(window, Qt.Key_Down)
+        assert choices[index].hasActiveFocus()
+        QTest.qWait(220)
+        assert menu.property("opened") and choices[index].hasActiveFocus()
     finally:
         _close(bridge, engine, window)
 

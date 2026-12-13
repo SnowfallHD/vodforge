@@ -144,7 +144,9 @@ pickers remain platform-owned.
   `anchorPoint`.
 - Only the focused menu responds to arrows, Home and End. Skip unavailable
   actions, keep focus inside a scrolling list and leave the page behind it
-  still. Right enters the collections submenu and Left returns to the parent.
+  still. Give the current choice focus as soon as its rows exist. Once layout
+  settles, scroll the focused row into view without resetting early keyboard
+  input. Right enters the collections submenu and Left returns to the parent.
   Escape closes one layer at a time. Virtual lists own their current index.
 - `LiquidToolTip` measures its item on opening and follows layout changes
   while visible. Keep tips clear of the integrated header. Use `preferAbove`
