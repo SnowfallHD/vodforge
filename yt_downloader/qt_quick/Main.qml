@@ -551,6 +551,7 @@ Window {
             PageScrollView {
                 id: detailsViewport
                 objectName: "forgeOutputDetailsScroll"
+                persistentScrollBar: true
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 implicitHeight: 0
@@ -559,7 +560,7 @@ Window {
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 ForgeSourceDetails {
                     id: selectedDetails
-                    width: Math.max(0, detailsViewport.availableWidth - 14)
+                    width: Math.max(0, detailsViewport.availableWidth - 2)
                     appBridge: bridge
                     outputFormat: window.outputFormat
                     displayType: window.forgeDisplayType
@@ -787,6 +788,7 @@ Window {
             }
             PageScrollView {
                 id: supportBody
+                persistentScrollBar: true
                 objectName: "supportBody"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -996,9 +998,11 @@ Window {
             Text { text: "Review diagnostics"; color: theme.text; font.pixelSize: 22; font.bold: true }
             PageScrollView {
                 id: diagnosticsBody
+                persistentScrollBar: true
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 Text {
                     objectName: "supportAttachmentPreview"
+                    textFormat: Text.PlainText
                     text: bridge.supportAttachmentPreview(supportPopup.includeDiagnostics, supportPopup.includeVideoUrl, supportPopup.includeOutputFolder)
                     color: theme.text; font.pixelSize: 14
                     width: diagnosticsBody.availableWidth; wrapMode: Text.WrapAnywhere
@@ -2975,6 +2979,7 @@ Window {
             PageScrollView {
                 id: fileActionBody
                 objectName: "fileActionBodyScroll"
+                persistentScrollBar: true
                 Layout.fillWidth: true
                 // The dialog owns the height limit. Only the report shrinks
                 // when a toolbar, wrapping heading or review actions need room.
@@ -3448,6 +3453,7 @@ Window {
             PageScrollView {
                 id: settingsBody
                 objectName: "settingsBodyViewport"
+                persistentScrollBar: true
                 Layout.minimumWidth: 0
                 contentWidth: availableWidth
                 Layout.fillWidth: true
@@ -3476,7 +3482,7 @@ Window {
                             Layout.fillWidth: true; Layout.preferredHeight: 42
                             HoverHandler { id: settingsDestinationHover }
                             LiquidToolTip { visible: settingsDestinationHover.hovered; text: bridge.outputPath }
-                            Text { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; verticalAlignment: Text.AlignVCenter; text: bridge.outputPath; color: theme.text; elide: Text.ElideMiddle; font.pixelSize: 14 }
+                            Text { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; verticalAlignment: Text.AlignVCenter; text: bridge.outputPath; textFormat: Text.PlainText; color: theme.text; elide: Text.ElideMiddle; font.pixelSize: 14 }
                         }
                         StoneButton { objectName: "settingsOutputBrowse"; label: "Browse"; Layout.preferredWidth: 95; Layout.preferredHeight: 40; LiquidToolTip { visible: parent.hovered; text: bridge.outputPath } onActivated: window.openOutputFolderDialog() }
                     }
@@ -3484,7 +3490,7 @@ Window {
                     RowLayout {
                         Layout.fillWidth: true
                         StoneButton { objectName: "settingsLoadUrlList"; label: "Load URL list"; Layout.preferredWidth: 154; Layout.preferredHeight: 40; onActivated: urlListDialog.open() }
-                        Text { text: bridge.batchSummary; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Text { text: bridge.batchSummary; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                     RowLayout {
                         Layout.fillWidth: true; Layout.preferredHeight: 39
@@ -4212,7 +4218,7 @@ Window {
         // hides its 27pt heading and 8pt gap, which must not shrink this target.
         topMargin: modalTopMargin(20)
         bottomMargin: 20
-        readonly property real heightLimit: Math.min(window.height - topMargin - bottomMargin, 540)
+        readonly property real heightLimit: Math.min(window.height - topMargin - bottomMargin, 640)
         readonly property real collapsedHeight: Math.min(heightLimit,
             Math.max(composerQuickChoices.height,
                 composerQuickExtras.implicitHeight + (sideBySideExtras ? 0 : 27 + composerQuickExtras.spacing)) + 16)
@@ -4249,10 +4255,9 @@ Window {
             clip: true
             visible: optionsMenu.customReveal > 0
             opacity: optionsMenu.customReveal
-            ScrollView {
+            PageScrollView {
                 id: composerManualScroll
                 objectName: "composerManualScroll"
-                VerticalScrollChain { nestedScrollView: composerManualScroll }
                 contentWidth: availableWidth
                 anchors.fill: parent
                 clip: true
@@ -4268,10 +4273,11 @@ Window {
                 }
             }
         }
-        ScrollView {
+        PageScrollView {
             id: composerOptionsScroll
             objectName: "composerOptionsScroll"
-            VerticalScrollChain { nestedScrollView: composerOptionsScroll }
+            persistentScrollBar: true
+            ScrollBar.vertical.topPadding: optionsMenu.sideBySideExtras ? 2 : 30
             contentWidth: availableWidth
             x: customOptionsColumn.width + 16 * optionsMenu.customReveal
             width: optionsMenu.availableWidth - x - (optionsMenu.sideBySideExtras ? composerExtrasScroll.width + optionsMenu.columnGap : 0)
@@ -4565,10 +4571,9 @@ Window {
                 }
             }
         }
-        ScrollView {
+        PageScrollView {
             id: composerExtrasScroll
             objectName: "composerExtrasScroll"
-            VerticalScrollChain { nestedScrollView: composerExtrasScroll }
             visible: optionsMenu.sideBySideExtras
             x: optionsMenu.availableWidth - width
             width: !visible ? 0 : window.outputFormat !== "MP4"

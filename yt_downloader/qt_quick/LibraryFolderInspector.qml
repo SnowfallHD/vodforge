@@ -199,9 +199,8 @@ Column {
             }
         }
     }
-    ScrollView {
+    PageScrollView {
         id: filePanel
-        VerticalScrollChain { nestedScrollView: filePanel }
         objectName: "libraryFolderFileInspector"
         visible: !!inspector.item.file
         width: parent.width
@@ -286,9 +285,8 @@ Column {
             }
         }
     }
-    ScrollView {
+    PageScrollView {
         id: issuePanel
-        VerticalScrollChain { nestedScrollView: issuePanel }
         objectName: "libraryIssueInspector"
         visible: !!inspector.item.issue
         width: parent.width

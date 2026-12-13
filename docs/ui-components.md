@@ -128,6 +128,9 @@ pickers remain platform-owned.
 - Popups fit their visible contents up to the window limit. Scroll only the body
   when needed; keep primary/Cancel actions reachable. Hidden fields release their
   height. Do not use a stretch spacer to turn a short form into a tall empty one.
+- Use `PageScrollView` in forms so keyboard focus stays visible across Tab,
+  Shift-Tab and menu navigation. On long forms, `persistentScrollBar` reserves
+  a thumb lane and keeps the focused field in view when columns restack.
 - Floating menus use `menuMetrics` from `main.py`: 40 px compact-button rows,
   2 px gaps and a 4 px inset. Let a menu take its height from its rows; never
   hand-compute a height (`rowsHeight(count)` exists for scrolling lists). A

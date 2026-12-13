@@ -60,16 +60,6 @@ StonePopup {
             onActivated: popup.navigate(modelData)
         }
     }
-    Connections {
-        target: popup.visible && popup.menuFlickable && popup.parent ? popup.parent.Window.window : null
-        function onActiveFocusItemChanged() {
-            const row = target.activeFocusItem
-            if (!row || !popup.menuFlickable || row.parent !== popup.menuRows) return
-            const top = row.mapToItem(popup.menuFlickable.contentItem, 0, 0).y
-            const bottom = top + row.height
-            popup.menuFlickable.contentY = Math.max(0, Math.min(top, Math.max(popup.menuFlickable.contentY, bottom - popup.menuFlickable.height)))
-        }
-    }
 
     // A value dropdown (a field showing its current choice) is at least as
     // wide as that field; action menus keep their own width.

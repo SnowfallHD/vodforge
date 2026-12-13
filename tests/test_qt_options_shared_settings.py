@@ -22,6 +22,60 @@ def _subtitle_anchor_geometry(button, viewport):
     }
 
 
+def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        window.requestActivate()
+        popup = window.findChild(QObject, "downloadSettingsPopup")
+        popup.open()
+        QTest.qWait(150)
+        view = window.findChild(QObject, "settingsBodyViewport")
+        flick = view.property("contentItem")
+        assert flick.property("contentHeight") > flick.height()
+        first = window.findChild(QObject, "settingsOutputBrowse")
+        last = window.findChild(QObject, "settingsAppearanceThemeButton")
+        first.forceActiveFocus(Qt.TabFocusReason)
+        for stop, modifier in [(last, Qt.NoModifier), (first, Qt.ShiftModifier)]:
+            for _ in range(40):
+                QTest.keyClick(window, Qt.Key_Tab, modifier)
+                app.processEvents()
+                current = window.activeFocusItem()
+                top = current.mapToItem(flick, QPointF()).y()
+                assert top >= -1 and top + current.height() <= flick.height() + 1, (
+                    current.objectName(),
+                    top,
+                    current.height(),
+                    flick.height(),
+                )
+                if current is stop:
+                    break
+            assert current is stop
+            if stop is last:
+                # The two-column form becomes one column. The item keeps
+                # keyboard focus even if its layout position moves hundreds
+                # of points beyond the previous scroll range.
+                for size in [
+                    (1280, 900),
+                    (window.minimumWidth(), window.minimumHeight()),
+                ]:
+                    window.resize(*size)
+                    for _ in range(4):
+                        polish_scene(window.contentItem())
+                        app.processEvents()
+                    QTest.qWait(50)
+                    assert window.activeFocusItem() is last
+                    top = last.mapToItem(flick, QPointF()).y()
+                    assert -1 <= top <= flick.height() - last.height() + 1
+        assert popup.property("visible")
+        assert view.property("persistentScrollBar")
+        assert flick.property("contentY") < first.height()
+    finally:
+        _close(bridge, engine, window)
+
+
 def _scroll_button_into_view(app, root, button, viewport):
     polish_scene(root)
     app.processEvents()
