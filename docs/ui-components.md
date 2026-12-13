@@ -281,6 +281,16 @@ A return to fullscreen can also arrive during exit. Retry once only if the
 system rejected that entry and the same player still wants it. A later
 system exit always wins.
 
+On Mac, pass fullscreen shortcuts for the moving key window through the Qt
+native event filter. AppKit can consume them during the Space animation.
+Let the foreground menu take the first Escape. Verify with a native event
+as well as a Qt key press.
+
+Keep the pop-out above the main window except where it covers an interactive
+popup or a native picker is open. Restore its level without changing playback,
+size or position. Check both windows together. A screenshot of the main
+window alone can show a dialog that the floating video actually obscures.
+
 An explicit pop-out keeps its video while the main window browses. Docking
 returns to the current page, using the mini-player when away from the player.
 View in Library keeps playback available until Back returns to Watch. Preserve

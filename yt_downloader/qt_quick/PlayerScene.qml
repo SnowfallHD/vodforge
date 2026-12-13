@@ -16,6 +16,7 @@ Item {
         return {icon: "play", label: "Play"}
     }
     property bool allowShortcuts: false
+    property bool nativePanelOpen: false
     signal retryRequested(int generation)
     property real volume: 0.8
     property real lastAudibleVolume: 0.8
@@ -346,6 +347,53 @@ Item {
         readonly property int integratedHeaderHeight: playerFrame.headerHeight
         property bool pendingSpaceExit: false
         property bool pendingSpaceEntry: false
+        // A transient window and its owner can both be active. Only one
+        // content item has keyboard focus. Accept an immediate Escape at the
+        // origin while a new presentation is still waiting for that focus.
+        property bool awaitingFocus: false
+        Connections {
+            target: presentationWindow.contentItem
+            function onActiveFocusChanged() {
+                if (!presentationWindow.contentItem.activeFocus) return
+                presentationWindow.awaitingFocus = false
+                if (presentationWindow.coversPopup) Qt.callLater(presentationWindow.raisePopupOwner)
+            }
+        }
+        property int frameTop: 0
+        // Popups live in the main window's overlay, below a separate pinned
+        // window. Yield only where they intersect. A tooltip (no focus) or a
+        // menu next to the video must not make the picture disappear.
+        readonly property bool coversPopup: {
+            if (scene.presentationMode !== "floating" || !visible || visibility === Window.Minimized)
+                return false
+            // Native sheets are outside the Qt overlay. Only the system
+            // knows their final bounds, so defer to them until they close.
+            if (scene.nativePanelOpen) return true
+            const owner = scene.Window.window
+            const overlay = scene.Overlay.overlay
+            if (!owner || !overlay || !overlay.visible) return false
+            const left = x - owner.x
+            const top = y - owner.y
+            const items = overlay.visibleChildren
+            for (let i = 0; i < items.length; ++i) {
+                const panel = items[i]
+                if (panel.focus && panel.width > 0 && panel.height > 0 &&
+                        left < panel.x + panel.width && left + width > panel.x &&
+                        top - frameTop < panel.y + panel.height && top + height > panel.y)
+                    return true
+            }
+            return false
+        }
+        onCoversPopupChanged: if (coversPopup) Qt.callLater(raisePopupOwner)
+        function raisePopupOwner() {
+            const owner = scene.Window.window
+            if (!coversPopup || !owner) return
+            if (scene.nativePanelOpen) { lower(); return }
+            if (Qt.application.state !== Qt.ApplicationActive) return
+            // Changing the level alone preserves the old front-to-back order.
+            owner.raise()
+            owner.requestActivate()
+        }
         function returnFromPresentation(leavingFullscreen) {
             if (pendingSpaceExit || visibility === Window.FullScreen || scene.presentationMode === "floating")
                 showNormal()
@@ -403,6 +451,7 @@ Item {
             naturalSizePending = false
             const geometry = scene.appBridge.initialPlayerGeometry(presentationWindow, displayedAspect)
             if (geometry.width > 0 && geometry.height > 0) {
+                frameTop = geometry.frameTop || 0
                 naturalSizeLimited = geometry.overflow
                 width = geometry.width
                 height = geometry.height
@@ -415,6 +464,7 @@ Item {
             }
         }
         onVisibleChanged: {
+            awaitingFocus = visible && !contentItem.activeFocus
             if (visible && !pendingSpaceExit && !scene.changingPresentationWindow && scene.presentationMode === "embedded")
                 scene.scheduleEmbeddedRetirement()
         }
@@ -455,13 +505,14 @@ Item {
                Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint |
                Qt.WindowCloseButtonHint |
                (Qt.platform.os === "windows" ? Qt.FramelessWindowHint : 0) |
-               (scene.presentationMode === "floating" ? Qt.WindowStaysOnTopHint : 0)
+               (scene.presentationMode === "floating" && !coversPopup ? Qt.WindowStaysOnTopHint : 0)
         WindowsFrame { id: playerFrame; appWindow: presentationWindow }
         onClosing: scene.setPresentation("embedded")
         Shortcut {
             sequence: "Escape"
             autoRepeat: false
-            enabled: presentationWindow.visible
+            enabled: presentationWindow.visible && (presentationWindow.contentItem.activeFocus ||
+                (presentationWindow.awaitingFocus && !scene.Overlay.overlay.visible))
             onActivated: scene.exitPresentation()
         }
         VideoOutput {
@@ -507,7 +558,7 @@ Item {
             anchors.right: parent.right
             controlPrefix: "presentation"
             presentationAvailable: scene.presentationMode !== "embedded"
-            allowShortcuts: !presentationWindow.pendingSpaceExit
+            allowShortcuts: presentationWindow.contentItem.activeFocus && !presentationWindow.pendingSpaceExit
             surfaceHovered: presentationHover.hovered
             trackMenu: presentationCaptionMenu
             fullscreen: scene.presentationMode === "fullscreen"

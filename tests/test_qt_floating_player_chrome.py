@@ -55,6 +55,40 @@ def test_floating_player_explicitly_requests_native_chrome(player_scene):
     assert bool(flags & Qt.FramelessWindowHint) == (sys.platform == "win32")
 
 
+def test_pin_follows_popup_overlap_and_escape_goes_to_the_window_in_front(
+    player_scene,
+):
+    from tests.test_qt_transcript import until
+
+    app, window, scene, presentation = player_scene
+    window.setGeometry(30, 30, 820, 584)
+    scene.setProperty("presentationMode", "floating")
+    presentation.setGeometry(55, 75, 640, 360)
+    presentation.requestActivate()
+    until(lambda: app.focusWindow() is presentation)
+    original = presentation.geometry()
+    settings = window.findChild(QObject, "downloadSettingsPopup")
+    settings.open()
+    until(lambda: settings.property("opened") and app.focusWindow() is window)
+    assert not presentation.flags() & Qt.WindowStaysOnTopHint
+    QTest.keyClick(window, Qt.Key_Escape)
+    until(lambda: not settings.property("visible"))
+    assert scene.property("presentationMode") == "floating"
+    assert presentation.isVisible() and presentation.geometry() == original
+    assert presentation.flags() & Qt.WindowStaysOnTopHint
+
+    # A popup clear of the picture leaves the player's level alone. Moving
+    # the two windows across one another must update it without reopening.
+    presentation.setPosition(window.x() + window.width() + 10, window.y())
+    settings.open()
+    until(lambda: settings.property("opened"))
+    assert presentation.flags() & Qt.WindowStaysOnTopHint
+    presentation.setPosition(original.topLeft())
+    until(lambda: not presentation.flags() & Qt.WindowStaysOnTopHint)
+    settings.close()
+    until(lambda: bool(presentation.flags() & Qt.WindowStaysOnTopHint))
+
+
 def test_fullscreen_return_restores_floating_chrome_and_surface(player_scene):
     app, window, scene, presentation = player_scene
     for mode in ("floating", "fullscreen", "floating"):

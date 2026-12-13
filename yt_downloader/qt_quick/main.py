@@ -7325,7 +7325,14 @@ class Bridge(QObject):
             (margins.left(), margins.top(), margins.right(), margins.bottom()),
             (width, height),
         )
-        return {"width": width, "height": height, "x": x, "y": y, "overflow": overflow}
+        return {
+            "width": width,
+            "height": height,
+            "x": x,
+            "y": y,
+            "overflow": overflow,
+            "frameTop": margins.top(),
+        }
 
     def _owned_playback_sink(self, surface: QObject, owner: str) -> QVideoSink | None:
         window = self._window

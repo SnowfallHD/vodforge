@@ -2806,6 +2806,7 @@ Window {
         PlayerScene {
             id: playerScene
             objectName: "watchPlayerScene"
+            nativePanelOpen: window.openDialogs.some(dialog => !(dialog instanceof Popup))
             allowShortcuts: window.menuNavigationAllowed && !window.editingText &&
                 !(window.nativeToolbar && window.nativeToolbar.searchFocused)
             visible: bridge.selection === "Watch" && bridge.playbackUrl.toString().length > 0 &&

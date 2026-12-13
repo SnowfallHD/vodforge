@@ -270,6 +270,45 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         bridge.close()
 
 
+def _check_settings_in_front_of_floating_video(window, presentation, player):
+    import objc
+    import Quartz
+
+    from tests.test_qt_transcript import until
+
+    main = objc.objc_object(c_void_p=int(window.winId())).window()
+    video = objc.objc_object(c_void_p=int(presentation.winId())).window()
+    main_id, video_id = main.windowNumber(), video.windowNumber()
+
+    def front_window():
+        # A capture of just the Qt scene can look correct while a second
+        # window obscures the entire dialog. Inspect actual compositor order.
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly, 0
+        )
+        ours = [
+            item["kCGWindowNumber"]
+            for item in windows
+            if item["kCGWindowNumber"] in (main_id, video_id)
+        ]
+        return ours[0] if len(ours) == 2 else None
+
+    settings = window.findChild(QObject, "downloadSettingsPopup")
+    presentation.setGeometry(window.x() + 60, window.y() + 110, 640, 360)
+    presentation.requestActivate()
+    until(lambda: video.isKeyWindow() and front_window() == video_id)
+    geometry = presentation.geometry()
+    position = player.property("position")
+    settings.open()
+    until(lambda: main.isKeyWindow() and front_window() == main_id)
+    assert settings.property("opened")
+    _post_escape(main)
+    until(lambda: not settings.property("visible") and front_window() == video_id)
+    assert presentation.geometry() == geometry
+    assert player.property("position") == position
+    assert player.videoSink().videoFrame().isValid()
+
+
 @pytest.mark.parametrize("destination", ["embedded", "floating"])
 @pytest.mark.parametrize("playing", [True, False])
 def test_retiring_fullscreen_exits_native_space(
@@ -377,6 +416,8 @@ def test_retiring_fullscreen_exits_native_space(
             assert player.property("position") > position
         else:
             assert bridge.playbackUrl.isEmpty() is (destination == "embedded")
+            if destination == "floating":
+                _check_settings_in_front_of_floating_video(window, presentation, player)
     finally:
         presentation.showNormal()
         QTest.qWait(1200)
