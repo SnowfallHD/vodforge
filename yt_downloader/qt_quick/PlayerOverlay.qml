@@ -6,6 +6,7 @@ import QtMultimedia
 Item {
     id: controls
     required property var player
+    property var playbackAction: ({icon: "play", label: "Play"})
     required property real volume
     property var previews: []
     property var chapters: []
@@ -283,10 +284,8 @@ Item {
         TransportButton {
             id: playControl
             objectName: "playerOverlayPlay"
-            readonly property bool ended: !!controls.player && controls.player.mediaStatus === MediaPlayer.EndOfMedia
-            readonly property bool failed: !!controls.player && controls.player.error > MediaPlayer.NoError
-            sceneIcon: failed || ended ? "replay" : controls.playing ? "pause" : "play"
-            accessibilityLabel: failed ? "Retry playback" : ended ? "Replay" : controls.playing ? "Pause" : "Play"
+            sceneIcon: controls.playbackAction.icon
+            accessibilityLabel: controls.playbackAction.label
             keyHint: "Space"
             onActivated: controls.playPauseRequested()
         }

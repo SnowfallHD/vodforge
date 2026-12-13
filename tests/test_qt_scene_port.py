@@ -1716,12 +1716,13 @@ def test_qt_library_player_video_click_and_escape_change_real_playback(
             app.processEvents()
         QTest.mouseRelease(window, Qt.LeftButton, pos=QPoint(110, 110))
         app.processEvents()
-        assert window.property("miniPlayerCorner") == 0, (
+        assert mini.property("corner") == 0, (
             mini.x(),
             mini.y(),
             mini.property("visible"),
         )
-        assert abs(mini.x() - 16) < 1 and abs(mini.y() - 62) < 1
+        top = max(62, window.property("integratedHeaderHeight") + 10)
+        assert until(lambda: abs(mini.x() - 16) < 1 and abs(mini.y() - top) < 1)
         QTest.mouseMove(window, mini.mapToScene(QPointF(30, 24)).toPoint())
         assert until(
             lambda: window.findChild(QObject, "miniPlayerPause").property("visible")

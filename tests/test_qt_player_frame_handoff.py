@@ -188,7 +188,7 @@ def test_floating_player_keeps_its_surface_while_browsing(
         position = player.position()
         for home in ("Library", "Watch", "Activity"):
             window.activateHome(home)
-            until(lambda: bridge.selection == home)
+            assert bridge.selection == home
             assert (
                 floating.isVisible() and not mini.isVisible() and not scene.isVisible()
             )
@@ -218,6 +218,77 @@ def test_floating_player_keeps_its_surface_while_browsing(
         assert window.property("playerSurfaceBound")
     finally:
         floating.close()
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_mini_player_snap_modal_and_keyboard(tmp_path, monkeypatch, reduced):
+    from PySide6.QtCore import QPoint, Qt, QUrl
+    from PySide6.QtTest import QTest
+
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_scene_port import wait_for_scene_frame
+    from tests.test_qt_transcript import until
+    from yt_downloader.qt_quick import main as qt_main
+
+    monkeypatch.setattr(qt_main, "_system_reduced_motion", lambda: reduced)
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    mini = window.findChild(QObject, "miniPlayer")
+    settle = mini.findChild(QObject, "miniPlayerSettle")
+
+    def center(item):
+        return item.mapToScene(item.boundingRect().center()).toPoint()
+
+    def drag(point):
+        start = center(mini)
+        QTest.mousePress(window, Qt.LeftButton, pos=start)
+        for step in range(1, 11):
+            QTest.mouseMove(window, start + (point - start) * step / 10)
+        QTest.mouseRelease(window, Qt.LeftButton, pos=point)
+        assert settle.property("running") is not reduced
+
+    try:
+        window.resize(900, 620)
+        window.requestActivate()
+        wait_for_scene_frame(window)
+        bridge.select("Library")
+        bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+        bridge.playbackUrlChanged.emit()
+        until(mini.isVisible)
+        assert mini.x() == window.width() - mini.width() - 16
+        assert mini.y() == window.height() - mini.height() - 16
+        pause, expand, close = (
+            mini.findChild(QObject, "miniPlayer" + name)
+            for name in ("Pause", "Expand", "Close")
+        )
+        surface = mini.findChild(QObject, "miniVideoSurface")
+        for button in (pause, expand, close):
+            assert button.isVisible() and button.activeFocusOnTab()
+            assert button.property("accessibilityLabel")
+            assert button.mapToItem(mini, 0, 0).y() >= surface.y() + surface.height()
+        drag(QPoint(320, 230))
+        assert mini.property("corner") == 0
+        until(lambda: not settle.property("running"))
+        top = max(62, window.property("integratedHeaderHeight") + 10)
+        assert (mini.x(), mini.y()) == (16, top)
+        drag(QPoint(660, 265))
+        window.resize(820, 584)
+        wait_for_scene_frame(window)
+        assert not settle.property("running")
+        assert (mini.x(), mini.y()) == (window.width() - mini.width() - 16, top)
+        settings = window.findChild(QObject, "downloadSettingsPopup")
+        settings.open()
+        until(lambda: settings.property("opened"))
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(close))
+        assert mini.isVisible() and not bridge.playbackUrl.isEmpty()
+        settings.close()
+        until(lambda: not settings.property("visible"))
+        pause.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Tab)
+        assert expand.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Space)
+        until(lambda: not mini.isVisible() and bridge.selection == "Watch")
+    finally:
         _close(bridge, engine, window)
 
 

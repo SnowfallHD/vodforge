@@ -254,7 +254,7 @@ Window {
     property bool browseWhilePlaying: false
     readonly property bool miniPlayerActive: playerScene.presentationMode === "embedded" &&
         (browseWhilePlaying || (bridge.selection !== "Watch" && bridge.playbackUrl.toString().length > 0))
-    property int miniPlayerCorner: 3
+    readonly property alias miniVideoSurface: miniPlayer.videoSurface
     function expandMiniPlayer() {
         browseWhilePlaying = false
         bridge.select("Watch")
@@ -2767,75 +2767,17 @@ Window {
         }
     }
 
-    Item {
+    MiniPlayer {
         id: miniPlayer
-        objectName: "miniPlayer"
         parent: window.contentItem
         z: 100
-        width: 272
-        height: 182
         visible: window.miniPlayerActive && bridge.playbackUrl.toString().length > 0
-        function snap() {
-            x = window.miniPlayerCorner % 2 ? window.width - width - 16 : 16
-            y = window.miniPlayerCorner >= 2 ? window.height - height - 16 : 62
-        }
-        onVisibleChanged: { if (visible) Qt.callLater(snap) }
-        Connections {
-            target: window
-            function onWidthChanged() { if (miniPlayer.visible) miniPlayer.snap() }
-            function onHeightChanged() { if (miniPlayer.visible) miniPlayer.snap() }
-        }
-        HoverHandler { id: miniHover }
-        StoneField { anchors.fill: parent }
-        VideoOutput {
-            id: miniVideoSurface
-            objectName: "miniVideoSurface"
-            x: 6; y: 6; width: parent.width - 12; height: 145
-            fillMode: VideoOutput.PreserveAspectFit
-            endOfStreamPolicy: VideoOutput.KeepLastFrame
-        }
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.OpenHandCursor
-            drag.target: miniPlayer
-            drag.minimumX: 8
-            drag.maximumX: window.width - miniPlayer.width - 8
-            drag.minimumY: 56
-            drag.maximumY: window.height - miniPlayer.height - 8
-            onClicked: window.expandMiniPlayer()
-            onReleased: {
-                if (!miniPlayer.visible) return
-                window.miniPlayerCorner = (miniPlayer.y + miniPlayer.height / 2 < window.height / 2 ? 0 : 2) +
-                    (miniPlayer.x + miniPlayer.width / 2 < window.width / 2 ? 0 : 1)
-                miniPlayer.snap()
-            }
-        }
-        Text {
-            x: 10; y: 155; width: parent.width - 20
-            text: bridge.playerScene.title || "Playing video"
-            color: theme.text; font.pixelSize: 12; elide: Text.ElideRight
-        }
-        Row {
-            visible: miniHover.hovered
-            x: 10; y: 10; spacing: 5
-            StoneButton {
-                objectName: "miniPlayerPause"
-                sceneIcon: window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState ? "pause" : "play"
-                accessibilityLabel: sceneIcon === "pause" ? "Pause mini player" : "Play mini player"
-                width: 32; height: 30
-                onActivated: playerScene.togglePlayback()
-            }
-        }
-        StoneButton {
-            objectName: "miniPlayerClose"
-            visible: miniHover.hovered
-            x: parent.width - width - 10; y: 10
-            label: "×"; accessibilityLabel: "Close mini player"
-            width: 32; height: 30
-            onActivated: {
-                bridge.closePlayback(true)
-            }
-        }
+        appWindow: window
+        playbackAction: playerScene.playbackAction
+        title: playerScene.projection.title || "Playing video"
+        onPlaybackRequested: playerScene.togglePlayback()
+        onExpandRequested: window.expandMiniPlayer()
+        onCloseRequested: bridge.closePlayback(true)
     }
 
     StonePopup {

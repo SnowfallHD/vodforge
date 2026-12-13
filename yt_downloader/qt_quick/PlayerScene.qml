@@ -15,6 +15,12 @@ Item {
             Math.floor(total / 60) + ":" + tail
     }
     property var player
+    readonly property var playbackAction: {
+        if (player?.error > MediaPlayer.NoError) return {icon: "replay", label: "Retry playback"}
+        if (player?.mediaStatus === MediaPlayer.EndOfMedia) return {icon: "replay", label: "Replay"}
+        if (player?.playbackState === MediaPlayer.PlayingState) return {icon: "pause", label: "Pause"}
+        return {icon: "play", label: "Play"}
+    }
     property bool allowShortcuts: false
     signal retryRequested(int generation)
     property real volume: 0.8
@@ -44,6 +50,7 @@ Item {
         menuOpen: playerOptions.visible || trackMenu.visible
         chapters: scene.appBridge.playbackChapters
         player: scene.player
+        playbackAction: scene.playbackAction
         volume: scene.volume
         previews: scene.appBridge.playbackPreviews
         fallbackArtwork: scene.projection.artwork || ""

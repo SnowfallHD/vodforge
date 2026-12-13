@@ -81,7 +81,7 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Consent | `StoneCheckBox.qml` | Plain label, checked/enabled state and scoped toggle |
 | Output preferences | `PreferenceSwitch.qml`, `OutputChoice.qml`, `OutputChoiceMenu.qml`, `Mp3Options.qml` | Current values and a scoped change handler |
 | Recessed field/panel paint | `StoneField.qml`, `main.py:Materials`, `../visual_chrome.py`, `../visual_materials.py` | Geometry; native editing stays in its existing control |
-| Floating surface elevation and trigger intent | `StonePopup.qml`, `../visual_chrome.py` | Content, modality, dismissal policy and trigger |
+| Floating surface elevation and trigger intent | `FloatingSurface.qml`, `StonePopup.qml`, `../visual_chrome.py` | Content, modality, dismissal policy and trigger |
 | Anchor/viewport tracking | `AnchoredPopup.qml` | Trigger and enclosing scrolling viewport |
 | Persistent inline choices | `InlineSelector.qml`, `ManualMp4Settings.qml` | Options/current value; reuse Custom controls |
 | Symbols | `SceneIcon.qml` and approved high-resolution assets | Semantic name/tone and logical bounds |
@@ -92,7 +92,7 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | File check | `FileReviewDialog.qml` and `file_review.py` | Captured selection and ordered history rows |
 | Update saved locations | `RelinkDialog.qml` and `relink.py` | A single chosen file or prior checksums from the reviewed folder, with history revalidated at confirmation |
 | Transcript | `TranscriptDialog.qml` with `subtitle_session.py` | Active playback generation and local text track |
-| Player transport | `PlayerScene.qml`, `PlayerOverlay.qml`, `PlayerTrack.qml` | Existing playback owner and return origin |
+| Player transport | `PlayerScene.qml`, `PlayerOverlay.qml`, `PlayerTrack.qml`, `MiniPlayer.qml` | Existing playback owner and return origin |
 | Durable state and execution | `main.py` bridge and the existing runtime/archive owners | Captured current owner; UI must not invent a second source of truth |
 
 Use the shared component, not a copy of its appearance. Keep mutable selection,
@@ -250,6 +250,9 @@ An explicit pop-out keeps its video while the main window browses. Docking
 returns to the current page, using the mini-player when away from the player.
 View in Library keeps playback available until Back returns to Watch. Preserve
 the paused frame and the last audible volume through these transitions.
+Keep mini-player buttons visible below the picture and in the tab order.
+Use the shared elevation below dialogs. Snap on drag release with the shared
+expansion timing. A live resize or a new drag must interrupt that animation.
 
 Center the picture inside a single playback surface. Portrait, rotated and
 ultrawide video keep their displayed aspect with Fit. The controls, captions

@@ -89,8 +89,7 @@ Popup {
                 popup.dismissedByTriggerPress = false
         }
     }
-    background: StoneField {
-        id: surface
+    background: FloatingSurface {
         x: (popup.width - width) / 2
         y: popup.growUp ? popup.height - height : 0
         width: popup.width * (popup.liquidMotion ? 0.30 + 0.70 * popup.formed : 1)
@@ -99,19 +98,5 @@ Popup {
         surfaceOpacity: popup.surfaceOpacity
         materialWidth: popup.materialWidth
         materialHeight: popup.materialHeight
-        Image {
-            objectName: "popupElevationShadow"
-            // Paint outside the face without expanding the popup's input area.
-            x: -24; y: -24
-            width: surface.width + 48
-            height: surface.height + 48
-            z: -1
-            source: surface.visible ? "image://vodforge/popup-shadow/"
-                    + Math.max(1, Math.round(popup.materialWidth)) + "/"
-                    + Math.max(1, Math.round(popup.materialHeight)) : ""
-            fillMode: Image.Stretch
-            cache: true
-            smooth: true
-        }
     }
 }
