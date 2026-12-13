@@ -178,8 +178,11 @@ class NativeToolbarHeader(QObject):
             )
             self._notifier.activated.connect(self._drain)
             window.destroyed.connect(self.close)
+            app = QCoreApplication.instance()
+            if app is None:
+                raise RuntimeError("Native toolbar requires an active Qt application")
             self._shortcuts = _FullscreenShortcuts(self._library, self._handle)
-            QCoreApplication.instance().installNativeEventFilter(self._shortcuts)
+            app.installNativeEventFilter(self._shortcuts)
             self.applyTheme({})
             self._refresh_geometry()
         except Exception:
