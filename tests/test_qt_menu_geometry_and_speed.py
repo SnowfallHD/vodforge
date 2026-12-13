@@ -29,6 +29,54 @@ PAD = qt_main.MENU_METRICS["padding"]
 QML = Path(qt_main.__file__).with_name("Main.qml").parent
 
 
+def test_modal_blocks_background_accessibility_actions_and_restores_focus(
+    tmp_path, monkeypatch
+):
+    from PySide6.QtGui import QAccessible, QAccessibleActionInterface
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "One", "MP4")]
+    )
+
+    def press(control):
+        interface = QAccessible.queryAccessibleInterface(control)
+        action = QAccessibleActionInterface.pressAction()
+        assert action in interface.actionInterface().actionNames()
+        interface.actionInterface().doAction(action)
+        QTest.qWait(180)
+
+    try:
+        window.requestActivate()
+        QTest.qWait(180)
+        options = window.findChild(QObject, "forgeOptionsButton")
+        details = window.findChild(QObject, "forgeDetailsButton")
+        facts = window.findChild(QObject, "forgeOutputDetailsPopup")
+        menu = window.findChild(QObject, "optionsMenu")
+        settings = window.findChild(QObject, "downloadSettingsPopup")
+        options.forceActiveFocus(Qt.TabFocusReason)
+        assert details.isVisible() and details.isEnabled()
+        press(options)
+        assert menu.property("opened") and window.property("dialogOpen")
+        # A Mac accessibility client can retain a reference across a modal.
+        # Even a direct press on that stale action must be harmless.
+        press(details)
+        assert not facts.property("visible")
+        assert QAccessible.queryAccessibleInterface(details).state().disabled
+        more = window.findChild(QObject, "composerAllSettingsButton")
+        assert more.isEnabled()
+        press(more)
+        assert settings.property("opened") and not menu.property("visible")
+        assert not details.isEnabled()
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(200)
+        assert not window.property("dialogOpen")
+        assert options.hasActiveFocus() and details.isEnabled()
+        press(details)
+        assert facts.property("opened")
+    finally:
+        _close(bridge, engine, window)
+
+
 def _walk(item):
     yield item
     for child in item.childItems():

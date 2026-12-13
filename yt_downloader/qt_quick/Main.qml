@@ -39,7 +39,7 @@ Window {
 
     // The menu bar, toolbar, shortcuts and automatic update prompt must
     // yield to the same set of dialogs, including panels owned by a page.
-    readonly property bool dialogOpen: [
+    readonly property var openDialogs: [
         playerScene.transcriptDialog, playlistPicker, fileReviewDialog, libraryBrowseScene.issueDialog,
         analyticsPopup, editorialPopup, noticePopup, supportPopup, supportDiagnostics, failureReportPopup,
         outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
@@ -47,7 +47,11 @@ Window {
         settingsPopup, updatePopup, accessPopup, localConversionPopup, optionsMenu, outputDetailsPopup,
         outputFolderDialog, urlListDialog, libraryImportDialog, libraryMoveFolderDialog, relinkFileDialog,
         missingFolderDialog, localAudioDialog, localImageDialog, mp3CoverDialog, cookieFileDialog, accentColorDialog
-    ].some(dialog => dialog && dialog.visible)
+    ].filter(dialog => dialog && dialog.visible)
+    readonly property bool dialogOpen: openDialogs.length > 0
+    // A nonmodal invitation (such as the failure report) leaves the
+    // workspace editable. Native file and color pickers are modal.
+    readonly property bool modalOpen: openDialogs.some(dialog => !(dialog instanceof Popup) || dialog.modal)
     readonly property bool menuNavigationAllowed: !dialogOpen &&
         ![helpMenu, supportReasonMenu, libraryItemPopup, localProfilePopup, formatMenu, mp3ChoiceMenu,
           settingsQualityMenu, settingsOutputModeMenu, translatedSubtitleMenu, appearanceThemeMenu,
@@ -1767,6 +1771,7 @@ Window {
             id: focusHeader
             objectName: "focusHeader"
             visible: !window.nativeToolbarActive
+            enabled: !window.modalOpen
             x: window.gutter
             y: 5 + mainFrame.headerHeight
             width: window.width - 2 * window.gutter
@@ -1952,6 +1957,10 @@ Window {
     ColumnLayout {
         id: workspace
         objectName: "workspace"
+        // The modal overlay filters pointer events. Accessibility clients
+        // can also invoke an underlying action directly. Suspend its item
+        // tree while the dialog's own controls live in the overlay.
+        enabled: !window.modalOpen
         // Keep one live page. Bring its content to full contrast in place,
         // with no outgoing screenshot, moving targets or delayed navigation.
         // Search edits, progress updates and the video sink stay steady.
@@ -2828,6 +2837,7 @@ Window {
         id: miniPlayer
         parent: window.contentItem
         z: 100
+        enabled: !window.modalOpen
         visible: window.miniPlayerActive && bridge.playbackUrl.toString().length > 0
         appWindow: window
         playbackAction: playerScene.playbackAction
