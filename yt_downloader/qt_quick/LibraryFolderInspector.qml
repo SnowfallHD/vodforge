@@ -70,7 +70,6 @@ Column {
             anchors.right: parent.right
             height: parent.height
             size: "inline"
-            flat: true
             emphasized: true
             label: "Done"
             onActivated: inspector.closeRequested()

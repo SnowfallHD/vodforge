@@ -5,24 +5,13 @@ import VODForge.Models 1.0
 
 Item {
     id: scene
-    component RailLink: AbstractButton {
-        signal activated()
-        text: "See all  ›"
-        implicitWidth: contentItem.implicitWidth + 8
-        implicitHeight: 32
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-        Accessible.name: text
-        onClicked: activated()
-        contentItem: Text {
-            text: parent.text
-            color: parent.hovered || parent.activeFocus ? theme.text : theme.accent
-            opacity: parent.enabled ? 1 : 0.48
-            font.pixelSize: 14
-            verticalAlignment: Text.AlignVCenter
-            Behavior on opacity { NumberAnimation { duration: 120 } }
-        }
-        background: Item {}
+    component ShelfButton: StoneButton {
+        required property string sectionName
+        size: "inline"
+        label: "See all"
+        emphasized: true
+        accessibilityLabel: "See all " + sectionName
+        Layout.leftMargin: 6
     }
     property var appBridge
     signal importRequested()
@@ -398,8 +387,9 @@ Item {
                 width: parent.width
                 height: 42
                 Text { text: scene.route === "home" ? "Recently Added" : scene.route === "group" ? "Saved media" : "Videos"; color: theme.text; font.pixelSize: 23; font.bold: true }
-                RailLink {
+                ShelfButton {
                     objectName: "watchHomeSeeAll_videos"
+                    sectionName: "recently added videos"
                     visible: scene.route === "home"
                     enabled: scene.videos.length > 0
                     onActivated: scene.appBridge.navigateWatch("videos")
@@ -490,8 +480,9 @@ Item {
                         width: parent.width
                         height: 39
                         Text { text: modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 23; font.bold: true }
-                        RailLink {
+                        ShelfButton {
                             objectName: "watchHomeSeeAll_" + modelData.route
+                            sectionName: modelData.route
                             visible: scene.route === "home"
                             enabled: section.items.length > 0
                             onActivated: scene.appBridge.navigateWatch(modelData.route)
@@ -604,7 +595,7 @@ Item {
                     width: parent.width
                     height: 39
                     Text { text: "Collections"; color: theme.text; font.pixelSize: 23; font.bold: true }
-                    RailLink { objectName: "watchHomeSeeAll_collections"; onActivated: scene.appBridge.navigateWatch("collections") }
+                    ShelfButton { objectName: "watchHomeSeeAll_collections"; sectionName: "collections"; onActivated: scene.appBridge.navigateWatch("collections") }
                     Item { Layout.fillWidth: true }
                 }
                 Flow {

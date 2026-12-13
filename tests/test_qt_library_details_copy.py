@@ -531,6 +531,45 @@ def test_player_personal_groups_and_selected_chapter_text_do_not_seek(chapter_de
     assert seeks == [] and record["tags"] == ["Original", "Source tag"]
 
 
+def test_compact_detail_actions_and_draft_survive_organize_cancel(detail):
+    app, bridge, owner, _, window = detail
+    window.resize(820, 584)
+    QTest.qWait(100)
+    viewport = window.findChild(QObject, "libraryDetailViewport")
+    actions = [
+        window.findChild(QObject, "libraryDetail" + name)
+        for name in ("Play", "Organize", "Folder", "More")
+    ]
+    for button in actions:
+        assert button.isVisible() and not button.property("flat")
+        assert viewport.boundingRect().contains(
+            button.mapRectToItem(viewport, button.boundingRect())
+        )
+    assert len({item.mapToScene(QPointF()).y() for item in actions}) == 1
+    metadata = window.findChild(QObject, "libraryDetailMetadata")
+    popup = window.findChild(QObject, "libraryAnnotationPopup")
+    for item in [metadata, actions[1]]:
+        center = item.mapToScene(item.boundingRect().center()).toPoint()
+        QTest.mouseClick(window, Qt.LeftButton, pos=center)
+        assert popup.property("visible") is (item is actions[1])
+    popup.close()
+    inline = window.findChild(QObject, "libraryNoteInput")
+    editor = window.findChild(QObject, "annotationNoteInput")
+    inline.setProperty("text", "A draft on this item")
+    actions[1].forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Space)
+    assert editor.property("text") == "A draft on this item"
+    editor.setProperty("text", "Discard this edit")
+    QTest.keyClick(window, Qt.Key_Escape)
+    app.processEvents()
+    assert not popup.property("visible")
+    assert inline.property("text") == "A draft on this item"
+    assert bridge.libraryDetail["note"] == ""
+    page = window.findChild(QObject, "libraryBrowseScene")
+    assert page.noteForEdit(owner, "Changed on disk") == "Changed on disk"
+    assert page.noteForEdit("other", "") == ""
+
+
 def test_organize_refuses_a_note_that_would_be_cut_short(detail):
     from yt_downloader.library_annotations import MAX_NOTE_CHARS
 

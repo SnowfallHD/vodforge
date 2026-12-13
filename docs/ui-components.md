@@ -168,6 +168,13 @@ radio indicators retain their own plain choice shape. Keyboard focus stays
 visible through the shared focus treatment; never invent a screen-local bright
 border, underline or hover glow.
 
+Give secondary actions such as See all and Show log a visible button face at
+rest. Name repeated actions for their specific shelf or item. An informational
+line should never be the only way to open an editor. Library details keep
+Play, Organize, Show in Folder and More alongside the cover through the minimum
+window width. Organize starts with any current note draft for that item and
+Cancel preserves the draft. The notes and description panels share one row.
+
 Floating surfaces use `StonePopup`'s opaque face and diffuse outer shadow. A
 showcase with its own opaque background can suppress that face. Embedded fields
 keep their inset material. Elevation must extend beyond the face without changing

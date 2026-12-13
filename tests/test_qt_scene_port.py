@@ -5067,10 +5067,12 @@ def test_qt_watch_renders_shelves_only_when_their_content_arrives(
         assert visual("watchHomeSeeAll_videos").property("enabled")
         for name in ("watchHomeSeeAll_channels", "watchHomeSeeAll_videos"):
             link = visual(name)
-            assert link.property("text") == "See all  ›"
-            # Links stay next to headings, not at the rail's far edge.
+            assert link.property("label") == "See all"
+            assert link.property("accessibilityLabel").endswith(name.split("_")[-1])
+            # Give repeated actions a visible face and a distinct spoken name.
             assert link.x() < link.parentItem().width() / 2
-            assert not link.property("background").childItems()
+            assert not link.property("flat") and not link.property("quiet")
+            assert visual_item(link, "stoneButtonCaption").isVisible()
 
         filed = saved(tmp_path, "Filed", "MP4")
         bridge._runtime.history.append(filed)

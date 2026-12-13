@@ -114,7 +114,6 @@ StonePopup {
                 visible: picker.listing.rows.length > 0
                 label: "Playlist report…"
                 size: "compact"
-                flat: true
                 onActivated: picker.reportRequested(picker.listing.source)
                 LiquidToolTip { visible: parent.hovered; text: "Review all positions or export verified files in playlist order." }
             }

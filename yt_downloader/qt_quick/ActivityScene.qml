@@ -219,7 +219,6 @@ Item {
                 label: "Previous"
                 enabled: query.text.length > 0
                 size: "compact"
-                flat: true
                 Layout.preferredWidth: 84
                 onActivated: scene.findEntry(true)
             }
@@ -228,7 +227,6 @@ Item {
                 label: "Next"
                 enabled: query.text.length > 0
                 size: "compact"
-                flat: true
                 Layout.preferredWidth: 65
                 onActivated: scene.findEntry(false)
             }
@@ -243,7 +241,6 @@ Item {
                 objectName: "activityGoToEnd"
                 label: "Jump to latest"
                 size: "compact"
-                flat: true
                 visible: !logViewport.contentItem.atYEnd || logText.selectionEnd !== logText.selectionStart
                 onActivated: {
                     logText.cursorPosition = logText.length

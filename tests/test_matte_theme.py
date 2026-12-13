@@ -124,6 +124,24 @@ def test_shared_field_hover_replaces_the_prior_bright_face_with_an_inset_contour
 
 
 @pytest.mark.parametrize("density", [1, 2])
+def test_inline_button_face_gives_symbols_room_without_changing_hit_bounds(density):
+    from yt_downloader.visual_chrome import action_button_image
+
+    for height in (28, 32, 36):
+        for state in ("normal", "hover", "pressed"):
+            face = action_button_image(
+                86, height, state=state, density=density, accent=False
+            )
+            alpha = face.getchannel("A")
+            assert alpha.size == (86 * density, height * density)
+            full = sum(
+                alpha.getpixel((43 * density, row)) == 255
+                for row in range(height * density)
+            )
+            assert full >= min(height - 6, height // 2 + 10) * density
+
+
+@pytest.mark.parametrize("density", [1, 2])
 def test_full_action_keeps_rounded_corner_outside_ttk_stretch_zone(density):
     from yt_downloader.visual_chrome import action_button_image
 

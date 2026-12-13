@@ -143,7 +143,13 @@ def control_surface_image(
     radius = min(radius, 9) * density if stretch else radius * density
     if (not recessed or inset_face) and min(width, height) >= 16 * density:
         image = Image.new("RGBA", (width, height))
-        inset = (3 if stretch else 5) * density
+        # Inline controls need room for the same 18 px symbols. Always keep
+        # the three-pixel shadow falloff outside the opaque face.
+        inset = 3 * density
+        if not stretch:
+            inset = max(
+                inset, min(5 * density, round((min(width, height) - 20 * density) / 4))
+            )
         face_mask = Image.new("L", image.size)
         face_radius = max(
             2 * density, radius - inset if stretch else radius - 3 * density

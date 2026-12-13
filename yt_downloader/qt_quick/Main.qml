@@ -1843,7 +1843,6 @@ Window {
                     StoneButton {
                         required property string modelData
                         objectName: "navigationButton_" + modelData
-                        flat: true
                         persistentMaterial: false
                         pressedWhenSelected: true
                         labelFontWeight: Font.Normal
@@ -1907,7 +1906,6 @@ Window {
                 }
                 StoneButton {
                     objectName: "headerSettingsButton"
-                    flat: true
                     icon: "image://vodforge/icon/settings.png/r" + bridge.themeRevision
                     accessibilityLabel: "Settings"
                     width: 36; height: 40
@@ -2125,7 +2123,6 @@ Window {
                     label: "Preview"
                     visible: window.hasLink && !window.sourceProblem && !bridge.batchLoaded && !bridge.composerResume && !window.playlistScope
                     enabled: bridge.forgePreview.phase !== "loading"
-                    flat: true
                     emphasized: true
                     Layout.preferredHeight: 40
                     onActivated: bridge.previewMetadata(urlInput.text, window.outputFormat)
@@ -2153,7 +2150,6 @@ Window {
                     objectName: "forgeLoadListButton"
                     label: bridge.batchLoaded ? "List loaded" : "Load list"
                     sceneIcon: window.width < 920 && window.hasLink ? "" : "list"
-                    flat: true
                     selected: bridge.batchLoaded
                     Accessible.checkable: true
                     Accessible.onToggleAction: Accessible.pressAction()
@@ -2168,7 +2164,6 @@ Window {
                     visible: !choosePlaylistButton.visible && !window.forgeIdle
                     label: "Create video"
                     sceneIcon: "videos"
-                    flat: true
                     Layout.preferredHeight: 40
                     onActivated: localConversionPopup.toggleFrom(this)
                 }
@@ -2194,7 +2189,6 @@ Window {
                     objectName: "forgeImportButton"
                     label: "Import media"
                     sceneIcon: "folder"
-                    flat: true
                     onActivated: libraryImportDialog.open()
                     LiquidToolTip { visible: parent.hovered; text: "Add files to your Library in their current location" }
                 }
@@ -2202,7 +2196,6 @@ Window {
                     objectName: "forgeStartCreateVideo"
                     label: "Create video"
                     sceneIcon: "videos"
-                    flat: true
                     onActivated: localConversionPopup.toggleFrom(this)
                     LiquidToolTip { visible: parent.hovered; text: "Pair a still image with an MP3" }
                 }
@@ -2350,7 +2343,6 @@ Window {
                             label: "Playlist  ·  " + playlist
                             accessibilityLabel: "Open saved playlist " + playlist
                             size: "compact"
-                            flat: true
                             emphasized: true
                             anchors.verticalCenter: parent.verticalCenter
                             x: runDetails.width > 0 ? runDetails.width + 6 : 0
@@ -2362,7 +2354,9 @@ Window {
                     Text {
                         objectName: "savedMediaSummary"
                         visible: forgeSelectedMedia.prominent && window.savedSelection && text.length > 0
-                        text: window.savedSelection ? (window.forgeSelectedFacts.summary || "") : ""
+                        // A playlist and its only recorded folder often share a name.
+                        text: window.savedSelection && window.forgeSelectedFacts.summary !== savedPlaylist.playlist
+                              ? (window.forgeSelectedFacts.summary || "") : ""
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -2398,7 +2392,6 @@ Window {
                             objectName: "forgeClosePreview"
                             label: "Close preview"
                             Layout.preferredHeight: 40
-                            flat: true
                             onActivated: bridge.dismissSourcePreview()
                         }
                     }
@@ -2448,7 +2441,6 @@ Window {
                     objectName: "forgeDetailsButton"
                     label: window.savedSelection ? "File details" : "Output details"
                     size: "inline"
-                    flat: true
                     emphasized: true
                     Layout.preferredWidth: 126
                     onActivated: outputDetailsPopup.toggleFrom(this)
@@ -2689,7 +2681,7 @@ Window {
                 if (bridge.openAnnotation(index)) annotationPopup.open()
             }
             onAnnotationOwnerRequested: function(owner) {
-                if (bridge.openAnnotationOwner(owner)) annotationPopup.open()
+                if (bridge.openAnnotationOwner(owner)) annotationPopup.openFromLibrary(owner)
             }
             onActionsRequested: function(owner, anchor, scrollViewport, point) {
                 window.selectedSavedOwner = owner
@@ -2963,7 +2955,7 @@ Window {
                 onActivated: {
                     if (bridge.openAnnotationOwner(window.selectedSavedOwner)) {
                         libraryItemPopup.close()
-                        annotationPopup.open()
+                        annotationPopup.openFromLibrary(window.selectedSavedOwner)
                     }
                 }
             }
@@ -3481,6 +3473,12 @@ Window {
     StonePopup {
         id: annotationPopup
         objectName: "libraryAnnotationPopup"
+        function openFromLibrary(owner) {
+            open()
+            // Carry a visible draft only for the item being organized.
+            // Cancelling here leaves the inline editor untouched.
+            noteInput.text = libraryBrowseScene.noteForEdit(owner, bridge.annotationValues.note || "")
+        }
         // Each opening gets a fresh draft. Choosing a suggestion assigns
         // text directly, so a cancelled category must never survive reopening.
         onAboutToShow: {

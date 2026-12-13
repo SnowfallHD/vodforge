@@ -8,7 +8,6 @@ StoneButton {
     label: technical ? "Hide log" : "Show log"
     accessibilityLabel: technical ? "Hide technical details" : "Show technical details"
     selected: technical
-    flat: true
     size: "inline"
     sceneIcon: "file"
     Accessible.checkable: true

@@ -13,6 +13,10 @@ Item {
     // Unrecorded facts stay available but collapsed; a new item starts collapsed again.
     property bool showUnrecordedFacts: false
     readonly property string itemOwner: item.owner || ""
+    function noteForEdit(owner, saved) {
+        return visible && itemOwner === owner && noteInput.savedNote === saved
+                ? noteInput.text : saved
+    }
     onItemOwnerChanged: showUnrecordedFacts = false
 
     PageScrollView {
@@ -31,14 +35,17 @@ Item {
                 height: implicitHeight
                 onActivated: detail.appBridge.backLibrary()
             }
-            Flow {
+            Row {
                 id: hero
                 width: parent.width
-                height: childrenRect.height
-                spacing: 27
+                height: Math.max(cover.height, summary.implicitHeight)
+                spacing: detail.compact ? 16 : 24
                 StoneField {
-                    width: detail.compact ? hero.width : Math.min(475, hero.width * 0.43)
-                    height: detail.compact ? Math.min(360, width * 9 / 16) : 246
+                    id: cover
+                    objectName: "libraryDetailCover"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(475, Math.floor(hero.width * 0.39))
+                    height: Math.round(width * 9 / 16)
                     interactive: true
                     accessibilityLabel: "Play " + (detail.item.title || "saved media")
                     onActivated: detail.appBridge.openLibraryOwner(detail.item.owner)
@@ -50,55 +57,60 @@ Item {
                     }
                     StoneButton {
                         anchors.centerIn: parent
-                        width: 64
-                        height: 64
-                        label: "▶"
-                        accessibilityLabel: "Play " + (detail.item.title || "saved media")
-                        onActivated: detail.appBridge.openLibraryOwner(detail.item.owner)
+                        width: 54
+                        height: 54
+                        sceneIcon: "play"
+                        interactive: false
                     }
                 }
                 Column {
-                    width: detail.compact ? hero.width : hero.width - Math.min(475, hero.width * 0.43) - 27
-                    spacing: 12
+                    id: summary
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, hero.width - cover.width - hero.spacing)
+                    spacing: detail.compact ? 8 : 12
                     SelectableText {
+                        id: titleText
                         objectName: "libraryTitleText"
                         text: detail.item.title || "Saved media"
                         width: parent.width
                         color: theme.text
-                        font.pixelSize: 32
+                        font.pixelSize: detail.compact ? 26 : 32
                         font.bold: true
                         wrapMode: Text.WordWrap
-                        height: Math.min(implicitHeight, 84)
+                        height: Math.min(implicitHeight, 2 * titleMetrics.lineSpacing)
                         clip: true
-                    }
-                    Text {
-                        text: [detail.item.category, detail.item.type, detail.item.creator].filter(Boolean).join("  ·  ")
-                        width: parent.width
-                        color: theme.muted
-                        font.pixelSize: 15
-                        wrapMode: Text.WordWrap
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: detail.annotationRequested(detail.item.owner)
+                        FontMetrics { id: titleMetrics; font: titleText.font }
+                        HoverHandler { id: titleHover }
+                        LiquidToolTip {
+                            visible: titleHover.hovered && titleText.contentHeight > titleText.height + 1 && !titleText.activeFocus
+                            text: titleText.text
                         }
                     }
                     Text {
-                        text: detail.item.description || "Saved in your Library."
+                        objectName: "libraryDetailMetadata"
+                        text: [detail.item.category, detail.item.type, detail.item.creator].filter(Boolean).join("  ·  ")
+                        textFormat: Text.PlainText
                         width: parent.width
                         color: theme.muted
-                        font.pixelSize: 17
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 3
+                        font.pixelSize: 15
                         elide: Text.ElideRight
+                        HoverHandler { id: metadataHover }
+                        LiquidToolTip { visible: metadataHover.hovered && parent.truncated; text: parent.text }
                     }
                     Flow {
                         width: parent.width
                         height: childrenRect.height
-                        spacing: 12
-                        StoneButton { label: "Play"; emphasized: true; primary: true; width: 100; height: 40; onActivated: detail.appBridge.openLibraryOwner(detail.item.owner) }
-                        StoneButton { label: "Show in Folder"; width: 166; height: 40; onActivated: detail.appBridge.openLibraryFolder(detail.item.owner) }
-                        StoneButton { label: "⋯"; accessibilityLabel: "More actions"; width: 44; height: 40; onActivated: detail.actionsRequested(detail.item.owner, this, viewport) }
+                        spacing: 8
+                        StoneButton { objectName: "libraryDetailPlay"; label: "Play"; sceneIcon: "play"; primary: true; width: 96; height: 40; onActivated: detail.appBridge.openLibraryOwner(detail.item.owner) }
+                        StoneButton {
+                            objectName: "libraryDetailOrganize"
+                            label: "Organize"
+                            accessibilityLabel: "Organize notes, tags and category"
+                            height: 40
+                            onActivated: detail.annotationRequested(detail.item.owner)
+                        }
+                        StoneButton { objectName: "libraryDetailFolder"; label: "Show in Folder"; width: 152; height: 40; onActivated: detail.appBridge.openLibraryFolder(detail.item.owner) }
+                        StoneButton { objectName: "libraryDetailMore"; label: "⋯"; accessibilityLabel: "More actions"; width: 44; height: 40; onActivated: detail.actionsRequested(detail.item.owner, this, viewport) }
                     }
                 }
             }
@@ -127,11 +139,12 @@ Item {
                 width: parent.width
                 height: childrenRect.height
                 spacing: 16
+                readonly property real notesWidth: Math.max(350, Math.round(width * 0.38) - spacing)
                 StoneField {
                     id: descriptionPanel
                     objectName: "libraryDescriptionPanel"
                     property bool editing: false
-                    width: detail.compact ? annotationRow.width : Math.round(annotationRow.width * 0.62)
+                    width: annotationRow.width - annotationRow.notesWidth - annotationRow.spacing
                     height: Math.max(editing ? 220 : 184, tagColumn.childrenRect.height + 32)
                     Column {
                         anchors.fill: parent
@@ -190,6 +203,8 @@ Item {
                                 objectName: "libraryDescriptionText"
                                 Keys.onPressed: function(event) { descriptionScroll.scrollKey(event) }
                                 text: detail.item.description || ""
+                                placeholderText: "No description saved."
+                                placeholderTextColor: theme.muted
                                 width: descriptionScroll.availableWidth
                                 color: theme.muted
                                 font.pixelSize: 14
@@ -231,7 +246,7 @@ Item {
                 }
                 StoneField {
                     objectName: "libraryTagsNotesPanel"
-                    width: detail.compact ? annotationRow.width : annotationRow.width - Math.round(annotationRow.width * 0.62) - 16
+                    width: annotationRow.notesWidth
                     height: descriptionPanel.height
                     Column {
                         id: tagColumn
@@ -326,9 +341,19 @@ Item {
                             onOwnerChanged: text = detail.item.note || ""
                             onSavedNoteChanged: text = savedNote
                         }
-                        StoneButton {
-                            label: "Save note"; size: "inline"; width: 92
-                            onActivated: detail.appBridge.saveLibraryNote(detail.item.owner, noteInput.text)
+                        Row {
+                            spacing: 8
+                            StoneButton {
+                                label: "Save note"; size: "inline"; width: 98
+                                onActivated: detail.appBridge.saveLibraryNote(detail.item.owner, noteInput.text)
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: noteInput.text !== noteInput.savedNote
+                                text: "Unsaved changes"
+                                color: theme.muted
+                                font.pixelSize: 13
+                            }
                         }
                     }
                 }

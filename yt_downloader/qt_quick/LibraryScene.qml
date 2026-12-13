@@ -151,7 +151,9 @@ Item {
         function onLibraryTypeChanged() { scene.resetViewport() }
     }
 
+    function noteForEdit(owner, saved) { return detailPage.noteForEdit(owner, saved) }
     LibraryDetail {
+        id: detailPage
         anchors.fill: parent
         visible: scene.route === "detail"
         appBridge: scene.appBridge
@@ -244,7 +246,6 @@ Item {
                 objectName: "libraryIssues"
                 label: "Issues & Recovery"
                 size: "compact"
-                flat: true
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
                 Layout.leftMargin: 8
@@ -581,7 +582,11 @@ Item {
                                 Row {
                                     spacing: 5
                                     StoneButton { label: "Play"; size: "inline"; width: 78; onActivated: scene.appBridge.openLibraryOwner(modelData.owner) }
-                                    StoneButton { label: "More"; size: "inline"; width: 72; onActivated: scene.actionsRequested(modelData.owner, this, viewport, null) }
+                                    StoneButton {
+                                        label: "More"; size: "inline"; width: 72
+                                        accessibilityLabel: "More actions for " + modelData.title
+                                        onActivated: scene.actionsRequested(modelData.owner, this, viewport, null)
+                                    }
                                 }
                             }
                         }
