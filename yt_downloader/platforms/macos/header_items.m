@@ -43,6 +43,9 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     int _pipe[2];
     BOOL _closed, _searchVisible, _compact, _layoutQueued;
     int _transition;  // 1 entering, 2 exiting fullscreen, 0 otherwise
+    NSWindow *_presentation;
+    BOOL _presentationMoving;
+    id _transitionKeys;
 }
 - (void)emit:(NSString *)kind value:(NSString *)value;
 - (NSColor *)color:(NSString *)role;
@@ -55,6 +58,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
 - (void)applyDim:(NSRect)rect;
 - (void)outsidePress;
 - (void)installCatcher;
+- (void)syncTransitionKeys;
 @end
 
 static NSFont *VFTBFont(CGFloat size, BOOL bold) {
@@ -523,6 +527,8 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 
 - (void)dealloc {
+    if (_transitionKeys) [NSEvent removeMonitor:_transitionKeys];
+    [_presentation release];
     [_window release]; [_toolbar release]; [_assets release]; [_colors release]; [_materials release];
     [_icons release]; [_events release]; [_buttons release]; [_brand release]; [_searchBox release];
     [_searchField release]; [_searchItem release]; [_backdrop release]; [_selection release];
@@ -535,6 +541,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 - (void)close {
     if (_closed) return;
     _closed = YES;
+    [self syncTransitionKeys];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     _searchField.delegate = nil;
     if (_window.toolbar == _toolbar) {
@@ -618,11 +625,67 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     else if ([identifier isEqual:VFTBSettingsID]) [self emit:@"settings_hover" value:inside ? @"1" : @"0"];
 }
 
+// During a Space animation AppKit can accept a key event without dispatching
+// it to Qt. Forward only the existing fullscreen shortcuts, for the exact
+// moving key window, through the normal toolbar queue. Qt still owns intent.
+- (NSEvent *)transitionKey:(NSEvent *)event {
+    BOOL player = _presentationMoving && event.window == _presentation;
+    if (_closed || !event.window.isKeyWindow || event.window.attachedSheet ||
+        (!player && (!_transition || event.window != _window))) return event;
+    NSEventModifierFlags toggle = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    NSEventModifierFlags flags = event.modifierFlags &
+        (toggle | NSEventModifierFlagShift | NSEventModifierFlagOption);
+    BOOL escape = flags == 0 && event.keyCode == 53;
+    BOOL shortcut = (flags == toggle || (player && flags == 0)) &&
+        [event.charactersIgnoringModifiers.lowercaseString isEqual:@"f"];
+    if (!escape && !shortcut) return event;
+    if (escape && !player && (!_searchField.enabled || _searchField.currentEditor)) return event;
+    if (!event.isARepeat)
+        [self emit:player ? @"player_fullscreen" : @"window_fullscreen" value:escape ? @"escape" : @"toggle"];
+    return nil;
+}
+
+- (void)syncTransitionKeys {
+    if (_closed || (!_transition && !_presentationMoving)) {
+        if (_transitionKeys) [NSEvent removeMonitor:_transitionKeys];
+        _transitionKeys = nil;
+    } else if (!_transitionKeys) {
+        // Non-retaining under manual reference counting. Removed on close,
+        // even when AppKit never finishes the transition.
+        __block VFTBHeader *owner = self;
+        _transitionKeys = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+            handler:^NSEvent *(NSEvent *event) { return [owner transitionKey:event]; }];
+    }
+}
+
+- (void)setPresentationWindow:(NSWindow *)window {
+    if (_presentation == window) return;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    if (_presentation) [center removeObserver:self name:nil object:_presentation];
+    [_presentation release];
+    _presentation = [window retain];
+    _presentationMoving = NO;
+    [self syncTransitionKeys];
+    if (!window) return;
+    for (NSNotificationName name in @[NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
+                                       NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification,
+                                       NSWindowWillCloseNotification])
+        [center addObserver:self selector:@selector(presentationChanged:) name:name object:window];
+}
+
+- (void)presentationChanged:(NSNotification *)note {
+    _presentationMoving = [note.name isEqual:NSWindowWillEnterFullScreenNotification] ||
+        [note.name isEqual:NSWindowWillExitFullScreenNotification];
+    [self syncTransitionKeys];
+}
+
 - (void)windowChanged:(NSNotification *)note {
+    int prior = _transition;
     if ([note.name isEqual:NSWindowWillEnterFullScreenNotification]) _transition = 1;
     else if ([note.name isEqual:NSWindowWillExitFullScreenNotification]) _transition = 2;
     else if ([note.name isEqual:NSWindowDidEnterFullScreenNotification] ||
              [note.name isEqual:NSWindowDidExitFullScreenNotification]) _transition = 0;
+    if (prior != _transition) [self syncTransitionKeys];
     BOOL compact = NSWidth(_window.frame) < 960;
     if (compact != _compact) {
         _compact = compact;
@@ -838,7 +901,15 @@ static NSRect VFTBContentRect(NSWindow *main, NSView *view) {
 
 #define VFTB_GUARD(h) if (!NSThread.isMainThread || !(h) || ((VFTBHeader *)(h))->_closed) return 0
 
-unsigned vf_toolbar_abi_version(void) { return 1; }
+unsigned vf_toolbar_abi_version(void) { return 2; }
+
+int vf_toolbar_set_presentation(void *handle, void *window) {
+    VFTB_GUARD(handle);
+    VFTBHeader *header = handle;
+    if (!window || window == header->_window || ![(id)window isKindOfClass:NSWindow.class]) return 0;
+    [header setPresentationWindow:(NSWindow *)window];
+    return 1;
+}
 
 void *vf_toolbar_create(void *window, const char *assets) {
     if (!NSThread.isMainThread || !window) return NULL;

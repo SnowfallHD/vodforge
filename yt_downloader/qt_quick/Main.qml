@@ -1744,6 +1744,13 @@ Window {
         function onChromeChanged() {
             if (window.pendingFullscreen !== null) window.setApplicationFullscreen(window.pendingFullscreen)
         }
+        function onFullscreenShortcut(player, escapeOnly) {
+            if (player) {
+                if (playerScene.presentationMode === "fullscreen") playerScene.exitPresentation()
+                else if (!escapeOnly && bridge.playbackUrl.toString().length) playerScene.setPresentation("fullscreen")
+            } else if (!escapeOnly) window.toggleApplicationFullscreen()
+            else if (window.menuNavigationAllowed) window.setApplicationFullscreen(false)
+        }
         // A press on AppKit's toolbar never reaches Qt. Apply the same outcome a
         // Qt header press had: it dismisses the modal Settings popup and is
         // consumed, and any other modal surface blocks header navigation.

@@ -200,13 +200,19 @@ def watch_presentation_retirement(
     """Observe only the supplied Cocoa window, without global window lookup."""
     if sys.platform != "darwin":
         return None
-    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtGui import QGuiApplication, QWindow
 
     if QGuiApplication.platformName() != "cocoa":
         return None
     try:
         native = _native_window(window)
         if native is not None:
+            if isinstance(window, QWindow):
+                header = getattr(
+                    window.transientParent(), "_native_window_controls", None
+                )
+                if isinstance(header, NativeToolbarHeader):
+                    header.observe_presentation(native.pointer)
             return _PresentationRetirement(window, allowed, native)
     except Exception:  # noqa: BLE001 - Qt hide remains the fallback
         return None

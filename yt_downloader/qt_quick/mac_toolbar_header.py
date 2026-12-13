@@ -23,7 +23,7 @@ from yt_downloader.platforms.macos.native_runtime import class_pointer, send
 from yt_downloader.platforms.macos.window_controls import _LIBRARY
 
 _POINTER = ctypes.c_void_p
-_ABI_VERSION = 1
+_ABI_VERSION = 2
 # Nine-part materials: logical size, 2x pixels, equal corner caps.
 _BUTTON_SIZE = (120, 44)
 _FIELD_SIZE = (200, 40)
@@ -36,6 +36,7 @@ def _library():
     library = ctypes.CDLL(str(_LIBRARY))
     signatures = {
         "abi_version": (ctypes.c_uint, []),
+        "set_presentation": (ctypes.c_int, [_POINTER, _POINTER]),
         "create": (_POINTER, [_POINTER, ctypes.c_char_p]),
         "event_fd": (ctypes.c_int, [_POINTER]),
         "next_event": (ctypes.c_int, [_POINTER, ctypes.c_char_p, ctypes.c_size_t]),
@@ -128,6 +129,7 @@ class NativeToolbarHeader(QObject):
     hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
     chromeChanged = Signal()
+    fullscreenShortcut = Signal(bool, bool)
 
     def __init__(self, window: Any, native_pointer: int, assets: Path):
         super().__init__(window)
@@ -193,6 +195,11 @@ class NativeToolbarHeader(QObject):
             self.xActivated.emit()
         elif kind == "settings":
             self.settingsActivated.emit()
+        elif kind in {"window_fullscreen", "player_fullscreen"}:
+            if value in {"toggle", "escape"}:
+                self.fullscreenShortcut.emit(
+                    kind == "player_fullscreen", value == "escape"
+                )
         elif kind == "search":
             self.searchEdited.emit(value)
         elif kind in {"search_focus", "search_blur"}:
@@ -343,6 +350,10 @@ class NativeToolbarHeader(QObject):
     def setInteractive(self, interactive: bool) -> None:
         if not self._closed:
             self._library.vf_toolbar_set_interactive(self._handle, int(interactive))
+
+    def observe_presentation(self, pointer: int) -> None:
+        if not self._closed:
+            self._library.vf_toolbar_set_presentation(self._handle, pointer)
 
     @Slot(result="QVariantMap")
     def chromeState(self) -> dict:
