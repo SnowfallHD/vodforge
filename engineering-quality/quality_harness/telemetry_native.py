@@ -44,6 +44,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/archive_relink.py",
     "yt_downloader/library_annotations.py",
     "yt_downloader/library_verification.py",
+    "yt_downloader/platforms/macos/header_items.m",
     "yt_downloader/playlist_review.py",
     "yt_downloader/playlist_selection.py",
     "yt_downloader/qt_quick/ActionItem.qml",
@@ -92,7 +93,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_chrome.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "26a4c80461a9a9a625263363004da069b1fc53abf989108091a537688332c851"
+_COLLECTION_DIGEST = "4c6ba6ef90bbe52c47e79bd6ac85efbd6a67d2fadb605025999c6769a9c7e20f"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -142,7 +143,7 @@ _COLLECTION_METHODS = {
     # reviewed_visual_source, Bridge
     "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (
         (),
-        "12c47b27b267d59241e48f5b545d5ede6f3c577cf5bba83c8ad28a3b0f943e08",
+        "64f9ccefdb5320c7ec75e9c9849475e80adf38b023e19e85ed3efe9cd76bde79",
     ),
 }
 
