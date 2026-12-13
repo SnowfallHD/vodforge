@@ -2733,6 +2733,7 @@ Window {
 
         LibraryScene {
             id: libraryBrowseScene
+            hintsEnabled: window.menuNavigationAllowed
             onPlaylistRequested: function(source) { playlistPicker.review(true, source) }
             visible: bridge.selection === "Library"
             Layout.fillWidth: true

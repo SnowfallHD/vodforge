@@ -7,6 +7,59 @@ Item {
     id: scene
     objectName: "libraryBrowseScene"
     readonly property alias issueDialog: folders.issueDialog
+    property bool hintsEnabled: true
+
+    component LibraryCard: StoneButton {
+        id: tile
+        required property var modelData
+        required property bool selecting
+        required property string itemName
+        required property string normalLabel
+        required property string checkName
+        accessibilityLabel: selecting ? itemName : normalLabel
+        Accessible.role: selecting ? Accessible.CheckBox : Accessible.Button
+        Accessible.checkable: selecting
+        Accessible.checked: tile.selected
+        Accessible.onToggleAction: if (selecting) Accessible.pressAction()
+
+        // Keep one keyboard stop and one accessible choice for the whole
+        // card. The larger mark also works as a direct pointer target.
+        StoneButton {
+            objectName: tile.checkName
+            z: 1
+            x: 8
+            y: 8
+            width: 36
+            height: 36
+            visible: tile.selecting
+            selected: tile.selected
+            primary: selected
+            label: selected ? "✓" : ""
+            accessibilityLabel: "Select " + tile.itemName
+            activeFocusOnTab: false
+            Accessible.ignored: true
+            onActivated: tile.activated()
+        }
+    }
+
+    component CardCaption: Text {
+        id: caption
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        HoverHandler { id: captionHover }
+        Loader {
+            active: caption.visible && caption.truncated && captionHover.hovered &&
+                    scene.hintsEnabled && !viewport.contentItem.moving && !groupMenu.visible &&
+                    !selectionActions.visible && !sortPopup.visible && !filterPopup.visible
+            sourceComponent: LiquidToolTip {
+                parent: caption
+                visible: true
+                delay: 450
+                preferAbove: true
+                text: caption.text
+            }
+        }
+    }
     property var appBridge
     signal annotationRequested(int index)
     signal annotationOwnerRequested(string owner)
@@ -487,7 +540,7 @@ Item {
                     // Flow wraps on even a fractional overrun. Keep whole-point
                     // widths so the drawn rows match the virtual window.
                     readonly property int cardWidth: Math.floor((width - spacing * (columns - 1)) / columns)
-                    readonly property real cardHeight: cardWidth * 9 / 16 + 118
+                    readonly property real cardHeight: cardWidth * 9 / 16 + (scene.selectionMode ? 86 : 118)
                     readonly property real rowStride: cardHeight + spacing
                     readonly property int totalRows: scene.showRecent ? 1 : Math.ceil(scene.media.length / columns)
                     readonly property real scrollTop: viewport.contentItem.contentY - y
@@ -547,13 +600,15 @@ Item {
                     Repeater {
                         objectName: "libraryMediaRepeater"
                         model: mediaWindow
-                        StoneButton {
+                        LibraryCard {
                             id: mediaCard
-                            required property var modelData
+                            selecting: scene.mediaSelectionMode
+                            selected: selecting && scene.selectedOwners.indexOf(modelData.owner) >= 0
+                            checkName: "libraryMediaSelectionCheckbox"
+                            itemName: modelData.title
+                            normalLabel: "Details for " + itemName
                             width: mediaFlow.cardWidth
                             height: mediaFlow.cardHeight
-                            label: ""
-                            accessibilityLabel: "Details for " + modelData.title
                             onActivated: {
                                 if (scene.mediaSelectionMode) scene.toggleSelection(modelData.owner)
                                 else scene.appBridge.openLibraryDetails(modelData.owner)
@@ -563,7 +618,7 @@ Item {
                                 objectName: "libraryMediaContextArea"
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton
-                                enabled: !scene.mediaSelectionMode
+                                enabled: !scene.selectionMode
                                 onPressed: function(mouse) {
                                     scene.actionsRequested(mediaCard.modelData.owner, mediaCard, viewport, Qt.point(mouse.x, mouse.y))
                                 }
@@ -582,27 +637,33 @@ Item {
                                 pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
                                     scene.appBridge.mediaArtworkState(modelData.owner) === "pending"
                             }
-                            StoneButton {
-                                visible: scene.mediaSelectionMode
-                                x: 7; y: 7
-                                width: 30; height: 30
-                                label: scene.selectedOwners.indexOf(modelData.owner) >= 0 ? "✓" : ""
-                                accessibilityLabel: "Select " + modelData.title
-                                selected: scene.selectedOwners.indexOf(modelData.owner) >= 0
-                                onActivated: scene.toggleSelection(modelData.owner)
-                            }
                             Column {
                                 x: 10; y: parent.width * 9 / 16 + 10
                                 width: parent.width - 20
                                 spacing: 3
-                                Text { text: modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 14; font.bold: true; width: parent.width; elide: Text.ElideRight }
-                                Text { text: modelData.creator; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; width: parent.width; elide: Text.ElideRight }
+                                CardCaption { text: modelData.title; color: mediaCard.selected ? theme.accent : theme.text; font.pixelSize: 14; font.bold: true; width: parent.width }
+                                CardCaption { text: modelData.creator; color: theme.muted; font.pixelSize: 12; width: parent.width }
                                 Text { text: modelData.type + (modelData.duration && modelData.duration !== "—" ? "  ·  " + modelData.duration : ""); textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; width: parent.width; elide: Text.ElideRight }
                                 Row {
+                                    visible: !scene.selectionMode
                                     spacing: 5
-                                    StoneButton { label: "Play"; size: "inline"; width: 78; onActivated: scene.appBridge.openLibraryOwner(modelData.owner) }
                                     StoneButton {
-                                        label: "More"; size: "inline"; width: 72
+                                        objectName: "libraryMediaPlay"
+                                        label: "Play"
+                                        accessibilityLabel: "Play " + modelData.title
+                                        sceneIcon: "play"
+                                        emphasized: true
+                                        size: "inline"
+                                        width: 86
+                                        onActivated: scene.appBridge.openLibraryOwner(modelData.owner)
+                                    }
+                                    StoneButton {
+                                        objectName: "libraryMediaMore"
+                                        label: "More"
+                                        emphasized: true
+                                        labelTone: theme.text
+                                        size: "inline"
+                                        width: 72
                                         accessibilityLabel: "More actions for " + modelData.title
                                         onActivated: scene.actionsRequested(modelData.owner, this, viewport, null)
                                     }
@@ -700,13 +761,15 @@ Item {
                     Repeater {
                         objectName: "libraryGroupRepeater"
                         model: groupWindow
-                        StoneButton {
+                        LibraryCard {
                             id: groupCard
-                            required property var modelData
+                            selecting: scene.groupSelectionMode
+                            selected: selecting && scene.groupSelected(modelData)
+                            checkName: "libraryGroupSelectionCheckbox"
+                            itemName: modelData.kind + " " + modelData.title
+                            normalLabel: modelData.title + ", " + modelData.count + (modelData.count === 1 ? " item" : " items")
                             width: groupFlow.cardWidth
                             height: groupFlow.cardHeight
-                            label: ""
-                            accessibilityLabel: modelData.title + ", " + modelData.count + " item(s)"
                             onActivated: {
                                 if (scene.groupSelectionMode) {
                                     scene.toggleGroup(modelData)
@@ -721,6 +784,7 @@ Item {
                             }
                             MouseArea {
                                 objectName: "libraryGroupContextArea"
+                                enabled: !scene.selectionMode
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton
                                 onPressed: function(mouse) { groupCard.openContextMenu(groupCard, Qt.point(mouse.x, mouse.y)) }
@@ -741,25 +805,13 @@ Item {
                                 pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
                                     scene.appBridge.groupArtworkState(modelData.owner, modelData.kind) === "pending"
                             }
-                            StoneButton {
-                                objectName: "libraryGroupSelectionCheckbox"
-                                visible: scene.groupSelectionMode
-                                x: 7; y: 7
-                                width: 30; height: 30
-                                label: scene.groupSelected(groupCard.modelData) ? "✓" : ""
-                                selected: scene.groupSelected(groupCard.modelData)
-                                accessibilityLabel: "Select " + groupCard.modelData.kind + " " + groupCard.modelData.title
-                                onActivated: scene.toggleGroup(groupCard.modelData)
-                            }
-                            Text {
+                            CardCaption {
                                 x: 14; y: groupCard.height - 48
-                                width: parent.width - 52
+                                width: parent.width - (scene.selectionMode ? 28 : 52)
                                 text: groupCard.modelData.title
-                                textFormat: Text.PlainText
-                                color: theme.text
+                                color: groupCard.selected ? theme.accent : theme.text
                                 font.pixelSize: 14
                                 font.bold: true
-                                elide: Text.ElideRight
                             }
                             Text {
                                 x: 14; y: groupCard.height - 25
@@ -771,6 +823,7 @@ Item {
                             }
                             StoneButton {
                                 objectName: "libraryGroupMore"
+                                visible: !scene.selectionMode
                                 x: parent.width - 42
                                 y: groupCard.height - 49
                                 width: 36

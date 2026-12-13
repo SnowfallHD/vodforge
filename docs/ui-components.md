@@ -408,7 +408,11 @@ that the running application has passed a usability review. Earlier application
 screenshots are regression observations, not replacement design specifications.
 
 Library uses the sidebar for category navigation, leaving room for recent saves
-and collections. Keep local search available. The current [product guide](current-design.md)
+and collections. A truncated title or creator can be read on hover. In selection
+mode, give the entire card one keyboard stop, a check mark and an accessible
+checked state. Keep individual file menus and playback controls out of this mode.
+The action bar applies to the checked items in its section.
+Keep local search available. The current [product guide](current-design.md)
 describes the opening screens and playback behavior.
 
 Later explicit user instructions supersede conflicting reference details:
