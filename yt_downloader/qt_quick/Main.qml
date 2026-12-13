@@ -2426,9 +2426,12 @@ Window {
                     Text {
                         objectName: "savedMediaSummary"
                         visible: forgeSelectedMedia.prominent && window.savedSelection && text.length > 0
-                        // A playlist and its only recorded folder often share a name.
-                        text: window.savedSelection && window.forgeSelectedFacts.summary !== savedPlaylist.playlist
-                              ? (window.forgeSelectedFacts.summary || "") : ""
+                        // A folder alone can echo the title or playlist above.
+                        // Always keep distinct locations and measured file facts.
+                        text: {
+                            const summary = window.savedSelection ? window.forgeSelectedFacts.summary || "" : ""
+                            return summary === savedPlaylist.playlist || summary === forgeSelectedTitle.text ? "" : summary
+                        }
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0

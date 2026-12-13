@@ -282,6 +282,30 @@ def test_saved_summary_uses_measured_file_and_its_own_output_root(
     assert saved_media_summary(item) == expected
 
 
+@pytest.mark.parametrize(
+    "folder,expected",
+    [("First light", ""), ("One playlist", ""), ("Archive", "Archive")],
+)
+def test_forge_avoids_repeating_the_title_or_playlist_as_a_folder(
+    tmp_path, monkeypatch, folder, expected
+):
+    record = saved(tmp_path / folder, "First light", "MP4")
+    record.update(id="abcdefghijk", webpage_url=SINGLE)
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        summary = window.findChild(QObject, "savedMediaSummary")
+        assert bridge.forgeSelectedFacts["summary"] == folder
+        assert bridge.forgeSelectedFacts["playlistTitle"] == "One playlist"
+        assert (
+            window.findChild(QObject, "forgeSelectedTitle").property("text")
+            == "First light"
+        )
+        assert summary.property("text") == expected
+        assert summary.isVisible() is bool(expected)
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_preview_keeps_artwork_and_controls_in_bounds_after_reflow(scene, monkeypatch):
     from tests.test_audio_tracks import multitrack
     from tests.test_qt_scene_port import wait_for_scene_frame
