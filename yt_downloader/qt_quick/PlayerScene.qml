@@ -82,6 +82,7 @@ Item {
     }
     readonly property real stageMaxHeight: Math.max(180, height - 145)
     readonly property real stageHeightLimit: stageMaxHeight
+    readonly property real stageWidthLimit: stageHeightLimit * Math.max(16 / 9, videoAspect)
     function eligibleCards(rows) {
         const seen = {}
         return (rows || []).filter(function(row) {
@@ -272,10 +273,10 @@ Item {
         }
         function alignWithStage() {
             // The Space animation returns to the window's pre-fullscreen frame.
-            if (visible || !mediaStage.visible || mediaStage.width < 1 || mediaStage.height < 1) return
-            const center = mediaStage.mapToGlobal(mediaStage.width / 2, mediaStage.height / 2)
-            width = Math.max(minimumWidth, Math.round(mediaStage.width))
-            height = Math.max(minimumHeight, Math.round(mediaStage.height))
+            if (visible || !stageViewport.visible || stageViewport.width < 1 || stageViewport.height < 1) return
+            const center = stageViewport.mapToGlobal(stageViewport.width / 2, stageViewport.height / 2)
+            width = Math.max(minimumWidth, Math.round(stageViewport.width))
+            height = Math.max(minimumHeight, Math.round(stageViewport.height))
             x = Math.round(center.x - width / 2)
             y = Math.round(center.y - height / 2)
         }
@@ -510,8 +511,8 @@ Item {
             }
 
             RowLayout {
-                width: Math.min(parent.width, scene.stageHeightLimit * scene.videoAspect +
-                                scene.relatedSideWidth + spacing)
+                // A tall source keeps its own aspect inside a wider transport.
+                width: Math.min(parent.width, scene.stageWidthLimit + scene.relatedSideWidth + spacing)
                 x: 0
                 spacing: 24
                 Column {
@@ -524,106 +525,123 @@ Item {
                     spacing: 10
 
                     Item {
-                        id: mediaStage
-                        objectName: "playerMediaStage"
-                        height: Math.max(1, Math.min(scene.stageHeightLimit, parent.width / scene.videoAspect))
-                        width: Math.min(parent.width, height * scene.videoAspect)
-                        x: 0
+                        id: stageViewport
+                        objectName: "playerStageViewport"
+                        width: Math.min(parent.width, scene.stageWidthLimit)
+                        height: Math.max(1, Math.min(scene.stageHeightLimit, width / Math.min(scene.videoAspect, 16 / 9)))
                         clip: true
-                        layer.enabled: true
+                        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
                         layer.effect: MultiEffect {
                             maskEnabled: true
                             maskSource: ShaderEffectSource {
                                 sourceItem: Rectangle {
-                                    width: mediaStage.width
-                                    height: mediaStage.height
+                                    width: stageViewport.width
+                                    height: stageViewport.height
                                     radius: 11
                                     color: "white"
                                 }
                             }
                         }
                         Rectangle { anchors.fill: parent; color: "#09090d" }
-                        VideoOutput {
-                            id: videoSurface
-                            objectName: "watchVideoSurface"
-                            visible: scene.presentationMode === "embedded"
-                            endOfStreamPolicy: VideoOutput.KeepLastFrame
-                            anchors.fill: parent
-                            fillMode: scene.videoFill ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
-                        }
                         HoverHandler { id: embeddedHover }
                         MouseArea {
-                            anchors.fill: videoSurface
+                            anchors.fill: parent
                             enabled: scene.presentationMode === "embedded"
                             onClicked: scene.togglePlayback()
                         }
-                        Text {
-                            objectName: "embeddedCaptionText"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 110
-                            width: parent.width - 28
-                            text: [scene.captionText.original, scene.captionText.translation].filter(function(value) { return value.length > 0 }).join("\n\n")
-                            textFormat: Text.PlainText
-                            visible: scene.presentationMode === "embedded" && text.length > 0
-                            color: "white"
-                            style: Text.Outline
-                            styleColor: "#09090d"
-                            font.pixelSize: 18
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                        }
-                        Rectangle {
-                            objectName: "inlinePlaybackElsewhere"
-                            anchors.fill: parent
-                            visible: scene.presentationMode !== "embedded"
-                            color: "#09090d"
-                            ArtworkImage {
-                                anchors.fill: parent
-                                source: parent.visible ? (scene.projection.artwork || "") : ""
-                                cover: true
-                                inset: 0
-                                opacity: 0.54
+                        Item {
+                            id: mediaStage
+                            objectName: "playerMediaStage"
+                            x: (parent.width - width) / 2
+                            y: (parent.height - height) / 2
+                            height: Math.min(parent.height, parent.width / scene.videoAspect)
+                            width: scene.videoAspect >= 16 / 9 || parent.width / scene.videoAspect <= parent.height
+                                ? parent.width : parent.height * scene.videoAspect
+                            // The picture can be narrower than the controls or shorter
+                            // than the captions. Only the outer viewport clips them.
+                            readonly property real letterbox: (height - parent.height) / 2
+                            VideoOutput {
+                                id: videoSurface
+                                objectName: "watchVideoSurface"
+                                visible: scene.presentationMode === "embedded"
+                                endOfStreamPolicy: VideoOutput.KeepLastFrame
+                                x: (parent.width - width) / 2
+                                y: (parent.height - height) / 2
+                                width: stageViewport.width
+                                height: stageViewport.height
+                                fillMode: scene.videoFill ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
                             }
-                            StoneButton {
-                                objectName: "inlinePlaybackReturn"
+                            Text {
+                                objectName: "embeddedCaptionText"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 110 + mediaStage.letterbox
+                                width: Math.max(1, stageViewport.width - 28)
+                                text: [scene.captionText.original, scene.captionText.translation].filter(function(value) { return value.length > 0 }).join("\n\n")
+                                textFormat: Text.PlainText
+                                visible: scene.presentationMode === "embedded" && text.length > 0
+                                color: "white"
+                                style: Text.Outline
+                                styleColor: "#09090d"
+                                font.pixelSize: 18
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                            }
+                            Rectangle {
+                                objectName: "inlinePlaybackElsewhere"
                                 anchors.centerIn: parent
-                                width: Math.min(parent.width - 24, 240)
-                                height: 42
-                                label: scene.presentationMode === "fullscreen" && scene.fullscreenReturnMode === "embedded"
-                                    ? "Exit fullscreen" : "Exit external player"
-                                accessibilityLabel: label + "; return playback to Watch"
-                                onActivated: scene.setPresentation("embedded")
+                                width: stageViewport.width
+                                height: stageViewport.height
+                                visible: scene.presentationMode !== "embedded"
+                                color: "#09090d"
+                                ArtworkImage {
+                                    anchors.fill: parent
+                                    source: parent.visible ? (scene.projection.artwork || "") : ""
+                                    cover: true
+                                    inset: 0
+                                    opacity: 0.54
+                                }
+                                StoneButton {
+                                    objectName: "inlinePlaybackReturn"
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width - 24, 240)
+                                    height: 42
+                                    label: scene.presentationMode === "fullscreen" && scene.fullscreenReturnMode === "embedded"
+                                        ? "Exit fullscreen" : "Exit external player"
+                                    accessibilityLabel: label + "; return playback to Watch"
+                                    onActivated: scene.setPresentation("embedded")
+                                }
                             }
-                        }
-                        PlayerOverlay {
-                            id: embeddedOverlay
-                            presentationAvailable: scene.presentationMode === "embedded"
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            surfaceHovered: embeddedHover.hovered
-                            menuOpen: playerOptions.visible || captionsMenu.visible
-                            chapters: scene.appBridge.playbackChapters
-                            player: scene.player
-                            volume: scene.volume
-                            previews: scene.appBridge.playbackPreviews
-                            fallbackArtwork: scene.projection.artwork || ""
-                            onPlayPauseRequested: scene.togglePlayback()
-                            onSeekRequested: function(seconds) { scene.seekTo(seconds) }
-                            onVolumeRequested: function(value) { scene.volumeRequested(value) }
-                            onFullscreenRequested: scene.setPresentation("fullscreen")
-                            onFloatingRequested: scene.setPresentation("floating")
-                            onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
-                            originalCaptionsAvailable: scene.captionState.originalAvailable
-                            originalCaptionsEnabled: scene.captionState.originalEnabled
-                            translatedSubtitlesAvailable: scene.captionState.translations.length > 0
-                            translatedSubtitlesEnabled: scene.captionState.translationIndex >= 0
-                            captionStatus: scene.captionState.message
-                            onCaptionsRequested: scene.toggleOriginalCaptions()
-                            onSubtitlesRequested: function(anchor) { captionsMenu.anchorItem = anchor; captionsMenu.toggleFrom(anchor) }
-                            onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
-                            onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
+                            PlayerOverlay {
+                                id: embeddedOverlay
+                                presentationAvailable: scene.presentationMode === "embedded"
+                                width: stageViewport.width
+                                x: (parent.width - width) / 2
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: mediaStage.letterbox
+                                surfaceHovered: embeddedHover.hovered
+                                menuOpen: playerOptions.visible || captionsMenu.visible
+                                chapters: scene.appBridge.playbackChapters
+                                player: scene.player
+                                volume: scene.volume
+                                previews: scene.appBridge.playbackPreviews
+                                fallbackArtwork: scene.projection.artwork || ""
+                                onPlayPauseRequested: scene.togglePlayback()
+                                onSeekRequested: function(seconds) { scene.seekTo(seconds) }
+                                onVolumeRequested: function(value) { scene.volumeRequested(value) }
+                                onFullscreenRequested: scene.setPresentation("fullscreen")
+                                onFloatingRequested: scene.setPresentation("floating")
+                                onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
+                                originalCaptionsAvailable: scene.captionState.originalAvailable
+                                originalCaptionsEnabled: scene.captionState.originalEnabled
+                                translatedSubtitlesAvailable: scene.captionState.translations.length > 0
+                                translatedSubtitlesEnabled: scene.captionState.translationIndex >= 0
+                                captionStatus: scene.captionState.message
+                                onCaptionsRequested: scene.toggleOriginalCaptions()
+                                onSubtitlesRequested: function(anchor) { captionsMenu.anchorItem = anchor; captionsMenu.toggleFrom(anchor) }
+                                onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
+                                onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
+                            }
                         }
                     }
                     Text {

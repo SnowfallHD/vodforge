@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtQml import QQmlExpression
 from PySide6.QtTest import QTest
 
@@ -165,6 +165,20 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
         rect = output.property("contentRect")
         assert rect.width() <= output.width() + 0.1
         assert rect.height() <= output.height() + 0.1
+        overlay = window.findChild(QObject, "embeddedPlayerOverlay")
+        left = overlay.findChild(QObject, "playerOverlayLeftActions")
+        right = overlay.findChild(QObject, "playerOverlayRightActions")
+        for width, height in ((1280, 800), (820, 584)):
+            window.resize(width, height)
+            QTest.qWait(100)
+            assert stage.width() / stage.height() == pytest.approx(expected)
+            assert left.x() >= 0
+            assert left.x() + left.width() + 4 <= right.x()
+            assert right.x() + right.width() <= overlay.width()
+            assert overlay.mapToScene(QPointF()).x() >= 0
+            assert overlay.mapToItem(
+                stage, overlay.boundingRect().center()
+            ).x() == pytest.approx(stage.width() / 2, abs=1)
         scene = stage.parentItem()
         while scene.property("displayedVideoAspect") is None:
             scene = scene.parentItem()
@@ -172,6 +186,25 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
         QTest.qWait(50)
         assert stage.width() / stage.height() == pytest.approx(expected)
         assert scene.property("videoAspect") == pytest.approx(expected)
+        if expected < 1:
+            # Crop must actually reach the outer frame on a portrait video.
+            assert output.width() == pytest.approx(overlay.width())
+            assert output.property("contentRect").height() > output.height()
+            scene.toggleFill()
+            QTest.qWait(50)
+            assert output.property("contentRect").width() == pytest.approx(
+                stage.width()
+            )
+            # This button sits outside the picture but inside the player.
+            button = overlay.findChild(QObject, "playerOverlayOptions")
+            point = button.mapToScene(button.boundingRect().center())
+            assert point.x() > stage.mapToScene(QPointF(stage.width(), 0)).x()
+            QTest.mouseMove(window, QPoint(4, 4))
+            QTest.mouseMove(window, point.toPoint())
+            QTest.qWait(150)
+            assert button.isVisible()
+            QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+            assert window.findChild(QObject, "playerOptionsMenu").property("visible")
     finally:
         window.close()
         engine.deleteLater()

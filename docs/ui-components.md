@@ -246,6 +246,11 @@ Reconcile the exact presentation window on the native state change, keep the
 outgoing frame through the handoff and retire it transparently. Test dismissal
 during entry as well as after it settles, with both paused and playing video.
 
+Center the picture inside a single playback surface. Portrait, rotated and
+ultrawide video keep their displayed aspect with Fit. The controls, captions
+and their hit areas use the whole viewport, including the side bars. Fill
+crops to that viewport. Captions return to Fit so the whole frame stays visible.
+
 ### Interaction, accessibility and state contract
 
 | State or interaction | Required outcome |
