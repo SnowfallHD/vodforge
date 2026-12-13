@@ -2897,7 +2897,7 @@ Window {
                 }
             }
             StoneButton {
-                label: "Edit notes, tags & category"
+                label: "Edit notes, tags & collection"
                 Layout.fillWidth: true
                 Layout.preferredHeight: menuMetrics.row
                 size: "compact"
@@ -3419,160 +3419,14 @@ Window {
             }
         }
     }
-    StonePopup {
+    OrganizeDialog {
         id: annotationPopup
-        objectName: "libraryAnnotationPopup"
-        function openFromLibrary(owner) {
-            open()
-            // Carry a visible draft only for the item being organized.
-            // Cancelling here leaves the inline editor untouched.
-            noteInput.text = libraryBrowseScene.noteForEdit(owner, bridge.annotationValues.note || "")
-        }
-        // Each opening gets a fresh draft. Choosing a suggestion assigns
-        // text directly, so a cancelled category must never survive reopening.
-        onAboutToShow: {
-            const saved = bridge.annotationValues
-            categoryInput.text = saved.category || ""
-            tagsInput.text = saved.tags || ""
-            noteInput.text = saved.note || ""
-        }
-        onClosed: annotationCategoryMenu.close()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        width: Math.min(570, window.width - 40)
-        topMargin: modalTopMargin(20)
-        bottomMargin: 20
-        height: Math.min(560, window.height - topMargin - bottomMargin)
-        padding: 18
-        modal: true
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 9
-            Text { text: "Organize Library item"; color: theme.text; font.pixelSize: 21; font.bold: true }
-            Text { text: "Your notes, tags, and category are saved privately."; color: theme.muted; font.pixelSize: 14 }
-            Text { text: "Category"; color: theme.muted; font.pixelSize: 13 }
-            StoneField {
-                Layout.fillWidth: true; Layout.preferredHeight: 40
-                TextField {
-                    id: categoryInput
-                    objectName: "annotationCategoryInput"
-                    // A mouse-focus open leaves editing focus in this field.
-                    // Escape dismisses its suggestions before the whole dialog.
-                    Keys.onEscapePressed: event => {
-                        if (annotationCategoryMenu.visible) annotationCategoryMenu.close()
-                        else event.accepted = false
-                    }
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 46
-                    padding: 0; verticalAlignment: TextInput.AlignVCenter
-                    placeholderText: "Optional category"
-                    color: theme.text; placeholderTextColor: theme.muted
-                    font.pixelSize: 15; background: Item {}
-                    onActiveFocusChanged: {
-                        // Closing the list restores focus here. That return is
-                        // not a fresh request to open it again.
-                        if (activeFocus && focusReason !== Qt.PopupFocusReason &&
-                                window.libraryCategories.length > 1) {
-                            annotationCategoryMenu.anchorItem = parent
-                            annotationCategoryMenu.open()
-                        }
-                    }
-                }
-                StoneButton {
-                    id: annotationCategoryButton
-                    objectName: "annotationCategoryButton"
-                    x: parent.width - 40; y: 3; width: 36; height: 34
-                    // No saved categories yet: nothing to choose, so no list.
-                    visible: window.libraryCategories.length > 1
-                    label: "▾"; size: "inline"
-                    onActivated: { annotationCategoryMenu.anchorItem = parent; annotationCategoryMenu.toggleFrom(this) }
-                }
-            }
-            Text { visible: (bridge.annotationValues.sourceTags || []).length > 0; text: "Source tags (read-only)"; color: theme.muted; font.pixelSize: 13 }
-            PageScrollView {
-                objectName: "annotationSourceTagsScroll"
-                visible: (bridge.annotationValues.sourceTags || []).length > 0
-                Layout.fillWidth: true
-                Layout.preferredHeight: visible ? Math.min(84, annotationSourceTagsFlow.implicitHeight) : 0
-                contentWidth: availableWidth
-                clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                Flow {
-                    id: annotationSourceTagsFlow
-                    width: parent.width
-                    height: childrenRect.height
-                    spacing: 6
-                    Repeater {
-                        model: bridge.annotationValues.sourceTags || []
-                        StoneButton {
-                            objectName: "annotationSourceTagChip"
-                            required property string modelData
-                            label: modelData
-                            accessibilityLabel: "Source tag " + modelData + " (read-only)"
-                            size: "inline"
-                            width: Math.min(annotationSourceTagsFlow.width, implicitWidth)
-                        }
-                    }
-                }
-            }
-            Text { text: "Your tags (comma separated)"; color: theme.muted; font.pixelSize: 13 }
-            StoneField {
-                Layout.fillWidth: true; Layout.preferredHeight: 40
-                TextField {
-                    id: tagsInput
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
-                    padding: 0; verticalAlignment: TextInput.AlignVCenter
-                    placeholderText: "Optional tags"
-                    color: theme.text; placeholderTextColor: theme.muted
-                    font.pixelSize: 15; background: Item {}
-                }
-            }
-            Text { text: "Private note"; color: theme.muted; font.pixelSize: 13 }
-            NoteEditor {
-                id: noteInput
-                inputName: "annotationNoteInput"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
-            Text { text: bridge.status; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                StoneButton { label: "Cancel"; Layout.preferredWidth: 82; Layout.preferredHeight: 40; onActivated: annotationPopup.close() }
-                StoneButton {
-                    label: "Save"
-                    primary: true
-                    Layout.preferredWidth: 82; Layout.preferredHeight: 40
-                    onActivated: { if (bridge.saveAnnotation(noteInput.text, tagsInput.text, categoryInput.text)) annotationPopup.close() }
-                }
-            }
-        }
-    }
-    AnchoredPopup {
-        id: annotationCategoryMenu
-        objectName: "annotationCategoryMenu"
-        // Focus can open the list before the arrow has ever been activated.
-        triggerItem: annotationCategoryButton
         parent: window.contentItem
-        width: fieldWidth(200)
-        height: Math.min(250, rowsHeight(window.libraryCategories.slice(1).length))
-        PageScrollView {
-            anchors.fill: parent
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            Column {
-                width: parent.width
-                spacing: menuMetrics.gap
-                Repeater {
-                    model: window.libraryCategories.slice(1)
-                    StoneButton {
-                        required property string modelData
-                        width: parent.width; height: menuMetrics.row
-                        size: "compact"
-                        label: modelData
-                        onActivated: { categoryInput.text = modelData; annotationCategoryMenu.close() }
-                    }
-                }
-            }
+        appBridge: bridge
+        collections: window.libraryCategories.slice(1)
+        function openFromLibrary(owner) {
+            // Carry a visible draft only for the item being organized.
+            openWithNote(libraryBrowseScene.noteForEdit(owner, saved.note || ""))
         }
     }
     StonePopup {

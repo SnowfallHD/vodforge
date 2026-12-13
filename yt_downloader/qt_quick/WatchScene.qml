@@ -104,7 +104,7 @@ Item {
             StoneButton {
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
-                label: "Browse personal categories"
+                label: "Browse collections"
                 onActivated: { morePopup.close(); scene.appBridge.navigateWatch("collections") }
             }
         }

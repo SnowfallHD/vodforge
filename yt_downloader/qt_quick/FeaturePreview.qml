@@ -159,7 +159,7 @@ Item {
             visible: preview.previewKey === "library"
             Layout.fillWidth: true
             spacing: 3
-            Text { text: "CATEGORY"; color: theme.muted; font.pixelSize: 12; font.bold: true }
+            Text { text: "COLLECTION"; color: theme.muted; font.pixelSize: 12; font.bold: true }
             StoneButton {
                 objectName: "featurePreviewCategory"
                 label: "Travel  ▾"

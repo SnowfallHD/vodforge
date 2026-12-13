@@ -105,7 +105,7 @@ Item {
                         StoneButton {
                             objectName: "libraryDetailOrganize"
                             label: "Organize"
-                            accessibilityLabel: "Organize notes, tags and category"
+                            accessibilityLabel: "Organize notes, tags and collection"
                             height: 40
                             onActivated: detail.annotationRequested(detail.item.owner)
                         }
@@ -281,12 +281,14 @@ Item {
                                     required property var modelData
                                     label: modelData.tag + (modelData.source ? "" : " ×")
                                     accessibilityLabel: modelData.source ? "Source tag " + modelData.tag + " (read-only)" : "Remove personal tag " + modelData.tag
+                                    interactive: !modelData.source
+                                    flat: modelData.source
                                     hoverMaterial: false
                                     emphasized: hovered || activeFocus
                                     size: "inline"
                                     width: Math.min(tagColumn.width, implicitWidth)
                                     onActivated: { if (!modelData.source) detail.appBridge.editLibraryTag(detail.item.owner, modelData.tag, true) }
-                                    LiquidToolTip { visible: parent.hovered; text: parent.modelData.source ? "Original source tag (read-only)" : "Remove your personal tag" }
+                                    LiquidToolTip { visible: parent.hovered; text: "Remove your personal tag" }
                                 }
                             }
                         }

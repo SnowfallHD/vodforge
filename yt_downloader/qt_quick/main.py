@@ -715,6 +715,7 @@ class Bridge(QObject):
         self._library_detail_origin: tuple[str, str, str] | None = None
         self._pending_library_removal: tuple[str, str] | None = None
         self._annotation_values: dict[str, Any] = {
+            "title": "",
             "note": "",
             "tags": "",
             "category": "",
@@ -3055,7 +3056,7 @@ class Bridge(QObject):
         return [LIBRARY_ALL_CATEGORIES, *library_categories(self._projected_library())]
 
     @Property(_QVARIANT_MAP, notify=annotationChanged)
-    def annotationValues(self) -> dict[str, str]:
+    def annotationValues(self) -> dict[str, Any]:
         return dict(self._annotation_values)
 
     @Property(str, notify=librarySearchChanged)
@@ -6070,6 +6071,7 @@ class Bridge(QObject):
         annotation = self._annotations.annotation_for(self._annotation_owner)
         self._annotation_edit_base = annotation
         self._annotation_values = {
+            "title": str(rows[index].get("title") or "Saved media"),
             "note": annotation.note,
             "tags": ", ".join(annotation.tags),
             "category": annotation.category,

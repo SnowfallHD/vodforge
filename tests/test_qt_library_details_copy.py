@@ -383,6 +383,7 @@ def test_original_tags_are_read_only_and_personal_removal_preserves_source(detai
         and "read-only" in str(item.property("accessibilityLabel"))
     )
     before = bridge._annotations.snapshot
+    assert not chip.property("interactive") and not chip.activeFocusOnTab()
     assert QMetaObject.invokeMethod(chip, "activated")
     app.processEvents()
     assert bridge._annotations.snapshot == before
@@ -398,12 +399,9 @@ def test_original_tags_are_read_only_and_personal_removal_preserves_source(detai
     popup = window.findChild(QObject, "libraryAnnotationPopup")
     popup.open()
     app.processEvents()
-    chips = [
-        item
-        for item in visual_descendants(popup.property("contentItem"))
-        if item.objectName() == "annotationSourceTagChip"
-    ]
-    assert {item.property("label") for item in chips} == {"Science", "Shared"}
+    source_tags = popup.findChild(QObject, "annotationSourceTags")
+    assert source_tags.property("readOnly") and source_tags.property("selectByMouse")
+    assert source_tags.property("text") == "Science, Shared"
     assert bridge.saveAnnotation("A personal note", "Personal", "")
     assert row["tags"] == original
     assert bridge.libraryDetail["sourceTags"] == ["Science", "Shared"]
@@ -582,6 +580,40 @@ def test_organize_refuses_a_note_that_would_be_cut_short(detail):
     assert bridge.openAnnotationOwner(owner)
     assert bridge.annotationValues["note"] == "Keep this"
     assert bridge.annotationValues["category"] == "Study"
+
+
+def test_organize_protects_unsaved_edits_and_only_shows_its_own_error(detail):
+    from yt_downloader.library_annotations import MAX_NOTE_CHARS
+
+    app, bridge, owner, _, window = detail
+    window.resize(820, 584)
+    assert bridge.openAnnotationOwner(owner)
+    assert bridge.saveAnnotation("Remember", "coast", "Travel")
+    assert bridge.openAnnotationOwner(owner)
+    popup = window.findChild(QObject, "libraryAnnotationPopup")
+    popup.open()
+    QTest.qWait(100)
+    note = popup.findChild(QObject, "annotationNoteInput")
+    save = popup.findChild(QObject, "annotationSave")
+    error = popup.findChild(QObject, "annotationError")
+    assert popup.findChild(QObject, "annotationTitle").property("text") == "Saved"
+    assert not error.isVisible() and not popup.property("edited")
+    note.setProperty("text", "Updated")
+    QTest.mouseClick(window, Qt.LeftButton, pos=QPointF(26, 265).toPoint())
+    assert popup.property("visible") and popup.property("edited")
+    note.setProperty("text", "x" * (MAX_NOTE_CHARS + 1))
+    save.activated.emit()
+    app.processEvents()
+    assert popup.property("visible") and error.isVisible()
+    assert "10,000" in error.property("text") and save.isVisible()
+    assert bridge.libraryDetail["note"] == "Remember"
+    note.setProperty("text", "Updated")
+    save.activated.emit()
+    assert not popup.property("visible")
+    assert bridge.openAnnotationOwner(owner)
+    popup.open()
+    app.processEvents()
+    assert not error.isVisible() and note.property("text") == "Updated"
 
 
 @pytest.mark.parametrize("modal", [False, True], ids=["details", "organize"])
