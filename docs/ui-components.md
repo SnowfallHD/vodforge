@@ -275,6 +275,9 @@ the same return path. On macOS a change to Windowed may precede Space entry.
 Reconcile the exact presentation window on the native state change, keep the
 outgoing frame through the handoff and retire it transparently. Test dismissal
 during entry as well as after it settles, with both paused and playing video.
+A return to fullscreen can also arrive during exit. Retry once only if the
+system rejected that entry and the same player still wants it. A later
+system exit always wins.
 
 An explicit pop-out keeps its video while the main window browses. Docking
 returns to the current page, using the mini-player when away from the player.

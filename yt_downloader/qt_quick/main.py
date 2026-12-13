@@ -7409,7 +7409,12 @@ class Bridge(QObject):
             )
         if self._presentation_retirement is not None:
             return bool(self._presentation_retirement.retire())
-        return False
+        # Without a native window observer Qt is the only source of truth.
+        # Do not interpret that absence as a rejected request to enter.
+        return (
+            isinstance(presentation, QWindow)
+            and presentation.visibility() == QWindow.Visibility.FullScreen
+        )
 
     @Slot(str)
     def recordPresentation(self, action: str) -> None:

@@ -382,6 +382,12 @@ def test_native_retirement_rejects_foreign_windows_and_scene(player_scene, monke
     )
     foreign = QObject()
     foreign.setObjectName("watchPresentationWindow")
-    bridge.syncPresentationWindow(foreign, scene)
-    bridge.syncPresentationWindow(floating, foreign)
+    assert not bridge.syncPresentationWindow(foreign, scene)
+    assert not bridge.syncPresentationWindow(floating, foreign)
     assert calls == []
+    # Without a native observer the actual Qt state is authoritative. A
+    # missing observer must not turn a later user exit into another entry.
+    floating.showFullScreen()
+    assert bridge.syncPresentationWindow(floating, scene)
+    floating.showNormal()
+    assert not bridge.syncPresentationWindow(floating, scene)

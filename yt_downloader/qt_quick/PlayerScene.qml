@@ -200,8 +200,14 @@ Item {
         Qt.callLater(function() {
             if (scene.presentationEpoch === epoch && scene.displayedOwner === owner &&
                     scene.presentationMode === "fullscreen" &&
-                    presentationWindow.visibility === Window.Windowed)
-                scene.exitPresentation()
+                    presentationWindow.visibility === Window.Windowed) {
+                if (presentationWindow.pendingSpaceEntry) {
+                    // A fast F during native exit made Qt report fullscreen
+                    // before AppKit could accept it. Retry once after exit.
+                    presentationWindow.pendingSpaceEntry = false
+                    presentationWindow.showFullScreen()
+                } else scene.exitPresentation()
+            }
         })
     }
     function scheduleEmbeddedRetirement() {
@@ -282,12 +288,17 @@ Item {
         presentationCaptionMenu.close()
         changingPresentationWindow = true
         presentationWindow.pendingSpaceExit = false
+        presentationWindow.pendingSpaceEntry = false
         if (presentationMode !== "embedded") presentationWindow.opacity = 1
         if (presentationMode === "fullscreen") {
             appBridge.syncPresentationWindow(presentationWindow, scene)
             if (fullscreenReturnMode === "embedded" && Qt.platform.pluginName === "cocoa")
                 presentationWindow.alignWithStage()
-            if (!fullscreenEntered) presentationWindow.showFullScreen()
+            if (!fullscreenEntered) {
+                presentationWindow.showFullScreen()
+                if (Qt.platform.pluginName === "cocoa")
+                    presentationWindow.pendingSpaceEntry = !appBridge.syncPresentationWindow(presentationWindow, scene)
+            }
         } else {
             if (presentationMode === "floating")
                 presentationWindow.naturalSizePending = !videoFill && !(leavingFullscreen && fullscreenReturnMode === "floating")
@@ -322,6 +333,7 @@ Item {
             (scene.captionsActive ? 114 : 0)
         readonly property int integratedHeaderHeight: playerFrame.headerHeight
         property bool pendingSpaceExit: false
+        property bool pendingSpaceEntry: false
         function returnFromPresentation(leavingFullscreen) {
             if (pendingSpaceExit || visibility === Window.FullScreen || scene.presentationMode === "floating")
                 showNormal()
@@ -436,6 +448,7 @@ Item {
         onClosing: scene.setPresentation("embedded")
         Shortcut {
             sequence: "Escape"
+            autoRepeat: false
             enabled: presentationWindow.visible
             onActivated: scene.exitPresentation()
         }

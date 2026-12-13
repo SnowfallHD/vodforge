@@ -129,7 +129,9 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         bridge.selectHome("Library")
         window.resize(820, 584)
         window.requestActivate()
-        QTest.qWait(250)
+        # Before the first exposed frame, AppKit still lists the wide
+        # toolbar items and moves the rightmost controls into overflow.
+        assert QTest.qWaitForWindowExposed(window, 5000)
         assert_header(native)
         utilities = {
             item.view().accessibilityLabel(): item.view()
@@ -138,6 +140,10 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         }
         assert {"Forge", "Library", "Watch", "Activity", "VODForge on X"} <= set(
             utilities
+        )
+        assert any(
+            item.itemIdentifier().endswith(".search")
+            for item in native.toolbar().visibleItems()
         )
         gear = utilities["Settings"]
         face = gear.face()
@@ -334,6 +340,7 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
     import objc
     from AppKit import (
         NSNotificationCenter,
+        NSWindowDidEnterFullScreenNotification,
         NSWindowDidExitFullScreenNotification,
         NSWindowStyleMaskFullScreen,
         NSWindowZoomButton,
@@ -364,8 +371,14 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
     def in_space():
         return bool(native.styleMask() & NSWindowStyleMaskFullScreen)
 
-    exits = []
+    entries, exits = [], []
     center = NSNotificationCenter.defaultCenter()
+    entry_observer = center.addObserverForName_object_queue_usingBlock_(
+        NSWindowDidEnterFullScreenNotification,
+        native,
+        None,
+        lambda _: entries.append(True),
+    )
     observer = center.addObserverForName_object_queue_usingBlock_(
         NSWindowDidExitFullScreenNotification,
         native,
@@ -415,7 +428,28 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
         )
         assert scene.property("presentationMode") == "floating"
         assert not external.property("pendingSpaceExit")
+        for origin in ("floating", "embedded"):
+            scene.setPresentation(origin)
+            QTest.qWait(200)
+            start = len(entries)
+            scene.setPresentation("fullscreen")
+            wait_for(lambda: len(entries) == start + 1)
+            scene.exitPresentation()
+            # Request another entry while AppKit is still restoring the window.
+            scene.setPresentation("fullscreen")
+            wait_for(lambda: len(entries) == start + 2)
+            assert in_space() and not external.property("pendingSpaceEntry")
+            assert scene.property("presentationMode") == "fullscreen"
+            assert scene.property("fullscreenReturnMode") == origin
+            # A subsequent system exit must still be respected.
+            native.toggleFullScreen_(None)
+            wait_for(lambda: scene.property("presentationMode") == origin)
+            if origin == "floating":
+                assert external.geometry() == original
+            else:
+                wait_for(lambda: not native.isVisible())
     finally:
+        center.removeObserver_(entry_observer)
         center.removeObserver_(observer)
         if in_space():
             external.showNormal()
