@@ -433,17 +433,17 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
             QTest.qWait(200)
             start = len(entries)
             scene.setPresentation("fullscreen")
-            wait_for(lambda: len(entries) == start + 1)
+            wait_for(lambda start=start: len(entries) == start + 1)
             scene.exitPresentation()
             # Request another entry while AppKit is still restoring the window.
             scene.setPresentation("fullscreen")
-            wait_for(lambda: len(entries) == start + 2)
+            wait_for(lambda start=start: len(entries) == start + 2)
             assert in_space() and not external.property("pendingSpaceEntry")
             assert scene.property("presentationMode") == "fullscreen"
             assert scene.property("fullscreenReturnMode") == origin
             # A subsequent system exit must still be respected.
             native.toggleFullScreen_(None)
-            wait_for(lambda: scene.property("presentationMode") == origin)
+            wait_for(lambda origin=origin: scene.property("presentationMode") == origin)
             if origin == "floating":
                 assert external.geometry() == original
             else:
