@@ -199,28 +199,27 @@ Item {
     }
     onPresentationModeChanged: {
         presentationEpoch += 1
-        if (presentationMode === "fullscreen") {
+        const leavingFullscreen = previousPresentationMode === "fullscreen"
+        if (presentationMode === "fullscreen")
             fullscreenReturnMode = previousPresentationMode === "floating" ? "floating" : "embedded"
-            fullscreenEntered = false
-        } else fullscreenEntered = false
+        fullscreenEntered = presentationMode === "fullscreen" && presentationWindow.visibility === Window.FullScreen
         previousPresentationMode = presentationMode
         playerOptions.close()
         captionsMenu.close()
         transcript.close()
         presentationCaptionMenu.close()
-        // Register native completion before requesting an asynchronous Space exit.
-        appBridge.syncPresentationWindow(presentationWindow, scene)
         changingPresentationWindow = true
-        if (presentationMode === "embedded") {
-            if (presentationWindow.visibility === Window.FullScreen)
-                presentationWindow.showNormal()
-            presentationWindow.hide()
-            scheduleEmbeddedRetirement()
-        } else if (presentationMode === "fullscreen") presentationWindow.showFullScreen()
-        else {
-            presentationWindow.naturalSizePending = !videoFill
-            presentationWindow.showNormal()
-            Qt.callLater(presentationWindow.applyNaturalInitialSize)
+        presentationWindow.pendingSpaceExit = false
+        if (presentationMode !== "embedded") presentationWindow.opacity = 1
+        if (presentationMode === "fullscreen") {
+            appBridge.syncPresentationWindow(presentationWindow, scene)
+            if (fullscreenReturnMode === "embedded" && Qt.platform.pluginName === "cocoa")
+                presentationWindow.alignWithStage()
+            if (!fullscreenEntered) presentationWindow.showFullScreen()
+        } else {
+            if (presentationMode === "floating")
+                presentationWindow.naturalSizePending = !videoFill && !(leavingFullscreen && fullscreenReturnMode === "floating")
+            presentationWindow.returnFromPresentation(leavingFullscreen)
         }
         changingPresentationWindow = false
         scheduleRetainedFrame()
@@ -249,6 +248,37 @@ Item {
         minimumWidth: Math.ceil(presentationOverlay.minimumControlsWidth)
         minimumHeight: presentationOverlay.height + playerFrame.headerHeight
         readonly property int integratedHeaderHeight: playerFrame.headerHeight
+        property bool pendingSpaceExit: false
+        function returnFromPresentation(leavingFullscreen) {
+            if (pendingSpaceExit || visibility === Window.FullScreen || scene.presentationMode === "floating")
+                showNormal()
+            // During entry, AppKit can refuse showNormal() even though Qt
+            // immediately says Windowed. Keep drawing until the late entry
+            // signal, then ask again on the next turn of the event loop.
+            const stillFullscreen = scene.appBridge.syncPresentationWindow(presentationWindow, scene)
+            pendingSpaceExit = leavingFullscreen && stillFullscreen
+            if (pendingSpaceExit) return
+            if (scene.presentationMode === "embedded") {
+                // AppKit captured the outgoing video in showNormal(). It can
+                // order this window back in briefly after Qt has hidden it.
+                if (leavingFullscreen && Qt.platform.pluginName === "cocoa") opacity = 0
+                hide()
+                scene.scheduleEmbeddedRetirement()
+            } else Qt.callLater(applyNaturalInitialSize)
+        }
+        function finishSpaceExit() {
+            if (pendingSpaceExit && scene.presentationMode !== "fullscreen")
+                returnFromPresentation(true)
+        }
+        function alignWithStage() {
+            // The Space animation returns to the window's pre-fullscreen frame.
+            if (visible || !mediaStage.visible || mediaStage.width < 1 || mediaStage.height < 1) return
+            const center = mediaStage.mapToGlobal(mediaStage.width / 2, mediaStage.height / 2)
+            width = Math.max(minimumWidth, Math.round(mediaStage.width))
+            height = Math.max(minimumHeight, Math.round(mediaStage.height))
+            x = Math.round(center.x - width / 2)
+            y = Math.round(center.y - height / 2)
+        }
         function enforceMinimumSize() {
             if (width < minimumWidth) width = minimumWidth
             if (height < minimumHeight) height = minimumHeight
@@ -271,7 +301,7 @@ Item {
             onTriggered: presentationWindow.settleNaturalInitialSize()
         }
         function settleNaturalInitialSize() {
-            if (!visible || scene.presentationMode !== "floating" || scene.videoFill ||
+            if (!visible || pendingSpaceExit || scene.presentationMode !== "floating" || scene.videoFill ||
                     !naturalSizePending || presentationVideo.sourceRect.width <= 0) return
             naturalSizePending = false
             const geometry = scene.appBridge.initialPlayerGeometry(presentationWindow, displayedAspect)
@@ -288,11 +318,28 @@ Item {
             }
         }
         onVisibleChanged: {
-            if (visible && scene.presentationMode === "embedded") scene.scheduleEmbeddedRetirement()
+            if (visible && !pendingSpaceExit && !scene.changingPresentationWindow && scene.presentationMode === "embedded")
+                scene.scheduleEmbeddedRetirement()
+        }
+        Connections {
+            target: presentationWindow
+            function onWindowStateChanged(state) {
+                // Window state is delivered even when the close button has
+                // already hidden this window and visibility cannot change.
+                if (presentationWindow.pendingSpaceExit && (state & Qt.WindowFullScreen))
+                    Qt.callLater(presentationWindow.finishSpaceExit)
+            }
         }
         onVisibilityChanged: function(visibility) {
+            if (pendingSpaceExit) return
             if (scene.presentationMode === "embedded") {
-                if (visible) scene.scheduleEmbeddedRetirement()
+                if (visible && !scene.changingPresentationWindow) scene.scheduleEmbeddedRetirement()
+                return
+            }
+            if (scene.presentationMode === "floating" && visibility === Window.FullScreen &&
+                    !scene.changingPresentationWindow) {
+                // The native green button entered fullscreen from a pop-out.
+                scene.setPresentation("fullscreen")
                 return
             }
             if (scene.presentationMode !== "fullscreen") return
@@ -530,7 +577,14 @@ Item {
                             objectName: "inlinePlaybackElsewhere"
                             anchors.fill: parent
                             visible: scene.presentationMode !== "embedded"
-                            color: "#b309090d"
+                            color: "#09090d"
+                            ArtworkImage {
+                                anchors.fill: parent
+                                source: parent.visible ? (scene.projection.artwork || "") : ""
+                                cover: true
+                                inset: 0
+                                opacity: 0.54
+                            }
                             StoneButton {
                                 objectName: "inlinePlaybackReturn"
                                 anchors.centerIn: parent

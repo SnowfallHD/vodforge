@@ -15,6 +15,9 @@ Canvas {
         const c = getContext("2d")
         c.clearRect(0, 0, width, height)
         const s = Math.min(width, height)
+        // A paint queued while the transport was visible can arrive after
+        // it collapses. There is no glyph or valid font at that size.
+        if (s < 2) return
         c.strokeStyle = tone
         c.fillStyle = tone
         c.lineWidth = 2

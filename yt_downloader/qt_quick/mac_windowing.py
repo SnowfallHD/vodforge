@@ -157,19 +157,23 @@ class _PresentationRetirement:
             self.close()
             raise
 
-    def retire(self) -> None:
+    def retire(self) -> bool:
+        """Reconcile a late native show and report the exact Space state."""
         try:
+            if self._closed:
+                return False
+            if self._native.styleMask() & _FULL_SCREEN:
+                return True
             if (
-                not self._closed
-                and self._allowed()
-                and not self._window.isVisible()
-                and not self._native.styleMask() & _FULL_SCREEN
+                not self._window.isVisible()
                 and self._native.isVisible()
+                and self._allowed()
             ):
                 self._native.orderOut_(None)
         except RuntimeError:
             # Queued Qt work may outlive the native wrapper during teardown.
-            return
+            pass
+        return False
 
     def close(self, *_destroyed) -> None:
         if not self._closed:

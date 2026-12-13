@@ -94,7 +94,7 @@ def test_native_exit_uses_exact_window_and_current_retirement_permission(
     )
     assert hook is not None
     assert calls == ["retain", ("interval", 100), "start"]
-    callbacks[0]()
+    assert callbacks[0]() == fullscreen
     assert calls.count("retired") == expected
     permission["allowed"] = False
     callbacks[0]()

@@ -7380,8 +7380,8 @@ class Bridge(QObject):
         # Re-present one retained decoded frame, without advancing/restarting audio.
         sink.setVideoFrame(self._playback_retained_frame)
 
-    @Slot(QObject, QObject)
-    def syncPresentationWindow(self, presentation: QObject, scene: QObject) -> None:
+    @Slot(QObject, QObject, result=bool)
+    def syncPresentationWindow(self, presentation: QObject, scene: QObject) -> bool:
         window = self._window
         if (
             self._closed
@@ -7389,7 +7389,7 @@ class Bridge(QObject):
             or window.findChild(QObject, "watchPresentationWindow") is not presentation
             or window.findChild(QObject, "watchPlayerScene") is not scene
         ):
-            return
+            return False
         owner: QObject = window  # Not None here; the closure keeps this exact window.
 
         def allowed() -> bool:
@@ -7406,7 +7406,8 @@ class Bridge(QObject):
                 presentation, allowed
             )
         if self._presentation_retirement is not None:
-            self._presentation_retirement.retire()
+            return bool(self._presentation_retirement.retire())
+        return False
 
     @Slot(str)
     def recordPresentation(self, action: str) -> None:

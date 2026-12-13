@@ -206,7 +206,11 @@ def test_retiring_fullscreen_exits_native_space(
     tmp_path, monkeypatch, destination, playing
 ):
     import objc
-    from AppKit import NSWindowStyleMaskFullScreen
+    from AppKit import (
+        NSNotificationCenter,
+        NSWindowDidExitFullScreenNotification,
+        NSWindowStyleMaskFullScreen,
+    )
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -263,12 +267,27 @@ def test_retiring_fullscreen_exits_native_space(
         QTest.qWait(1800)
         native = objc.objc_object(c_void_p=int(presentation.winId())).window()
         assert native.styleMask() & NSWindowStyleMaskFullScreen
-        if destination == "embedded":
-            # This is the actual Back route, including its mode retirement.
-            scene.closeRequested.emit()
-        else:
-            scene.setPresentation("floating")
-        QTest.qWait(1800)
+        assert native.alphaValue() == 1
+        center = NSNotificationCenter.defaultCenter()
+        at_exit = []
+        observer = center.addObserverForName_object_queue_usingBlock_(
+            NSWindowDidExitFullScreenNotification,
+            native,
+            None,
+            lambda note: at_exit.append(note.object().alphaValue()),
+        )
+        try:
+            if destination == "embedded":
+                # This is the actual Back route, including its mode retirement.
+                scene.closeRequested.emit()
+            else:
+                scene.setPresentation("floating")
+            QTest.qWait(1800)
+        finally:
+            center.removeObserver_(observer)
+        # AppKit can show the old window again before the next Qt event.
+        # Eventual invisibility alone would miss a dark flash over Watch.
+        assert at_exit == [0 if destination == "embedded" else 1]
         assert not native.styleMask() & NSWindowStyleMaskFullScreen
         assert presentation.isVisible() is (destination == "floating")
         assert scene.property("presentationMode") == destination
@@ -285,6 +304,103 @@ def test_retiring_fullscreen_exits_native_space(
         presentation.showNormal()
         QTest.qWait(1200)
         presentation.close()
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        bridge.close()
+
+
+def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
+    import objc
+    from AppKit import (
+        NSNotificationCenter,
+        NSWindowDidExitFullScreenNotification,
+        NSWindowStyleMaskFullScreen,
+        NSWindowZoomButton,
+    )
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    assert qt_app().platformName() == "cocoa"
+    bridge = qt_main.Bridge(None)
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
+    bridge._playback_record = saved(tmp_path, "Returning video", "MP4")
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    bridge._window = window
+    scene = window.findChild(QObject, "watchPlayerScene")
+    external = window.findChild(QObject, "watchPresentationWindow")
+    native = objc.objc_object(c_void_p=int(external.winId())).window()
+
+    def wait_for(predicate):
+        for _ in range(100):
+            QTest.qWait(50)
+            if predicate():
+                return
+        pytest.fail("The native player did not settle at the requested destination")
+
+    def in_space():
+        return bool(native.styleMask() & NSWindowStyleMaskFullScreen)
+
+    exits = []
+    center = NSNotificationCenter.defaultCenter()
+    observer = center.addObserverForName_object_queue_usingBlock_(
+        NSWindowDidExitFullScreenNotification,
+        native,
+        None,
+        lambda _: exits.append(True),
+    )
+    try:
+        scene.setPresentation("fullscreen")
+        wait_for(in_space)
+        # Dismiss while AppKit is entering, before waiting for entry completion.
+        QTest.keyClick(external, Qt.Key_Escape)
+        wait_for(lambda: len(exits) == 1 and not in_space() and not native.isVisible())
+        assert scene.property("presentationMode") == "embedded"
+        assert not external.isVisible()
+        assert not external.property("pendingSpaceExit")
+        assert native.alphaValue() == 0
+        scene.setPresentation("floating")
+        wait_for(
+            lambda: (
+                external.isVisible()
+                and native.isOnActiveSpace()
+                and native.alphaValue() == 1
+            )
+        )
+        external.setGeometry(130, 160, 620, 360)
+        QTest.qWait(150)
+        original = external.geometry()
+        # Exercise the system button path, independently of the Qt command.
+        native.standardWindowButton_(NSWindowZoomButton).performClick_(None)
+        wait_for(
+            lambda: in_space() and scene.property("presentationMode") == "fullscreen"
+        )
+        assert scene.property("fullscreenReturnMode") == "floating"
+        native.toggleFullScreen_(None)
+        wait_for(
+            lambda: not in_space() and scene.property("presentationMode") == "floating"
+        )
+        assert external.isVisible() and external.geometry() == original
+        assert native.alphaValue() == 1
+        scene.setPresentation("fullscreen")
+        wait_for(in_space)
+        scene.exitPresentation()
+        wait_for(
+            lambda: (
+                len(exits) == 3 and not in_space() and external.geometry() == original
+            )
+        )
+        assert scene.property("presentationMode") == "floating"
+        assert not external.property("pendingSpaceExit")
+    finally:
+        center.removeObserver_(observer)
+        if in_space():
+            external.showNormal()
+        QTest.qWait(1200)
+        external.close()
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

@@ -200,7 +200,6 @@ The folder checkbox requires diagnostics; disabling it suppresses that attachmen
 without silently enabling diagnostics. The review and submitted attachment use
 one projection so only selected evidence appears in both.
 
-
 `StonePopup` distinguishes an explicit trigger close from Qt's automatic outside
 press dismissal. Only automatic dismissal over the trigger consumes that same
 press's subsequent click. An explicit close must leave the next deliberate
@@ -236,6 +235,16 @@ A path is navigation, not a stack of wrapping buttons. Long card names elide; pr
 and facts wrap in a bounded document. Copy/accessibility retain full values.
 Truncation for display must never alter saved paths or source URLs. File-system
 naming/length budgets belong to the existing path planner, not the UI renderer.
+
+### Player windows
+
+Keep one media player across Watch, the floating window and fullscreen. Escape
+closes open menus first. Exiting fullscreen restores its origin, including a
+manually sized pop-out. The system fullscreen control and the player button use
+the same return path. On macOS a change to Windowed may precede Space entry.
+Reconcile the exact presentation window on the native state change, keep the
+outgoing frame through the handoff and retire it transparently. Test dismissal
+during entry as well as after it settles, with both paused and playing video.
 
 ### Interaction, accessibility and state contract
 
