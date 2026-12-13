@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from PySide6.QtCore import QSize, QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
@@ -53,7 +53,13 @@ def _avatar_cache_target(
         if not source.is_file() or not 0 < stat.st_size <= 10 * 1024 * 1024:
             return None
         diameter = max(32, min(512, size[0], size[1]))
-        identity = (str(source.resolve()), stat.st_size, stat.st_mtime_ns, diameter)
+        identity = (
+            "diffuse",
+            str(source.resolve()),
+            stat.st_size,
+            stat.st_mtime_ns,
+            diameter,
+        )
         digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         target = cache_dir / f"avatar-{digest}.png"
         return target, diameter
@@ -76,17 +82,21 @@ def circular_avatar_asset(
             if opened.width * opened.height > 40_000_000:
                 return None
             image = opened.convert("RGBA")
-        average = image.resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))[:3]
         radius = diameter / 2 - 4
         scale = 2 * radius / math.hypot(image.width, image.height)
         image = image.resize(
             (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
             Image.Resampling.LANCZOS,
         )
-        canvas = Image.new("RGBA", (diameter, diameter), (0, 0, 0, 0))
-        ImageDraw.Draw(canvas).ellipse(
-            (0, 0, diameter - 1, diameter - 1), fill=(*average, 220)
+        # Diffuse the local colors behind the complete picture. Work on the
+        # bounded thumbnail so a large original never needs a second full decode.
+        tones = image.resize((20, 20), Image.Resampling.BOX)
+        canvas = tones.filter(ImageFilter.GaussianBlur(1.5)).resize(
+            (diameter, diameter), Image.Resampling.BILINEAR
         )
+        mask = Image.new("L", (diameter * 3, diameter * 3))
+        ImageDraw.Draw(mask).ellipse((0, 0, mask.width - 1, mask.height - 1), fill=220)
+        canvas.putalpha(mask.resize(canvas.size, Image.Resampling.LANCZOS))
         canvas.alpha_composite(
             image,
             ((diameter - image.width) // 2, (diameter - image.height) // 2),
