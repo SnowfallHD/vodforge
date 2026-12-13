@@ -379,12 +379,16 @@ def test_changed_renderer_cannot_be_mixed_into_a_reviewed_collection():
     "rule,owner,method",
     [
         (routes.reviewed_catalog, "main", "openSavedPlaylist"),
+        (routes.reviewed_catalog, "main", "selectHome"),
         (routes.reviewed_file_browser, "main", "_admit_retry"),
         (routes.reviewed_relink, "main", "_relink_started"),
         (routes.reviewed_relink, "main", "_follow_relocated_owners"),
         (routes.reviewed_duplicate, "main", "_forge_inputs"),
         (routes.reviewed_duplicate, "runtime", "prepare_job"),
         (routes.reviewed_annotation, "main", "_download_missing_issue"),
+        (routes.reviewed_annotation, "main", "openAnnotation"),
+        (routes.reviewed_annotation, "main", "saveAnnotation"),
+        (reviewed_visual_source, "main", "syncPresentationWindow"),
     ],
 )
 def test_changed_delegate_retires_the_reviewed_control_group(

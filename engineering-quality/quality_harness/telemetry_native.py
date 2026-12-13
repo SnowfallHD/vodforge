@@ -37,7 +37,8 @@ _REVIEWED_SCROLL_RENDERERS = {
 
 # A file check can now hand off to folder recovery, and the player, Library
 # and Forge navigate to the same playlist. Bind the changed producers as a
-# single revision. Older per-route checks still apply to unchanged files.
+# single revision, including shared popup and playback controls. Older
+# per-route checks still apply to unchanged files.
 # This does not admit a runtime or satisfy a signed observation.
 _COLLECTION_CONTROLS = (
     "yt_downloader/archive_relink.py",
@@ -45,36 +46,66 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/library_verification.py",
     "yt_downloader/playlist_review.py",
     "yt_downloader/playlist_selection.py",
+    "yt_downloader/qt_quick/ActionItem.qml",
+    "yt_downloader/qt_quick/AnchoredPopup.qml",
+    "yt_downloader/qt_quick/ApplicationMenuBar.qml",
+    "yt_downloader/qt_quick/CaptionTracks.qml",
+    "yt_downloader/qt_quick/CollectionTargetDialog.qml",
     "yt_downloader/qt_quick/FileReviewDialog.qml",
+    "yt_downloader/qt_quick/FloatingSurface.qml",
     "yt_downloader/qt_quick/LibraryDetail.qml",
     "yt_downloader/qt_quick/LibraryFolderInspector.qml",
     "yt_downloader/qt_quick/LibraryFolders.qml",
     "yt_downloader/qt_quick/LibraryScene.qml",
+    "yt_downloader/qt_quick/LiquidToolTip.qml",
     "yt_downloader/qt_quick/Main.qml",
+    "yt_downloader/qt_quick/MediaTime.qml",
+    "yt_downloader/qt_quick/MiniPlayer.qml",
     "yt_downloader/qt_quick/NoteEditor.qml",
+    "yt_downloader/qt_quick/OrganizeDialog.qml",
+    "yt_downloader/qt_quick/OutputChoice.qml",
+    "yt_downloader/qt_quick/OutputChoiceMenu.qml",
+    "yt_downloader/qt_quick/OutputPathField.qml",
+    "yt_downloader/qt_quick/PageScrollView.qml",
+    "yt_downloader/qt_quick/PlayerOverlay.qml",
     "yt_downloader/qt_quick/PlayerScene.qml",
     "yt_downloader/qt_quick/PlaylistPicker.qml",
     "yt_downloader/qt_quick/RelinkDialog.qml",
     "yt_downloader/qt_quick/RunDeck.qml",
+    "yt_downloader/qt_quick/RunDeckCard.qml",
+    "yt_downloader/qt_quick/SceneIcon.qml",
+    "yt_downloader/qt_quick/StoneButton.qml",
+    "yt_downloader/qt_quick/StoneField.qml",
+    "yt_downloader/qt_quick/StonePopup.qml",
+    "yt_downloader/qt_quick/SubtitleLanguageMenu.qml",
     "yt_downloader/qt_quick/TranscriptDialog.qml",
     "yt_downloader/qt_quick/WatchScene.qml",
     "yt_downloader/qt_quick/artwork.py",
     "yt_downloader/qt_quick/file_review.py",
+    "yt_downloader/qt_quick/mac_toolbar_header.py",
+    "yt_downloader/qt_quick/mac_windowing.py",
     "yt_downloader/qt_quick/metadata_preview.py",
     "yt_downloader/qt_quick/relink.py",
     "yt_downloader/qt_quick/scene_projection.py",
     "yt_downloader/qt_quick/subtitle_session.py",
     "yt_downloader/run_identity.py",
+    "yt_downloader/visual_chrome.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "be7ae88f07ed8fad1f6cce633c92e63bc3fd22808acd0f0006225ec1b6e5b624"
+_COLLECTION_DIGEST = "26a4c80461a9a9a625263363004da069b1fc53abf989108091a537688332c851"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
     # reviewed_catalog, Bridge
     "49581676d1f2a512203787aaa6093323e8af6a75d1bfd08eea0949f26420d905": (
-        ("openSavedPlaylist", "navigateLibraryGroup", "setLibrarySort", "librarySort"),
-        "81ce6ff8e6052ad0d2f777e0e801b39694d6f84e2bbde0ed2a12821f0204885e",
+        (
+            "openSavedPlaylist",
+            "navigateLibraryGroup",
+            "setLibrarySort",
+            "librarySort",
+            "selectHome",
+        ),
+        "8815355126efedf8d819fa2f451b6e8fb174557cd71ca6ec9a6a6cd42e79657e",
     ),
     # reviewed_file_browser, Bridge
     "2ab4089fbcc3c8af48845baaed8a28dee05cfadafa9475395a58d1189c3cb979": (
@@ -105,8 +136,13 @@ _COLLECTION_METHODS = {
     ),
     # reviewed_annotation, Bridge
     "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
+        ("openAnnotation", "saveAnnotation"),
+        "9d9114ce296cd506f6e218ec454c2edb3ce23e925f11fd2969785364a88c7ba1",
+    ),
+    # reviewed_visual_source, Bridge
+    "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (
         (),
-        "1768efa822b88558148a9aede9f13cc57089250b4b85856d6ad395a0d998acd5",
+        "12c47b27b267d59241e48f5b545d5ede6f3c577cf5bba83c8ad28a3b0f943e08",
     ),
 }
 
