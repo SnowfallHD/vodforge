@@ -821,6 +821,49 @@ def test_all_media_loads_more_by_scrolling_without_losing_selected_item(
         _close(bridge, engine, window)
 
 
+def test_empty_library_can_clear_both_filters_and_show_matching_media(
+    tmp_path, monkeypatch
+):
+    records = [saved(tmp_path, "Ocean", "MP4"), saved(tmp_path, "Desert", "MP4")]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        assert bridge.createCollection(
+            "Coast", [bridge.collectionCandidates[0]["owner"]]
+        )
+        bridge.selectHome("Library")
+        bridge.setLibrarySearch("Ocean")
+        bridge.setLibraryType("Audio")
+        bridge.setLibraryCategory("Coast")
+        app.processEvents()
+        empty = window.findChild(QObject, "libraryMediaEmptyPanel")
+        clear = empty.findChild(QObject, "libraryEmptyClearFilters")
+        assert clear.isVisible() and not bridge.libraryScene["media"]
+        clear.activated.emit()
+        app.processEvents()
+        assert bridge.libraryType == "All"
+        assert bridge.libraryCategory == "All categories" and not bridge.librarySearch
+        assert len(bridge.libraryScene["media"]) == 2 and not empty.isVisible()
+        filter_button = window.findChild(QObject, "libraryFilterButton")
+        bridge.setLibraryCategory("Coast")
+        app.processEvents()
+        assert filter_button.property("selected")
+        assert "Coast" in filter_button.property("accessibilityLabel")
+        filter_button.activated.emit()
+        app.processEvents()
+        reset = window.findChild(QObject, "libraryResetMediaFilters")
+        assert reset.isVisible()
+        reset.activated.emit()
+        app.processEvents()
+        assert not filter_button.property("selected")
+        assert len(bridge.libraryScene["media"]) == 2
+        bridge.navigateLibrary("channels")
+        app.processEvents()
+        assert not filter_button.isVisible()
+        assert not window.findChild(QObject, "librarySortButton").isVisible()
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_watch_organization_category_offers_existing_and_accepts_new(
     tmp_path, monkeypatch
 ):

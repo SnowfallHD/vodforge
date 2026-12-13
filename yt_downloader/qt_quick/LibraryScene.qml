@@ -120,8 +120,20 @@ Item {
     readonly property var categories: appBridge.libraryCategories
     readonly property var groups: projection.groups || []
     readonly property var media: projection.media || []
-    readonly property bool filtering: appBridge.librarySearch.length > 0 ||
-        appBridge.libraryCategory !== "All categories" || appBridge.libraryType !== "All"
+    readonly property var mediaFilters: [
+        appBridge.libraryType !== "All" ? appBridge.libraryType : "",
+        appBridge.libraryCategory !== "All categories" ? appBridge.libraryCategory : ""
+    ].filter(Boolean)
+    readonly property bool filtering: appBridge.librarySearch.length > 0 || mediaFilters.length > 0
+    function clearMediaFilters() {
+        appBridge.setLibraryType("All")
+        appBridge.setLibraryCategory("All categories")
+    }
+    function clearResults() {
+        appBridge.setLibrarySearch("")
+        clearMediaFilters()
+        appBridge.navigateLibrary("all")
+    }
     readonly property bool showRecent: route === "home" && media.length > 0 &&
         !mediaSelectionMode && !filtering && appBridge.librarySort === "recent"
     readonly property bool showCollections: route === "home" && media.length > 0 && !filtering
@@ -392,6 +404,7 @@ Item {
                     spacing: 12
                     StoneButton {
                         objectName: "librarySortButton"
+                        visible: !scene.groupRoute
                         label: (scene.appBridge.librarySort === "playlist" ? "Playlist order" :
                                 scene.appBridge.librarySort === "recent" ? "Newest first" : "Title A–Z") + "  ▾"
                         width: 172
@@ -401,7 +414,15 @@ Item {
                     StoneButton {
                         id: filterButton
                         objectName: "libraryFilterButton"
-                        label: "Filter"
+                        visible: !scene.groupRoute
+                        selected: scene.mediaFilters.length > 0
+                        label: selected ? "Filter (" + scene.mediaFilters.length + ")" : "Filter"
+                        accessibilityLabel: selected ? "Filter, " + scene.mediaFilters.join(", ") : label
+                        LiquidToolTip {
+                            visible: filterButton.selected && filterButton.hovered && !filterPopup.visible
+                            delay: 360
+                            text: scene.mediaFilters.join("  ·  ")
+                        }
                         width: 96
                         height: 40
                         onActivated: {
@@ -452,11 +473,7 @@ Item {
                     filtered: scene.appBridge.librarySearch.length > 0
                     onForgeRequested: scene.appBridge.select("Forge")
                     onImportRequested: scene.importRequested()
-                    onClearRequested: {
-                        scene.appBridge.setLibrarySearch("")
-                        scene.appBridge.setLibraryCategory("All categories")
-                        scene.appBridge.navigateLibrary("all")
-                    }
+                    onClearRequested: scene.clearResults()
                 }
                 Flow {
                     id: mediaFlow
@@ -605,11 +622,7 @@ Item {
                     importing: scene.appBridge.importBusy
                     onForgeRequested: scene.appBridge.select("Forge")
                     onImportRequested: scene.importRequested()
-                    onClearRequested: {
-                        scene.appBridge.setLibrarySearch("")
-                        scene.appBridge.setLibraryCategory("All categories")
-                        scene.appBridge.navigateLibrary("all")
-                    }
+                    onClearRequested: scene.clearResults()
                 }
                 RowLayout {
                     visible: scene.showCollections
@@ -888,11 +901,23 @@ Item {
                         }
                     }
                     StoneButton {
+                        objectName: "libraryResetMediaFilters"
+                        visible: scene.mediaFilters.length > 0
+                        width: parent.width; height: menuMetrics.row
+                        size: "compact"
+                        label: "Clear media filters"
+                        onActivated: {
+                            filterPopup.close()
+                            scene.clearMediaFilters()
+                        }
+                    }
+                    StoneButton {
                         id: collectionsFilterButton
                         objectName: "libraryCollectionsFilterButton"
                         width: parent.width; height: menuMetrics.row
                         size: "compact"
-                        label: "Collections  ›"
+                        label: (selected ? scene.appBridge.libraryCategory : "Collections") + "  ›"
+                        accessibilityLabel: selected ? "Collections, " + scene.appBridge.libraryCategory : "Collections"
                         selected: scene.appBridge.libraryCategory !== "All categories"
                         Keys.onRightPressed: if (!collectionsSubmenu.visible) activated()
                         onHoveredChanged: {
@@ -940,9 +965,10 @@ Item {
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                     delegate: StoneButton {
                         required property string modelData
+                        required property int index
                         width: ListView.view.width; height: menuMetrics.row
                         size: "compact"
-                        label: modelData
+                        label: index === 0 ? "All collections" : modelData
                         selected: scene.appBridge.libraryCategory === modelData
                         onActivated: {
                             scene.appBridge.setLibraryCategory(modelData)
