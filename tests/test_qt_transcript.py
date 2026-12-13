@@ -96,14 +96,14 @@ def until(predicate):
 
 
 def click(window, item):
-    wait_for_scene_frame(window)
+    wait_for_scene_artwork(window)
     point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     assert item.isVisible() and item.isEnabled()
     assert 0 < point.x() < window.width() and 0 < point.y() < window.height()
     QTest.mouseClick(window, Qt.LeftButton, pos=point)
 
 
-def wait_for_player_artwork(window):
+def wait_for_scene_artwork(window):
     # Deliver the initial thumbnail timers through Qt's event loop. QTest's
     # synchronous input dispatch can otherwise hold the Python lock while
     # waiting on the pixmap reader, whose provider needs that same lock.
@@ -198,7 +198,7 @@ def test_unattributed_text_can_be_displayed_without_claiming_an_original(
         assert bridge.openLibraryItem(0)
         session = bridge._subtitles
         until(lambda: not session.loading and len(session.state["readable"]) == 2)
-        wait_for_player_artwork(window)
+        wait_for_scene_artwork(window)
         assert not session.state["originalAvailable"]
         assert not session.catalog["translations"]
         assert session.state["subtitleTracks"] == session.state["readable"]
