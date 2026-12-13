@@ -90,6 +90,13 @@ StonePopup {
         return Math.round(value * ratio) / ratio
     }
 
+    function revealFrom(atX, atY, sideways = false) {
+        growSideways = sideways
+        const u = Math.max(0, Math.min(1, (atX - x) / Math.max(width, 1)))
+        const v = Math.max(0, Math.min(1, (atY - y) / Math.max(height, 1)))
+        if (revealOrigin.x !== u || revealOrigin.y !== v) revealOrigin = Qt.point(u, v)
+    }
+
     function reposition(beforeShow = false) {
         if ((!visible && !beforeShow) || !parent) return
         if (!anchorItem) {
@@ -131,6 +138,7 @@ StonePopup {
             growUp = !down
             x = snap(Math.max(minX, Math.min(maxX - width, right ? at.x : at.x - width)))
             y = snap(Math.max(minY, Math.min(maxY - height, down ? at.y : at.y - height)))
+            revealFrom(at.x, at.y)
             return
         }
         const below = point.y + anchorItem.height - overlap
@@ -148,6 +156,7 @@ StonePopup {
             growUp = point.y + height > maxY
             x = snap(fitsRight ? rightX : leftX)
             y = snap(Math.max(minY, Math.min(maxY - height, point.y - topPadding)))
+            revealFrom(fitsRight ? x : x + width, point.y + anchorItem.height / 2, true)
             return
         }
         const useAbove = (preferAbove && fitsAbove) || (!fitsBelow && fitsAbove)
@@ -156,6 +165,7 @@ StonePopup {
         // A popup wider than the space left starts at the left limit.
         x = snap(Math.max(minX, Math.min(maxX - width, preferredX)))
         y = snap(Math.max(minY, Math.min(maxY - height, useAbove ? above : below)))
+        revealFrom(point.x + anchorItem.width / 2, useAbove ? y + height : y)
     }
     onAboutToShow: reposition(true)
     onOpened: reposition()

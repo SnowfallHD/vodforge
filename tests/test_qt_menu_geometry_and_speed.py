@@ -371,6 +371,47 @@ def test_tall_card_menu_follows_window_header_and_avoids_its_trigger(
         _close(bridge, engine, window)
 
 
+def test_submenu_reveal_tracks_the_row_on_either_side(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    probe = None
+    try:
+        window.resize(900, 650)
+        app.processEvents()
+        probe = _component(
+            engine,
+            window,
+            """import QtQuick
+Item {
+    anchors.fill: parent
+    Item { id: row; objectName: "row"; x: 40; y: 210; width: 100; height: 40 }
+    AnchoredPopup {
+        objectName: "submenu"; anchorItem: row; openRight: true
+        width: 200; height: 230
+    }
+}""",
+        )
+        row = probe.findChild(QObject, "row")
+        popup = probe.findChild(QObject, "submenu")
+        popup.open()
+        QTest.qWait(240)
+        for left in (False, True):
+            row.setX(755 if left else 40)
+            popup.setProperty("reveal", 0.18)
+            app.processEvents()
+            face = popup.property("background")
+            hinge = face.x() + (face.width() if left else 0)
+            assert hinge == pytest.approx(popup.property("width") if left else 0)
+            assert face.width() < popup.property("width") / 2
+            midline = row.y() + row.height() / 2 - popup.property("y")
+            assert face.y() < midline < face.y() + face.height()
+            popup.setProperty("reveal", 1)
+            assert face.x() == face.y() == 0
+    finally:
+        if probe is not None:
+            probe.deleteLater()
+        _close(bridge, engine, window)
+
+
 def test_window_margin_applies_at_the_window_edge_only(tmp_path, monkeypatch):
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     probe = None

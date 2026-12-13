@@ -513,6 +513,8 @@ Item {
             x = Math.max(0, Math.min(parent.width - width,
                                      point.x + anchorItem.width - width))
             y = useAbove ? point.y - height : point.y + anchorItem.height
+            growUp = useAbove
+            revealFrom(point.x + anchorItem.width / 2, useAbove ? y + height : y)
         }
         padding: 9
         modal: false

@@ -24,6 +24,38 @@ def midway(popup):
 
 
 @pytest.mark.parametrize("reduced", [False, True])
+def test_dialog_opens_in_place_and_never_holds_an_outgoing_click(
+    tmp_path, monkeypatch, reduced
+):
+    from yt_downloader.qt_quick import main as qt_main
+
+    monkeypatch.setattr(qt_main, "_system_reduced_motion", lambda: reduced)
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        dialog = window.findChild(QObject, "downloadSettingsPopup")
+        content = dialog.property("contentItem")
+        face = dialog.property("background")
+        for interrupt in (True, False):
+            dialog.open()
+            assert dialog.property("opened") and face.opacity() == 1
+            assert not window.property("menuNavigationAllowed")
+            origin = face.mapToScene(face.boundingRect().topLeft())
+            if reduced:
+                assert content.opacity() == 1
+            else:
+                assert 0 < content.opacity() < 1
+                if not interrupt:
+                    wait_until(lambda: content.opacity() == 1, "dialog content")
+            assert face.mapToScene(face.boundingRect().topLeft()) == origin
+            dialog.close()
+            assert not dialog.property("visible")
+            assert content.opacity() == 1
+            assert window.property("menuNavigationAllowed")
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("reduced", [False, True])
 def test_composer_dropdown_liquid_open_close(tmp_path, monkeypatch, reduced):
     from yt_downloader.qt_quick import main as qt_main
 

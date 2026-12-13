@@ -153,7 +153,10 @@ pickers remain platform-owned.
 - Motion comes from the shared `motion` table: menus 150 ms in / 100 ms out,
   tooltips 120 / 80, expanding sections 180, all ease-out and all instant
   with Reduce Motion. A reveal shapes its surface first and shows text only
-  once the surface is whole.
+  once the surface is whole. Hinge a side menu on its triggering row. Modal
+  content eases in over 120 ms on an opaque, stationary face. Focus and
+  dismissal are immediate. Include each new dialog in the window's shared
+  navigation and update check.
 - Moving around a view refreshes only that view. Library routes emit
   `libraryViewChanged`, Watch routes `watchSceneChanged`; `historyChanged` is
   for a change to saved history, which every view shows. Read a bridge
