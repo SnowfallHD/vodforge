@@ -26,7 +26,7 @@ a second download pipeline, history writer or settings store.
 | Playlist comparison and restart evidence | `playlist_review.py` derives facts from history and run identity |
 | Original and dubbed audio choices | `audio_tracks.py` checks the requested track against the current formats |
 | Download execution, queue, cancel/skip | `download_service.py`, adapted for Qt by `qt_quick/runtime.py` (`DownloadRuntime`) |
-| Caption acquisition and recovery | `download_service.py` selects tracks, spaces paired requests and validates the result. `download_error_presentation.py` distinguishes a known track refusal from an unspecified one. `qt_quick/main.py` applies the retry choice to the saved run settings. |
+| Optional MP4 captions | `download_service.py` defers subtitle requests until the media arrives, checks for readable text, and verifies embedded streams. `history.py` preserves the actual track list. `library_scene_facts.py` compares it with the saved language choice. |
 | Interrupted-run recovery journal, including Paused runs and their Resume | `run_state.py`; Qt run controls in `qt_quick/run_controls.py` |
 | Completed-output history (the only writer) | `history.py`, with startup recovery and durable publication in `library_history.py` |
 | Library rows | `library_state.py` derives them from history, active/queued runs and annotations; `qt_quick/scene_projection.py` and `library_window_model.py` present them |

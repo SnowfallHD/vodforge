@@ -229,15 +229,20 @@ these combinations. If the app cannot copy the chosen pair it stops. Choose
 Everyday for broader playback compatibility. Captions, artwork and file metadata
 can still change the MP4 container.
 
-**Translated subtitles** add a second track when the site offers a verified
-translation. If the site limits subtitle requests, VODForge stops before
-saving an incomplete MP4. Open **Retry** on the failed video in Forge.
+MP4 downloads automatically include original captions when VODForge can
+identify and read them. Choose a language under **Translated subtitles** to
+request a second track. YouTube can offer an automatic translation even
+when the creator only supplied the original or the site generated it.
 
-- **Same output settings** requests both tracks again. Wait for the limit to clear first.
-- **Original captions only** keeps the source track. This option is hidden when the site specifically refused that track.
-- **Without captions** skips all subtitle requests for this video.
+The video downloads first. If the site lists a translation but won't send
+it, the MP4 keeps the original captions. If the original is missing or
+blocked, the video still saves. Open **File details** to see the saved
+languages or **No captions found**. The download stays **Completed** and
+your language preference stays the same.
 
-These choices affect one retry. Your saved subtitle preferences stay the same.
+For a failed download from an earlier version, open **Retry** in Forge.
+Keep the same settings, choose **Original captions only** when offered, or
+choose **Without captions** to skip subtitle requests just for that retry.
 
 The automatic encoding presets use a suitable SDR source within your quality ceiling and
 produce H.264 MP4 with AAC stereo. They preserve source dimensions and aspect

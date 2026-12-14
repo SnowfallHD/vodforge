@@ -370,10 +370,16 @@ Mark the card that owns the details above the deck. Compact cards may abbreviate
 a completed file as Saved. Keep the full name, outcome and any warning in the
 accessible name and hover hint.
 
-When subtitles fail, show the language saved with the run in the Retry menu.
-Only name the refused track when the provider identifies it and the selection
-confirms its role. If the site refused original captions, omit the shortcut
-that would request the same track. Caption changes apply to one retry.
+An unavailable caption track leaves a valid MP4 **Completed**. File details
+shows the recorded languages or **No captions found** in ordinary text.
+Leave caption facts out when an older or imported file has no recorded
+result. If a translation was requested, include the result beside the
+selected video's details. Use the choice saved with that run, even after a
+settings change. Missing captions alone never create an issue or a warning.
+
+For a previously interrupted subtitle download, the Retry menu shows
+the saved language. Omit the original-only shortcut when the site
+specifically refused the original. Caption changes apply to one retry.
 
 My Files uses recognizable filled vector folder icons in its list. The current
 folder inspector shows a larger unframed folder emblem with its name below; actual

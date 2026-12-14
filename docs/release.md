@@ -125,15 +125,16 @@ waive it by rerunning until it passes.
    For a direct YouTube recording, change or omit the version validator on a later
    range while keeping its size and timestamps plausible. Compare every Original
    audio packet to the uninterrupted source and verify the Library after relaunch.
-   With translations off, rate-limit advertised original captions, then choose
-   **Retry without captions** in Issues & Recovery. Verify the new MP4 contains
-   video and audio, and the retry made zero subtitle requests.
-   With translation enabled, accept the original track and return HTTP 429
-   for the translation. Confirm no file was saved. In Forge, check **Retry**
-   shows the saved language. **Original captions only** should request just
-   the original. **Same output settings** should keep both tracks when
-   available. Verify the saved streams, sample each caption and confirm the
-   language preference stays unchanged.
+   Use a controlled source to refuse the original captions, both with
+   translation off and with a translation selected. Confirm one playable
+   MP4, **Completed**, **No captions found** in File details, and no new issue.
+   Next accept the original and return HTTP 429 for the translation. The
+   MP4 must keep the original. Confirm one media transfer followed by one
+   request per attempted track. Serve both tracks and decode samples of each.
+   Reopen the app, change the language preference and verify the saved facts
+   in Forge and Library. Repeat the same save and check the reused file.
+   A media refusal or cancellation must never publish a successful download.
+   Check older failed runs still offer the appropriate caption retry choices.
    Review the failure invitation and cancel the form. The runner never presses Send.
    - **Apple silicon Mac:** install from the DMG, then
      `python engineering-quality/runners/release_journey.py --app /Applications/VODForge.app --output <folder>`
