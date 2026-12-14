@@ -259,12 +259,13 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
     try:
         bridge.selectHome("Library")
         wait_for_scene_frame(window)
-        hint = visual_item(window.contentItem(), "cardCaptionHint")
-        title = hint.parentItem()
-        action = visual_item(window.contentItem(), "libraryMediaMore")
         card = visual_item(
             window.contentItem(), "libraryMediaArtworkImage"
         ).parentItem()
+        hint = visual_item(card, "cardCaptionHint")
+        title = hint.parentItem()
+        assert title.property("text") == record["title"]
+        action = visual_item(card, "libraryMediaMore")
         center = title.mapToScene(title.boundingRect().center()).toPoint()
         QTest.mouseMove(window, center)
         assert title.property("wantsHint") and not hint.property("active")

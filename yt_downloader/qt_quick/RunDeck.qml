@@ -26,7 +26,18 @@ Item {
         const priority = record => record.recoveryPending ? 0.25 : record.status === "Paused" ? 0.5 : ({active: 0, queued: 1, terminal: 2, completed: 3}[record.kind] ?? 4)
         return priority(left.record) - priority(right.record) || left.ordinal - right.ordinal
     }).map(entry => entry.record)
-    readonly property var visibleRecords: allRunsRecords.slice(0, 4)
+    // Leave at least 172 px per card, including the space for its menu.
+    // Keep active work first and the selected details represented on resize.
+    readonly property int cardCapacity: Math.max(1, Math.min(4, Math.floor((width - 10) / 180)))
+    readonly property var visibleRecords: {
+        const rows = allRunsRecords.slice(0, cardCapacity)
+        if (cardCapacity > 1 && currentKey && rows.length < allRunsRecords.length &&
+                !rows.some(row => row.selectionKey === currentKey)) {
+            const selected = allRunsRecords.find(row => row.selectionKey === currentKey)
+            if (selected) rows[rows.length - 1] = selected
+        }
+        return rows
+    }
     readonly property bool hasWork: workRecords.some(record => record.kind !== "completed")
     // The last attempt is independent of the currently selected file. Never
     // infer the outcome of a playlist from the most recent child in Library.
@@ -284,8 +295,8 @@ Item {
                         record: deck.visibleRecords[index] || ({})
                         selected: !!deck.currentKey && record.selectionKey === deck.currentKey
                         hintsEnabled: deck.hoverAdmissible && !actionsPopup.visible && !allRunsPopup.visible
-                        artworkSource: record.artwork ||
-                            deck.appBridge.runDeckArtwork(record.selectionKey || "")
+                        artworkSource: record.artwork || (record.selectionKey ?
+                            deck.appBridge.runDeckArtwork(record.selectionKey) : "")
                         slotIndex: index
                         compact: deck.compact
                         visible: index < deck.visibleRecords.length

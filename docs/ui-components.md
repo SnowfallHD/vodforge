@@ -374,6 +374,9 @@ stays visible there with its live state until success. Removed queued items are 
 Mark the card that owns the details above the deck. Compact cards may abbreviate
 a completed file as Saved. Keep the full name, outcome and any warning in the
 accessible name and hover hint.
+Leave room for the mini player when it docks at the bottom of Forge. Keep
+the active and selected cards in view and the complete list available from
+All items. Dragging the player over a control blocks its hover and clicks.
 
 Starting a foreground redownload selects the accepted run in Forge. Match the
 run ID even when another saved title was selected first. Keep the earlier

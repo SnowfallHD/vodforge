@@ -2781,6 +2781,12 @@ Window {
             RunDeck {
                 id: forgeRunDeck
                 objectName: "forgeRunDeck"
+                // Reserve only the part of a lower dock that extends into
+                // the dashboard. Keep the row still while dragging the player.
+                readonly property real dockInset: miniPlayer.visible && miniPlayer.corner >= 2
+                    ? Math.max(0, miniPlayer.width + miniPlayer.edgeMargin + 12 - (window.width - forgeScene.width) / 2) : 0
+                Layout.leftMargin: miniPlayer.corner === 2 ? dockInset : 0
+                Layout.rightMargin: miniPlayer.corner === 3 ? dockInset : 0
                 currentKey: window.selectedForgeRun.selectionKey || ""
                 visible: workRecords.length > 0
                 appBridge: bridge

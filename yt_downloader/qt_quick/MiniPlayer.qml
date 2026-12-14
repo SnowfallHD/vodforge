@@ -15,6 +15,7 @@ FloatingSurface {
     signal expandRequested()
     signal closeRequested()
     property int corner: 3
+    readonly property int edgeMargin: 16
     readonly property int topInset: Math.max(62, appWindow.integratedHeaderHeight + 10)
     width: 272
     height: 193
@@ -25,8 +26,8 @@ FloatingSurface {
     function snap(animate) {
         settle.stop()
         if (!visible || !appWindow) return
-        const left = corner % 2 ? appWindow.width - width - 16 : 16
-        const top = corner >= 2 ? appWindow.height - height - 16 : topInset
+        const left = corner % 2 ? appWindow.width - width - edgeMargin : edgeMargin
+        const top = corner >= 2 ? appWindow.height - height - edgeMargin : topInset
         if (animate && motion.expand && (x !== left || y !== top)) {
             moveX.to = left
             moveY.to = top
