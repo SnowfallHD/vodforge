@@ -7,13 +7,13 @@ jsonschema>=4.25,<5
 PyYAML>=6,<7
 # Static-check tools are pinned so FAST on the signing Mac and CI's fast-static
 # job give the same answer; a newer release can add rules. Upgrade them deliberately.
-ruff==0.16.5
-mypy==1.20.2
+ruff==0.17.7
+mypy==2.4.1
 bandit==1.9.4
 pip-audit==2.10.1
 radon>=6,<7
 vulture==2.16
-pyobjc-framework-Quartz>=11,<13; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
 # Accessibility drivers for runners/release_journey.py.
-pyobjc-framework-ApplicationServices==12.2.2; sys_platform == "darwin"
+pyobjc-framework-ApplicationServices==13.1; sys_platform == "darwin"
 pywinauto>=0.6.9,<0.7; sys_platform == "win32"

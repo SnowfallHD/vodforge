@@ -1,9 +1,9 @@
-yt-dlp[default,curl-cffi]==2026.12.06
+yt-dlp[default,curl-cffi]==2026.12.12
 yt-dlp-ejs==0.9.0
 Pillow>=10.0
-PySide6==6.11.3
-pyobjc-framework-Cocoa==12.2.2; sys_platform == "darwin"
-pyobjc-framework-Quartz==12.2.2; sys_platform == "darwin"
+PySide6==6.12.1
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
 certifi>=2026.10.19
 psutil==7.2.2
 Send2Trash[nativeLib]==2.2.0; sys_platform == "win32"

@@ -255,7 +255,7 @@ def load_yt_dlp() -> Any | None:
 
 APP_NAME = "VODForge"
 
-PINNED_YTDLP_VERSION = "2026.12.06"
+PINNED_YTDLP_VERSION = "2026.12.12"
 
 PINNED_YTDLP_EJS_VERSION = "0.9.0"
 
@@ -387,9 +387,8 @@ def write_diagnostic(message: str) -> None:
                     _DIAGNOSTICS_LOG_HANDLE.close()
                 _DIAGNOSTICS_LOG_HANDLE = open_private_text_file(DIAGNOSTICS_LOG_PATH)
                 _DIAGNOSTICS_LOG_HANDLE_PATH = DIAGNOSTICS_LOG_PATH
-            timestamp = datetime.now().isoformat(  # noqa: DTZ005 - local wall-clock receipt
-                timespec="milliseconds"
-            )
+            # The local diagnostic log uses wall-clock timestamps.
+            timestamp = datetime.now().isoformat(timespec="milliseconds")
             _DIAGNOSTICS_LOG_HANDLE.write(
                 f"[{timestamp}] {sanitize_durable_text(message)}\n"
             )
@@ -555,9 +554,8 @@ def reset_batch_failure_report(path: Path | None = None) -> None:
 
 
 def append_batch_failure_report(path: Path, url: str, issue: Any) -> None:
-    timestamp = datetime.now().isoformat(  # noqa: DTZ005 - local wall-clock receipt
-        timespec="seconds"
-    )
+    # Match the local diagnostic log's wall clock.
+    timestamp = datetime.now().isoformat(timespec="seconds")
     safe_url = (
         sanitize_durable_url(url, preserve_youtube_context=True)
         or "[redacted invalid URL]"

@@ -218,6 +218,23 @@ def test_release_builds_pin_yt_dlp_with_matching_ejs_scripts():
     assert f'PINNED_YTDLP_EJS_VERSION = "{solvers[0]}"' in app_source
 
 
+def test_mac_qa_drivers_use_the_application_framework_versions():
+    app = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    version = re.search(r"pyobjc-framework-Cocoa==([\d.]+);", app)
+    assert version is not None
+    quartz = "pyobjc-framework-Quartz==" + version[1]
+    services = "pyobjc-framework-ApplicationServices==" + version[1]
+    assert quartz + ";" in app
+    for path in (
+        "engineering-quality/requirements.txt",
+        "engineering-quality/runners/mac-remote-journey.sh",
+    ):
+        contents = (ROOT / path).read_text(encoding="utf-8")
+        assert quartz in contents and services in contents
+    workflow = ROOT / ".github/workflows/macos-candidate-startup.yml"
+    assert quartz in workflow.read_text(encoding="utf-8")
+
+
 def test_packaged_apps_receive_the_requested_operating_system_version_metadata():
     macos_build = (ROOT / "build_macos.sh").read_text(encoding="utf-8")
     windows_build = (ROOT / "build_windows.ps1").read_text(encoding="utf-8")
