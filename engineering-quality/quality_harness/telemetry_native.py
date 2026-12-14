@@ -42,6 +42,7 @@ _REVIEWED_SCROLL_RENDERERS = {
 # This does not admit a runtime or satisfy a signed observation.
 _COLLECTION_CONTROLS = (
     "yt_downloader/archive_relink.py",
+    "yt_downloader/download_error_presentation.py",
     "yt_downloader/library_annotations.py",
     "yt_downloader/library_verification.py",
     "yt_downloader/platforms/macos/header_items.m",
@@ -98,7 +99,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_chrome.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "639dd6dc392c0466d407bbd1a6a9537032291d5511d221c2b880ddae441eade5"
+_COLLECTION_DIGEST = "2a41cef9ad2db0d0798fd80d07d6cbfca2059c3b1371b42834604f3ff34cf2ab"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -111,12 +112,20 @@ _COLLECTION_METHODS = {
             "librarySort",
             "selectHome",
         ),
-        "8815355126efedf8d819fa2f451b6e8fb174557cd71ca6ec9a6a6cd42e79657e",
+        "a8e4bbd1407fa738af8d7eb8b75084961b4055639f6fcd94373a64dfafc90f4a",
     ),
     # reviewed_file_browser, Bridge
     "2ab4089fbcc3c8af48845baaed8a28dee05cfadafa9475395a58d1189c3cb979": (
-        ("_inspector_recovery_actions", "retryTerminal", "_admit_retry"),
-        "2473c14b723a3e548fa721f08d2c8a113da0b41a9cd82d72f326ce829a3457b3",
+        (
+            "_inspector_recovery_actions",
+            "retryTerminal",
+            "_admit_retry",
+            "forgeActivity",
+            "_retry_settings_for_job",
+            "retryCaptions",
+            "downloadSelectedIssue",
+        ),
+        "ee321eef8c8ea4f6a6d668a9fc41d4579d7b560488d8ce85a99bdf1060ba18c1",
     ),
     # reviewed_relink, Bridge
     "7d42273e27df89ba5898acfe3e478372413e86d91fcd51e609e5c37a8aca0b70": (
@@ -147,8 +156,8 @@ _COLLECTION_METHODS = {
     ),
     # reviewed_visual_source, Bridge
     "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (
-        (),
-        "64f9ccefdb5320c7ec75e9c9849475e80adf38b023e19e85ed3efe9cd76bde79",
+        ("_covered_by_overlay", "isPointerOverItem"),
+        "b2e51f668613c04de75f3c63a925385deb0260590734e86ee6cba66486c4f956",
     ),
 }
 
