@@ -495,21 +495,6 @@ def _system_reduced_motion() -> bool:
     return system_reduced_motion()
 
 
-def _caption_retries(job: DownloadJob) -> list[str]:
-    # A paused or partial selection must resume with its saved settings.
-    if (
-        job.terminal_status != "Failed"
-        or job.output_type is not OutputType.MP4
-        or not job.include_captions
-        or job.batch_mode
-        or job.playlist_selection is not None
-    ):
-        return []
-    return caption_retry_choices(
-        job.terminal_message, translated=bool(job.translated_subtitle_language)
-    )
-
-
 class Bridge(QObject):
     pointerGestureEnded = Signal()
     pointerMoved = Signal(int)
@@ -3637,6 +3622,7 @@ class Bridge(QObject):
                 hint = job.retry_hint
                 if hint == "update" and self.localPreviewVersion:
                     hint = ""
+                captions = caption_retry_choices(job)
                 records.append(
                     {
                         "runId": job.run_id,
@@ -3656,7 +3642,12 @@ class Bridge(QObject):
                         "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
-                        "captionRetries": _caption_retries(job),
+                        "captionRetries": captions,
+                        "captionLanguage": language_label(
+                            job.translated_subtitle_language
+                        )
+                        if captions and job.translated_subtitle_language
+                        else "",
                         "recoveryHint": hint,
                         "reviewLabel": retry_action_label(hint),
                         "progress": 100
@@ -4459,7 +4450,7 @@ class Bridge(QObject):
             "output_type": job.output_type.value,
             "translated_subtitle_language": job.translated_subtitle_language or "",
             "include_captions": job.include_captions,
-            "captionRetries": _caption_retries(job),
+            "captionRetries": caption_retry_choices(job),
             "export_mode": job.export_mode.value,
             "quality": job.quality_label
             if job.quality_label in QUALITY_OPTIONS
@@ -7584,7 +7575,7 @@ class Bridge(QObject):
     @Slot(str, str, result=bool)
     def retryCaptions(self, run_id: str, choice: str) -> bool:
         job = next((j for j in self._runtime.recovered if j.run_id == run_id), None)
-        if job is None or choice not in _caption_retries(job):
+        if job is None or choice not in caption_retry_choices(job):
             return False
         return self._admit_retry(run_id, caption_choice=choice)
 

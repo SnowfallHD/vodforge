@@ -303,6 +303,9 @@ returns to the current page, using the mini-player when away from the player.
 View in Library keeps playback available until Back returns to Watch. Preserve
 the paused frame and the last audible volume through these transitions.
 Keep mini-player buttons visible below the picture and in the tab order.
+The whole mini-player shields the page beneath it, including the All runs
+hover trigger. An exposed part of the button remains usable. A list opened
+there takes pointer input over the video until the list closes.
 Use the shared elevation below dialogs. Snap on drag release with the shared
 expansion timing. A live resize or a new drag must interrupt that animation.
 
@@ -364,6 +367,11 @@ stays visible there with its live state until success. Removed queued items are 
 Mark the card that owns the details above the deck. Compact cards may abbreviate
 a completed file as Saved. Keep the full name, outcome and any warning in the
 accessible name and hover hint.
+
+When subtitles fail, show the language saved with the run in the Retry menu.
+Only name the refused track when the provider identifies it and the selection
+confirms its role. If the site refused original captions, omit the shortcut
+that would request the same track. Caption changes apply to one retry.
 
 My Files uses recognizable filled vector folder icons in its list. The current
 folder inspector shows a larger unframed folder emblem with its name below; actual

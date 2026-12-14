@@ -225,6 +225,12 @@ these combinations. If the app cannot copy the chosen pair it stops. Choose
 Everyday for broader playback compatibility. Captions, artwork and file metadata
 can still change the MP4 container.
 
+**Translated subtitles** add a second track when the site offers a verified
+translation. If a site limits subtitle requests, wait before retrying with the
+same settings. To keep going without the translation, open **Retry** and
+choose **Original captions only** when available. **Without captions** skips
+subtitle requests for that video. Both choices leave your defaults unchanged.
+
 The automatic encoding presets use a suitable SDR source within your quality ceiling and
 produce H.264 MP4 with AAC stereo. They preserve source dimensions and aspect
 ratio; choosing 4K does not upscale a smaller source. Streaming exports a local

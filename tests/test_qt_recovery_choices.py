@@ -112,6 +112,7 @@ def test_forge_retry_uses_only_the_chosen_captions_for_a_saved_limit(
     item("forgeFailedRetry").activated.emit()
     QTest.qWait(200)
     assert item("forgeRetryPopup").property("visible")
+    assert "Spanish" in item("forgeRetryContext").property("text")
     buttons = {
         "same": item("forgeRetrySameSettings"),
         "original": item("forgeRetryOriginalCaptions"),

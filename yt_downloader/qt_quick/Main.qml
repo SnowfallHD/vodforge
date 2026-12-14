@@ -4196,7 +4196,9 @@ Window {
             Text {
                 objectName: "forgeRetryContext"
                 visible: window.selectedForgeRun.status === "Failed"
-                text: "Current access  ·  " + bridge.cookieSource
+                text: !forgeRetryPopup.captionRetries.length ? "Current access  ·  " + bridge.cookieSource
+                      : window.selectedForgeRun.captionLanguage
+                        ? "Subtitles  ·  " + window.selectedForgeRun.captionLanguage : "Original captions"
                 textFormat: Text.PlainText
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter

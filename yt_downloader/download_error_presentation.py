@@ -9,6 +9,7 @@ from .failure_diagnostics import (
     capture_failure,
     classify_failure,
 )
+from .models import DownloadJob, OutputType
 
 BROWSER_GUIDANCE = (
     "You can try Settings → YouTube access → Browser, then select your browser. "
@@ -304,9 +305,18 @@ def saved_failure_message(message: str) -> str:
     return message
 
 
-def caption_retry_choices(message: str, *, translated: bool) -> list[str]:
+def caption_retry_choices(job: DownloadJob) -> list[str]:
     """Offer only changes that can help the affected track."""
-    message = saved_failure_message(message)
+    # Paused or partial selections must resume with their saved settings.
+    if (
+        job.terminal_status != "Failed"
+        or job.output_type is not OutputType.MP4
+        or not job.include_captions
+        or job.batch_mode
+        or job.playlist_selection is not None
+    ):
+        return []
+    message = saved_failure_message(job.terminal_message)
     if message.startswith(
         (_SUBTITLE_LIMIT["original"], "Original-language captions could not")
     ):
@@ -321,7 +331,7 @@ def caption_retry_choices(message: str, *, translated: bool) -> list[str]:
             "Selected subtitle tracks could not",
         )
     ):
-        return ["original", "none"] if translated else ["none"]
+        return ["original", "none"] if job.translated_subtitle_language else ["none"]
     return []
 
 

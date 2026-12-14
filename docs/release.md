@@ -127,6 +127,12 @@ waive it by rerunning until it passes.
    With translations off, rate-limit advertised original captions, then choose
    **Retry without captions** in Issues & Recovery. Verify the new MP4 contains
    video and audio, and the retry made zero subtitle requests.
+   With translation enabled, accept the original track and return HTTP 429
+   for the translation. Confirm no file was saved. In Forge, check **Retry**
+   shows the saved language. **Original captions only** should request just
+   the original. **Same output settings** should keep both tracks when
+   available. Verify the saved streams, sample each caption and confirm the
+   language preference stays unchanged.
    Review the failure invitation and cancel the form. The runner never presses Send.
    - **Apple silicon Mac:** install from the DMG, then
      `python engineering-quality/runners/release_journey.py --app /Applications/VODForge.app --output <folder>`

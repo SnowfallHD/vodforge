@@ -790,7 +790,7 @@ FEATURE_CATALOG = (
     {
         "id": "retry_run",
         "call": "retryTerminal",
-        "aliases": ["downloadSelectedIssue"],
+        "aliases": ["downloadSelectedIssue", "retryCaptions"],
         "precondition": "selected terminal run",
     },
     {
