@@ -352,6 +352,71 @@ def test_current_folder_opens_its_selected_location_without_relink_controls(
         _close(bridge, engine, window)
 
 
+@pytest.mark.parametrize("route", ["all", "playlists", "channels"])
+def test_library_card_hover_crosses_captions_and_nested_controls(
+    route, tmp_path, monkeypatch
+):
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
+
+    record = saved(tmp_path, "A long caption that needs the full title hint", "MP4")
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        bridge.selectHome("Library")
+        bridge.navigateLibrary(route)
+        wait_for_scene_frame(window)
+        scene = window.findChild(QObject, "libraryBrowseScene")
+        media = route == "all"
+        prefix = "libraryMedia" if media else "libraryGroup"
+
+        def move(item, x=None, y=None):
+            point = item.mapToScene(
+                QPointF(
+                    item.width() / 2 if x is None else x,
+                    item.height() / 2 if y is None else y,
+                )
+            )
+            QTest.mouseMove(window, point.toPoint())
+
+        for selecting in (False, True):
+            if selecting:
+                scene.startSelection("media" if media else "groups")
+                wait_for_scene_frame(window)
+            image = visual_item(scene, prefix + "ArtworkImage")
+            card = image.parentItem()
+            assert card.isVisible() and not card.hasActiveFocus()
+            captions = [
+                item
+                for item in _visual_descendants(card)
+                if item.property("text")
+                in (record["title"], record["channel"], record["playlist_title"])
+            ]
+            assert len(captions) == (2 if media else 1)
+            move(card, -4, 40)
+            move(card, 6, 40)
+            assert card.property("hovered")
+            transitions = QSignalSpy(card.hoveredChanged)
+            for caption in captions:
+                move(caption)
+                assert card.property("activeFace"), caption.property("text")
+            targets = ["Play", "More"] if media else ["More"]
+            if selecting:
+                targets = ["SelectionCheckbox"]
+            for target in targets:
+                button = visual_item(card, prefix + target)
+                assert button.isVisible()
+                move(button)
+                assert button.property("hovered"), target
+                assert card.property("activeFace"), target
+                move(button, -2, button.height() / 2)
+                assert not button.property("hovered")
+            move(card, 6, 40)
+            assert not transitions.count(), "card hover changed inside its bounds"
+            move(card, -4, 40)
+            assert not card.property("hovered") and transitions.count() == 1
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
     app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Stored", "MP4")]

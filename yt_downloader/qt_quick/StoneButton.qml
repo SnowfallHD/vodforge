@@ -33,7 +33,8 @@ ActionItem {
     property string size: "default"
     readonly property bool overflowGlyph: !icon.length && !sceneIcon.length &&
             ["⋯", "⋮", "…"].indexOf(label) >= 0
-    readonly property bool hovered: mouse.containsMouse
+    // A composite button can track the entire surface, including child controls.
+    property bool hovered: mouse.containsMouse
     readonly property bool labelTruncated: caption.truncated
     readonly property bool pressed: mouse.pressed || keyPressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
@@ -62,7 +63,7 @@ ActionItem {
                  ? Window.window.glassControlOpacity : 1.0
         property string presentationRole: "control"
         anchors.fill: parent
-        visible: !control.customFace && (!(control.quiet || control.flat) || control.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
+        visible: !control.customFace && (!(control.quiet || control.flat) || control.pressed || control.hovered || control.activeFocus || (control.pressedWhenSelected && control.selected))
         source: control.customFace || !bridge ? "" : "image://vodforge/button/" + faceWidth
                 + "/" + faceHeight + "/"
                 + (!control.transientMaterial || !control.enabled ? "normal" : control.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))

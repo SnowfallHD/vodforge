@@ -1,13 +1,14 @@
 """Offscreen layout regression; native small-window acceptance remains separate."""
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QPointF
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import make_job, saved, visual_item, wait_for_scene_frame
+from tests.test_qt_shared_popup_motion import wait_until
 from yt_downloader.button_metrics import BUTTON_METRICS
 
 
@@ -16,6 +17,40 @@ def text_items(item):
         if child.property("text") is not None:
             yield child
         yield from text_items(child)
+
+
+def test_recently_saved_card_keeps_its_outline_over_text_and_actions(
+    tmp_path, monkeypatch
+):
+    records = [saved(tmp_path, name, "MP4") for name in ("First", "Second")]
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        wait_for_scene_frame(window)
+        more = visual_item(window.contentItem(), "runDeckAction_1")
+        card = more.parentItem().parentItem()
+        outline = visual_item(card, "fieldInteractionOutline")
+        assert not card.property("selected") and not card.hasActiveFocus()
+        QTest.mouseMove(window, card.mapToScene(QPointF(4, 10)).toPoint())
+        wait_until(
+            lambda: outline.opacity() == pytest.approx(0.55), "recent card hover"
+        )
+        changes = QSignalSpy(outline.opacityChanged)
+        for item in (
+            visual_item(card, "runDeckCardTitle"),
+            visual_item(card, "runDeckStatus"),
+            more,
+        ):
+            QTest.mouseMove(
+                window, item.mapToScene(item.boundingRect().center()).toPoint()
+            )
+            wait_for_scene_frame(window)
+            assert outline.opacity() > 0
+        assert more.property("hovered")
+        assert not changes.count()
+        QTest.mouseMove(window, card.mapToScene(QPointF(-3, 10)).toPoint())
+        wait_until(lambda: outline.opacity() == 0, "recent card exit")
+    finally:
+        _close(bridge, engine, window)
 
 
 def test_saved_card_identifies_the_selection_and_preserves_clipped_text(

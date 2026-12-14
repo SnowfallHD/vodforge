@@ -16,6 +16,14 @@ Item {
         required property string itemName
         required property string normalLabel
         required property string checkName
+        // The click area loses hover to captions, actions and the selection mark.
+        // Observe the card itself so those children keep their own input.
+        hovered: cardPointer.hovered
+        HoverHandler {
+            id: cardPointer
+            enabled: tile.enabled && tile.interactive
+            cursorShape: Qt.PointingHandCursor
+        }
         accessibilityLabel: selecting ? itemName : normalLabel
         Accessible.role: selecting ? Accessible.CheckBox : Accessible.Button
         Accessible.checkable: selecting

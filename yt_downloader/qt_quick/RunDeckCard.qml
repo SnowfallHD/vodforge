@@ -17,6 +17,12 @@ StoneField {
 
     interactive: true
     focused: selected
+    hovered: cardPointer.hovered
+    HoverHandler {
+        id: cardPointer
+        enabled: card.enabled && card.interactive
+        cursorShape: Qt.PointingHandCursor
+    }
     Accessible.selected: selected
     accessibilityLabel: (record.title || "Run") + ", " + (record.status || "") +
                         (record.optionalWarning ? ", " + record.optionalWarning : "")

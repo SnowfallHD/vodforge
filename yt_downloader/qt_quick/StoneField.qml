@@ -4,6 +4,7 @@ import QtQuick.Window
 ActionItem {
     id: field
     property bool focused: false
+    property bool hovered: mouse.containsMouse
     property real surfaceOpacity: Window.window && Window.window.glassControlOpacity !== undefined
                                   ? Window.window.glassControlOpacity : 1.0
     interactive: false
@@ -34,7 +35,7 @@ ActionItem {
         visible: field.interactive && field.enabled
         border.width: field.activeFocus || mouse.pressed ? 2 : 1
         border.color: field.activeFocus && !field.keyPressed ? theme.focus : theme.accent
-        opacity: field.activeFocus || mouse.pressed ? 1 : mouse.containsMouse ? 0.55 : 0
+        opacity: field.activeFocus || mouse.pressed ? 1 : field.hovered ? 0.55 : 0
         Behavior on opacity {
             enabled: !field.activeFocus && !mouse.pressed
             NumberAnimation { duration: motion.fade; easing.type: Easing.OutCubic }
