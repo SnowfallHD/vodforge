@@ -12,11 +12,10 @@ from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
 
-from PIL import Image, ImageDraw, ImageFilter
-from PySide6.QtCore import QSize, QUrl
-from PySide6.QtGui import QImage
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QImage, QPainter, QPainterPath
 from PySide6.QtQuick import QQuickImageProvider
 
 from yt_downloader.archive_work import ArchiveWorkOwner
@@ -366,31 +365,98 @@ class QtArtwork:
 
 
 class ThumbnailReductionProvider(QQuickImageProvider):
-    """Local-only, asynchronous DPR-sized reductions; originals remain untouched."""
+    """Reduce on one worker, then hand finished pixels to a synchronous Image.
+
+    Qt's pixmap reader can call imageType() with its queue locked. Entering
+    Python there deadlocks if a model update holds the GIL and requests
+    another image. Only native file URLs go to that reader. The GUI thread
+    takes an implicitly shared QImage during ready, without any I/O.
+    """
+
+    ready = Signal(int, QUrl)
+    _MAX_BYTES = 32 * 1024 * 1024
 
     def __init__(self) -> None:
-        super().__init__(
-            QQuickImageProvider.ImageType.Image,
-            QQuickImageProvider.Flag.ForceAsynchronousImageLoading,
-        )
-        self._reductions: OrderedDict[tuple[str, int, int, int, int, bool], QImage] = (
-            OrderedDict()
-        )
-        self._reduction_lock = threading.Lock()
+        super().__init__(QQuickImageProvider.ImageType.Image)
+        self._worker = ArchiveWorkOwner()
+        self.destroyed.connect(self._worker.close)
+        self._pending: dict[int, tuple[QUrl, int, int, bool, float]] = {}
+        self._serial = 0
+        self._active = 0
+        self._delivery: tuple[str, QImage] | None = None
+        self._poll = QTimer(self)
+        self._poll.setInterval(5)
+        self._poll.timeout.connect(self._deliver)
+        # Only the worker touches this cache.
+        self._reductions: OrderedDict[
+            tuple[str, int, int, int, int, bool, float], QImage
+        ] = OrderedDict()
         self._reduction_bytes = 0
+
+    @Slot(QUrl, int, int, bool, float, result=int)
+    def request(
+        self, source: QUrl, width: int, height: int, cover: bool, radius: float
+    ) -> int:
+        if not source.isLocalFile() or width < 1 or height < 1:
+            return 0
+        self._serial += 1
+        self._pending[self._serial] = (source, width, height, cover, radius)
+        self._start_next()
+        return self._serial
+
+    @Slot(int)
+    def cancel(self, token: int) -> None:
+        self._pending.pop(token, None)
+        # An in-flight decode may warm the cache but must never repaint a
+        # different owner or replace a newer request for the same owner.
+        if self._active == token:
+            self._active = 0
+
+    def _start_next(self) -> None:
+        if not self._pending or self._worker.busy:
+            return
+        self._active = next(iter(self._pending))
+        args = self._pending.pop(self._active)
+        self._worker.submit("thumbnail", lambda _: self._reduce(*args))
+        self._poll.start()
+
+    def _deliver(self) -> None:
+        result = self._worker.poll()
+        if result is None:
+            return
+        self._poll.stop()
+        token, self._active = self._active, 0
+        self._start_next()
+        if not token:
+            return
+        if result.error or result.value.isNull():
+            self.ready.emit(token, QUrl())
+            return
+        self._delivery = str(token), result.value
+        try:
+            self.ready.emit(token, QUrl(f"image://vodforge-thumbnails/{token}"))
+        finally:
+            self._delivery = None
 
     def requestImage(
         self, identifier: str, size: QSize, requested_size: QSize
     ) -> QImage:
+        if self._delivery is None or identifier != self._delivery[0]:
+            return QImage()
+        image = self._delivery[1]
+        size.setWidth(image.width())
+        size.setHeight(image.height())
+        return image
+
+    def _reduce(
+        self, source_url: QUrl, width: int, height: int, cover: bool, radius: float
+    ) -> QImage:
         try:
-            params = parse_qs(identifier)
-            source_url = QUrl(params["source"][0])
             if not source_url.isLocalFile():
                 return QImage()
             source = Path(source_url.toLocalFile())
-            width = max(1, min(4096, int(params["w"][0])))
-            height = max(1, min(4096, int(params["h"][0])))
-            cover = params.get("cover", ["0"])[0] == "1"
+            width = max(1, min(4096, width))
+            height = max(1, min(4096, height))
             stat = source.stat()
             if not 0 < stat.st_size <= THUMBNAIL_MAX_BYTES:
                 return QImage()
@@ -401,27 +467,39 @@ class ThumbnailReductionProvider(QQuickImageProvider):
                 width,
                 height,
                 cover,
+                radius,
             )
-            with self._reduction_lock:
-                cached = self._reductions.get(key)
-                if cached is not None:
-                    self._reductions.move_to_end(key)
-                    size.setWidth(cached.width())
-                    size.setHeight(cached.height())
-                    return cached
+            cached = self._reductions.get(key)
+            if cached is not None:
+                self._reductions.move_to_end(key)
+                return cached
             with Image.open(source) as opened:
                 if opened.width * opened.height > 40_000_000:
                     return QImage()
-                image = opened.convert("RGBA")
-            ratio = (max if cover else min)(width / image.width, height / image.height)
-            ratio = min(1.0, ratio)
-            image = image.resize(
-                (
-                    max(1, round(image.width * ratio)),
-                    max(1, round(image.height * ratio)),
-                ),
-                Image.Resampling.LANCZOS,
-            )
+                scale = (max if cover else min)(
+                    width / opened.width, height / opened.height
+                )
+                # Preserve the original pixels for a small source. Qt enlarges
+                # the result for presentation, including the corner radius.
+                factor = min(1.0, 1 / scale)
+                if cover:
+                    target = (
+                        max(1, round(width * factor)),
+                        max(1, round(height * factor)),
+                    )
+                else:
+                    target = (
+                        max(1, round(opened.width * min(1.0, scale))),
+                        max(1, round(opened.height * min(1.0, scale))),
+                    )
+                if target[0] * target[1] * 4 > self._MAX_BYTES:
+                    return QImage()
+                rgba = opened.convert("RGBA")
+                image = (
+                    ImageOps.fit(rgba, target, method=Image.Resampling.LANCZOS)
+                    if cover
+                    else rgba.resize(target, Image.Resampling.LANCZOS)
+                )
             output = QImage(
                 image.tobytes(),
                 image.width,
@@ -429,25 +507,23 @@ class ThumbnailReductionProvider(QQuickImageProvider):
                 image.width * 4,
                 QImage.Format.Format_RGBA8888,
             ).copy()
-            cost = output.sizeInBytes()
-            with self._reduction_lock:
-                if key not in self._reductions:
-                    self._reductions[key] = output
-                    self._reduction_bytes += cost
-                while (
-                    len(self._reductions) > 64
-                    or self._reduction_bytes > 32 * 1024 * 1024
-                ):
-                    _, expired = self._reductions.popitem(last=False)
-                    self._reduction_bytes -= expired.sizeInBytes()
-            size.setWidth(output.width())
-            size.setHeight(output.height())
+            # Canvas.loadImage is always asynchronous, even for a synchronous
+            # provider. Clip here so the reduced image never visits Canvas.
+            curve = min(radius * factor, image.width / 2, image.height / 2)
+            corners = QPainterPath()
+            corners.addRect(0, 0, image.width, image.height)
+            corners.addRoundedRect(0, 0, image.width, image.height, curve, curve)
+            with QPainter(output) as painter:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setCompositionMode(
+                    QPainter.CompositionMode.CompositionMode_DestinationOut
+                )
+                painter.fillPath(corners, Qt.GlobalColor.black)
+            self._reductions[key] = output
+            self._reduction_bytes += output.sizeInBytes()
+            while len(self._reductions) > 64 or self._reduction_bytes > self._MAX_BYTES:
+                _, expired = self._reductions.popitem(last=False)
+                self._reduction_bytes -= expired.sizeInBytes()
             return output
-        except (
-            OSError,
-            ValueError,
-            KeyError,
-            OverflowError,
-            Image.DecompressionBombError,
-        ):
+        except (OSError, ValueError, OverflowError, Image.DecompressionBombError):
             return QImage()

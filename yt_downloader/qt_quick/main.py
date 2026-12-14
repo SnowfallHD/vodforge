@@ -9058,7 +9058,9 @@ def create_engine(
     engine = QQmlApplicationEngine()
     materials = Materials()
     engine.addImageProvider("vodforge", materials)
-    engine.addImageProvider("vodforge-thumbnails", ThumbnailReductionProvider())
+    thumbnails = ThumbnailReductionProvider()
+    engine.addImageProvider("vodforge-thumbnails", thumbnails)
+    engine.rootContext().setContextProperty("thumbnailReductions", thumbnails)
     bridge._theme_engine = engine
     bridge._theme_materials = materials
     engine.addImageProvider("vodforge-previews", bridge._previews.images)

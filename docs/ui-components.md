@@ -255,6 +255,12 @@ metadata shows a file emblem inside its concave preview container. A delayed ima
 cannot become a permanent busy indicator after the run has finished. Loading,
 unavailable and intentionally empty artwork are different states.
 
+Display the original local image while a worker prepares the rounded thumbnail.
+Keep the last painted image through a resize and clear it when its owner changes.
+Qt's asynchronous image reader must never call a Python image provider. It can
+hold the pixmap queue while a model update on the UI thread holds the Python
+lock. Pass completed thumbnails directly to the synchronous image control.
+
 Text must fit its role. Breadcrumbs stay on one line, emphasize the current folder,
 truncate long components and expose hidden ancestors through the shared popup.
 Compact Back sits below the trail; Open this folder belongs to the folder inspector.
