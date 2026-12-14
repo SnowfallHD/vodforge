@@ -15,12 +15,11 @@ def flush(app):
 
 def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
     from tests.test_qt_interaction_invariants import _close, _launch
-    from tests.test_qt_scene_port import visual_item
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
     from tests.test_qt_transcript import (
         click,
         local_record,
         until,
-        wait_for_scene_artwork,
     )
 
     _app, bridge, engine, window = _launch(
@@ -34,7 +33,7 @@ def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
         controls = presentation.findChild(QObject, "presentationPlayerOverlay")
         scene = window.findChild(QObject, "watchPlayerScene")
         window.requestActivate()
-        wait_for_scene_artwork(window)
+        wait_for_scene_frame(window)
         until(
             lambda: (
                 player.playbackState() == QMediaPlayer.PlayingState
@@ -51,7 +50,7 @@ def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
         QTest.keyClick(window, Qt.Key_F)
         until(presentation.isVisible)
         presentation.requestActivate()
-        wait_for_scene_artwork(window)
+        wait_for_scene_frame(window)
         until(lambda: controls.property("shortcutsActive"))
         QTest.mouseMove(presentation, QPoint(82, 72))
         timer = controls.findChild(QObject, "playerIdleTimer")

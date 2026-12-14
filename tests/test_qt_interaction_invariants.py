@@ -427,6 +427,50 @@ def test_library_card_hover_crosses_captions_and_nested_controls(
         _close(bridge, engine, window)
 
 
+@pytest.mark.parametrize("page", ["Library", "Watch"])
+def test_card_hints_wait_for_dwell_and_yield_to_menus(page, tmp_path, monkeypatch):
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
+
+    record = saved(tmp_path, "A very long title with a <b>literal</b> tag " * 3, "MP4")
+    record["channel"] = "A long creator name that will not fit on one line " * 2
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        bridge.selectHome(page)
+        if page == "Watch":
+            bridge.navigateWatch("videos")
+        else:
+            bridge.navigateLibrary("all")
+        wait_for_scene_frame(window)
+        scene = window.findChild(QObject, page.lower() + "BrowseScene")
+        card = visual_item(scene, page.lower() + "MediaArtworkImage").parentItem()
+        titles = [
+            item.parentItem()
+            for item in _visual_descendants(card)
+            if item.objectName() == "cardCaptionHint"
+        ]
+        assert len(titles) == 2
+        title, creator = titles
+        first, second = [visual_item(item, "cardCaptionHint") for item in titles]
+        QTest.mouseMove(
+            window, title.mapToScene(title.boundingRect().center()).toPoint()
+        )
+        assert title.property("wantsHint") and not first.property("active")
+        transitions = QSignalSpy(card.hoveredChanged)
+        QTest.mouseMove(
+            window, creator.mapToScene(creator.boundingRect().center()).toPoint()
+        )
+        assert creator.property("wantsHint")
+        QTest.qWait(600)
+        assert first.property("item") is None
+        assert second.property("item").property("text") == record["channel"]
+        assert card.property("hovered") and not transitions.count()
+        assert scene.setProperty("hintsEnabled", False)
+        assert second.property("item") is None
+        assert card.property("hovered") and not transitions.count()
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
     app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Stored", "MP4")]

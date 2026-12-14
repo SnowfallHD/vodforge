@@ -9,21 +9,13 @@ Item {
     readonly property alias issueDialog: folders.issueDialog
     property bool hintsEnabled: true
 
-    component LibraryCard: StoneButton {
+    component LibraryCard: MediaCard {
         id: tile
         required property var modelData
         required property bool selecting
         required property string itemName
         required property string normalLabel
         required property string checkName
-        // The click area loses hover to captions, actions and the selection mark.
-        // Observe the card itself so those children keep their own input.
-        hovered: cardPointer.hovered
-        HoverHandler {
-            id: cardPointer
-            enabled: tile.enabled && tile.interactive
-            cursorShape: Qt.PointingHandCursor
-        }
         accessibilityLabel: selecting ? itemName : normalLabel
         Accessible.role: selecting ? Accessible.CheckBox : Accessible.Button
         Accessible.checkable: selecting
@@ -50,24 +42,9 @@ Item {
         }
     }
 
-    component CardCaption: Text {
-        id: caption
-        textFormat: Text.PlainText
-        elide: Text.ElideRight
-        HoverHandler { id: captionHover }
-        Loader {
-            objectName: "libraryCaptionHint"
-            active: caption.visible && caption.truncated && captionHover.hovered &&
-                    scene.hintsEnabled && !viewport.contentItem.moving && !groupMenu.visible &&
-                    !selectionActions.visible && !sortPopup.visible && !filterPopup.visible
-            sourceComponent: LiquidToolTip {
-                parent: caption
-                visible: true
-                delay: 450
-                preferAbove: true
-                text: caption.text
-            }
-        }
+    component LibraryCaption: CardCaption {
+        hintsEnabled: scene.hintsEnabled && !viewport.contentItem.moving && !groupMenu.visible &&
+                !selectionActions.visible && !sortPopup.visible && !filterPopup.visible
     }
     property var appBridge
     signal annotationRequested(int index)
@@ -651,8 +628,8 @@ Item {
                                 x: 10; y: parent.width * 9 / 16 + 10
                                 width: parent.width - 20
                                 spacing: 3
-                                CardCaption { text: modelData.title; color: mediaCard.selected ? theme.accent : theme.text; font.pixelSize: 14; font.bold: true; width: parent.width }
-                                CardCaption { text: modelData.creator; color: theme.muted; font.pixelSize: 12; width: parent.width }
+                                LibraryCaption { text: modelData.title; color: mediaCard.selected ? theme.accent : theme.text; font.pixelSize: 14; font.bold: true; width: parent.width }
+                                LibraryCaption { text: modelData.creator; color: theme.muted; font.pixelSize: 12; width: parent.width }
                                 Text { text: modelData.type + (modelData.duration && modelData.duration !== "—" ? "  ·  " + modelData.duration : ""); textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; width: parent.width; elide: Text.ElideRight }
                                 Row {
                                     visible: !scene.selectionMode
@@ -815,7 +792,7 @@ Item {
                                 pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
                                     scene.appBridge.groupArtworkState(modelData.owner, modelData.kind) === "pending"
                             }
-                            CardCaption {
+                            LibraryCaption {
                                 x: 14; y: groupCard.height - 48
                                 width: parent.width - (scene.selectionMode ? 28 : 52)
                                 text: groupCard.modelData.title

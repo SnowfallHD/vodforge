@@ -891,7 +891,11 @@ Item {
                         Repeater {
                             objectName: "playerRecentRepeater"
                             model: scene.recentCards.slice(0, 8)
-                            PlayerThumbnailCard { appBridge: scene.appBridge }
+                            PlayerThumbnailCard {
+                                appBridge: scene.appBridge
+                                hintsEnabled: scene.allowShortcuts && !viewport.contentItem.moving &&
+                                    !recentRail.contentItem.moving && !playerOptions.visible && !captionsMenu.visible
+                            }
                         }
                     }
                 }

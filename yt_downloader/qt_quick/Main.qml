@@ -2796,6 +2796,7 @@ Window {
         WatchScene {
             id: watchBrowseScene
             objectName: "watchBrowseScene"
+            hintsEnabled: window.menuNavigationAllowed
             onImportRequested: libraryImportDialog.open()
             visible: bridge.selection === "Watch" &&
                      (bridge.playbackUrl.toString().length === 0 || window.browseWhilePlaying)
@@ -3384,8 +3385,9 @@ Window {
                     row => row.title.toLowerCase().indexOf(collectionPopup.pickerSearch.toLowerCase()) >= 0 ||
                            (row.creator || "").toLowerCase().indexOf(collectionPopup.pickerSearch.toLowerCase()) >= 0
                 ) : []
-                delegate: StoneButton {
+                delegate: MediaCard {
                     id: pickerCard
+                    readonly property bool hintsEnabled: collectionPopup.opened && !collectionPickerList.moving
                     required property var modelData
                     readonly property var owners: collectionPopup.pickerMode === "videos" ? [modelData.owner] : modelData.owners
                     objectName: "collectionPickerCard"
@@ -3410,15 +3412,20 @@ Window {
                         y: 11
                         width: parent.width - 150
                         spacing: 5
-                        Text { width: parent.width; text: pickerCard.modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
-                        Text {
+                        CardCaption {
+                            hintsEnabled: pickerCard.hintsEnabled
                             width: parent.width
-                            textFormat: Text.PlainText
+                            text: pickerCard.modelData.title
+                            color: theme.text; font.pixelSize: 14; font.bold: true
+                        }
+                        CardCaption {
+                            hintsEnabled: pickerCard.hintsEnabled
+                            width: parent.width
                             text: collectionPopup.pickerMode === "videos" ?
                                 pickerCard.modelData.creator + " · " + (pickerCard.modelData.playlist || "No playlist") +
                                 (pickerCard.modelData.exportCount > 1 ? " · " + pickerCard.modelData.exportCount + " exports" : "") :
                                 "Select all " + pickerCard.modelData.count + " saved item" + (pickerCard.modelData.count === 1 ? "" : "s")
-                            color: theme.muted; font.pixelSize: 12; elide: Text.ElideRight
+                            color: theme.muted; font.pixelSize: 12
                         }
                     }
                     Text {

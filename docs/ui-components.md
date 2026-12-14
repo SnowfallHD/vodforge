@@ -86,6 +86,7 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Persistent inline choices | `InlineSelector.qml`, `ManualMp4Settings.qml` | Options/current value; reuse Custom controls |
 | Symbols | `SceneIcon.qml` and approved high-resolution assets | Semantic name/tone and logical bounds |
 | Artwork | `ArtworkImage.qml`, `artwork.py` | Owner identity, source, fit/crop policy and explicit size |
+| Saved media | `MediaCard.qml`, `CardCaption.qml` | Whole-card hover, stable content bounds, delayed hints for truncated text |
 | Run card/status/progress | `RunDeckCard.qml`, `RunStatusTone.qml`, `RunProgress.qml`, `ActivityLines.qml` | Existing run projection; preserve delegate identity during progress |
 | Catalogs, files and inspector | `LibraryScene.qml`, `LibraryFolders.qml`, `LibraryFolderInspector.qml`, `WatchScene.qml` | Scoped projection and retained navigation/selection |
 | Playlist review | `PlaylistPicker.qml` and `metadata_preview.py` | Validated link, captured profile and current history |
@@ -426,7 +427,11 @@ that the running application has passed a usability review. Earlier application
 screenshots are regression observations, not replacement design specifications.
 
 Library uses the sidebar for category navigation, leaving room for recent saves
-and collections. A truncated title or creator can be read on hover. In selection
+and collections. Library, Watch and recent saves use the whole card as a
+single hover target. Keep its artwork and captions still when crossing buttons
+and selection marks. Give each nested control its own click target and feedback.
+In Library and Watch, reveal a truncated title or creator after 450 ms over that
+label. Suppress the hint while scrolling or while an overlay covers it. In selection
 mode, give the entire card one keyboard stop, a check mark and an accessible
 checked state. Keep individual file menus and playback controls out of this mode.
 The action bar applies to the checked items in its section.

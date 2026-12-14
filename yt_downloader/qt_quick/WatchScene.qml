@@ -14,6 +14,8 @@ Item {
         Layout.leftMargin: 6
     }
     property var appBridge
+    property bool hintsEnabled: true
+    readonly property bool cardHintsEnabled: hintsEnabled && !morePopup.visible && !viewport.contentItem.moving
     signal importRequested()
     property var projection: ({route: "home", query: "", groupKind: "", groupTitle: "",
         groupSubtitle: "", groupDescription: "", groupCountLabel: "", groupFirstOwner: "",
@@ -427,7 +429,7 @@ Item {
                 Repeater {
                     objectName: "watchMediaRepeater"
                     model: mediaWindow
-                    StoneButton {
+                    MediaCard {
                         required property var modelData
                         width: mediaFlow.cardWidth
                         height: mediaFlow.cardHeight
@@ -448,8 +450,20 @@ Item {
                             pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
                                 scene.appBridge.mediaArtworkState(modelData.owner) === "pending"
                         }
-                        Text { x: 11; y: mediaFlow.artworkHeight + 2; width: parent.width - 22; text: modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
-                        Text { x: 11; y: mediaFlow.artworkHeight + 26; width: parent.width - 22; text: modelData.creator; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 12; elide: Text.ElideRight }
+                        CardCaption {
+                            hintsEnabled: scene.cardHintsEnabled
+                            x: 11; y: mediaFlow.artworkHeight + 2
+                            width: parent.width - 22
+                            text: modelData.title
+                            color: theme.text; font.pixelSize: 14; font.bold: true
+                        }
+                        CardCaption {
+                            hintsEnabled: scene.cardHintsEnabled
+                            x: 11; y: mediaFlow.artworkHeight + 26
+                            width: parent.width - 22
+                            text: modelData.creator
+                            color: theme.muted; font.pixelSize: 12
+                        }
                     }
                 }
                 Item {
@@ -525,6 +539,7 @@ Item {
                                 objectName: "watchHomeGroupRepeater"
                                 model: railWindow
                                 WatchGroupCard {
+                                    hintsEnabled: scene.cardHintsEnabled && !homeRail.contentItem.moving
                                     required property var modelData
                                     readonly property var railGroup: modelData
                                     width: railGroup.kind === "channel" ? 260 : 225
@@ -570,6 +585,7 @@ Item {
                             objectName: "watchGroupRepeater"
                             model: groupWindow
                             WatchGroupCard {
+                                hintsEnabled: scene.cardHintsEnabled
                                 required property var modelData
                                 width: groupFlow.cardWidth
                                 group: modelData
@@ -605,6 +621,7 @@ Item {
                     Repeater {
                         model: (scene.projection.collections || []).slice(0, 4)
                         WatchGroupCard {
+                            hintsEnabled: scene.cardHintsEnabled
                             required property var modelData
                             width: Math.max(164, (parent.width - 36) / 4)
                             group: modelData

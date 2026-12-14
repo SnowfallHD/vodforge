@@ -233,7 +233,7 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
     try:
         bridge.selectHome("Library")
         wait_for_scene_frame(window)
-        hint = visual_item(window.contentItem(), "libraryCaptionHint")
+        hint = visual_item(window.contentItem(), "cardCaptionHint")
         title = hint.parentItem()
         action = visual_item(window.contentItem(), "libraryMediaMore")
         card = visual_item(
@@ -241,6 +241,8 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
         ).parentItem()
         center = title.mapToScene(title.boundingRect().center()).toPoint()
         QTest.mouseMove(window, center)
+        assert title.property("wantsHint") and not hint.property("active")
+        QTest.qWait(600)
         assert hint.property("active") and card.property("hovered")
 
         # The video area covers both the caption and the More button.
@@ -259,6 +261,7 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
         ):
             assert video.contains(video.mapFromScene(point))
             QTest.mouseMove(window, point)
+            assert not title.property("wantsHint")
             assert not hint.property("active")
             assert not card.property("hovered")
             assert not action.property("hovered")
@@ -266,6 +269,8 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
         mini.snap(False)
         wait_for_scene_frame(window)
         QTest.mouseMove(window, center)
+        assert title.property("wantsHint")
+        QTest.qWait(600)
         assert hint.property("active") and card.property("hovered")
     finally:
         _close(bridge, engine, window)

@@ -1,7 +1,8 @@
 import QtQuick
 
-StoneButton {
+MediaCard {
     id: card
+    required property bool hintsEnabled
     property var appBridge
     property var projection
     property var group: ({})
@@ -31,7 +32,8 @@ StoneButton {
         pending: source.toString().length === 0 && card.appBridge.artworkRevision >= 0 &&
             card.appBridge.groupArtworkState(card.group.owner, card.group.kind) === "pending"
     }
-    Text {
+    CardCaption {
+        hintsEnabled: card.hintsEnabled
         x: card.channel ? 82 * card.channelScale : 9
         y: card.channel ? 20 * card.channelScale : card.artworkHeight + 5
         width: parent.width - x - 8
@@ -39,7 +41,6 @@ StoneButton {
         color: theme.text
         font.pixelSize: card.channel ? 15 * card.channelScale : 15
         font.bold: true
-        elide: Text.ElideRight
     }
     Text {
         x: card.channel ? 82 * card.channelScale : 9
