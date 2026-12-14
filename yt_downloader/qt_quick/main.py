@@ -1560,7 +1560,13 @@ class Bridge(QObject):
             )
         # Keep the missing Library card until a replacement has been committed.
         # The history owner's record_file removes it atomically on success.
-        self._status = "Redownloading this saved video with its output profile."
+        self._focus_admitted_run(job)
+        self._status_text = (
+            "Redownloading this saved video with its output profile."
+            if job is self._runtime.active_job
+            else "Added to download queue."
+        )
+        self.historyChanged.emit()
         self.select("Forge")
         self.runningChanged.emit()
         self._emit_activity()
@@ -3866,12 +3872,13 @@ class Bridge(QObject):
     @Property(_QVARIANT_MAP, notify=runDeckChanged)
     def forgeSelection(self) -> dict[str, Any]:
         records: list[dict[str, Any]] = self.runDeck["records"]
+        # A queued recovery keeps its identity when the worker picks it up.
+        selection = self._selected_run_key
+        active = self._runtime.active_job
+        if active is not None and selection == "queued:" + active.run_id:
+            selection = "active:" + active.run_id
         selected = next(
-            (
-                record
-                for record in records
-                if record["selectionKey"] == self._selected_run_key
-            ),
+            (record for record in records if record["selectionKey"] == selection),
             None,
         )
         # Transient previews stay in Library after leaving their draft. They
@@ -4022,6 +4029,11 @@ class Bridge(QObject):
             "heading": "Chosen output settings (not measured output)",
             "rows": chosen_config_facts(config, nvenc_available=self.nvencAvailable),
         }
+
+    def _focus_admitted_run(self, job: DownloadJob) -> None:
+        """Set the foreground handoff before historyChanged refreshes the deck."""
+        kind = "active" if job is self._runtime.active_job else "queued"
+        self._selected_run_key = kind + ":" + job.run_id
 
     @Slot(str, result=bool)
     def selectRunRecord(self, selection_key: str) -> bool:
@@ -6815,6 +6827,7 @@ class Bridge(QObject):
             self._missing_fingerprint = record_fingerprint(record)
             self._missing_media = {
                 "owner": history_archive_owner(record),
+                "title": str(record.get("title") or ""),
                 "heading": prompt.heading,
                 "message": prompt.message,
                 "detail": prompt.detail,
@@ -6825,7 +6838,8 @@ class Bridge(QObject):
             }
             self.missingMediaChanged.emit()
             self.missingMediaRequested.emit()
-            self._status = prompt.heading
+            # The modal already explains this action. Do not toast over it.
+            self._status_text = prompt.heading
             self.statusChanged.emit()
             self._record_update_feature(
                 "missing_media", "offered", {"input_kind": "single"}
@@ -7916,6 +7930,8 @@ class Bridge(QObject):
         if stay_in_issues or self._issue_run_id == run_id:
             self._issue_run_id = retry.run_id
             self._folder_inspector_key = f"run:{retry.run_id}"
+        if not stay_in_issues and not quiet:
+            self._focus_admitted_run(retry)
         self._emit_activity()
         self.historyChanged.emit()
         self.runningChanged.emit()
@@ -8508,7 +8524,8 @@ class Bridge(QObject):
                     else:
                         self._queue_availability_scan([dict(old_row)], full=False)
                 if kind in {"done", "partial"}:
-                    self._selected_run_key = ""
+                    if self._selected_run_key.startswith("active:"):
+                        self._selected_run_key = ""
                     self._recent_interrupted_run_id = ""
                     if (
                         active_job_before is not None
@@ -9050,7 +9067,7 @@ class Bridge(QObject):
                 self._reset_batch_composer()
                 self.sourceAccepted.emit()
             if job is self._runtime.active_job:
-                self._selected_run_key = "active:" + job.run_id
+                self._focus_admitted_run(job)
             self.historyChanged.emit()
             self._progress = 0.0
             self.progressChanged.emit()

@@ -2879,6 +2879,16 @@ Window {
                 Accessible.name: text
             }
             Text {
+                objectName: "missingMediaTitle"
+                text: bridge.missingMedia.title || ""
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold
+                Layout.fillWidth: true; elide: Text.ElideRight
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+            Text {
                 id: missingMediaExplanation
                 text: bridge.missingMedia.message || ""
                 color: theme.muted; font.pixelSize: 14

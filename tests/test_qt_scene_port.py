@@ -2173,6 +2173,24 @@ def test_qt_watch_uses_shared_variant_identity_and_playback_preference(tmp_path)
     assert scene["hero"]["type"] == "MP4"
 
 
+def test_watch_hero_does_not_offer_to_resume_the_last_frames(tmp_path):
+    records = [saved(tmp_path, "First", "MP4"), saved(tmp_path, "Second", "MP4")]
+    hero = watch_scene(
+        records,
+        "home",
+        progress_for=lambda record: (
+            WatchedProgress(25.92, 26, 2)
+            if record["title"] == "Second"
+            else WatchedProgress(3, 10, 1)
+        ),
+    )["hero"]
+    assert hero["title"] == "First" and hero["resume"]
+    finished = watch_scene(
+        records, "home", progress_for=lambda _: WatchedProgress(25.92, 26, 2)
+    )["hero"]
+    assert finished["resume"] is False and finished["progressLabel"] == ""
+
+
 def test_qt_watch_hero_uses_saved_progress_and_role_specific_artwork(tmp_path):
     records = [saved(tmp_path, "First", "MP4"), saved(tmp_path, "Second", "MP4")]
     artwork_calls = []

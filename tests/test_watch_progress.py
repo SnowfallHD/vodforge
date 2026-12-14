@@ -34,6 +34,29 @@ def test_watched_progress_survives_restart_and_shared_video_variants(tmp_path):
     assert "fixture.mp4" not in path.read_text()
 
 
+@pytest.mark.parametrize(
+    "position,duration,actual,expected",
+    [
+        (25.92, 26, 26, 0),
+        (26, 26, 26, 0),
+        (98, 100, 100, 0),
+        (95, 100, 96, 0),
+        (96, 100, 100, 96),
+        (1, 2, 2, 1),
+    ],
+)
+def test_opening_a_video_never_resumes_into_its_last_frames(
+    tmp_path, position, duration, actual, expected
+):
+    owner = PlaybackProgressOwner(tmp_path / "progress.json")
+    token = owner.begin(row())
+    assert owner.observe(token, snap(position, "Paused", duration))
+    owner.retire(token)
+    assert owner.resume_position(row(), actual) == expected
+    assert owner.for_record(row()).position == position
+    assert not owner.for_record(row()).completed
+
+
 def test_resume_acknowledgement_prevents_startup_zero_overwriting_progress(tmp_path):
     owner = PlaybackProgressOwner(tmp_path / "progress.json")
     first = owner.begin(row())

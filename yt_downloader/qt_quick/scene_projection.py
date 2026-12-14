@@ -331,7 +331,7 @@ def library_scene(
 
 def watch_progress(progress: WatchedProgress | None) -> dict[str, Any]:
     """Project the ledger's observed position without selecting a new hero."""
-    resume = bool(progress and not progress.completed and progress.position >= 1)
+    resume = bool(progress and progress.can_resume())
     return {
         "resume": resume,
         "progress": progress.fraction if resume and progress else 0.0,
@@ -404,8 +404,7 @@ def watch_scene(
         for video in videos
         if progress_for is not None
         and (progress := progress_for(records[video.indices[0]])) is not None
-        and not progress.completed
-        and progress.position >= 1
+        and progress.can_resume()
     ]
     featured = (
         max(resumable, key=lambda item: item[1].updated_at)[0]

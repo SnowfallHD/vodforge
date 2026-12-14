@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QGuiApplication
 
@@ -246,8 +247,9 @@ def test_qt_missing_media_can_prepare_forge_without_changing_default(
         bridge.close()
 
 
+@pytest.mark.parametrize("queued", [False, True])
 def test_qt_missing_media_redownload_keeps_card_until_replacement_commits(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, queued
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -279,27 +281,43 @@ def test_qt_missing_media_redownload_keeps_card_until_replacement_commits(
     baseline = bridge._runtime.history
     prepared = []
     bridge.sourcePrepared.connect(prepared.append)
-    admitted = []
+    runtime = bridge._runtime
+    # Only the worker is replaced. Keep the real admission and deck projection.
     monkeypatch.setattr(
-        bridge._runtime,
-        "start_job",
-        lambda recovered: admitted.append(recovered) or recovered,
+        runtime, "_make_worker", lambda j: setattr(runtime, "active_job", j)
     )
+    if queued:
+        runtime.active_job = runtime.prepare_job(
+            "https://example.com/earlier", root, "MP4", "Everyday"
+        )
+    shown = []
+    bridge.runDeckChanged.connect(lambda: shown.append(bridge.forgeSelection))
     try:
+        assert bridge.selectRunRecord("saved:" + history_archive_owner(baseline[0]))
         assert not bridge.openLibraryItem(0)
+        assert bridge.missingMedia["title"] == "Missing"
         assert bridge.missingMedia["primaryAction"] == "redownload"
         assert bridge.openMissingInForge()
         assert prepared == [source]
         assert not bridge.openLibraryItem(0)
+        shown.clear()
         assert bridge.redownloadMissingTo()
-        assert len(admitted) == 1
-        assert admitted[0].recovery_reason == "missing_media"
-        assert admitted[0].urls == [source]
+        admitted = runtime.queued[0] if queued else runtime.active_job
+        assert admitted.recovery_reason == "missing_media"
+        assert admitted.urls == [source]
+        assert shown and shown[-1]["runId"] == admitted.run_id
+        assert shown[-1]["kind"] == ("queued" if queued else "active")
+        if queued:
+            runtime.active_job = runtime.queued.pop()
+            assert bridge.forgeSelection["selectionKey"] == "active:" + admitted.run_id
+        assert bridge.selection == "Forge"
         assert bridge._runtime.history == baseline
         persisted = load_history(bridge._runtime.history_path)
         assert len(persisted) == 1
         assert history_identity(persisted[0]) == history_identity(baseline[0])
     finally:
+        runtime.active_job = None
+        runtime.queued.clear()
         bridge.close()
 
 
