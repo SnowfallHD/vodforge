@@ -4,7 +4,10 @@ The 0.4.0 showcase covers transcript search, playlist review, collections
 and appearance. Each silent recording starts with the full desktop window,
 zooms in on the controls and shows the result before returning to the opening
 view. Record the actual Qt interface with fictional Library items, bundled
-sample imagery and local caption or playlist data.
+sample imagery and local caption or playlist data. The Appearance recording
+opens **Choose image…**, selects a sample photo in Qt's file picker and
+shows the same background in dark and light modes. The file picker can
+look different on each operating system.
 
 The visible demo plays automatically and loops. Navigation stays under the
 reader's control. Switching apps pauses playback. Changing pages, hiding the

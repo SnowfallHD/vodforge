@@ -91,9 +91,9 @@ HIGHLIGHTS = (
     ),
     FeatureHighlight(
         "appearance",
-        "Make VODForge yours",
-        "In Settings → Appearance, pair a theme with artwork, "
-        "a solid color or your own image.",
+        "Use your own background",
+        "In Settings → Appearance, click Choose image… to add a local photo. "
+        "Try it in light or dark mode.",
         NativePreview.APPEARANCE,
         recording="appearance.mp4",
         poster="appearance.jpg",

@@ -42,11 +42,11 @@
       "still": "appearance-still.jpg",
       "width": 1280,
       "height": 720,
-      "duration_seconds": 19.9,
-      "still_frame": 420,
-      "sha256": "f80384d66701c820011dd5a0de841461be05a84c37173c9185f2fa093f3c5839",
-      "poster_sha256": "057738824509d89cd5c0fc8516c56c95e997ac0e0f0cd07659a5539bbba50bb6",
-      "still_sha256": "8f3693b1bb5fb9c22a4c4f766840d86e3920cbe462aff9ed5384c0c3eef132dd"
+      "duration_seconds": 22.966667,
+      "still_frame": 512,
+      "sha256": "d87f8711a8eb1c9c841718112a2761fa6363ca30005a600064aa9043ac5c81e2",
+      "poster_sha256": "46688590ce74dc9c0dad8ac27aaebf5113a3b32d664cb5965498d4b7f2ad99e2",
+      "still_sha256": "8cc4f543b52ac43fe952421e9936f33ee761f8ab4bb16a214e3f4c8871ea3689"
     }
   ]
 }
