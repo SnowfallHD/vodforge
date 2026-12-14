@@ -12,6 +12,12 @@ opens both through LaunchServices on a macOS 15 Apple silicon runner, and
 `scripts/check_macos_minimum.py` fails when a stated minimum differs from what the
 files need.
 
+The Mac build uses PySide6 6.11.3. The 6.12.0 and 6.12.1 wheels have macOS 14
+tags, but their Python bindings declare macOS 26 on both architectures. Check
+the load commands of the bindings and Shiboken as well as the Qt frameworks
+before unifying the pins. Existing updaters choose one universal ZIP for all
+Macs, so a higher minimum also needs a compatible updater rollout.
+
 The draft workflow builds the unsigned universal app. The Mac finalizer signs and notarizes the app, installer and DMG. Verify each release on Apple silicon and Intel using the [release guide](../docs/release.md).
 
 ## How the release builds it

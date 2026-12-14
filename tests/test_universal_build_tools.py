@@ -9,8 +9,6 @@ import pytest
 
 from scripts.collect_macos_helpers import collect, resolve
 from scripts.create_universal_python_env import (
-    ARM_MAX,
-    INTEL_MAX,
     fuse_wheels,
     pair_wheels,
     platform_tags,
@@ -99,11 +97,11 @@ def test_identical_wheels_are_used_as_is(tmp_path):
     assert not (tmp_path / "fused").exists()
 
 
-def test_platform_tags_never_exceed_each_architectures_minimum_macos():
-    for arch, newest in (("arm64", ARM_MAX), ("x86_64", INTEL_MAX)):
+def test_platform_tags_respect_the_macos_15_update_target_on_both_architectures():
+    for arch in ("arm64", "x86_64"):
         tags = platform_tags(arch)
         majors = {int(tag.split("_")[1]) for tag in tags}
-        assert max(majors) == newest
+        assert max(majors) == 15
         assert tags[0].endswith("_universal2")
         assert all(tag.endswith(("_universal2", f"_{arch}")) for tag in tags)
     assert not any(

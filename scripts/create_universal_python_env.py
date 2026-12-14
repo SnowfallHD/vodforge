@@ -45,9 +45,8 @@ FRAMEWORK_PYTHON = Path(
     "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13"
 )
 
-# Highest macOS each architecture may require (the app's per-architecture minimums).
-ARM_MAX = 26
-INTEL_MAX = 15
+# Both slices must work on the oldest macOS that can receive this update.
+MACOS_MINIMUM = 15
 MACHO_MAGIC = {
     bytes.fromhex(value)
     for value in (
@@ -120,8 +119,7 @@ def platform_tags(arch: str) -> list[str]:
     Capped at the app's minimum macOS for that architecture, so a wheel that
     needs a newer system is never chosen.
     """
-    newest = ARM_MAX if arch == "arm64" else INTEL_MAX
-    versions = [(major, 0) for major in range(newest, 10, -1)]
+    versions = [(major, 0) for major in range(MACOS_MINIMUM, 10, -1)]
     versions += [(10, minor) for minor in range(16, 8, -1)]
     tags = [f"macosx_{a}_{b}_universal2" for a, b in versions]
     # Apple silicon wheels start at macOS 11.
