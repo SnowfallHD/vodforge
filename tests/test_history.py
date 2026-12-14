@@ -50,7 +50,7 @@ def test_chapters_and_heatmap_are_bounded_display_only_metadata() -> None:
     ]
 
 
-def test_application_data_dir_uses_platform_conventions(tmp_path: Path):
+def test_application_data_dir_uses_platform_conventions(tmp_path: Path, monkeypatch):
     assert (
         application_data_dir(platform_name="darwin", home=tmp_path)
         == tmp_path / "Library" / "Application Support" / "VODForge"
@@ -60,6 +60,12 @@ def test_application_data_dir_uses_platform_conventions(tmp_path: Path):
         home=tmp_path,
         local_app_data="C:/Users/Test/AppData/Local",
     ) == Path("C:/Users/Test/AppData/Local/VODForge")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "custom"))
+    assert (
+        application_data_dir(platform_name="linux", home=tmp_path)
+        == tmp_path / "custom" / "vodforge"
+    )
+    monkeypatch.delenv("XDG_DATA_HOME")
     assert (
         application_data_dir(platform_name="linux", home=tmp_path, xdg_data_home=None)
         == tmp_path / ".local" / "share" / "vodforge"
