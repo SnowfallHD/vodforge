@@ -203,9 +203,18 @@ def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
     try:
         QTest.qWait(60)
         prefs = bridge.downloadOptions.copy()
+        primary = ui("forgeDownloadButton")
+        original_bounds = (primary.x(), primary.width(), ui("forgeUrlField").width())
         ui("forgeUrlInput").setProperty("text", URL)
         app.processEvents()
-        assert ui("forgeDownloadButton").property("label") == "Review playlist"
+        polish_scene(window.contentItem())
+        assert primary.property("label") == "Review playlist"
+        assert not visual_item(primary, "stoneButtonCaption").property("truncated")
+        assert original_bounds == (
+            primary.x(),
+            primary.width(),
+            ui("forgeUrlField").width(),
+        )
         ui("forgeUrlInput").accepted.emit()
         for _ in range(100):
             bridge._pump()

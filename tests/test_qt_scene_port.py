@@ -5570,9 +5570,9 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
     bridge._engagement.presented_welcome()
     try:
         for width, height, command_x, field_width in (
-            (820, 584, 32, 499),
-            (1100, 740, 62, 719),
-            (1180, 790, 62, 799),
+            (820, 584, 32, 485),
+            (1100, 740, 62, 705),
+            (1180, 790, 62, 785),
         ):
             window.resize(width, max(height, window.minimumHeight()))
             QTest.qWait(80)
@@ -5597,7 +5597,7 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
             )
             assert bounds("forgeUrlField") == (command_x, command_y, field_width, 48)
             assert bounds("forgeOptionsButton") == (
-                command_x + field_width + 151,
+                command_x + field_width + 165,
                 command_y + 1,
                 106,
                 46,
@@ -5605,7 +5605,7 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
             assert bounds("forgeDownloadButton") == (
                 command_x + field_width + 12,
                 command_y + 2,
-                131,
+                145,
                 44,
             )
             assert bounds("forgeLocalRow") == (
