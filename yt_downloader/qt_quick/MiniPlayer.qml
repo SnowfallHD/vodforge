@@ -62,6 +62,8 @@ FloatingSurface {
     MouseArea {
         id: handle
         anchors.fill: parent
+        // The same area that catches clicks must also shield covered card hints.
+        hoverEnabled: true
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         drag.target: mini
         drag.minimumX: 8

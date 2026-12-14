@@ -56,6 +56,7 @@ Item {
         elide: Text.ElideRight
         HoverHandler { id: captionHover }
         Loader {
+            objectName: "libraryCaptionHint"
             active: caption.visible && caption.truncated && captionHover.hovered &&
                     scene.hintsEnabled && !viewport.contentItem.moving && !groupMenu.visible &&
                     !selectionActions.visible && !sortPopup.visible && !filterPopup.visible

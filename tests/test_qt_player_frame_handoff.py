@@ -221,6 +221,56 @@ def test_floating_player_keeps_its_surface_while_browsing(
         _close(bridge, engine, window)
 
 
+def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
+    from PySide6.QtCore import QPoint, QUrl
+    from PySide6.QtTest import QTest
+
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
+
+    record = saved(tmp_path, "A very long title behind a floating player", "MP4")
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        bridge.selectHome("Library")
+        wait_for_scene_frame(window)
+        hint = visual_item(window.contentItem(), "libraryCaptionHint")
+        title = hint.parentItem()
+        action = visual_item(window.contentItem(), "libraryMediaMore")
+        card = visual_item(
+            window.contentItem(), "libraryMediaArtworkImage"
+        ).parentItem()
+        center = title.mapToScene(title.boundingRect().center()).toPoint()
+        QTest.mouseMove(window, center)
+        assert hint.property("active") and card.property("hovered")
+
+        # The video area covers both the caption and the More button.
+        bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+        bridge.playbackUrlChanged.emit()
+        mini = window.findChild(QObject, "miniPlayer")
+        wait_for_scene_frame(window)
+        assert mini.isVisible()
+        mini.setX(center.x() - mini.width() / 2)
+        mini.setY(center.y() - 30)
+        wait_for_scene_frame(window)
+        video = visual_item(mini, "miniVideoSurface")
+        for point in (
+            center + QPoint(1, 0),
+            action.mapToScene(action.boundingRect().center()).toPoint(),
+        ):
+            assert video.contains(video.mapFromScene(point))
+            QTest.mouseMove(window, point)
+            assert not hint.property("active")
+            assert not card.property("hovered")
+            assert not action.property("hovered")
+
+        mini.snap(False)
+        wait_for_scene_frame(window)
+        QTest.mouseMove(window, center)
+        assert hint.property("active") and card.property("hovered")
+    finally:
+        _close(bridge, engine, window)
+
+
 @pytest.mark.parametrize("reduced", [False, True])
 def test_mini_player_snap_modal_and_keyboard(tmp_path, monkeypatch, reduced):
     from PySide6.QtCore import QPoint, Qt, QUrl
