@@ -8,6 +8,8 @@ FloatingSurface {
     required property var appWindow
     required property var playbackAction
     required property string title
+    // Window-wide pointer queries also need the shield provided by handle.
+    readonly property bool shieldsPointer: visible
     readonly property alias videoSurface: video
     signal playbackRequested()
     signal expandRequested()

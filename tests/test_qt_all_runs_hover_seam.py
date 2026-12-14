@@ -369,6 +369,48 @@ def test_all_runs_list_does_not_open_through_what_is_in_front(run_scene, cover):
     assert not button.property("hovered")
 
 
+def test_mini_player_blocks_only_the_covered_part_of_all_runs(run_scene, tmp_path):
+    from PySide6.QtCore import QUrl
+
+    _app, bridge, window, button, popup = run_scene
+    window.resize(1440, 817)
+    bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+    bridge.playbackUrlChanged.emit()
+    QTest.qWait(160)
+    mini = window.findChild(QObject, "miniPlayer")
+    video = window.findChild(QObject, "miniVideoSurface")
+    center = button.mapToScene(button.boundingRect().center())
+    assert mini.isVisible() and video.contains(video.mapFromScene(center))
+    for offset in (-12, 0, 12):
+        move(window, center + QPointF(offset, 0))
+        assert not popup.property("visible")
+        assert not button.property("held")
+        assert not bridge.isPointerOverItem(button)
+
+    # The uncovered half still admits the list. Its frame sits above the
+    # video, so crossing back into their shared area must keep the list open.
+    mini.setX(center.x())
+    move(window, center - QPointF(12, 0))
+    wait_visible(popup, True)
+    frame = popup.property("contentItem").parentItem()
+    overlap = center + QPointF(12, -40)
+    assert video.contains(video.mapFromScene(overlap))
+    assert frame.contains(frame.mapFromScene(overlap))
+    move(window, overlap)
+    assert bridge.isPointerOverItem(frame)
+    assert popup.property("visible")
+    move(window, center + QPointF(12, 0))
+    wait_visible(popup, False)
+    assert not button.property("held")
+
+    bridge._playback_url = QUrl()
+    bridge.playbackUrlChanged.emit()
+    QTest.qWait(80)
+    assert not mini.isVisible() and not popup.property("visible")
+    move(window, center)
+    wait_visible(popup, True)
+
+
 def test_pointer_query_reports_a_control_covered_by_an_open_popup(run_scene):
     app, bridge, window, button, _popup = run_scene
     center = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))

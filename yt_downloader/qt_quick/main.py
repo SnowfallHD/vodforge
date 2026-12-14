@@ -5372,17 +5372,12 @@ class Bridge(QObject):
         content = window.contentItem() if window is not None else None
         if content is None:
             return False
-        for layer in content.childItems():
-            # Page-level surfaces that float over content (notices) say so.
-            if (
-                layer.property("shieldsPointer") is True
-                and not layer.isAncestorOf(item)
-                and layer.contains(layer.mapFromGlobal(cursor))
-            ):
-                return True
-        for overlay in content.childItems():
+        layers = content.childItems()
+        in_overlay = False
+        for overlay in layers:
             if overlay.metaObject().className() != "QQuickOverlay":
                 continue
+            in_overlay = overlay.isAncestorOf(item)
             for layer in overlay.childItems():
                 if (
                     not layer.isVisible()
@@ -5393,7 +5388,15 @@ class Bridge(QObject):
                     continue
                 if layer.contains(layer.mapFromGlobal(cursor)):
                     return True
-        return False
+        # The mini player and notices cover page controls. An open popup
+        # still owns the portion of its frame drawn above either surface.
+        return not in_overlay and any(
+            layer.property("shieldsPointer") is True
+            and layer is not item
+            and not layer.isAncestorOf(item)
+            and layer.contains(layer.mapFromGlobal(cursor))
+            for layer in layers
+        )
 
     @Slot(QObject, result=bool)
     def isPointerOverItem(self, item: QObject) -> bool:
