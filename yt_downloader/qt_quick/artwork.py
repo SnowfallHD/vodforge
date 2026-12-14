@@ -11,10 +11,10 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImage, QPainter, QPainterPath
 from PySide6.QtQuick import QQuickImageProvider
 
@@ -29,8 +29,144 @@ from yt_downloader.download_service import (
 from yt_downloader.history import history_archive_owner, history_output_path
 from yt_downloader.library_artwork_source import LibraryArtworkSource
 from yt_downloader.private_files import write_private_bytes
+from yt_downloader.product_theme import ARTWORK_CHOICES
 from yt_downloader.thumbnail_network import download_bounded_url_bytes
 from yt_downloader.version import is_local_preview
+from yt_downloader.visual_materials import background_copy, has_background_copy
+
+
+class ArtworkSettings(QObject):
+    """One optional private background, separate from downloaded media."""
+
+    changed = Signal()
+    committed = Signal()
+
+    def __init__(self, directory: Path, choice: object, *, writable: bool):
+        super().__init__()
+        self._path = directory / "appearance-background-v1.png"
+        self._writable = writable
+        self._has_image = has_background_copy(self._path)
+        self._revision = 0
+        self._choice = str(choice) if str(choice) in ARTWORK_CHOICES else "theme"
+        self._error = ""
+        if self._choice == "custom" and not self._has_image:
+            self._choice = "solid"
+            self._error = (
+                "The background image is missing. Choose an image to replace it."
+            )
+        self._worker: ArchiveWorkOwner | None = None
+
+    @Property(str, notify=changed)
+    def choice(self) -> str:
+        return self._choice
+
+    @Property(str, notify=changed)
+    def label(self) -> str:
+        return ARTWORK_CHOICES[self._choice]
+
+    @Property(cast(type, "QVariantList"), notify=changed)
+    def options(self) -> list[dict[str, str]]:
+        return [
+            {"key": key, "label": label}
+            for key, label in ARTWORK_CHOICES.items()
+            if key != "custom" or self._has_image
+        ]
+
+    @Property(QUrl, notify=changed)
+    def image(self) -> QUrl:
+        if not self._has_image:
+            return QUrl()
+        url = QUrl.fromLocalFile(str(self._path))
+        url.setQuery(f"v={self._revision}")
+        return url
+
+    @Property(str, notify=changed)
+    def error(self) -> str:
+        if not self._writable:
+            return "Settings are read-only. Check the app data folder."
+        return self._error
+
+    @Property(bool, notify=changed)
+    def busy(self) -> bool:
+        return self._worker is not None and self._worker.busy
+
+    @Slot(str, result=bool)
+    def select(self, key: str) -> bool:
+        if not self._writable or self.busy or key not in ARTWORK_CHOICES:
+            return False
+        if key == "custom" and not self._has_image:
+            return False
+        previous, self._choice = self._choice, key
+        self._error = ""
+        self.changed.emit()
+        if previous != key:
+            self.committed.emit()
+        return True
+
+    @Slot(QUrl, result=bool)
+    def chooseImage(self, url: QUrl) -> bool:
+        if not self._writable or self.busy:
+            return False
+        path = Path(url.toLocalFile())
+        if (
+            not url.isLocalFile()
+            or url.authority()
+            or not path.is_absolute()
+            or path == self._path
+        ):
+            self._error = "Choose a JPEG, PNG or WebP image on this device."
+            self.changed.emit()
+            return False
+        if self._worker is None:
+            self._worker = ArchiveWorkOwner()
+        self._error = ""
+        token = self._worker.submit("background", lambda _: background_copy(path))
+        self.changed.emit()
+        return token is not None
+
+    def poll(self) -> None:
+        if self._worker is None:
+            return
+        result = self._worker.poll()
+        if result is None:
+            return
+        # The worker retains its last input and result until the next job.
+        # A one-off import need not keep a photo or a waiting thread alive.
+        self.close()
+        if result.error or not result.value:
+            self._error = (
+                "Choose a readable JPEG, PNG or WebP up to 50 MB and 40 megapixels."
+            )
+        else:
+            try:
+                write_private_bytes(self._path, result.value)
+            except OSError:
+                self._error = "Couldn’t save the background. Check the app data folder."
+            else:
+                self._has_image = True
+                self._revision += 1
+                self.select("custom")
+                return
+        self.changed.emit()
+
+    @Slot(result=bool)
+    def removeImage(self) -> bool:
+        if not self._writable or self.busy or not self._has_image:
+            return False
+        try:
+            if has_background_copy(self._path):
+                self._path.unlink()
+        except OSError:
+            self._error = "Couldn’t remove the background copy. Try again."
+            self.changed.emit()
+            return False
+        self._has_image = False
+        return self.select("solid" if self._choice == "custom" else self._choice)
+
+    def close(self) -> None:
+        if self._worker is not None:
+            self._worker.close()
+            self._worker = None
 
 
 def thumbnail_path(

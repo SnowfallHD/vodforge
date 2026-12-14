@@ -1393,13 +1393,24 @@ Window {
         onAccepted: bridge.setAppearance("Custom accent", selectedColor.toString())
     }
 
+    Rectangle {
+        anchors.fill: parent
+        visible: artwork.photo || !artwork.source.toString().length
+        opacity: window.backgroundOpacity
+        color: theme.bg
+    }
     Image {
         id: artwork
         objectName: "fullCoverArtwork"
-        opacity: window.backgroundOpacity
+        readonly property string choice: bridge.artworkSettings.choice
+        readonly property bool photo: choice === "custom"
+        opacity: window.backgroundOpacity * (photo ? 0.15 : 1)
         property string presentationRole: "surface"
         anchors.fill: parent
-        source: "image://vodforge/backdrop/r" + bridge.themeRevision
+        // Only the stripped app copy reaches the renderer.
+        source: photo ? bridge.artworkSettings.image : choice === "solid" ? "" :
+            "image://vodforge/backdrop/" + (choice === "theme" ? "" : choice + "/") + "r" + bridge.themeRevision
+        asynchronous: photo
         fillMode: Image.PreserveAspectCrop
         smooth: true
         cache: true

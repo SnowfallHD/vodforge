@@ -93,6 +93,19 @@ THEME_MOTIFS: Final = MappingProxyType(
     }
 )
 
+ARTWORK_CHOICES: Final = MappingProxyType(
+    {
+        "theme": "Match theme",
+        "solid": "Solid color",
+        "smoke": "Smoke",
+        "splatter": "Splatter",
+        "blossoms": "Blossoms",
+        "custom": "My image",
+    }
+)
+
+DEFAULT_CUSTOM_ACCENT: Final = "#7170ff"
+
 _active_theme_name = "Violet"
 
 
@@ -156,6 +169,13 @@ def normalize_hex_color(value: object, fallback: str = "#796aff") -> str:
     return text.lower()
 
 
+def preview_palette(name: str, accent: str) -> dict[str, str]:
+    """Preview the same readable tones as a live theme without changing it."""
+    if name == CUSTOM_THEME_NAME:
+        return _matte_palette(normalize_hex_color(accent))
+    return dict(THEME_PRESETS.get(name, _BASE_THEME))
+
+
 def apply_theme_selection(
     name: object, custom_accent: object = "#796aff"
 ) -> ThemeSelection:
@@ -166,11 +186,7 @@ def apply_theme_selection(
     if selected not in THEME_NAMES:
         selected = DEFAULT_THEME_NAME
     accent = normalize_hex_color(custom_accent)
-    palette = dict(_BASE_THEME)
-    if selected == CUSTOM_THEME_NAME:
-        palette.update(_matte_palette(accent))
-    else:
-        palette.update(THEME_PRESETS[selected])
+    palette = preview_palette(selected, accent)
     _active_theme_name = selected
     THEME.clear()
     THEME.update(palette)

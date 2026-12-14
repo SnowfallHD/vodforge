@@ -234,17 +234,24 @@ from yt_downloader.playlist_selection import (
 from yt_downloader.product_telemetry import BoundProductOperation, product_output_kind
 from yt_downloader.product_theme import (
     CUSTOM_THEME_NAME,
+    DEFAULT_CUSTOM_ACCENT,
     DEFAULT_THEME_NAME,
     FONT_MONO_FAMILY,
     FONT_UI_FAMILY,
     THEME,
+    THEME_MOTIFS,
     THEME_NAMES,
     ThemeRenderOwner,
     apply_theme_selection,
+    preview_palette,
     theme_motif,
 )
 from yt_downloader.qt_quick.analytics import QtAnalyticsSession
-from yt_downloader.qt_quick.artwork import QtArtwork, ThumbnailReductionProvider
+from yt_downloader.qt_quick.artwork import (
+    ArtworkSettings,
+    QtArtwork,
+    ThumbnailReductionProvider,
+)
 from yt_downloader.qt_quick.file_review import FileReview
 from yt_downloader.qt_quick.help_observations import QtHelpObservations
 from yt_downloader.qt_quick.library_files import (
@@ -384,9 +391,15 @@ class Materials(QQuickImageProvider):
             parts = image_id.split("/")
             if len(parts) > 1 and re.fullmatch(r"r\d+", parts[-1]):
                 parts.pop()
-            if parts[0] == "backdrop" and len(parts) == 1:
+            if parts[0] == "backdrop" and (
+                len(parts) == 1
+                or (len(parts) == 2 and parts[1] in THEME_MOTIFS.values())
+            ):
                 source = backdrop_pixels(
-                    theme_motif(), THEME["bg"], THEME["accent"], (1920, 1200)
+                    theme_motif() if len(parts) == 1 else parts[1],
+                    THEME["bg"],
+                    THEME["accent"],
+                    (1920, 1200),
                 )
             elif parts[0] == "watch-welcome" and len(parts) == 1:
                 from yt_downloader.visual_chrome import watch_welcome_emblem
@@ -781,7 +794,7 @@ class Bridge(QObject):
         self._automatic_updates_supported = not self._updates.local_preview
         selection = apply_theme_selection(
             self._settings.get("appearance_theme", DEFAULT_THEME_NAME),
-            self._settings.get("custom_accent", "#7170ff"),
+            self._settings.get("custom_accent", DEFAULT_CUSTOM_ACCENT),
         )
         self._appearance_theme = selection.name
         self._custom_accent = selection.custom_accent
@@ -789,6 +802,12 @@ class Bridge(QObject):
         self._theme_engine: QQmlApplicationEngine | None = None
         self._theme_materials: Materials | None = None
         self._theme_owner = ThemeRenderOwner(self._render_theme)
+        self._artwork_settings = ArtworkSettings(
+            self._settings_path.parent,
+            self._settings.get("appearance_artwork"),
+            writable=self._settings_writable,
+        )
+        self._artwork_settings.committed.connect(self._schedule_preferences_save)
         defaults = DownloadPreferences()
         self._nvenc_available = False
         self._saved_nvenc_preference = self._settings.get("use_nvenc") is True
@@ -3265,6 +3284,18 @@ class Bridge(QObject):
     @Property(str, notify=appearanceChanged)
     def customAccent(self) -> str:
         return self._custom_accent
+
+    @Property(str, constant=True)
+    def defaultAccent(self) -> str:
+        return DEFAULT_CUSTOM_ACCENT
+
+    @Property(QObject, constant=True)
+    def artworkSettings(self) -> ArtworkSettings:
+        return self._artwork_settings
+
+    @Slot(str, str, result=_QVARIANT_MAP)
+    def previewPalette(self, name: str, color: str) -> dict[str, str]:
+        return preview_palette(name, color)
 
     @Property(_QVARIANT_LIST, constant=True)
     def appearanceThemes(self) -> list[str]:
@@ -6751,6 +6782,7 @@ class Bridge(QObject):
             "quality": self._quality,
             "export_mode": self._export_mode,
             "appearance_theme": self._appearance_theme,
+            "appearance_artwork": self._artwork_settings.choice,
             "custom_accent": self._custom_accent,
             "translated_subtitle_language": self._translated_subtitle_language,
             **self.downloadOptions,
@@ -8007,6 +8039,7 @@ class Bridge(QObject):
         if self._playlist_picker.poll():
             self.playlistChoicesChanged.emit()
         self._file_review.poll()
+        self._artwork_settings.poll()
         repaired = self._sidecar_work.poll()
         if repaired is not None:
             target = self._sidecar_target
@@ -8653,6 +8686,7 @@ class Bridge(QObject):
                 self._import_operation,
             )
         self._import_work.close()
+        self._artwork_settings.close()
         self._availability_work.close()
         self._sidecar_work.close()
         self._cloud_work.close()

@@ -2,11 +2,44 @@
 
 from __future__ import annotations
 
+import io
+import stat
 import sys
 from functools import lru_cache
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageOps
+
+from .safe_output import is_symlink_or_reparse
+
+
+def has_background_copy(path: Path) -> bool:
+    """Only use VODForge's bounded local copy, never a link or device."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return (
+        stat.S_ISREG(info.st_mode)
+        and not is_symlink_or_reparse(info)
+        and 0 < info.st_size <= 10 * 1024 * 1024
+    )
+
+
+def background_copy(path: Path) -> bytes:
+    """Decode off the UI thread. Retain pixels, not a path or photo metadata."""
+    from .local_audio_video import load_local_still_image
+
+    if not path.is_file():
+        raise ValueError("Choose an image file.")
+    with load_local_still_image(
+        path, formats=("JPEG", "PNG", "WEBP"), preserve_alpha=True
+    ) as image:
+        image.thumbnail((1920, 1200), Image.Resampling.LANCZOS)
+        image.info.clear()
+        with io.BytesIO() as output:
+            image.save(output, format="PNG", compress_level=2)
+            return output.getvalue()
 
 
 def material_asset(name: str) -> Path:
