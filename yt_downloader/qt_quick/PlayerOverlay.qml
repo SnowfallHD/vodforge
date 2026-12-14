@@ -20,7 +20,7 @@ Item {
     property bool compact: width < 660
     readonly property bool playing: !!player && player.playbackState === MediaPlayer.PlayingState
     readonly property bool controlsShown: presentationAvailable && (interactionHeld ||
-        (fullscreen ? !idle : surfaceHovered || keyboardFeedback.running))
+        (fullscreen ? !idle : surfaceHovered || menuReturn.pending || keyboardFeedback.running))
     signal playPauseRequested()
     signal seekRequested(real seconds)
     signal volumeRequested(real value)
@@ -50,6 +50,21 @@ Item {
     property bool presentationAvailable: true
     property bool surfaceHovered: false
     property bool menuOpen: false
+    // A popup releases hover before Qt delivers it back to the video. Keep
+    // the controls and caption clearance steady across that handoff. Bound
+    // the wait if dismissal happened outside the player and hover never returns.
+    Timer {
+        id: menuReturn
+        property bool pending: false
+        running: pending && !controls.menuOpen
+        interval: 150
+        onTriggered: pending = false
+    }
+    onMenuOpenChanged: {
+        if (menuOpen) menuReturn.pending = !fullscreen && surfaceHovered
+        else if (surfaceHovered) menuReturn.pending = false
+    }
+    onSurfaceHoveredChanged: if (surfaceHovered && !menuOpen) menuReturn.pending = false
     readonly property var hostWindow: Window.window
     readonly property bool keyboardEngaged: focusInside(hostWindow ? hostWindow.activeFocusItem : null)
     readonly property bool interactionHeld: seek.pressed || volumeSlider.pressed || menuOpen || keyboardEngaged
@@ -113,7 +128,10 @@ Item {
         NumberAnimation { duration: motion.fade; easing.type: Easing.OutCubic }
     }
     onPreviewsChanged: Qt.callLater(observePreview)
-    onPresentationAvailableChanged: if (!presentationAvailable) keyboardFeedback.stop()
+    onPresentationAvailableChanged: if (!presentationAvailable) {
+        menuReturn.pending = false
+        keyboardFeedback.stop()
+    }
 
     component TransportButton: StoneButton {
         id: action

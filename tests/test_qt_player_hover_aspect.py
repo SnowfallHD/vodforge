@@ -119,6 +119,18 @@ def test_immediate_hover_and_menu_retention(player_scene):  # noqa: F811
     overlay.setProperty("menuOpen", False)
     flush(app)
     assert not overlay.isVisible()
+    # A menu opened over the video can be dismissed beyond its edge. If
+    # hover never returns, the controls must still be able to hide.
+    QTest.mouseMove(floating, QPoint(130, 100))
+    flush(app)
+    assert overlay.property("surfaceHovered")
+    overlay.setProperty("menuOpen", True)
+    QTest.mouseMove(floating, QPoint(-20, -20))
+    flush(app)
+    assert not overlay.property("surfaceHovered")
+    overlay.setProperty("menuOpen", False)
+    QTest.qWait(300)
+    assert not overlay.isVisible()
     seek = overlay.findChild(QObject, "playerOverlaySeek")
     seek.forceActiveFocus()
     flush(app)

@@ -315,7 +315,9 @@ and their hit areas use the whole viewport, including the side bars. Fill
 crops to that viewport. Captions return to Fit so the whole frame stays visible.
 
 Show playback controls on pointer movement, keyboard use and while menus are
-open. In fullscreen, hide the controls and pointer together after 2.4 seconds
+open. When a menu closes over the video, keep the controls and caption baseline
+steady until the video receives hover again. A dismissal outside the player
+must still let the controls hide. In fullscreen, hide the controls and pointer together after 2.4 seconds
 of playing without interaction. Keep them visible while paused, dragging,
 focused or hovering over a control. Respect Reduce Motion for fades and sizing.
 With focus on the video, Space toggles playback, the left and right arrows

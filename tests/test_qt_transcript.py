@@ -202,13 +202,29 @@ def test_unattributed_text_can_be_displayed_without_claiming_an_original(
         menu = window.findChild(QObject, "playerCaptionsMenu")
         until(lambda: menu.property("opened"))
         row = visual_item(menu.property("contentItem"), "playerCaptionsMenu_track_2")
-        click(window, row)
-        until(lambda: session.textAt(6000)["translation"] == "Otro idioma")
+        # The choice is over the picture. Returning hover from the popup
+        # must not hide the controls or drop the caption baseline for a frame.
+        position = row.mapToScene(row.boundingRect().center())
+        assert stage.contains(stage.mapFromScene(position))
+        visibility = []
+
+        def sample():
+            visibility.append(overlay.property("controlsShown") and overlay.isVisible())
+
+        window.afterAnimating.connect(sample)
+        try:
+            click(window, row)
+            until(lambda: session.textAt(6000)["translation"] == "Otro idioma")
+            until(lambda: not menu.property("visible"))
+            until(lambda: overlay.property("surfaceHovered"))
+            wait_for_scene_frame(window)
+        finally:
+            window.afterAnimating.disconnect(sample)
+        assert visibility and all(visibility)
         assert session.textAt(6000)["original"] == ""
         assert not session.enabled and session.selected == 2
         assert button.property("selected")
         assert "Original track unknown" in captions.property("accessibilityLabel")
-        until(lambda: not menu.property("visible"))
         click(window, button)
         until(lambda: menu.property("opened"))
         session.load(None)
