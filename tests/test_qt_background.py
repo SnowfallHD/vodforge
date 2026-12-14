@@ -5,9 +5,12 @@ from unittest.mock import patch
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
+from tests.test_qt_popup_toggle_order import click
+from tests.test_qt_scene_port import select_settings_section, visual_item
 from tests.test_qt_transcript import until
 from yt_downloader.product_theme import DEFAULT_THEME_NAME, apply_theme_selection
 from yt_downloader.qt_quick.artwork import ArtworkSettings
@@ -93,6 +96,106 @@ def test_background_choice_is_independent_and_local_copy_survives_restart(
                 load_settings(settings_file_path()).get("appearance_artwork") == "solid"
             )
         )
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_appearance_drafts_keyboard_and_ownership(tmp_path, monkeypatch):
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+
+        def obj(name):
+            return window.findChild(QObject, name)
+
+        def choose(button, menu, key):
+            click(window, obj(button))
+            root = obj(menu).property("contentItem")
+            click(window, visual_item(root, key))
+
+        def enter(text):
+            field.forceActiveFocus()
+            field.selectAll()
+            for letter in text:
+                QTest.keyClick(window, getattr(Qt, "Key_" + letter.upper()))
+
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        window.requestActivate()
+        panel = obj("downloadSettingsPopup")
+        panel.open()
+        select_settings_section(window, "appearance")
+        field = obj("accentInput")
+        editor = obj("accentColorDialog")
+        apply_button = obj("accentApply")
+        before = bridge.appearanceTheme, bridge.customAccent
+        choose(
+            "settingsArtworkButton", "appearanceArtworkMenu", "settingsArtwork_solid"
+        )
+        assert bridge.artworkSettings.choice == "solid"
+        assert obj("fullCoverArtwork").property("source").isEmpty()
+
+        # Escape must reach the editor after the theme dropdown finishes
+        # returning its focus, including at the minimum window size.
+        choose(
+            "settingsAppearanceThemeButton",
+            "appearanceThemeMenu",
+            "settingsTheme_Custom accent",
+        )
+        until(lambda: editor.property("opened") and field.hasActiveFocus())
+        assert not panel.property("enabled")
+        enter("xx11")
+        assert not apply_button.isEnabled()
+        QTest.keyClick(window, Qt.Key_Return)
+        assert editor.property("opened") and field.hasActiveFocus()
+        enter("ff0000")
+        assert apply_button.isEnabled()
+        assert editor.property("hue") == pytest.approx(0)
+        assert editor.property("saturation") == pytest.approx(1)
+        enter("00ff00")
+        assert editor.property("hue") == pytest.approx(1 / 3, abs=0.002)
+        assert (bridge.appearanceTheme, bridge.customAccent) == before
+        QTest.keyClick(window, Qt.Key_Escape)
+        until(lambda: obj("settingsAppearanceThemeButton").hasActiveFocus())
+        assert not editor.property("visible") and panel.property("visible")
+        assert (bridge.appearanceTheme, bridge.customAccent) == before
+
+        click(window, obj("settingsAccentButton"))
+        until(field.hasActiveFocus)
+        assert field.property("text").lower() == before[1]
+        click(window, obj("accentHue"))
+        assert editor.property("hue") == pytest.approx(0.5, abs=0.02)
+        spectrum = obj("accentSpectrum")
+        click(window, spectrum)
+        assert spectrum.hasActiveFocus()
+        assert editor.property("brightness") == pytest.approx(0.5, abs=0.02)
+        current = field.property("text")
+        QTest.keyClick(window, Qt.Key_Right)
+        assert field.property("text") != current
+        click(window, obj("accentReset"))
+        assert field.property("text").lower() == bridge.defaultAccent
+        enter("0011ee")
+        QTest.keyClick(window, Qt.Key_Return)
+        until(lambda: obj("settingsAccentButton").hasActiveFocus())
+        assert (bridge.appearanceTheme, bridge.customAccent) == (
+            "Custom accent",
+            "#0011ee",
+        )
+        assert bridge.artworkSettings.choice == "solid"
+        click(window, obj("settingsAccentButton"))
+        until(field.hasActiveFocus)
+        click(window, obj("accentReset"))
+        click(window, obj("accentCancel"))
+        until(lambda: obj("settingsAccentButton").hasActiveFocus())
+        assert bridge.customAccent == "#0011ee"
+        choose(
+            "settingsArtworkButton", "appearanceArtworkMenu", "settingsArtwork_blossoms"
+        )
+        click(window, obj("settingsDoneButton"))
+        until(lambda: not panel.property("visible"))
+        bridge._save_preferences()
+        saved = load_settings(bridge._settings_path)
+        assert saved["custom_accent"] == "#0011ee"
+        assert saved["appearance_theme"] == "Custom accent"
+        assert saved["appearance_artwork"] == "blossoms"
     finally:
         _close(bridge, engine, window)
 

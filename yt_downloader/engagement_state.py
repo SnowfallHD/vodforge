@@ -40,7 +40,7 @@ WELCOME_SLIDES = (
     FeatureHighlight(
         "playlists",
         "Save a playlist",
-        "Paste a playlist link. Choose videos lets you pick individual items or find what’s new. Select Review all to check the whole list first.",
+        "Paste a playlist link. Choose videos lets you pick individual items or find what’s new. Select Review playlist to check the whole list first.",
         NativePreview.PLAYLISTS,
     ),
     FeatureHighlight(

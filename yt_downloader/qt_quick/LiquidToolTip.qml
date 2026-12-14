@@ -74,11 +74,7 @@ ToolTip {
     // A short fade keeps the label and its background together, including
     // when the pointer moves away during the first few frames.
     opacity: reveal
-    background: Rectangle {
-        radius: 8
-        color: theme.bg
-        border.color: theme.border
-    }
+    background: LiquidSurface { reveal: 1 }
     contentItem: Text {
         id: tooltipLabel
         objectName: "liquidTooltipLabel"

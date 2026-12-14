@@ -89,6 +89,9 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Saved media | `MediaCard.qml`, `CardCaption.qml` | Whole-card hover, stable content bounds, delayed hints for truncated text |
 | Run card/status/progress | `RunDeckCard.qml`, `RunStatusTone.qml`, `RunProgress.qml`, `ActivityLines.qml` | Existing run projection; preserve delegate identity during progress |
 | Catalogs, files and inspector | `LibraryScene.qml`, `LibraryFolders.qml`, `LibraryFolderInspector.qml`, `WatchScene.qml` | Scoped projection and retained navigation/selection |
+| Settings | `SettingsPanel.qml`, `AppearanceSettings.qml`, `AccentDialog.qml` | Section and focus stay local to the panel. Existing download preferences, theme and artwork owners persist changes. |
+| Playback cue | `PlaybackCue` in `PlayerScene.qml` and `SceneIcon.qml` | Show the next action over the picture and leave the pointer with the video surface. |
+| Playlist channel | `ChannelShortcut.qml` | Open a channel only if the full saved group identifies one channel. |
 | Playlist review | `PlaylistPicker.qml` and `metadata_preview.py` | Validated link, captured profile and current history |
 | File check | `FileReviewDialog.qml` and `file_review.py` | Captured selection and ordered history rows |
 | Update saved locations | `RelinkDialog.qml` and `relink.py` | A single chosen file or prior checksums from the reviewed folder, with history revalidated at confirmation |
@@ -149,7 +152,9 @@ pickers remain platform-owned.
   settles, scroll the focused row into view without resetting early keyboard
   input. Right enters the collections submenu and Left returns to the parent.
   Escape closes one layer at a time. Virtual lists own their current index.
-- `LiquidToolTip` measures its item on opening and follows layout changes
+- Wait 400 ms for ordinary pointer hints. A successful copy can confirm
+  immediately. Keep card hover stable across decorative and nested items.
+  `LiquidToolTip` measures its item on opening and follows layout changes
   while visible. Keep tips clear of the integrated header. Use `preferAbove`
   on player controls and `pointerX` to anchor a wide item's tip at the pointer.
   Wrap whole words when possible. Leave the trigger clear, limit ordinary
@@ -369,6 +374,10 @@ stays visible there with its live state until success. Removed queued items are 
 Mark the card that owns the details above the deck. Compact cards may abbreviate
 a completed file as Saved. Keep the full name, outcome and any warning in the
 accessible name and hover hint.
+
+Starting a foreground redownload selects the accepted run in Forge. Match the
+run ID even when another saved title was selected first. Keep the earlier
+selection if the request was cancelled or refused.
 
 An unavailable caption track leaves a valid MP4 **Completed**. File details
 shows the recorded languages or **No captions found** in ordinary text.

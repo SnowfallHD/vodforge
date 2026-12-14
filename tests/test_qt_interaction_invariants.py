@@ -12,7 +12,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF,
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QSignalSpy, QTest
 
-from tests.test_qt_scene_port import qt_app, saved
+from tests.test_qt_scene_port import qt_app, saved, select_settings_section
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick import main as qt_main
 
@@ -284,6 +284,7 @@ def test_settings_quality_output_and_help_have_own_button_menus(tmp_path, monkey
         app.processEvents()
         settings = window.findChild(QObject, "downloadSettingsPopup")
         assert settings.property("visible") is True
+        select_settings_section(window, "output")
         quality_button = window.findChild(QObject, "settingsQualityButton")
         output_button = window.findChild(QObject, "settingsOutputModeButton")
         quality = window.findChild(QObject, "settingsQualityMenu")

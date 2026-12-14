@@ -6,7 +6,7 @@ from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_options_shared_settings import _scroll_button_into_view
-from tests.test_qt_scene_port import settle_popups, visual_item
+from tests.test_qt_scene_port import select_settings_section, settle_popups, visual_item
 
 
 def click(window, item):
@@ -31,6 +31,8 @@ def test_mp3_choice_preserves_prior_selection_until_commit(
         host = window.findChild(QObject, popup_name)
         host.open()
         settle_popups(window)
+        if prefix == "settings":
+            select_settings_section(window, "output")
         for key, choices in (
             ("mp3_quality", bridge.mp3QualityOptions),
             ("mp3_sample_rate", bridge.mp3SampleRateOptions),

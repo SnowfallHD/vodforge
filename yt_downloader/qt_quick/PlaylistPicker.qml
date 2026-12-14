@@ -9,11 +9,14 @@ StonePopup {
     required property string outputFormat
     signal reportRequested(string source)
     property var selectedPositions: []
-    property bool initiallySelectAll: false
+    property bool initiallySelectSuggested: false
     readonly property var listing: bridge.playlistChoices
     readonly property var summary: listing.summary
     readonly property var available: listing.rows.filter(row => row.id)
-    readonly property var suggested: available.filter(row => row.suggested).map(row => row.position)
+    function suggestedPositions(rows) {
+        return rows.filter(row => row.id && row.suggested).map(row => row.position)
+    }
+    readonly property var suggested: suggestedPositions(listing.rows)
     readonly property int gaps: listing.rows.length - available.length
     readonly property var selected: {
         const items = {}
@@ -33,9 +36,9 @@ StonePopup {
                                      stateName(row).toLowerCase().includes(query))
     }
 
-    function review(all, source) {
+    function review(preselect, source) {
         if (!bridge.openPlaylistChoices(source || sourceLink, !!source)) return
-        initiallySelectAll = all
+        initiallySelectSuggested = preselect
         search.text = ""
         selectedPositions = []
         open()
@@ -82,9 +85,10 @@ StonePopup {
     onClosed: bridge.dismissPlaylistChoices()
     onListingChanged: {
         if (visible && !listing.source) close()
-        else if (visible && initiallySelectAll && listing.rows.length) {
-            initiallySelectAll = false
-            selectedPositions = listing.rows.filter(row => row.suggested).map(row => row.position)
+        else if (visible && initiallySelectSuggested && listing.rows.length) {
+            initiallySelectSuggested = false
+            // The dependent suggested binding can still refer to the previous list.
+            selectedPositions = suggestedPositions(listing.rows)
         }
     }
 

@@ -9,6 +9,9 @@ Window {
     RunStatusTone { id: runStatusTone }
     readonly property string playlistScope: bridge && !bridge.batchLoaded && !bridge.composerResume ?
             bridge.playlistScope(urlInput.text) : ""
+    readonly property string singleVideoLabel: "Ignore playlists · Single videos only"
+    readonly property string singleVideoHint: "For a video in a playlist, On saves just that video. Off opens the playlist for review before downloading."
+    readonly property string reviewPlaylistHint: "Start with new and missing videos selected. Review the list before downloading."
     readonly property bool reviewWholeList: playlistScope === "list" ||
             (playlistScope === "video" && !bridge.downloadOptions.single_video_only)
 
@@ -46,15 +49,16 @@ Window {
         libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup, closeConfirmPopup,
         settingsPopup, updatePopup, accessPopup, localConversionPopup, optionsMenu, outputDetailsPopup,
         outputFolderDialog, urlListDialog, libraryImportDialog, libraryMoveFolderDialog, relinkFileDialog,
-        missingFolderDialog, localAudioDialog, localImageDialog, mp3CoverDialog, cookieFileDialog, accentColorDialog
+        missingFolderDialog, localAudioDialog, localImageDialog, mp3CoverDialog, cookieFileDialog,
+        accentColorDialog, backgroundImageDialog
     ].filter(dialog => dialog && dialog.visible)
     readonly property bool dialogOpen: openDialogs.length > 0
     // A nonmodal invitation (such as the failure report) leaves the
-    // workspace editable. Native file and color pickers are modal.
+    // workspace editable. Native file panels are modal.
     readonly property bool modalOpen: openDialogs.some(dialog => !(dialog instanceof Popup) || dialog.modal)
     readonly property bool menuNavigationAllowed: !dialogOpen &&
         ![helpMenu, supportReasonMenu, libraryItemPopup, localProfilePopup, formatMenu, mp3ChoiceMenu,
-          settingsQualityMenu, settingsOutputModeMenu, translatedSubtitleMenu, appearanceThemeMenu,
+          translatedSubtitleMenu,
           previewTrackMenu, forgeSecondaryPopup, forgeRetryPopup].some(menu => menu.visible)
     // Native panels use the application's standard editing menu selectors.
     Loader {
@@ -1386,11 +1390,16 @@ Window {
             if (accepted) missingMediaPopup.close()
         }
     }
-    ColorDialog {
+    FileDialog {
+        id: backgroundImageDialog
+        objectName: "backgroundImageDialog"
+        title: "Choose a background image"
+        nameFilters: ["Images (*.jpg *.jpeg *.png *.webp)"]
+        onAccepted: bridge.artworkSettings.chooseImage(selectedFile)
+    }
+    AccentDialog {
         id: accentColorDialog
-        title: "Choose VODForge accent color"
-        selectedColor: bridge.customAccent
-        onAccepted: bridge.setAppearance("Custom accent", selectedColor.toString())
+        parent: window.contentItem
     }
 
     Rectangle {
@@ -1433,6 +1442,7 @@ Window {
     readonly property real forgeHorizontalPad: Math.max((width - 1320) / 2,
         20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180)))
     readonly property real forgeTopPad: 18 + 8 * Math.max(0, Math.min(1, (height - 640) / 100))
+    readonly property var formats: ["MP4", "MP3", "Original audio"]
     property string outputFormat: bridge.outputFormat
     // Both legacy 4K labels have the same selector. Keep either saved value
     // valid and show one matching choice, without rewriting existing jobs.
@@ -1762,20 +1772,23 @@ Window {
         // Qt header press had: it dismisses the modal Settings popup and is
         // consumed, and any other modal surface blocks header navigation.
         function onNavActivated(name) {
+            if (!settingsPopup.enabled) return
             if (settingsPopup.visible) { settingsPopup.close(); return }
             if (window.menuNavigationAllowed) window.activateHome(name)
         }
         function onXActivated() {
+            if (!settingsPopup.enabled) return
             if (settingsPopup.visible) { settingsPopup.close(); return }
             if (window.menuNavigationAllowed) bridge.openSocialAccount()
         }
         function onSettingsActivated() {
+            if (!settingsPopup.enabled) return
             if (settingsPopup.visible || window.menuNavigationAllowed)
                 settingsPopup.toggleFrom(nativeSettingsAnchor)
         }
         function onSearchEdited(text) { bridge.setActiveSearch(text) }
         function onSearchFocusedChanged() {
-            if (!window.nativeToolbar.searchFocused) return
+            if (!window.nativeToolbar.searchFocused || !settingsPopup.enabled) return
             settingsPopup.close()
             bridge.recordSearchFocus()
         }
@@ -2133,13 +2146,14 @@ Window {
                 }
                 StoneButton {
                     objectName: "forgeDownloadButton"
-                    label: window.pasteReady ? "Paste link" : bridge.composerResume ? "Resume" : window.reviewWholeList ? "Review all" :
+                    label: window.pasteReady ? "Paste link" : bridge.composerResume ? "Resume" : window.reviewWholeList ? "Review playlist" :
                            window.playlistScope === "video" ? (bridge.running ? "Queue video" : "This video") :
                            bridge.running ? "Queue" : "Download"
                     emphasized: true
                     enabled: !window.sourceProblem
+                    LiquidToolTip { visible: parent.hovered && window.reviewWholeList; text: window.reviewPlaylistHint }
                     primary: !window.pasteReady || !window.savedSelection
-                    Layout.preferredWidth: 131
+                    Layout.preferredWidth: 145
                     Layout.preferredHeight: 44
                     onActivated: window.submitComposer()
                 }
@@ -2222,7 +2236,8 @@ Window {
                 StoneButton {
                     objectName: "forgeAlternateScope"
                     visible: window.playlistScope === "video"
-                    label: window.reviewWholeList ? (bridge.running ? "Queue video" : "This video") : "Review all"
+                    LiquidToolTip { visible: parent.hovered && !window.reviewWholeList; text: window.reviewPlaylistHint }
+                    label: window.reviewWholeList ? (bridge.running ? "Queue video" : "This video") : "Review playlist"
                     Layout.preferredHeight: 40
                     onActivated: {
                         if (window.reviewWholeList) bridge.submitThisVideo(urlInput.text, window.outputFormat)
@@ -3516,389 +3531,38 @@ Window {
             openWithNote(libraryBrowseScene.noteForEdit(owner, saved.note || ""))
         }
     }
-    StonePopup {
+    SettingsPanel {
         id: settingsPopup
-        objectName: "downloadSettingsPopup"
-        onClosed: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close(); settingsQualityMenu.close(); settingsOutputModeMenu.close(); appearanceThemeMenu.close(); helpMenu.close() }
-        function observeVisiblePro() {
-            if (!opened || !proButton.visible) return
-            const point = proButton.mapToItem(contentItem, 0, 0)
-            if (point.x >= 0 && point.y >= 0 &&
-                point.x + proButton.width <= contentItem.width &&
-                point.y + proButton.height <= contentItem.height)
-                bridge.recordCloudCtaSeen()
+        appWindow: window
+        backgroundArtwork: artwork
+        onOpened: optionsMenu.close()
+        onCloseSharedMenus: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close(); helpMenu.close() }
+        onListRequested: urlListDialog.open()
+        onAccessRequested: anchor => {
+            accessPopup.returnToSettings = true
+            accessPopup.returnToOptions = false
+            settingsPopup.close()
+            accessPopup.toggleFrom(anchor)
         }
-        onOpened: {
-            optionsMenu.close()
-            Qt.callLater(observeVisiblePro)
+        onTranslationRequested: anchor => {
+            translatedSubtitleMenu.anchorItem = anchor
+            translatedSubtitleMenu.toggleFrom(anchor)
         }
-        x: Math.max(0, (window.width - width) / 2)
-        // Derive both bounds from the intended inset. Qt can reposition a
-        // popup mid-resize, so its transient y must not drive its height.
-        topMargin: modalTopMargin(66)
-        y: topMargin
-        width: Math.min(820, window.width - 70)
-        height: Math.min(752, window.height - topMargin - bottomMargin)
-        padding: 18
-        modal: true
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 7
-            RowLayout {
-                Layout.fillWidth: true
-                Text { objectName: "settingsTitle"; text: "Settings"; color: theme.text; font.pixelSize: 21; font.bold: true; Layout.fillWidth: true }
-                StoneButton {
-                    id: proButton
-                    objectName: "settingsProButton"
-                    label: ""
-                    accessibilityLabel: "VODForge PRO"
-                    Layout.preferredWidth: 150
-                    Layout.preferredHeight: 40
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 0
-                        Text { objectName: "settingsProVod"; text: "VOD"; color: theme.accent; font.family: buttonFontFamily; font.pixelSize: buttonMetrics.default.fontPixels }
-                        Text { objectName: "settingsProForge"; text: "Forge"; color: theme.text; font.family: buttonFontFamily; font.pixelSize: buttonMetrics.default.fontPixels }
-                        Text { objectName: "settingsProSuffix"; text: " PRO"; color: theme.accent; font.family: buttonFontFamily; font.pixelSize: buttonMetrics.default.fontPixels }
-                    }
-                    onActivated: bridge.openCloudEarlyAccess()
-                }
-            }
-            Text { objectName: "settingsSubtitle"; Layout.minimumWidth: 0; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "These choices apply to new downloads and are saved as you change them."; color: theme.muted; font.pixelSize: 14 }
-            PageScrollView {
-                id: settingsBody
-                objectName: "settingsBodyViewport"
-                persistentScrollBar: true
-                Layout.minimumWidth: 0
-                contentWidth: availableWidth
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ColumnLayout {
-                    width: settingsBody.availableWidth
-                    spacing: 16
-                    GridLayout {
-                        objectName: "settingsColumns"
-                        Layout.fillWidth: true
-                        columns: settingsBody.availableWidth >= 760 ? 2 : 1
-                        columnSpacing: 16
-                        rowSpacing: 18
-                        ColumnLayout {
-                            objectName: "settingsLeftColumn"
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 360
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 12
-                    Text { text: "SAVE LOCATION"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        StoneField {
-                            Layout.fillWidth: true; Layout.preferredHeight: 42
-                            HoverHandler { id: settingsDestinationHover }
-                            LiquidToolTip { visible: settingsDestinationHover.hovered; text: bridge.outputPath }
-                            Text { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; verticalAlignment: Text.AlignVCenter; text: bridge.outputPath; textFormat: Text.PlainText; color: theme.text; elide: Text.ElideMiddle; font.pixelSize: 14 }
-                        }
-                        StoneButton { objectName: "settingsOutputBrowse"; label: "Browse"; Layout.preferredWidth: 95; Layout.preferredHeight: 40; LiquidToolTip { visible: parent.hovered; text: bridge.outputPath } onActivated: window.openOutputFolderDialog() }
-                    }
-                    Text { text: "BATCH AND PLAYLISTS"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        StoneButton { objectName: "settingsLoadUrlList"; label: "Load URL list"; Layout.preferredWidth: 154; Layout.preferredHeight: 40; onActivated: urlListDialog.open() }
-                        Text { text: bridge.batchSummary; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true; Layout.preferredHeight: 39
-                        Text { text: "Prefer a single video for mixed links"; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                        PreferenceSwitch {
-                            objectName: "settingsDownloadOption_single_video_only"
-                            preferenceName: "Prefer a single video for links that also include a playlist"
-                            selected: bridge.downloadOptions.single_video_only
-                            Layout.preferredWidth: 74; Layout.preferredHeight: 36
-                            onActivated: bridge.setDownloadOption("single_video_only", !bridge.downloadOptions.single_video_only)
-                        }
-                    }
-                    Text { text: "YOUTUBE ACCESS"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    StoneButton { objectName: "settingsYouTubeAccessButton"; label: "YouTube access: " + bridge.cookieSource; Layout.fillWidth: true; Layout.preferredHeight: 40; onActivated: { accessPopup.returnToSettings = true; accessPopup.returnToOptions = false; settingsPopup.close(); accessPopup.toggleFrom(this) } }
-                    Text { text: "METADATA"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Text { text: "Extra tags (comma-separated)"; color: theme.muted; font.pixelSize: 13 }
-                    StoneField {
-                        Layout.fillWidth: true; Layout.preferredHeight: 42
-                        TextField {
-                            id: extraTagsInput
-                            objectName: "extraTagsInput"
-                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
-                            padding: 0; verticalAlignment: TextInput.AlignVCenter
-                            color: theme.text; font.pixelSize: 14; background: Item {}
-                            text: bridge.extraTags
-                            onEditingFinished: {
-                                if (!bridge.setExtraTags(text)) text = bridge.extraTags
-                            }
-                        }
-                    }
-                    Text { objectName: "settingsExtraTagsHint"; text: window.outputFormat === "Original audio" ? "Tags apply to MP4 and MP3. Original audio is saved unchanged, so tags are not added to it." : "Tags are added to embedded metadata and the compact metadata file when enabled."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        }
-                        ColumnLayout {
-                            objectName: "settingsRightColumn"
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 360
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 12
-                    Text { visible: window.outputFormat === "MP4"; text: "MP4 VIDEO"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        visible: window.outputFormat === "MP4"
-                        Layout.fillWidth: true
-                        StoneButton {
-                            id: settingsQualityButton
-                            objectName: "settingsQualityButton"
-                            label: "Up to " + window.resolutionChoice
-                            Layout.fillWidth: true; Layout.preferredHeight: 40
-                            onActivated: { settingsQualityMenu.anchorItem = this; settingsQualityMenu.toggleFrom(this) }
-                        }
-                        StoneButton {
-                            id: settingsOutputModeButton
-                            objectName: "settingsOutputModeButton"
-                            label: "Output mode: " + bridge.exportModeLabel
-                            Layout.fillWidth: true; Layout.preferredHeight: 40
-                            onActivated: { settingsOutputModeMenu.anchorItem = this; settingsOutputModeMenu.toggleFrom(this) }
-                        }
-                    }
-                    ManualMp4Settings {
-                        objectName: "settingsManualMp4"
-                        headingColor: theme.accent
-                        visible: window.outputFormat === "MP4" && bridge.exportMode === "Manual Override"
-                        Layout.fillWidth: true
-                        backend: bridge
-                        colors: theme
-                    }
-                    RowLayout {
-                        visible: window.outputFormat === "MP4"
-                        Layout.fillWidth: true
-                        Text { text: "Translated subtitles"; color: theme.muted; font.pixelSize: 14; Layout.fillWidth: true }
-                        StoneButton {
-                            id: translatedSubtitleButton
-                            objectName: "translatedSubtitleButton"
-                            label: bridge.translatedSubtitleLabel
-                            Layout.preferredWidth: 90; Layout.preferredHeight: 38
-                            onActivated: { translatedSubtitleMenu.anchorItem = this; translatedSubtitleMenu.toggleFrom(this) }
-                        }
-                    }
-                    Text {
-                        visible: window.outputFormat === "MP4"
-                        text: "MP4 downloads include original captions and your chosen translation when available. Your video still saves if captions are missing."
-                        color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                    Text { visible: window.outputFormat === "MP4"; text: "MP4 OPTIONS"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Repeater {
-                model: [
-                    { key: "use_nvenc", heading: "ENCODING", label: "Use NVIDIA encoder" },
-                    { key: "embed_thumbnail", heading: "EMBED IN MP4", label: "Thumbnail" },
-                    { key: "embed_metadata", heading: "", label: "Metadata" },
-                    { key: "write_thumbnail", heading: "SAVE ALONGSIDE MP4", label: "Thumbnail file" },
-                    { key: "write_info_json", heading: "", label: "Info JSON file" }
-                ]
-                ColumnLayout {
-                    required property var modelData
-                    // Source copy never invokes a video encoder.
-                    visible: window.outputFormat === "MP4" &&
-                             !(modelData.key === "use_nvenc" && (Qt.platform.os === "osx" || bridge.exportMode === "Source copy"))
-                    Layout.fillWidth: true
-                    spacing: 3
-                    Text {
-                        visible: modelData.heading.length > 0
-                        text: modelData.heading
-                        color: theme.accent; font.pixelSize: 12; font.bold: true
-                        Layout.preferredHeight: visible ? 18 : 0
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 39
-                        Text { text: modelData.label; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        PreferenceSwitch {
-                            enabled: modelData.key !== "use_nvenc" || bridge.nvencAvailable
-                            objectName: "settingsDownloadOption_" + modelData.key
-                            preferenceName: modelData.label
-                            selected: enabled && bridge.downloadOptions[modelData.key]
-                            Layout.preferredWidth: enabled ? 74 : 108
-                            Layout.preferredHeight: 36
-                            onActivated: bridge.setDownloadOption(modelData.key, !bridge.downloadOptions[modelData.key])
-                        }
-                    }
-                }
-                    }
-                    Text { visible: window.outputFormat === "MP3"; text: "MP3 AUDIO"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Mp3Options {
-                        visible: window.outputFormat === "MP3"
-                        Layout.fillWidth: true
-                        prefix: "settings"
-                        onSelectImage: mp3CoverDialog.open()
-                        onChoose: function(option, anchor) { mp3ChoiceMenu.showChoices(option, anchor, settingsBody) }
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "ORIGINAL AUDIO"
-                        color: theme.accent; font.pixelSize: 13; font.bold: true
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "Copy the available Opus or AAC stream without re-encoding it. The provider may supply a dubbed track."
-                        color: theme.text; font.pixelSize: 15
-                        wrapMode: Text.WordWrap; Layout.fillWidth: true
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "WHAT GETS SAVED"
-                        color: theme.accent; font.pixelSize: 12; font.bold: true
-                    }
-                    Repeater {
-                        model: window.outputFormat === "Original audio" ? window.originalAudioFacts : []
-                        RowLayout {
-                            required property var modelData
-                            objectName: "settingsOriginalAudioFact"
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Text { text: modelData.label; color: theme.muted; font.pixelSize: 13; Layout.preferredWidth: 150; Layout.alignment: Qt.AlignTop }
-                            Text { text: modelData.value; color: theme.text; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        }
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "Choose MP3 for a set bitrate, embedded title, or cover art."
-                        color: theme.muted; font.pixelSize: 13
-                        wrapMode: Text.WordWrap; Layout.fillWidth: true
-                    }
-                        }
-                    }
-                    Text { text: "APPEARANCE"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: "Theme"; color: theme.muted; font.pixelSize: 13 }
-                        StoneButton {
-                            objectName: "settingsAppearanceThemeButton"
-                            label: bridge.appearanceTheme + "  ▾"
-                            Layout.fillWidth: true; Layout.preferredHeight: 40
-                            onActivated: { appearanceThemeMenu.anchorItem = this; appearanceThemeMenu.toggleFrom(this) }
-                        }
-                        Text { text: "Custom accent"; color: theme.muted; font.pixelSize: 13 }
-                        StoneField {
-                            Layout.preferredWidth: 146; Layout.preferredHeight: 40
-                            TextField {
-                                id: accentInput
-                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
-                                padding: 0; verticalAlignment: TextInput.AlignVCenter
-                                color: theme.text; font.pixelSize: 14; background: Item {}
-                                text: bridge.customAccent
-                                onEditingFinished: {
-                                    if (!bridge.setAppearance(bridge.appearanceTheme, text)) text = bridge.customAccent
-                                }
-                            }
-                        }
-                        StoneButton { label: "Choose"; Layout.preferredWidth: 90; Layout.preferredHeight: 40; onActivated: accentColorDialog.open() }
-                    }
-                    Text { text: "Choose Custom accent to use a #RRGGBB color. Appearance updates immediately."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-                    Text { text: "UPDATES"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: "Update automatically"; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        StoneButton {
-                            objectName: "settingsAutomaticUpdatesToggle"
-                            enabled: bridge.automaticUpdatesSupported
-                            label: bridge.automaticUpdates ? "On" : "Off"
-                            selected: bridge.automaticUpdates
-                            Layout.preferredWidth: 74; Layout.preferredHeight: 36
-                            onActivated: bridge.setAutomaticUpdates(!bridge.automaticUpdates)
-                        }
-                    }
-                    Text {
-                        text: bridge.localPreviewVersion ? "Local preview " + bridge.localPreviewVersion + " · Updates and online notices are paused. Your saved preferences are unchanged." :
-                              bridge.automaticUpdatesSupported ? "Verified updates install when you quit. Turn off to update manually." :
-                              "Automatic updates are unavailable in this app location. Update manually."
-                        color: theme.muted
-                        font.pixelSize: 12
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                    Text { objectName: "settingsPrivacyHeading"; text: "PRIVACY"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        objectName: "settingsAnalyticsRow"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 40
-                        Text { text: "Share usage analytics"; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        StoneButton {
-                            objectName: "settingsAnalyticsToggle"
-                            label: bridge.analyticsAllowed ? "On" : "Off"
-                            selected: bridge.analyticsAllowed
-                            enabled: bridge.analyticsAvailable
-                            Layout.preferredWidth: 74
-                            Layout.preferredHeight: 36
-                            onActivated: bridge.chooseAnalytics(!bridge.analyticsAllowed)
-                        }
-                    }
-
-                    }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                StoneButton {
-                    objectName: "settingsPreviewMetadataButton"
-                    label: "Preview metadata"
-                    Layout.preferredWidth: 170
-                    Layout.preferredHeight: 40
-                    onActivated: {
-                        // A refusal's message shows under the URL box, which
-                        // Settings covers, so close Settings either way.
-                        const started = bridge.previewMetadata(urlInput.text, window.outputFormat)
-                        window.closeDownloadSettings()
-                        if (!started) urlInput.forceActiveFocus()
-                    }
-                }
-                StoneButton { label: "Support"; Layout.preferredWidth: 104; Layout.preferredHeight: 40; onActivated: { window.closeDownloadSettings(); bridge.openSupport("feedback") } }
-                StoneButton {
-                    id: settingsHelpButton
-                    label: "Help"
-                    accessibilityLabel: "Help"
-                    Layout.preferredWidth: 100; Layout.preferredHeight: 40
-                    onActivated: { helpMenu.anchorItem = this; helpMenu.toggleFrom(this) }
-                }
-                StoneButton { objectName: "settingsCheckForUpdatesButton"; visible: !bridge.localPreviewVersion; label: "Check for updates"; Layout.preferredWidth: 165; Layout.preferredHeight: 40; onActivated: { window.closeDownloadSettings(); updatePopup.toggleFrom(this); bridge.checkForUpdates() } }
-                Item { Layout.fillWidth: true }
-                StoneButton {
-                    objectName: "settingsDoneButton"
-                    label: "Done"; primary: true; Layout.preferredWidth: 86; Layout.preferredHeight: 40
-                    onActivated: { if (bridge.setExtraTags(extraTagsInput.text)) window.closeDownloadSettings() }
-                }
-            }
+        onMp3Requested: (option, anchor) => mp3ChoiceMenu.showChoices(option, anchor, settingsPopup.viewport)
+        onCoverRequested: mp3CoverDialog.open()
+        enabled: !accentColorDialog.visible && !backgroundImageDialog.visible
+        onColorRequested: accentColorDialog.open()
+        onImageRequested: backgroundImageDialog.open()
+        onMetadataRequested: {
+            const started = bridge.previewMetadata(urlInput.text, window.outputFormat)
+            window.closeDownloadSettings()
+            if (!started) urlInput.forceActiveFocus()
         }
-    }
-    AnchoredPopup {
-        id: appearanceThemeMenu
-        objectName: "appearanceThemeMenu"
-        parent: window.contentItem
-        scrollViewport: settingsBody
-        preferAbove: true
-        width: fieldWidth(230)
-        Column {
-            width: parent.width
-            spacing: menuMetrics.gap
-            Repeater {
-                model: bridge.appearanceThemes
-                StoneButton {
-                    required property string modelData
-                    width: parent.width; height: menuMetrics.row
-                    size: "compact"
-                    label: modelData
-                    selected: bridge.appearanceTheme === modelData
-                    onActivated: {
-                        bridge.setAppearance(modelData, bridge.customAccent)
-                        appearanceThemeMenu.close()
-                    }
-                }
-            }
+        onHelpRequested: anchor => { helpMenu.anchorItem = anchor; helpMenu.toggleFrom(anchor) }
+        onUpdateRequested: anchor => {
+            window.closeDownloadSettings()
+            updatePopup.toggleFrom(anchor)
+            bridge.checkForUpdates()
         }
     }
     StonePopup {
@@ -4309,7 +3973,7 @@ Window {
             width: parent.width
             spacing: menuMetrics.gap
             Repeater {
-                model: ["MP4", "MP3", "Original audio"]
+                model: window.formats
                 StoneButton {
                     required property string modelData
                     width: parent.width
@@ -4699,11 +4363,19 @@ Window {
                 }
                 RowLayout {
                     width: parent.width; height: 38
-                    Text { text: "Prefer a single video"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
+                    Text {
+                        text: width < metrics.advanceWidth ? window.singleVideoLabel.replace(" · ", "\n") : window.singleVideoLabel
+                        TextMetrics { id: metrics; text: window.singleVideoLabel; font.pixelSize: 13 }
+                        color: theme.text
+                        font.pixelSize: 13
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.WordWrap
+                    }
                     PreferenceSwitch {
                         objectName: "composerDownloadOption_single_video_only"
-                        preferenceName: "Prefer a single video for links that also include a playlist"
-                        LiquidToolTip { visible: parent.hovered; text: "When a link includes a video and a playlist, lead with This video. You can still review the list." }
+                        preferenceName: window.singleVideoLabel
+                        LiquidToolTip { visible: parent.hovered; text: window.singleVideoHint }
                         selected: bridge.downloadOptions.single_video_only
                         Layout.preferredWidth: 74; Layout.preferredHeight: 36
                         onActivated: bridge.setDownloadOption("single_video_only", !bridge.downloadOptions.single_video_only)
@@ -4750,28 +4422,6 @@ Window {
             else bridge.setMp3Value(option.key, value)
         }
     }
-    OutputChoiceMenu {
-        id: settingsOutputModeMenu
-        objectName: "settingsOutputModeMenu"
-        parent: window.contentItem
-        scrollViewport: settingsBody
-        width: fieldWidth(185)
-        onOpened: settingsQualityMenu.close()
-        choices: bridge.exportModeOptions
-        selectedValue: bridge.exportMode
-        onChosen: function(value) { bridge.setExportMode(value) }
-    }
-    OutputChoiceMenu {
-        id: settingsQualityMenu
-        objectName: "settingsQualityMenu"
-        parent: window.contentItem
-        scrollViewport: settingsBody
-        width: fieldWidth(205)
-        onOpened: settingsOutputModeMenu.close()
-        choices: window.resolutionChoices
-        selectedValue: window.resolutionChoice
-        onChosen: function(value) { bridge.setQuality(value) }
-    }
     SubtitleLanguageMenu {
         id: previewTrackMenu
         objectName: "forgePreviewTrackMenu"
@@ -4789,7 +4439,7 @@ Window {
         parent: window.contentItem
         scrollViewport: optionsMenu.visible
             ? (optionsMenu.sideBySideExtras ? composerExtrasScroll : composerOptionsScroll)
-            : settingsBody
+            : settingsPopup.viewport
         choices: bridge.subtitleLanguageChoices
         selectedCode: bridge.translatedSubtitleLanguage
         choicePrefix: "translatedSubtitleChoice_"

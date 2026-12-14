@@ -59,10 +59,17 @@ choose a language for a single video when the provider identifies multiple track
 **Original audio** preserves the delivered audio stream. That stream can be dubbed.
 Forge distinguishes a provider-marked original track from one with no language label.
 
-A link containing both a video and a playlist offers **This video**, **Choose videos**
-and **Review all**. A playlist by itself opens a review. Check positions, search titles
-or enter ranges. A Mix is a snapshot and its contents can change. Unidentified
-entries stay visible and cannot be selected. The run keeps the selected IDs and positions.
+If a link includes both a video and a playlist, **This video** saves just that
+video. It’s the default on a fresh install. Turn off **Ignore playlists · Single
+videos only** in **Settings → Downloads** or **Forge → Options** to make
+**Review playlist** the main action instead. A playlist link without a video
+always opens for review.
+
+**Review playlist** preselects new and missing videos, skipping repeats.
+**Choose videos** starts with an empty selection. Search titles or enter ranges,
+then confirm the count on **Download** or **Queue**. A Mix is a snapshot and its contents can
+change. Unidentified entries stay visible and cannot be selected. The run keeps
+the selected IDs and positions.
 
 Choose an output folder and format. **Options** holds quality ceilings, export
 settings and access controls. Use **Load list** to open a text file with one link
@@ -85,6 +92,11 @@ Browse saved video and audio, channels, playlists and personal collections. Sear
 scoped to Library. Item details keep source descriptions, tags, private notes, saved
 versions and output facts together. Copy controls preserve full source URLs and text.
 Local description edits retain the original provider information.
+
+To organize a title, type in **Collection** to narrow the list or enter a new
+name. Use the arrow keys and Return to choose, then **Save** to keep your edits.
+When all the saved entries in a playlist share a channel, its round picture
+opens that channel in the same view.
 
 Open a saved playlist and choose **Check playlist** to compare the current
 listing with local files. Open **Playlist report** to export all positions as JSON,
@@ -114,13 +126,28 @@ copies in place. For a renamed file, use **Find this file** on its Library card.
 
 ### Watch: a place for your saved media
 
-Continue a video or browse saved playlists, channels and collections. The built-in
-player keeps the full picture in Fit mode. When a file has a supported embedded
+Continue a video or browse saved playlists, channels and collections. Click a
+**More to watch** card to play it, or use its info button for details. Reopening
+a finished video starts it at the beginning. The center symbol shows what a
+click will do while you hover, pause or reach the end.
+
+The built-in player keeps the full picture in Fit mode. When a file has a supported embedded
 text track, open **Transcript**, find a phrase and select the timestamp to jump
 there. Copy a line to take its timestamp with you. Transcript search works
 locally and requires no speech recognition service.
 
 ![Watch opens on a ready-to-play video and a row of recent saves](assets/onboarding/watch.png)
+
+### Settings
+
+Open the gear and choose **Downloads**, **Video & audio**, **Metadata & files**,
+**Appearance** or **Privacy & updates**. In **Appearance**, pick a **Theme** and
+**Artwork** independently. Keep the matching artwork, choose another design or
+use **Solid color**. **Edit color** previews a custom accent until you apply it.
+
+**Choose image** saves a local background copy of a JPEG, PNG or WebP file.
+VODForge strips metadata and scales large images to fit within 1920 × 1200.
+**Remove copy** leaves your original file untouched.
 
 ### My Files: browse locations on your computer
 

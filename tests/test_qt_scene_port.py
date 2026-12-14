@@ -84,6 +84,22 @@ def visual_item(root, name: str):
     return None
 
 
+def select_settings_section(window, section):
+    """Visit a page before exercising its controls, including in hidden layout tests."""
+    popup = window.findChild(QObject, "downloadSettingsPopup")
+    assert popup.property("visible")
+    polish_scene(popup.property("contentItem"))
+    tab = visual_item(popup.property("contentItem"), "settingsSection_" + section)
+    assert tab and tab.isVisible() and tab.isEnabled()
+    if popup.property("section") != section:
+        tab.activated.emit()
+    QCoreApplication.processEvents()
+    polish_scene(popup.property("contentItem"))
+    QTest.qWait(40)
+    assert popup.property("section") == section and tab.property("selected")
+    return tab
+
+
 def polish_scene(item):
     """Complete scheduled nested positioners before measuring their geometry.
 
@@ -4465,9 +4481,10 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         popup = window.findChild(QObject, "downloadSettingsPopup")
         popup.open()
         app.processEvents()
-        columns = window.findChild(QObject, "settingsColumns")
+        select_settings_section(window, "output")
+        page = window.findChild(QObject, "settingsOutputPage")
         manual = window.findChild(QObject, "settingsManualMp4")
-        assert columns.property("columns") == 2
+        assert manual.property("gridColumns") == 2
         assert manual.property("visible")
         preset = manual.findChild(QObject, "manualPresetSelector")
         preset_button = manual.findChild(QObject, "manualPresetButton")
@@ -4492,12 +4509,19 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         assert not preset.property("expanded")
         window.setWidth(820)
         deadline = time.monotonic() + 2
-        while columns.property("columns") != 1 and time.monotonic() < deadline:
+        while page.width() > 570 and time.monotonic() < deadline:
             QTest.qWait(20)
         assert window.width() == 820
-        assert columns.property("columns") == 1
-        assert columns.width() <= popup.property("availableWidth") + 1
-        assert manual.width() <= columns.width()
+        assert page.width() <= popup.property("availableWidth") - 180
+        assert manual.width() <= page.width()
+        left = manual.findChild(QObject, "manualSampleRateButton")
+        right = manual.findChild(QObject, "manualChannelsButton")
+        assert left.mapToScene(QPointF()).y() == right.mapToScene(QPointF()).y()
+        assert left.width() >= 200 and right.width() >= 200
+        assert (
+            left.mapToScene(QPointF(left.width(), 0)).x()
+            < right.mapToScene(QPointF()).x()
+        )
         assert manual.property("visible")
     finally:
         window.close()
@@ -4523,28 +4547,41 @@ def test_qt_settings_fit_minimum_window_and_access_returns_to_settings(
         settings = window.findChild(QObject, "downloadSettingsPopup")
         settings.open()
         app.processEvents()
-        left = window.findChild(QObject, "settingsLeftColumn")
-        right = window.findChild(QObject, "settingsRightColumn")
-        assert abs(left.y() - right.y()) < 1
+        tab = select_settings_section(window, "downloads")
+        title = window.findChild(QObject, "settingsPageTitle")
+        assert (
+            tab.mapToScene(QPointF(tab.width(), 0)).x()
+            < title.mapToScene(QPointF()).x()
+        )
         assert bridge.nvencAvailable is False
         bridge.setDownloadOption("use_nvenc", True)
         assert bridge.downloadOptions["use_nvenc"] is False
         for width, height in ((820, 560), (1190, 920), (880, 640), (820, 584)):
             window.resize(width, height)
             app.processEvents()
-            assert settings.property("x") >= 30
-            assert settings.property("y") >= 60
+            assert settings.property("x") >= 20
+            assert (
+                abs(
+                    2 * settings.property("x")
+                    + settings.property("width")
+                    - window.width()
+                )
+                <= 1
+            )
+            assert (
+                settings.property("y") >= window.property("integratedHeaderHeight") + 8
+            )
             assert settings.property("y") == max(
-                66, window.property("integratedHeaderHeight") + 8
+                settings.property("topMargin"),
+                (height - settings.property("height")) / 2,
             )
             assert (
                 settings.property("y") + settings.property("height")
                 <= window.height() - 12
             )
-        access_button = next(
-            item
-            for item in settings.findChildren(QObject)
-            if str(item.property("label") or "").startswith("YouTube access:")
+        access_button = window.findChild(QObject, "settingsYouTubeAccessButton")
+        assert access_button.property("accessibilityLabel").startswith(
+            "YouTube access:"
         )
         access_button.activated.emit()
         for _ in range(3):

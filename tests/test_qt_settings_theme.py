@@ -58,14 +58,13 @@ def test_settings_live_accent_and_neutral_copy(tmp_path, monkeypatch):
                     "SAVE LOCATION",
                     "BATCH AND PLAYLISTS",
                     "YOUTUBE ACCESS",
-                    "METADATA",
+                    "DOWNLOAD FORMAT",
                     "MP4 VIDEO",
-                    "MP4 OPTIONS",
+                    "WHAT GETS SAVED",
                     "MP3 AUDIO",
                     "ORIGINAL AUDIO",
-                    "APPEARANCE",
+                    "UPDATES",
                     "PRIVACY",
-                    "ENCODING",
                     "EMBED IN MP4",
                     "SAVE ALONGSIDE MP4",
                 )
@@ -79,11 +78,10 @@ def test_settings_live_accent_and_neutral_copy(tmp_path, monkeypatch):
             assert all(
                 item.property("color") == QColor(THEME["accent"]) for item in headings
             )
-            help_text = next(
-                item
-                for item in settings.findChildren(QObject)
-                if item.property("text")
-                == "These choices apply to new downloads and are saved as you change them."
+            help_text = window.findChild(QObject, "settingsSubtitle")
+            assert (
+                help_text.property("text")
+                == "Choose where to save media and how to open links."
             )
             assert help_text.property("color") == QColor(THEME["muted"])
             assert window.findChild(QObject, "settingsTitle").property("text") == (

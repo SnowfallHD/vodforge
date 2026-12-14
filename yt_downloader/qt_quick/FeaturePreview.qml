@@ -124,7 +124,7 @@ Item {
                 onActivated: preview.singleVideo = true
             }
             StoneButton {
-                label: "Review all"
+                label: "Review playlist"
                 selected: !preview.singleVideo
                 Layout.fillWidth: true
                 onActivated: preview.singleVideo = false

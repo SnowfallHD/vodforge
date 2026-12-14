@@ -20,7 +20,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import saved
+from tests.test_qt_scene_port import saved, select_settings_section
 from yt_downloader.qt_quick import main as qt_main
 
 ROW = qt_main.MENU_METRICS["row"]
@@ -337,6 +337,7 @@ MENUS = [
     ("Settings", "settingsQualityButton", "settingsQualityMenu", True),
     ("Settings", "settingsOutputModeButton", "settingsOutputModeMenu", True),
     ("Settings", "settingsAppearanceThemeButton", "appearanceThemeMenu", True),
+    ("Settings", "settingsArtworkButton", "appearanceArtworkMenu", True),
 ]
 
 
@@ -347,6 +348,7 @@ def _go(app, bridge, window, view):
         QMetaObject.invokeMethod(
             window.findChild(QObject, "downloadSettingsPopup"), "open"
         )
+        select_settings_section(window, "output")
     else:
         bridge.selectHome(view)
     for _ in range(6):
@@ -362,6 +364,8 @@ def test_menu_fits_rows_uses_shared_inset_and_meets_its_trigger(
     try:
         window.resize(1280, 800)
         _go(app, bridge, window, view)
+        if trigger_name in {"settingsAppearanceThemeButton", "settingsArtworkButton"}:
+            select_settings_section(window, "appearance")
         trigger, popup = _open_from(app, window, trigger_name, popup_name)
         root = window.contentItem()
         # One inset on every side, shared by every menu.

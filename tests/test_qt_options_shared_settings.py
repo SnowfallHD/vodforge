@@ -8,7 +8,12 @@ from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import polish_scene, settle_popups, visual_item
+from tests.test_qt_scene_port import (
+    polish_scene,
+    select_settings_section,
+    settle_popups,
+    visual_item,
+)
 from yt_downloader.settings_store import load_settings
 
 
@@ -22,6 +27,52 @@ def _subtitle_anchor_geometry(button, viewport):
     }
 
 
+def test_settings_sidebar_keyboard_scroll_and_invalid_tags(tmp_path, monkeypatch):
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        window.requestActivate()
+        bridge.setOutputFormat("MP4")
+        bridge.setExportMode("Manual Override")
+        panel = window.findChild(QObject, "downloadSettingsPopup")
+        panel.open()
+        tab = select_settings_section(window, "output")
+        tab.forceActiveFocus(Qt.TabFocusReason)
+        body = window.findChild(QObject, "settingsBodyViewport").property("contentItem")
+        assert body.property("contentHeight") > body.height()
+        body.setProperty("contentY", body.property("contentHeight") - body.height())
+        for key, section in (
+            (Qt.Key_Down, "metadata"),
+            (Qt.Key_End, "privacy"),
+            (Qt.Key_Up, "appearance"),
+            (Qt.Key_Home, "downloads"),
+        ):
+            QTest.keyClick(window, key)
+            QTest.qWait(30)
+            assert panel.property("section") == section
+            assert window.activeFocusItem().objectName() == "settingsSection_" + section
+            assert body.property("contentY") == body.property("originY")
+
+        select_settings_section(window, "metadata")
+        tags = window.findChild(QObject, "extraTagsInput")
+        tags.forceActiveFocus()
+        tags.setProperty("text", "x" * 81)
+        select_settings_section(window, "appearance")
+        done = window.findChild(QObject, "settingsDoneButton")
+        done.activated.emit()
+        QTest.qWait(60)
+        assert panel.property("visible") and panel.property("invalidTags")
+        assert panel.property("section") == "metadata"
+        assert tags.hasActiveFocus() and not bridge.extraTags
+        tags.setProperty("text", "Alpine, Flowers")
+        done.activated.emit()
+        QTest.qWait(60)
+        assert not panel.property("visible")
+        assert bridge.extraTags == "Alpine, Flowers"
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
     tmp_path, monkeypatch
 ):
@@ -30,13 +81,18 @@ def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
         window.resize(window.minimumWidth(), window.minimumHeight())
         window.requestActivate()
         popup = window.findChild(QObject, "downloadSettingsPopup")
+        bridge.setOutputFormat("MP4")
+        bridge.setExportMode("Manual Override")
         popup.open()
         QTest.qWait(150)
+        select_settings_section(window, "output")
         view = window.findChild(QObject, "settingsBodyViewport")
         flick = view.property("contentItem")
         assert flick.property("contentHeight") > flick.height()
-        first = window.findChild(QObject, "settingsOutputBrowse")
-        last = window.findChild(QObject, "settingsAppearanceThemeButton")
+        first = visual_item(view, "settingsFormat_MP4")
+        last = window.findChild(QObject, "settingsManualMp4").findChild(
+            QObject, "manualPresetButton"
+        )
         first.forceActiveFocus(Qt.TabFocusReason)
         for stop, modifier in [(last, Qt.NoModifier), (first, Qt.ShiftModifier)]:
             for _ in range(40):
@@ -54,9 +110,8 @@ def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
                     break
             assert current is stop
             if stop is last:
-                # The two-column form becomes one column. The item keeps
-                # keyboard focus even if its layout position moves hundreds
-                # of points beyond the previous scroll range.
+                # The manual fields reflow during resize. Keep the focused
+                # control in view throughout the change in scroll range.
                 for size in [
                     (1280, 900),
                     (window.minimumWidth(), window.minimumHeight()),
@@ -536,17 +591,22 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
         canonical_body = window.findChild(QObject, "settingsBodyViewport")
         assert canonical_body.isVisible()
-        for name in (
-            "settingsOutputBrowse",
-            "settingsLoadUrlList",
-            "settingsDownloadOption_single_video_only",
-            "settingsYouTubeAccessButton",
-            "extraTagsInput",
-            "settingsAppearanceThemeButton",
-            "settingsAutomaticUpdatesToggle",
-            "settingsAnalyticsToggle",
+        for section, name in (
+            ("downloads", "settingsOutputBrowse"),
+            ("downloads", "settingsLoadUrlList"),
+            ("downloads", "settingsDownloadOption_single_video_only"),
+            ("downloads", "settingsYouTubeAccessButton"),
+            ("output", "settingsFormat_" + output_format),
+            ("metadata", "extraTagsInput"),
+            ("appearance", "settingsAppearanceThemeButton"),
+            ("appearance", "settingsArtworkButton"),
+            ("appearance", "settingsAccentButton"),
+            ("appearance", "chooseArtworkButton"),
+            ("privacy", "settingsAutomaticUpdatesToggle"),
+            ("privacy", "settingsAnalyticsToggle"),
         ):
-            item = window.findChild(QObject, name)
+            select_settings_section(window, section)
+            item = visual_item(canonical_body, name)
             assert item is not None and item.isVisible(), name
             # Inspect reachability without activating OS dialogs or consent.
             # Analytics may deliberately be disabled in this isolated fixture.
@@ -585,6 +645,9 @@ def test_options_playlist_choice_matches_settings_and_durable_owner(
         QTest.qWait(100)
         quick = window.findChild(QObject, "composerDownloadOption_single_video_only")
         assert quick is not None, "Single video preference missing from quick Options"
+        assert bridge.downloadOptions["single_video_only"] is True
+        label = "Ignore playlists · Single videos only"
+        assert quick.property("preferenceName") == label
         expected = not bridge.downloadOptions["single_video_only"]
         assert QMetaObject.invokeMethod(quick, "activated")
         app.processEvents()
@@ -600,6 +663,7 @@ def test_options_playlist_choice_matches_settings_and_durable_owner(
             QObject, "settingsDownloadOption_single_video_only"
         )
         assert canonical.property("selected") == expected
+        assert canonical.property("preferenceName") == label
         assert QMetaObject.invokeMethod(canonical, "activated")
         app.processEvents()
         assert bridge.downloadOptions["single_video_only"] == (not expected)

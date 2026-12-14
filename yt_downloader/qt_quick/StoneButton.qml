@@ -26,6 +26,7 @@ ActionItem {
     property bool deepHover: false
     property bool doubleActivationEnabled: false
     property bool quiet: false
+    property bool leftAligned: quiet
     property int quietInset: 8
     property int trailingInset: 0
     // An illustrated control can supply its face and keep the shared input and accessibility behavior.
@@ -86,9 +87,9 @@ ActionItem {
     }
     Row {
         visible: !control.customFace
-        anchors.centerIn: control.quiet ? undefined : parent
-        anchors.left: control.quiet ? parent.left : undefined
-        anchors.leftMargin: control.quiet ? control.quietInset : 0
+        anchors.centerIn: control.leftAligned ? undefined : parent
+        anchors.left: control.leftAligned ? parent.left : undefined
+        anchors.leftMargin: control.leftAligned ? control.quietInset : 0
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         Image {
@@ -117,7 +118,7 @@ ActionItem {
             textFormat: Text.PlainText
             readonly property real availableWidth: Math.max(0, control.width - control.trailingInset
                     - ((control.icon.length || control.sceneIcon.length) ? buttonMetrics[control.size].iconPixels + (control.label.length ? 8 : 0) : 0))
-            readonly property real sidePadding: control.quiet ? control.quietInset : Math.min(
+            readonly property real sidePadding: control.leftAligned ? control.quietInset : Math.min(
                     buttonMetrics[control.size].horizontalPadding,
                     Math.max(8, (availableWidth - implicitWidth) / 2))
             width: Math.min(implicitWidth, Math.max(0, availableWidth - 2 * sidePadding))

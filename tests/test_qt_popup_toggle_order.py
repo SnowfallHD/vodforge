@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 
 from tests.test_qt_click_reliability import center
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import saved
+from tests.test_qt_scene_port import saved, select_settings_section
 
 
 def _moving_popups(window):
@@ -333,6 +333,7 @@ def test_trigger_toggle_during_exit_does_not_poison_next_close(
         "output",
         "subtitles",
         "theme",
+        "artwork",
         "help",
         "profile",
         "support-reason",
@@ -358,9 +359,20 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         # Resize schedules a Qt Quick layout pass. Deliver the first pointer
         # gesture only after that pass, using the control's displayed bounds.
         QTest.qWait(80)
-        settings = menu in ("quality", "output", "subtitles", "theme", "help")
+        settings = menu in (
+            "quality",
+            "output",
+            "subtitles",
+            "theme",
+            "artwork",
+            "help",
+        )
         if settings:
             click(window, window.findChild(QObject, "headerSettingsButton"))
+            if menu in ("theme", "artwork"):
+                select_settings_section(window, "appearance")
+            elif menu != "help":
+                select_settings_section(window, "output")
         elif menu == "profile":
             click(window, window.findChild(QObject, "forgeCreateVideoButton"))
         elif menu == "support-reason":
@@ -385,6 +397,8 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         QTest.qWait(100)
         names = {
             "quality": "settingsQualityButton",
+            "theme": "settingsAppearanceThemeButton",
+            "artwork": "settingsArtworkButton",
             "output": "settingsOutputModeButton",
             "subtitles": "translatedSubtitleButton",
             "mp3": "forgeOptionsButton",
@@ -407,7 +421,6 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
             )
         else:
             label = {
-                "theme": bridge.appearanceTheme + "  ▾",
                 "help": "Help",
                 "profile": bridge.localProfile + "  ▾",
                 "support-reason": "Select one…  ▾",

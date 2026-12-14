@@ -1636,7 +1636,7 @@ def _windows_safe_component(
 
 
 SINGLE_VIDEO_PLAYLIST_ERROR = (
-    "This link is a playlist. Use Choose videos or Review all in Forge."
+    "This link is a playlist. Use Choose videos or Review playlist in Forge."
 )
 
 PLAYLIST_CONTEXT_QUERY_KEYS = {"list", "index", "start_radio"}

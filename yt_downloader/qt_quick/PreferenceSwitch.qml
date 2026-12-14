@@ -11,7 +11,7 @@ StoneButton {
     Accessible.onToggleAction: Accessible.pressAction()
     Accessible.checked: selected
     Rectangle {
-        visible: preference.enabled
+        visible: preference.customFace
         width: 50
         height: 23
         radius: height / 2

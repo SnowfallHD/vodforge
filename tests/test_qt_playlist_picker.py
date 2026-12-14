@@ -205,7 +205,7 @@ def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
         prefs = bridge.downloadOptions.copy()
         ui("forgeUrlInput").setProperty("text", URL)
         app.processEvents()
-        assert ui("forgeDownloadButton").property("label") == "Review all"
+        assert ui("forgeDownloadButton").property("label") == "Review playlist"
         ui("forgeUrlInput").accepted.emit()
         for _ in range(100):
             bridge._pump()

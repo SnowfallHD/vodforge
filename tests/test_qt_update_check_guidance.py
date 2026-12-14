@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
-from tests.test_qt_scene_port import polish_scene, qt_app
+from tests.test_qt_scene_port import polish_scene, qt_app, select_settings_section
 from yt_downloader import updates
 from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.qt_quick import main as qt_main
@@ -272,6 +272,7 @@ def test_settings_check_opens_existing_popup_for_every_update_state(
     update_click(window, window.findChild(QObject, "headerSettingsButton"))
     settings = window.findChild(QObject, "downloadSettingsPopup")
     assert settings.property("visible")
+    select_settings_section(window, "privacy")
     update_click(window, window.findChild(QObject, "settingsCheckForUpdatesButton"))
     app.processEvents()
     assert checks == [True]
@@ -341,6 +342,7 @@ def test_settings_check_keyboard_dispatch(update_notice_scene, monkeypatch, key)
     monkeypatch.setattr(bridge._updates, "check", lambda: calls.append(True) or False)
     window.findChild(QObject, "downloadSettingsPopup").open()
     QTest.qWait(100)
+    select_settings_section(window, "privacy")
     button = window.findChild(QObject, "settingsCheckForUpdatesButton")
     button.forceActiveFocus(Qt.TabFocusReason)
     QTest.keyClick(window, key)

@@ -201,6 +201,22 @@ Canvas {
             line([[.44,.81],[.44,.44]])
             line([[.72,.81],[.72,.22]])
             line([[.14,.39],[.72,.08],[.72,.22]])
+        } else if (name === "picture") {
+            c.beginPath()
+            c.roundedRect(.10*s, .14*s, .80*s, .72*s, .11*s, .11*s)
+            c.stroke()
+            line([[.18,.83],[.55,.48],[.88,.78]])
+            oval(.25,.29,.16,.16,true)
+        } else if (name === "palette") {
+            c.beginPath()
+            c.moveTo(.5*s,.1*s)
+            c.bezierCurveTo(.24*s,.1*s,.09*s,.28*s,.09*s,.5*s)
+            c.bezierCurveTo(.09*s,.75*s,.28*s,.91*s,.47*s,.91*s)
+            c.bezierCurveTo(.69*s,.91*s,.42*s,.63*s,.67*s,.63*s)
+            c.bezierCurveTo(.99*s,.66*s,1.01*s,.16*s,.5*s,.1*s)
+            c.stroke()
+            for (const [x,y] of [[.27,.50],[.42,.31],[.66,.36]])
+                oval(x-.065,y-.065,.13,.13,true)
         } else if (name === "sliders") {
             for (const [y, x] of [[.25,.33],[.50,.67],[.75,.44]]) {
                 line([[.11,y],[x-.09,y]])
