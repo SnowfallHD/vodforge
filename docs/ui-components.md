@@ -378,6 +378,9 @@ accessible name and hover hint.
 Starting a foreground redownload selects the accepted run in Forge. Match the
 run ID even when another saved title was selected first. Keep the earlier
 selection if the request was cancelled or refused.
+Use the saved source and item identity to recover one video regardless of
+the current playlist preference. Retain the original entry until the file is
+saved. Replacing a missing copy must preserve other versions and their notes.
 
 An unavailable caption track leaves a valid MP4 **Completed**. File details
 shows the recorded languages or **No captions found** in ordinary text.

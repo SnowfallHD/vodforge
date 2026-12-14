@@ -44,6 +44,7 @@ from yt_downloader.history import (
 )
 from yt_downloader.library_annotations import LibraryAnnotation
 from yt_downloader.library_history import LibraryHistory
+from yt_downloader.library_media_recovery import retain_other_exports
 from yt_downloader.local_audio_video import LocalAudioVideoResult
 from yt_downloader.models import (
     CookieSource,
@@ -1136,12 +1137,19 @@ class DownloadRuntime:
         if reconciled is None:
             return
         target = Path(reconciled.get("vodforge_output_dir") or target)
-        self._publish_record(reconciled, target)
+        self._publish_record(reconciled, target, job)
 
-    def _publish_record(self, info: dict[str, Any], directory: Path) -> None:
-        updated = upsert_history(
-            self.history, info, directory, replace_missing_media=True
-        )
+    def _publish_record(
+        self, info: dict[str, Any], directory: Path, job: DownloadJob | None = None
+    ) -> None:
+        current = self.history
+        if job is not None and job.recovery_reason == "missing_media":
+            current = retain_other_exports(current, job, info)
+            updated = upsert_history(current, info, directory)
+        else:
+            updated = upsert_history(
+                current, info, directory, replace_missing_media=True
+            )
         self._history_store.publish(updated, previous=self.history)
         self.history = self._history_store.download_history
 

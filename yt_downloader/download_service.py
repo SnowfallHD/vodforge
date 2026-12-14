@@ -1721,10 +1721,11 @@ def prepare_batch_item_url(url: str) -> tuple[str, bool]:
 
 def retry_url_for_item(info: dict[str, Any], fallback_url: str) -> str:
     """Preserve a terminal item's playlist identity when creating a fresh retry run."""
-    video_id = str(info.get("id") or youtube_url_video_id(fallback_url) or "").strip()
-    playlist_id = str(
-        info.get("playlist_id") or youtube_url_playlist_id(fallback_url) or ""
-    ).strip()
+    link = youtube_link(fallback_url)
+    if not (link.video or link.playlist):
+        return fallback_url.strip()
+    video_id = str(info.get("id") or link.video).strip()
+    playlist_id = str(info.get("playlist_id") or link.playlist).strip()
     if video_id and playlist_id:
         return "https://www.youtube.com/watch?" + urllib.parse.urlencode(
             {"v": video_id, "list": playlist_id}
@@ -1742,6 +1743,16 @@ def canonical_youtube_url(info: dict[str, Any], fallback_url: str = "") -> str |
         str(info.get("url") or "").strip(),
         str(fallback_url or "").strip(),
     ]
+    # Older history can hold only a video ID. An explicit source from another
+    # provider takes precedence over that legacy assumption.
+    source = next((value for value in candidates if value), "")
+    if source:
+        try:
+            host = urllib.parse.urlsplit(source).hostname
+        except ValueError:
+            return None
+        if host and host not in YOUTUBE_HOSTS:
+            return None
     video_id = str(info.get("id") or "").strip()
     playlist_id = str(info.get("playlist_id") or "").strip()
     for candidate in candidates:

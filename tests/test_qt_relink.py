@@ -247,6 +247,109 @@ def test_qt_missing_media_can_prepare_forge_without_changing_default(
         bridge.close()
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        "standalone",
+        "playlist",
+        "same_scope",
+        "changed_settings",
+        "reappeared",
+        "other_owner",
+        "other_item",
+    ],
+)
+def test_selected_redownload_retires_only_the_missing_copy_at_commit(
+    tmp_path, monkeypatch, case
+):
+    from dataclasses import replace
+
+    from yt_downloader.history import history_annotation_owner
+    from yt_downloader.library_media_recovery import LibraryMediaRecoveryOwner
+    from yt_downloader.qt_quick.runtime import DownloadPreferences, DownloadRuntime
+    from yt_downloader.run_identity import annotate_job_metadata
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    root = tmp_path / "exports"
+    root.mkdir()
+    original_path = root / "prior.mp4"
+    source = (
+        "https://www.youtube.com/playlist?list=PL-saved"
+        if case == "playlist"
+        else "https://example.com/Waterfall.m3u8"
+    )
+    runtime = DownloadRuntime()
+    try:
+        saved = runtime.prepare_job(
+            source,
+            root,
+            "MP4",
+            "Everyday",
+            preferences=DownloadPreferences(single_video_only=case == "same_scope"),
+        )
+        item = {
+            "id": "abcdefghijk",
+            "title": "Waterfall",
+            "original_url": source,
+            "webpage_url": source,
+            "vodforge_output_type": "MP4",
+            "vodforge_output_dir": str(root),
+            "vodforge_output_path": str(original_path),
+        }
+        if case == "playlist":
+            item.update(playlist_id="PL-saved", playlist_title="Rivers")
+        saved.preview_info = dict(item)
+        row = annotate_job_metadata(saved, item)
+        row.update(
+            vodforge_run_id=saved.run_id,
+            vodforge_retry_job=serialize_download_job(saved),
+        )
+        # A second copy with the same settings belongs to another run.
+        sibling = {
+            **row,
+            "vodforge_run_id": "other",
+            "vodforge_output_path": str(root / "other.mp4"),
+        }
+        runtime.history = save_history(runtime.history_path, [row, sibling])
+        existing = load_history(runtime.history_path)
+        plan = LibraryMediaRecoveryOwner().plan(existing[0])
+        assert plan.job is not None
+        job = replace(
+            plan.job,
+            recovery_reason="missing_media",
+            annotation_source_owner=plan.previous_annotation_owner,
+        )
+        if case == "changed_settings":
+            job.write_thumbnail = not job.write_thumbnail
+        elif case == "other_owner":
+            job.annotation_source_owner = "run:unrelated"
+        elif case == "other_item":
+            item["id"] = "different"
+        elif case == "reappeared":
+            original_path.write_bytes(b"restored before completion")
+        runtime.active_job = job
+        fresh = root / "replacement.mp4"
+        fresh.write_bytes(b"replacement")
+        info = annotate_job_metadata(job, {**item, "vodforge_output_path": str(fresh)})
+        assert load_history(runtime.history_path) == existing
+        runtime._record_history({"job": job, "info": info, "output_dir": root})
+        after = load_history(runtime.history_path)
+        assert after == runtime.history
+        assert after[0]["vodforge_run_id"] == job.run_id
+        assert after[-1] == existing[1]
+        if case in {"standalone", "playlist", "same_scope"}:
+            assert after[1:] == existing[1:]
+            assert history_annotation_owner(after[0]) == history_annotation_owner(
+                existing[0]
+            )
+        else:
+            assert after[1:] == existing
+    finally:
+        runtime.active_job = None
+        runtime.close()
+
+
 @pytest.mark.parametrize("queued", [False, True])
 def test_qt_missing_media_redownload_keeps_card_until_replacement_commits(
     tmp_path, monkeypatch, queued

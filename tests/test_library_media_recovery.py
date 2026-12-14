@@ -212,10 +212,13 @@ def test_missing_media_recovery_retires_only_committed_exact_history_row(
     ]
 
 
+@pytest.mark.parametrize("ignore_playlists", [False, True])
 def test_single_item_recovery_reuses_exact_saved_source_without_watch_url(
     tmp_path: Path,
+    ignore_playlists: bool,
 ) -> None:
     original = _job(tmp_path)
+    original.single_video_only = ignore_playlists
     original.url = "https://example.com/video-page"
     original.urls = [original.url]
     original.preview_info = {"id": "missing"}
@@ -227,13 +230,46 @@ def test_single_item_recovery_reuses_exact_saved_source_without_watch_url(
     assert plan.can_redownload and plan.job is not None
     assert plan.job.url == original.url
     assert plan.job.urls == [original.url]
+    assert plan.job.single_video_only and not plan.job.batch_mode
 
+    # An unrelated provider's item ID is never authority for a YouTube link.
     original.preview_info = {"id": "different"}
     mismatched = _missing_record(original)
     mismatched["original_url"] = original.url
     fallback = LibraryMediaRecoveryOwner().plan(mismatched)
-    assert fallback.can_redownload and fallback.job is not None
-    assert fallback.job.url == "https://www.youtube.com/watch?v=missing"
+    assert not fallback.can_redownload and fallback.kind == "invalid"
+
+
+@pytest.mark.parametrize("conflict", ["list", "batch", "other_source", "other_row"])
+def test_standalone_recovery_requires_one_matching_source(tmp_path, conflict):
+    original = _job(tmp_path)
+    original.url = "https://example.com/film.m3u8"
+    original.urls = [original.url]
+    original.preview_info = {"id": "missing"}
+    if conflict == "batch":
+        original.batch_mode = True
+        original.urls.append("https://example.com/another.m3u8")
+    if conflict == "other_source":
+        original.urls = ["https://example.com/other.m3u8"]
+    row = _missing_record(original)
+    if conflict == "list":
+        row["playlist_id"] = "ordinary-series"
+    if conflict == "other_row":
+        row["original_url"] = "https://example.org/wrong.m3u8"
+    assert LibraryMediaRecoveryOwner().plan(row).kind == "invalid"
+
+
+def test_matching_playlist_preview_never_replays_the_playlist_input(tmp_path):
+    saved = _job(tmp_path)
+    saved.url = "https://www.youtube.com/playlist?list=PL-saved"
+    saved.urls = [saved.url]
+    saved.preview_info = {"id": "missing"}
+    row = _missing_record(saved)
+    row["playlist_id"] = "PL-saved"
+    plan = LibraryMediaRecoveryOwner().plan(row)
+    assert plan.job is not None
+    assert plan.job.url == "https://www.youtube.com/watch?v=missing&list=PL-saved"
+    assert plan.job.single_video_only and plan.job.urls == [plan.job.url]
 
 
 def test_legacy_or_tampered_missing_media_never_guesses_saved_settings(

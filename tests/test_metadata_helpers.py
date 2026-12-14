@@ -953,6 +953,14 @@ def test_canonical_youtube_url_keeps_item_and_proven_playlist_context_only():
     assert canonical_youtube_url({}, "https://example.com/watch?v=abc123") is None
 
 
+def test_retry_and_source_review_do_not_turn_external_ids_into_youtube_links():
+    source = "https://example.org/library/stream.m3u8"
+    row = {"id": "abc123", "playlist_id": "series", "original_url": source}
+    assert canonical_youtube_url(row) is None
+    assert canonical_youtube_url({"id": "abc123"}, source) is None
+    assert retry_url_for_item(row, source) == source
+
+
 def test_canonical_youtube_url_strips_untrusted_query_data_without_an_item_id():
     assert (
         canonical_youtube_url(

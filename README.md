@@ -323,10 +323,13 @@ route. See [updater recovery](docs/update-handoff.md).
 Notes, tags, collections and edited descriptions are saved locally. Library's file
 and management actions remain scoped to the captured item. Moving carries saved
 annotations and playback progress; deleting uses system Trash where available and
-requires confirmation. Removing a Library entry alone preserves its files. Missing
-media is handled through Issues & Recovery, with saved configuration available for
-redownload when recorded. An unavailable external drive is distinguished from a
-confirmed missing file.
+requires confirmation. Removing a Library entry alone preserves its files.
+
+If a file moved, use **Find this file** to point Library to its new location.
+For a missing file with a verified source and saved settings, **Redownload**
+opens the replacement in Forge. Only that video is requested, even if it came
+from a playlist. Your original entry stays in Library until the replacement is
+saved. An unavailable external drive is treated separately from a missing file.
 
 ## Privacy and usage analytics
 
