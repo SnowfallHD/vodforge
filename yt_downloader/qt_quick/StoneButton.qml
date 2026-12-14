@@ -39,8 +39,9 @@ ActionItem {
     readonly property bool pressed: mouse.pressed || keyPressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
             (persistentMaterial && (activeFocus || selected)) || (pressedWhenSelected && selected)
-    // Artwork cards keep their content inside the same inset face in every state.
-    readonly property int artworkFaceInset: 7 + (activeFace && transientMaterial ? 2 : 0)
+    // Reserve the recessed edge even at rest. Highlight changes must never
+    // move a thumbnail or request a different reduction.
+    readonly property int artworkFaceInset: 9
     signal doubleActivated()
     implicitWidth: Math.max(2 * buttonMetrics[size].horizontalPadding + caption.implicitWidth
                             + ((icon.length || sceneIcon.length) ? buttonMetrics[size].iconPixels + (label.length ? 8 : 0) : 0), 44)

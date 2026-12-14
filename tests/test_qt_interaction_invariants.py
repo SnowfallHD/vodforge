@@ -392,6 +392,15 @@ def test_library_card_hover_crosses_captions_and_nested_controls(
             ]
             assert len(captions) == (2 if media else 1)
             move(card, -4, 40)
+            movement = [
+                QSignalSpy(signal)
+                for signal in (
+                    image.xChanged,
+                    image.yChanged,
+                    image.widthChanged,
+                    image.heightChanged,
+                )
+            ]
             move(card, 6, 40)
             assert card.property("hovered")
             transitions = QSignalSpy(card.hoveredChanged)
@@ -413,6 +422,7 @@ def test_library_card_hover_crosses_captions_and_nested_controls(
             assert not transitions.count(), "card hover changed inside its bounds"
             move(card, -4, 40)
             assert not card.property("hovered") and transitions.count() == 1
+            assert not any(spy.count() for spy in movement), "artwork moved on hover"
     finally:
         _close(bridge, engine, window)
 
@@ -437,8 +447,9 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
             for item in _visual_descendants(card)
             if item.objectName() == "libraryMediaArtworkImage"
         )
-        assert card.property("artworkFaceInset") == 7
-        assert artwork.x() == 7
+        assert card.property("artworkFaceInset") == 9
+        assert artwork.x() == 9
+        resized = QSignalSpy(artwork.widthChanged)
         assert card.isVisible()
         # Bulk selection also uses the recessed face and must carry its artwork.
         assert card.setProperty("selected", True)
@@ -448,7 +459,7 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
         assert artwork.x() == 9
         assert card.setProperty("selected", False)
         app.processEvents()
-        assert card.property("artworkFaceInset") == 7
+        assert card.property("artworkFaceInset") == 9
         # Keyboard focus uses the same recessed material face as pointer hover.
         # This drives the rendered face deterministically on offscreen runners.
         card.forceActiveFocus()
@@ -458,6 +469,7 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
         assert card.property("artworkFaceInset") == 9
         assert artwork.x() == 9
         assert artwork.width() == card.width() - 18
+        assert not resized.count()
     finally:
         _close(bridge, engine, window)
 

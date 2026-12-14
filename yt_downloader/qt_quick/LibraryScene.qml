@@ -802,7 +802,7 @@ Item {
                             ArtworkImage {
                                 objectName: "libraryGroupArtworkImage"
                                 x: groupCard.modelData.kind === "channel" ? (parent.width - 96) / 2 : groupCard.artworkFaceInset
-                                y: groupCard.modelData.kind === "channel" ? 14 + groupCard.artworkFaceInset - 7 : groupCard.artworkFaceInset
+                                y: groupCard.modelData.kind === "channel" ? 14 : groupCard.artworkFaceInset
                                 width: groupCard.modelData.kind === "channel" ? 96 : parent.width - groupCard.artworkFaceInset * 2
                                 height: groupCard.modelData.kind === "channel" ? 96 : width * 9 / 16
                                 circular: groupCard.modelData.kind === "channel"

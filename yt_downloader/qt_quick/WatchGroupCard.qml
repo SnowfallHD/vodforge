@@ -16,9 +16,9 @@ StoneButton {
     ArtworkImage {
         id: artworkFrame
         objectName: "watchGroupArtworkImage"
-        x: card.channel ? (card.artworkFaceInset + 1) * card.channelScale : card.artworkFaceInset
-        y: card.channel ? (card.artworkFaceInset + 2) * card.channelScale : card.artworkFaceInset
-        width: card.channel ? (64 - (card.artworkFaceInset - 7) * 2) * card.channelScale : parent.width - card.artworkFaceInset * 2
+        x: card.channel ? card.artworkFaceInset * card.channelScale : card.artworkFaceInset
+        y: x
+        width: card.channel ? card.height - 2 * x : parent.width - 2 * x
         height: card.channel ? width : card.artworkHeight - card.artworkFaceInset
         circular: card.channel
         cover: false
