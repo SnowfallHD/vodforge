@@ -505,7 +505,17 @@ Window {
             miniVideoSurface.clearOutput()
         }
         function onPlaybackSeekRequested(position) {
-            if (window.mediaPlayer) mediaPlayer.setPosition(position * 1000)
+            const player = window.mediaPlayer
+            if (!player) return
+            const target = position * 1000
+            const ended = player.mediaStatus === MediaPlayer.EndOfMedia
+            if (ended && target >= player.duration) return
+            player.setPosition(target)
+            // Moving away from the end leaves Qt stopped with the old frame.
+            // Pause to decode the requested picture without starting playback.
+            if (ended && player === window.mediaPlayer &&
+                    player.playbackState === MediaPlayer.StoppedState)
+                player.pause()
         }
     }
     FileReviewDialog {

@@ -67,6 +67,31 @@ def test_related_card_and_details_are_disjoint_and_reopen_at_start(videos):
     assert bridge._playback_generation == generation + 2
 
 
+def test_jump_back_after_end_presents_the_requested_frame(videos):
+    _, window, _, _ = videos
+    player = window.property("mediaPlayer")
+    surface = window.findChild(QObject, "watchVideoSurface")
+    sink = surface.property("videoSink")
+    bar = window.findChild(QObject, "embeddedPlayerOverlay")
+    cue = window.findChild(QObject, "playerCenterCue")
+    player.setPosition(player.duration() - 500)
+    until(lambda: player.mediaStatus() == QMediaPlayer.EndOfMedia)
+    QTest.mouseMove(window, surface.mapToScene(QPointF(45, 55)).toPoint())
+    until(bar.isVisible)
+    click(window, bar.findChild(QObject, "playerOverlayBack10"))
+    target = player.duration() - 10_000
+    until(lambda: abs(player.position() - target) < 400)
+    until(lambda: player.playbackState() == QMediaPlayer.PausedState)
+    until(lambda: sink.videoFrame().isValid())
+    assert abs(sink.videoFrame().startTime() / 1000 - target) < 500
+    QTest.mouseMove(window, QPoint(5, 5))
+    until(lambda: not bar.isVisible() and cue.isVisible())
+    assert bar.findChild(QObject, "playerOverlayPlay").property("sceneIcon") == "play"
+    click(window, surface)
+    until(lambda: player.playbackState() == QMediaPlayer.PlayingState)
+    until(lambda: target < player.position() < target + 2000)
+
+
 def test_center_cue_tracks_transport_and_ended_frame_follows_player(videos):
     bridge, window, _, _ = videos
     surface = window.findChild(QObject, "playerStageViewport")
