@@ -44,6 +44,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/archive_relink.py",
     "yt_downloader/download_error_presentation.py",
     "yt_downloader/library_annotations.py",
+    "yt_downloader/library_media_recovery.py",
     "yt_downloader/library_scene_facts.py",
     "yt_downloader/library_verification.py",
     "yt_downloader/platforms/macos/header_items.m",
@@ -111,7 +112,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "eaa83452eae6ae7000c8a5d6f1a571eebbfc7dde95eed30f91c5ee7fb2c252da"
+_COLLECTION_DIGEST = "fed6f518df4a394a652b8ca08e861f232322aabbc9b5d42eb69b15431d212b96"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -179,6 +180,11 @@ _COLLECTION_METHODS = {
     "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
         ("openAnnotation", "saveAnnotation", "_focus_admitted_run"),
         "c82c650ef7aac26c3280bd12f9e74f9a6f104dca0b7f0c9e342223be51ef8173",
+    ),
+    # reviewed_annotation, DownloadRuntime
+    "2a8c1af36ec97da447d058fa5e3177f0c29b85b748b1267624fc51178217d8bd": (
+        ("_publish_record",),
+        "13e10659de20a3b270e36922379b490b1bbedeb4164c46c8859c6852110738d8",
     ),
     # reviewed_visual_source, Bridge
     "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (

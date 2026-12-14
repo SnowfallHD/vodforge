@@ -392,6 +392,7 @@ def test_changed_renderer_cannot_be_mixed_into_a_reviewed_collection():
         (routes.reviewed_annotation, "main", "_download_missing_issue"),
         (routes.reviewed_annotation, "main", "openAnnotation"),
         (routes.reviewed_annotation, "main", "saveAnnotation"),
+        (routes.reviewed_annotation, "runtime", "_publish_record"),
         (reviewed_visual_source, "main", "syncPresentationWindow"),
     ],
 )
