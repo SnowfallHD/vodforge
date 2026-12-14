@@ -87,7 +87,7 @@ def probe(root: Path, change_owner: bool, resize: bool):
     checkpoint("before application creation")
     app = QGuiApplication([])
     view = QQuickView()
-    provider = DelayedProvider()
+    provider = DelayedProvider(view.engine())
     view.engine().addImageProvider("vodforge-thumbnails", provider)
     view.engine().rootContext().setContextProperty("thumbnailReductions", provider)
 
