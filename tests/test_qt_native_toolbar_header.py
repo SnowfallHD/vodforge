@@ -191,6 +191,10 @@ def test_fullscreen_settings_clear_the_revealed_toolbar_without_following_it(
         popup.open()
         _settle(app, window)
         assert window.property("integratedHeaderHeight") == toolbar.toolbarHeight
+        # Settings now centers its fixed-height body when there is room.
+        initial = popup.property("y")
+        assert initial == (window.height() - popup.property("height")) / 2
+        assert initial >= toolbar.toolbarHeight + 8
         window.showFullScreen()
         toolbar.chrome["fullscreen"] = True
         _settle(app, window)
@@ -205,7 +209,7 @@ def test_fullscreen_settings_clear_the_revealed_toolbar_without_following_it(
         window.showNormal()
         _settle(app, window)
         assert window.property("integratedHeaderHeight") == toolbar.toolbarHeight
-        assert popup.property("y") == 66
+        assert popup.property("y") == initial
     finally:
         _close(bridge, engine, window)
 
