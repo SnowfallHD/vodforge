@@ -27,10 +27,12 @@ StonePopup {
         if (compactWelcome) welcomeStart.forceActiveFocus()
     }
     onClosed: { if (!completed) editorial.acknowledged(false) }
-    width: Math.min(compactWelcome ? 620 : releaseShowcase ? 510 : 490, parent.width - (releaseShowcase ? 16 : 40))
+    readonly property real heightLimit: parent.height - topMargin - bottomMargin
+    width: Math.min(compactWelcome ? 620 : releaseShowcase ? releaseLoader.implicitWidth : 490,
+                    parent.width - (releaseShowcase ? 16 : 40))
     topMargin: modalTopMargin(20)
     bottomMargin: 20
-    height: Math.min(compactWelcome ? 466 : releaseShowcase ? 504 : 470, parent.height - topMargin - bottomMargin)
+    height: Math.min(compactWelcome ? 466 : releaseShowcase ? releaseLoader.implicitHeight : 470, heightLimit)
     x: Math.max(0, (parent.width - width) / 2)
     y: Math.max(0, (parent.height - height) / 2)
     padding: releaseShowcase ? 0 : 20
@@ -43,6 +45,7 @@ StonePopup {
         active: editorial.releaseShowcase && editorial.visible
         sourceComponent: Component {
             ReleaseShowcase {
+                heightLimit: editorial.heightLimit
                 slides: editorial.slides
                 page: editorial.index
                 reducedMotion: editorial.reducedMotion

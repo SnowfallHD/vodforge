@@ -9,7 +9,6 @@ Item {
     property string description: "Recorded UI demonstration"
     property bool active: false
     property bool reducedMotion: false
-    signal finished()
     readonly property bool windowVisible: Window.window &&
         Window.window.visibility !== Window.Hidden && Window.window.visibility !== Window.Minimized
     property bool foreground: Window.window && Window.window.active
@@ -49,10 +48,11 @@ Item {
             id: recording
             property url sourceOwner: ""
             property alias mediaPlayer: player
-            readonly property bool frameReady: video.sourceRect.width > 0
+            readonly property bool frameReady: video.sourceRect.width > 0 && player.error === MediaPlayer.NoError
             function syncPlayback() {
+                if (recordingLoader.item !== recording || sourceOwner !== preview.recordingSource) return
                 if (preview.playRecording) player.play()
-                else player.pause()
+                else if (player.playbackState === MediaPlayer.PlayingState) player.pause()
             }
             Connections {
                 target: preview
@@ -70,14 +70,12 @@ Item {
                 id: player
                 objectName: "recordedPreviewPlayer"
                 source: recording.sourceOwner
-                loops: 1
+                loops: MediaPlayer.Infinite
                 videoOutput: video
                 audioOutput: AudioOutput { muted: true; volume: 0 }
                 onSourceChanged: video.clearOutput()
                 onMediaStatusChanged: {
-                    if (mediaStatus === MediaPlayer.EndOfMedia || mediaStatus === MediaPlayer.InvalidMedia) {
-                        Qt.callLater(function() { if (recordingLoader.item === recording) preview.finished() })
-                    } else if (recordingLoader.item && (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia))
+                    if (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia)
                         recording.syncPlayback()
                 }
             }

@@ -90,6 +90,22 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
     def current_player():
         return preview.property("mediaPlayer")
 
+    def check_loop(player):
+        wait_until(lambda: player.duration() > 0)
+        end = player.duration() - 180
+        player.setPosition(end)
+        assert player.position() >= end
+        positions = QSignalSpy(player.positionChanged)
+        wait_until(
+            lambda: any(
+                0 < positions.at(i)[0] < player.duration() / 2
+                for i in range(positions.count())
+            )
+        )
+        assert current_player() is player
+        assert player.playbackState() == QMediaPlayer.PlayingState
+        assert preview.property("frameReady")
+
     try:
         assert not preview.property("loadRecording")
         preview.setProperty("active", True)
@@ -101,6 +117,7 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
                 and preview.property("frameReady")
             )
         )
+        check_loop(player)
         # Paging must retire the old decoder/output owner, including rapid reversals.
         for key in (
             "appearance",
@@ -134,11 +151,8 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
         wait_until(lambda: player.playbackState() == QMediaPlayer.PausedState)
         assert preview.property("frameReady")
         assert not preview.property("playRecording")
-        finished = QSignalSpy(preview.finished)
         preview.setProperty("foreground", True)
-        player.setPosition(player.duration() - 100)
-        wait_until(lambda: finished.count() == 1)
-        assert player.playbackState() == QMediaPlayer.StoppedState
+        check_loop(player)
         preview.setProperty("reducedMotion", True)
         wait_until(lambda: current_player() is None)
         assert not preview.property("loadRecording")

@@ -35,7 +35,6 @@ class FeatureHighlight:
     preview: NativePreview
     recording: str = ""
     poster: str = ""
-    play_label: str = ""
     note: str = ""
 
     def __post_init__(self) -> None:
@@ -57,42 +56,38 @@ HIGHLIGHTS = (
     FeatureHighlight(
         "caption-search",
         "Find a moment by its words",
-        "Open Transcript in the player to search saved captions. "
-        "Select a timestamp to jump straight to that line.",
+        "Open Transcript in the player. Search saved captions and pick a time "
+        "to jump to that line.",
         NativePreview.CAPTION_SEARCH,
         recording="caption-search.mp4",
         poster="caption-search.jpg",
-        play_label="Play caption search demo",
     ),
     FeatureHighlight(
         "playlist-review",
-        "See what’s missing",
-        "Review playlist checks your Library and selects new and missing videos. "
-        "You confirm the count before downloading.",
+        "Choose what to download",
+        "Review playlist selects new and missing videos. "
+        "Uncheck any you want to skip.",
         NativePreview.PLAYLIST_REVIEW,
         recording="playlist-review.mp4",
         poster="playlist-review.jpg",
-        play_label="Play playlist review demo",
     ),
     FeatureHighlight(
         "collections",
-        "Sort videos into collections",
-        "Choose Organize in Library and type to filter your collections. "
-        "Pick a match or enter a new name, then choose Save.",
+        "Save to a collection",
+        "Open a title in Library and choose Organize. "
+        "Find a collection or name a new one, then save.",
         NativePreview.COLLECTIONS,
         recording="collections.mp4",
         poster="collections.jpg",
-        play_label="Play collections demo",
     ),
     FeatureHighlight(
         "appearance",
         "Make VODForge yours",
-        "In Settings → Appearance, pair a theme or custom accent "
-        "with artwork, a solid color or your own image.",
+        "In Settings → Appearance, pair a theme with artwork, "
+        "a solid color or your own image.",
         NativePreview.APPEARANCE,
         recording="appearance.mp4",
         poster="appearance.jpg",
-        play_label="Play appearance demo",
     ),
 )
 

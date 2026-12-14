@@ -8,23 +8,24 @@ FocusScope {
     required property int page
     required property bool reducedMotion
     required property string finishLabel
+    required property real heightLimit
     signal navigate(int page)
     signal finish(bool tryIt)
     readonly property var slide: slides[page] || ({})
     readonly property bool compact: width <= 410
-    readonly property real inset: compact ? 11 : 19
+    readonly property real captureRatio: 16 / 9
+    readonly property real desktopInset: 19
+    readonly property real inset: compact ? 11 : desktopInset
     readonly property real textScale: Math.max(1, Qt.application.font.pointSize / 13)
     readonly property bool lastPage: page === slides.length - 1
     readonly property bool narrow: footer.width < pagination.width + 170
     readonly property real typeSize: Math.round((compact ? 13 : 14) * textScale)
-    implicitHeight: Math.max(504, header.height + content.contentHeight + footer.height + 8)
-    onPageChanged: { content.contentY = 0; demonstrationRequested = false }
-    onReducedMotionChanged: if (reducedMotion) demonstrationRequested = false
-    property bool demonstrationRequested: false
-    function toggleDemo() {
-        if (slide.recording && !reducedMotion)
-            demonstrationRequested = !demonstrationRequested
-    }
+    // Reserve the same space on every slide. Fit a full window into the
+    // remaining height, leaving the footer fixed if larger text needs to scroll.
+    readonly property real reservedHeight: header.height + footer.height + 7 + 135
+    implicitWidth: Math.max(354, Math.min(704, Math.floor((heightLimit - reservedHeight) * captureRatio)) + 2 * desktopInset)
+    implicitHeight: Math.round((width - 2 * inset) / captureRatio) + reservedHeight
+    onPageChanged: content.contentY = 0
     Keys.onLeftPressed: event => { if (page > 0) navigate(page - 1); event.accepted = true }
     Keys.onRightPressed: event => { if (page + 1 < slides.length) navigate(page + 1); event.accepted = true }
 
@@ -82,12 +83,10 @@ FocusScope {
             width: content.width
             spacing: 0
             Rectangle {
+                id: art
                 objectName: "showcaseArt"
                 width: parent.width
-                // Keep the footer stable across pages. Fit the illustration
-                // to shorter windows before asking the reader to scroll.
-                height: Math.min(panel.compact ? 214 : 226,
-                                 Math.max(154, content.height - (panel.compact ? 128 : 142)))
+                height: panel.slide.recording ? Math.round(width / panel.captureRatio) : (panel.compact ? 214 : 226)
                 radius: 12; border.color: theme.border
                 gradient: Gradient {
                     GradientStop { position: 0; color: theme.focus_surface }
@@ -100,47 +99,19 @@ FocusScope {
                 }
                 Component {
                     id: capture
-                    Item {
-                        id: demo
-                        readonly property real reserved: playDemo.visible ? 44 : 0
-                        RoundedViewport {
-                            id: picture
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(parent.width - 16, (parent.height - demo.reserved - 10) * 2.4)
-                            height: width / 2.4
-                            y: Math.round((parent.height - height - demo.reserved) / 2 + (playDemo.visible ? 3 : 0))
-                            radius: 8
-                            RecordedFeaturePreview {
-                                id: film
-                                anchors.fill: parent
-                                active: panel.visible && panel.demonstrationRequested
-                                reducedMotion: panel.reducedMotion
-                                recordingSource: panel.slide.recording ? assetUrl + "whats-new/" + panel.slide.recording : ""
-                                posterSource: panel.slide.poster ? assetUrl + "whats-new/" + panel.slide.poster : ""
-                                description: panel.slide.description || ""
-                                onFinished: panel.demonstrationRequested = false
-                                HoverHandler {
-                                    enabled: !panel.reducedMotion
-                                    cursorShape: Qt.PointingHandCursor
-                                }
-                                TapHandler {
-                                    enabled: !panel.reducedMotion
-                                    onTapped: panel.toggleDemo()
-                                }
-                            }
-                        }
-                        ShowcaseButton {
-                            id: playDemo
-                            anchors.top: picture.bottom
-                            objectName: "showcasePlayRecording"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            visible: !panel.reducedMotion
-                            width: 126; height: 44
-                            sceneIcon: panel.demonstrationRequested ? "stop" : "play"
-                            label: panel.demonstrationRequested ? "Stop demo" : "Play demo"
-                            accessibilityLabel: panel.demonstrationRequested ? label : (panel.slide.playLabel || label)
+                    RoundedViewport {
+                        radius: 12
+                        RecordedFeaturePreview {
+                            anchors.fill: parent
+                            active: panel.visible && content.contentY < body.y + art.height
                             reducedMotion: panel.reducedMotion
-                            onActivated: panel.toggleDemo()
+                            recordingSource: panel.slide.recording ? assetUrl + "whats-new/" + panel.slide.recording : ""
+                            posterSource: panel.slide.poster ? assetUrl + "whats-new/" + panel.slide.poster : ""
+                            description: panel.slide.description || ""
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 12; color: "transparent"; border.color: theme.border
                         }
                     }
                 }

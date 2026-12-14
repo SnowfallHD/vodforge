@@ -227,21 +227,22 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         assert bridge.showcaseVersion == "0.4.0"
         popup.setProperty("reducedMotion", False)
         film = visible_item("recordedFeaturePreview")
-        click("recordedFeaturePreview")
         assert film.property("loadRecording")
-        assert visible_item("showcasePlayRecording").property("label") == "Stop demo"
-        click("showcasePlayRecording")
-        assert film.property("mediaPlayer") is None
-        click("showcasePlayRecording")
-        assert film.property("mediaPlayer") is not None
+        assert window.findChild(QObject, "showcasePlayRecording") is None
+        first = film.property("mediaPlayer")
+        assert first is not None
+        click("recordedFeaturePreview")
+        assert film.property("mediaPlayer") is first
+        assert popup.property("index") == 0
         click("showcaseDot1")
-        assert film.property("mediaPlayer") is None
+        assert film.property("mediaPlayer") is not first
+        assert film.property("mediaPlayer").source().fileName() == "playlist-review.mp4"
         popup.setProperty("reducedMotion", True)
         click("showcaseDot0")
         click("showcaseDot1")
-        assert not window.findChild(QObject, "showcasePlayRecording").isVisible()
         click("recordedFeaturePreview")
         assert film.property("mediaPlayer") is None
+        assert visible_item("recordedPreviewPoster").isVisible()
         assert visible_item("showcaseMark1").width() == 16
         assert visible_item("showcaseMark0").width() == 6
         click("showcaseNext")
@@ -266,7 +267,7 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         settle()
 
 
-@pytest.mark.parametrize("width,height", [(820, 560), (370, 550)])
+@pytest.mark.parametrize("width,height", [(1440, 817), (820, 560), (370, 550)])
 def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
     bridge, width, height
 ):
@@ -299,22 +300,29 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
             assert item("showcaseDot0").mapToItem(None, 0, 0) == mark
             art = item("showcaseArt")
             picture = item("recordedFeaturePreview")
-            button = item("showcasePlayRecording")
-            assert picture.mapToItem(art, 0, 0).y() >= 2
-            assert picture.mapToItem(button, 0, picture.height()).y() <= 1
-            assert button.mapToItem(art, 0, button.height()).y() <= art.height() + 1
-            assert abs(picture.width() / picture.height() - 2.4) < 0.01
+            inset = picture.mapToItem(art, 0, 0)
+            assert 0 <= inset.x() and 0 <= inset.y()
+            assert inset.y() + picture.height() <= art.height() + 1
+            assert inset.x() + picture.width() <= art.width() + 1
+            assert picture.width() >= art.width() - 12
+            assert abs(picture.width() / picture.height() - 16 / 9) < 0.01
+            if width == 1440:
+                assert picture.width() == 704
 
         slides = bridge.editorialSlides
-        slides[-1]["description"] *= 8
+        slides[-1]["description"] *= 30
         popup.setProperty("slides", slides)
         settle(80)
         assert body.property("contentHeight") > body.height()
         body.setProperty("contentY", body.property("contentHeight") - body.height())
+        settle(60)
+        assert not picture.property("loadRecording")
+        assert picture.property("mediaPlayer") is None
         assert footer.mapToItem(None, 0, 0) == origin
         popup.setProperty("index", 0)
         settle(80)
         assert body.property("contentY") == 0
+        assert item("recordedFeaturePreview").property("mediaPlayer") is not None
         QTest.keyClick(window, Qt.Key_Escape)
         settle(80)
         assert not popup.property("visible")
