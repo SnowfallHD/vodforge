@@ -176,7 +176,18 @@ Item {
                 visible: scene.route === "group" && scene.videos.length > 0
                 width: parent.width
                 readonly property bool channel: scene.projection.groupKind === "channel"
-                readonly property int textLeft: channel ? width >= 1000 ? 214 : width >= 680 ? 174 : 32 : 0
+                readonly property int textLeft: channel ? width >= 1000 ? 214 : width >= 680 ? 174 : 32 :
+                    shortcut.visible ? shortcut.width + 12 : 0
+                ChannelShortcut {
+                    id: shortcut
+                    objectName: "watchPlaylistChannel"
+                    appBridge: scene.appBridge
+                    channel: scene.projection.playlistChannel || ({})
+                    hintsEnabled: scene.cardHintsEnabled
+                    y: 9
+                    width: 52; height: 52
+                    onActivated: scene.appBridge.navigateWatchGroup("channel", channel.key)
+                }
                 height: groupActions.y + groupActions.childrenRect.height + 16
                 clip: true
                 Image {
@@ -184,7 +195,7 @@ Item {
                     visible: groupHeader.channel && source.toString().length > 0
                     source: {
                         const revision = scene.appBridge.artworkRevision
-                        return scene.projection.groupFirstOwner ?
+                        return groupHeader.channel && scene.projection.groupFirstOwner ?
                             scene.appBridge.watchChannelBanner(scene.projection.groupFirstOwner) : ""
                     }
                     fillMode: Image.PreserveAspectCrop
@@ -199,16 +210,17 @@ Item {
                     height: width
                     source: {
                         const revision = scene.appBridge.artworkRevision
-                        return scene.projection.groupFirstOwner ?
+                        return groupHeader.channel && scene.projection.groupFirstOwner ?
                             scene.appBridge.watchChannelAvatar(scene.projection.groupFirstOwner) : ""
                     }
-                    pending: source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
+                    pending: groupHeader.channel && source.toString().length === 0 && scene.appBridge.artworkRevision >= 0 &&
                         scene.appBridge.groupArtworkState(scene.projection.groupFirstOwner, "channel") === "pending"
                     circular: true
                     visible: groupHeader.channel && hasArtwork
                 }
                 Text {
                     id: groupTitle
+                    textFormat: Text.PlainText
                     x: groupHeader.textLeft
                     y: groupHeader.channel ? 38 : 6
                     width: parent.width - x - 32

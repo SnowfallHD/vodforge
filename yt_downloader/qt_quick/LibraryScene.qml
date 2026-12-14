@@ -392,7 +392,15 @@ Item {
                     width: parent.width
                     height: 46
                     spacing: 8
-                    Text {
+                    ChannelShortcut {
+                        objectName: "libraryPlaylistChannel"
+                        appBridge: scene.appBridge
+                        channel: scene.projection.playlistChannel || ({})
+                        hintsEnabled: scene.hintsEnabled && !viewport.contentItem.moving
+                        Layout.rightMargin: 3
+                        onActivated: scene.appBridge.navigateLibraryGroup("channel", channel.key)
+                    }
+                    LibraryCaption {
                         objectName: "librarySectionTitle"
                         text: scene.route === "home" ? (scene.showRecent ? "Recently saved" : "Library") :
                               scene.route === "group" ? scene.projection.groupTitle :

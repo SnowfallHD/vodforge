@@ -146,6 +146,21 @@ def channel_label(record: Mapping[str, Any]) -> str:
     ).strip()
 
 
+def shared_channel_key(records: Sequence[Mapping[str, Any]], rail: WatchRail) -> str:
+    """Only offer a local channel if every saved variant belongs to it."""
+    key = ""
+    for video in rail.videos:
+        for index in video.indices:
+            record = records[index]
+            if not str(record.get("channel") or record.get("uploader") or "").strip():
+                return ""
+            candidate = channel_identity(record)
+            if key and candidate != key:
+                return ""
+            key = candidate
+    return key
+
+
 def watch_rails(
     records: Sequence[Mapping[str, Any]],
     *,
