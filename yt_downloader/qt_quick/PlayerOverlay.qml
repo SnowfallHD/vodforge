@@ -21,6 +21,11 @@ Item {
     readonly property bool playing: !!player && player.playbackState === MediaPlayer.PlayingState
     readonly property bool controlsShown: presentationAvailable && (interactionHeld ||
         (fullscreen ? !idle : surfaceHovered || menuReturn.pending || keyboardFeedback.running))
+    readonly property bool showCenterAction: !!player && presentationAvailable &&
+        !menuOpen && !seek.pressed && !volumeSlider.pressed && !hoverPreview.visible &&
+        (player.mediaStatus === MediaPlayer.EndOfMedia ||
+         player.playbackState === MediaPlayer.PausedState ||
+         (playing && controlsShown && surfaceHovered && !transportHover.hovered))
     signal playPauseRequested()
     signal seekRequested(real seconds)
     signal volumeRequested(real value)

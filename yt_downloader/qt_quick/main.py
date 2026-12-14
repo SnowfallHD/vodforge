@@ -7380,15 +7380,18 @@ class Bridge(QObject):
         if window.findChild(QObject, surface.objectName()) is not surface:
             return None
         sink = surface.property("videoSink")
-        player = window.findChild(QMediaPlayer, "watchMediaPlayer")
-        if (
-            not isinstance(sink, QVideoSink)
-            or player is None
-            or player.videoSink() is not sink
-            or player.source() != self._playback_url
-        ):
+        # Loader can retain a previous object until DeferredDelete. Only the
+        # current player can own frames, even if a title is opened twice.
+        if not isinstance(sink, QVideoSink):
             return None
-        return sink
+        for player in window.findChildren(QMediaPlayer, "watchMediaPlayer"):
+            if (
+                player.property("generation") == self._playback_generation
+                and player.videoSink() is sink
+                and player.source() == self._playback_url
+            ):
+                return sink
+        return None
 
     @Slot(QObject, str)
     def retainPlaybackFrame(self, surface: QObject, owner: str) -> None:

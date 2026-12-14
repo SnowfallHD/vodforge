@@ -75,6 +75,34 @@ Item {
         selectedIndex: scene.captionState.subtitleIndex
         onTrackRequested: function(index) { scene.selectCaption(index) }
     }
+    // The video surface already owns click/tap and the transport owns keyboard
+    // playback. Mirror its next action without introducing a second hit target.
+    component PlaybackCue: Rectangle {
+        required property Item transport
+        required property real viewportHeight
+        objectName: transport.controlPrefix + "CenterCue"
+        anchors.centerIn: parent
+        width: Math.round(Math.min(76, Math.max(40, viewportHeight * .115)))
+        height: width
+        radius: width / 2
+        color: "#a6100e17"
+        border.color: "#48ffffff"
+        border.width: 1
+        Accessible.ignored: true
+        visible: opacity > 0 && transport.presentationAvailable
+        opacity: transport.showCenterAction ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation { duration: motion.fade; easing.type: Easing.OutCubic }
+        }
+        SceneIcon {
+            anchors.centerIn: parent
+            width: Math.round(parent.width * .50)
+            height: width
+            tone: "white"
+            name: scene.playbackAction.icon
+            prominent: true
+        }
+    }
     component PlayerCaptions: Text {
         required property Item transport
         required property real viewportHeight
@@ -527,6 +555,10 @@ Item {
                 target: presentationVideo.videoSink
                 function onVideoFrameChanged() { Qt.callLater(presentationWindow.applyNaturalInitialSize) }
             }
+            PlaybackCue {
+                transport: presentationOverlay
+                viewportHeight: presentationVideo.height
+            }
             TapHandler {
                 enabled: scene.presentationMode !== "embedded"
                 onTapped: {
@@ -715,6 +747,10 @@ Item {
                                 height: stageViewport.height
                                 fillMode: scene.videoFill ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
                             }
+                            PlaybackCue {
+                                transport: embeddedOverlay
+                                viewportHeight: stageViewport.height
+                            }
                             PlayerCaptions {
                                 objectName: "embeddedCaptionText"
                                 transport: embeddedOverlay
@@ -821,46 +857,77 @@ Item {
                     }
                     Repeater {
                         model: scene.relatedCards.slice(0, 4)
-                        StoneField {
+                        MediaCard {
+                            id: relatedCard
                             required property var modelData
+                            required property int index
+                            objectName: "playerRelatedCard_" + index
+                            width: relatedSide.width
+                            height: 83
+                            accessibilityLabel: "Play " + modelData.title
+                            onActivated: scene.appBridge.playPlayerRelated(modelData.owner)
+                            readonly property bool allowHints: scene.allowShortcuts && !viewport.contentItem.moving &&
+                                !playerOptions.visible && !captionsMenu.visible
                             function observeRelated() {
                                 if (visible && scene.visible && scene.projection.owner)
                                     scene.appBridge.recordRelatedShown(scene.projection.owner)
                             }
                             Component.onCompleted: Qt.callLater(observeRelated)
                             onVisibleChanged: Qt.callLater(observeRelated)
-                            width: relatedSide.width
-                            height: 83
+
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 7
-                                spacing: 8
-                                ArtworkImage {
-                                    source: modelData.artwork || ""
-                                    pending: source.toString().length === 0 &&
-                                        scene.appBridge.sizedMediaArtworkState(modelData.owner, 244, 138) === "pending"
-                                    Layout.preferredWidth: 92
-                                    Layout.preferredHeight: 92 * 9 / 16
-                                    inset: 0
+                                anchors.margins: relatedCard.artworkFaceInset
+                                spacing: 9
+                                Item {
+                                    Layout.preferredWidth: Math.min(102, Math.round(relatedCard.width * 0.30))
+                                    Layout.preferredHeight: Math.round(width * 9 / 16)
+                                    ArtworkImage {
+                                        anchors.fill: parent
+                                        source: relatedCard.modelData.artwork || ""
+                                        pending: source.toString().length === 0 &&
+                                            scene.appBridge.sizedMediaArtworkState(relatedCard.modelData.owner, 244, 138) === "pending"
+                                        inset: 0
+                                    }
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 27; height: width; radius: width / 2
+                                        color: "#ba121019"
+                                        opacity: (relatedCard.hovered && !details.hovered) || relatedCard.activeFocus ? 1 : 0
+                                        Behavior on opacity { NumberAnimation { duration: motion.fade } }
+                                        SceneIcon { anchors.centerIn: parent; width: 14; height: 14; name: "play"; tone: "white" }
+                                    }
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text { text: modelData.title; color: theme.text; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: modelData.creator; color: theme.muted; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    RowLayout {
-                                        spacing: 4
-                                        StoneButton {
-                                            label: "Play"
-                                            size: "inline"
-                                            Layout.preferredWidth: 65
-                                            onActivated: scene.appBridge.playPlayerRelated(modelData.owner)
-                                        }
-                                        StoneButton {
-                                            label: "Details"
-                                            size: "inline"
-                                            Layout.preferredWidth: 75
-                                            onActivated: scene.appBridge.detailsPlayerRelated(modelData.owner)
-                                        }
+                                    Layout.minimumWidth: 0
+                                    spacing: 4
+                                    CardCaption {
+                                        hintsEnabled: relatedCard.allowHints
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: relatedCard.modelData.title
+                                        color: theme.text; font.pixelSize: 13; font.bold: true
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                    }
+                                    CardCaption {
+                                        hintsEnabled: relatedCard.allowHints
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: relatedCard.modelData.creator
+                                        color: theme.muted; font.pixelSize: 12
+                                    }
+                                }
+                                StoneButton {
+                                    id: details
+                                    objectName: "playerRelatedDetails_" + relatedCard.index
+                                    Layout.preferredWidth: 36; Layout.preferredHeight: 36
+                                    flat: true
+                                    sceneIcon: "info"
+                                    accessibilityLabel: "Details for " + relatedCard.modelData.title
+                                    onActivated: scene.appBridge.detailsPlayerRelated(relatedCard.modelData.owner)
+                                    LiquidToolTip {
+                                        visible: details.hovered && !details.pressed && relatedCard.allowHints
+                                        text: "View in Library"
                                     }
                                 }
                             }

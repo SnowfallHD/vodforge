@@ -20,6 +20,32 @@ def player_scene(presentation_fixture):  # noqa: F811
     return app, window, scene, floating
 
 
+def test_retiring_player_cannot_mask_the_live_sink(player_scene):
+    from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
+
+    app, window, scene, _ = player_scene
+    bridge = scene.property("appBridge")
+    bridge._playback_record = saved(
+        bridge._runtime.history_path.parent, "Returning", "MP4"
+    )
+    bridge.playerSceneChanged.emit()
+    flush(app)
+    first = window.property("mediaPlayer")
+    surface = window.findChild(QObject, "watchVideoSurface")
+    sink = surface.property("videoSink")
+    owner = scene.property("displayedOwner")
+    # Recreate the window between a title change and Qt's deferred deletion.
+    first.setVideoSink(QVideoSink(first))
+    next_player = QMediaPlayer(window)
+    next_player.setObjectName("watchMediaPlayer")
+    bridge._playback_generation += 1
+    next_player.setProperty("generation", bridge._playback_generation)
+    next_player.setVideoSink(sink)
+    assert bridge._owned_playback_sink(surface, owner) is sink
+    next_player.setProperty("generation", bridge._playback_generation - 1)
+    assert bridge._owned_playback_sink(surface, owner) is None
+
+
 @pytest.mark.parametrize("mode", ["floating", "fullscreen"])
 def test_terminal_frame_reaches_new_sink_without_playback_restart(player_scene, mode):
     app, window, scene, _ = player_scene

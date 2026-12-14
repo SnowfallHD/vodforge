@@ -4,6 +4,8 @@ Canvas {
     id: icon
     property string name: ""
     property color tone: theme.icon
+    property bool prominent: false
+    onProminentChanged: requestPaint()
     width: 22
     height: 22
     onNameChanged: requestPaint()
@@ -113,32 +115,53 @@ Canvas {
             line([[0, .5], [1, .5]])
         } else if (name === "chevron") {
             line([[.35, .15], [.70, .5], [.35, .85]])
+        } else if (name === "play" && prominent) {
+            c.beginPath()
+            c.moveTo(.27*s, .12*s)
+            c.lineTo(.86*s, .50*s)
+            c.lineTo(.27*s, .88*s)
+            c.closePath()
+            c.fill()
         } else if (name === "play") {
             line([[.25, .12], [.82, .5], [.25, .88], [.25, .12]])
         } else if (name === "pause") {
+            if (prominent) c.lineWidth = s * .14
             line([[.28, .14], [.28, .86]])
             line([[.72, .14], [.72, .86]])
-        } else if (name === "replay") {
-            c.beginPath()
-            c.arc(.50 * s, .53 * s, .36 * s, -Math.PI / 2, Math.PI)
-            c.stroke()
-            line([[.64, .03], [.47, .17], [.64, .31]])
-            line([[.44, .40], [.62, .53], [.44, .66], [.44, .40]])
-        } else if (name === "backward" || name === "forward") {
-            // Both directions share a continuous arc/arrow junction; mirror
-            // only the arrow, keeping the number upright and centered.
+        } else if (name === "info") {
+            c.lineWidth = Math.max(1.5, s * .085)
+            oval(.10, .10, .80, .80, false)
+            oval(.45, .26, .10, .10, true)
+            line([[.5, .48], [.5, .70]])
+        } else if (name === "replay" || name === "backward" || name === "forward") {
+            // Keep the arrow clear of the hub, with the head tangent to the
+            // return stroke. A mirrored path leaves the numeral upright.
+            c.lineWidth = Math.max(1.5, s * .088)
             c.save()
             if (name === "forward") { c.translate(s, 0); c.scale(-1, 1) }
             c.beginPath()
-            c.moveTo(.66 * s, .06 * s)
-            c.lineTo(.50 * s, .19 * s)
-            c.lineTo(.66 * s, .32 * s)
-            c.moveTo(.50 * s, .19 * s)
-            c.arc(.50 * s, .55 * s, .36 * s, -Math.PI / 2, Math.PI)
+            c.moveTo(.13 * s, .11 * s)
+            c.lineTo(.13 * s, .35 * s)
+            c.lineTo(.37 * s, .35 * s)
+            c.moveTo(.13 * s, .35 * s)
+            c.bezierCurveTo(.22*s, .20*s, .34*s, .12*s, .51*s, .12*s)
+            c.bezierCurveTo(.73*s, .12*s, .90*s, .30*s, .90*s, .52*s)
+            c.bezierCurveTo(.90*s, .74*s, .72*s, .91*s, .51*s, .91*s)
+            c.bezierCurveTo(.32*s, .91*s, .17*s, .79*s, .12*s, .61*s)
             c.stroke()
             c.restore()
-            c.font = "bold " + Math.round(s * .38) + "px sans-serif"
-            c.textAlign = "center"; c.fillText("10", .50 * s, .68 * s)
+            if (name === "replay") {
+                c.beginPath()
+                c.moveTo(.43 * s, .37 * s)
+                c.lineTo(.69 * s, .53 * s)
+                c.lineTo(.43 * s, .69 * s)
+                c.closePath()
+                c.fill()
+            } else {
+                c.font = "bold " + Math.round(s * .4) + "px sans-serif"
+                c.textAlign = "center"
+                c.fillText("10", .51 * s, .70 * s)
+            }
         } else if (name === "volume" || name === "muted") {
             line([[.06, .37], [.27, .37], [.51, .14], [.51, .86], [.27, .63], [.06, .63], [.06, .37]])
             if (name === "muted") {
