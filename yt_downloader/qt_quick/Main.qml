@@ -1405,6 +1405,7 @@ Window {
         objectName: "backgroundImageDialog"
         title: "Choose a background image"
         nameFilters: ["Images (*.jpg *.jpeg *.png *.webp)"]
+        options: FileDialog.HideNameFilterDetails
         onAccepted: bridge.artworkSettings.chooseImage(selectedFile)
     }
     AccentDialog {
