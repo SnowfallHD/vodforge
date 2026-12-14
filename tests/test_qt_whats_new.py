@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -168,6 +170,9 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
         assert bridge.editorialHeading == "What’s new"
         settle_popups(window)
         assert not menu.property("visible")
+        media = Path(__file__).parents[1] / "assets/whats-new"
+        if sys.platform == "win32":
+            media /= "windows"
         for index, slide in enumerate(bridge.editorialSlides):
             popup.setProperty("index", index)
             settle(30)
@@ -178,9 +183,11 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
             if slide["recording"]:
                 film = window.findChild(QObject, "recordedFeaturePreview")
                 assert film.isVisible()
-                assert film.property("recordingSource").fileName() == slide["recording"]
-                assert film.property("posterSource").fileName() == slide["poster"]
-                assert film.property("stillSource").fileName() == slide["still"]
+                for key in ("recording", "poster", "still"):
+                    source = film.property(f"{key}Source")
+                    assert source.isLocalFile()
+                    path = Path(source.toLocalFile())
+                    assert path == media / slide[key] and path.is_file()
             for item in (title, description):
                 assert item.isVisible()
                 position = item.mapToItem(popup.property("contentItem"), 0, 0)

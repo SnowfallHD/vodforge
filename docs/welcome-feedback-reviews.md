@@ -20,6 +20,8 @@ the Qt app.
   see it once per `SHOWCASE_ID`. A fresh profile's welcome marks it as seen.
   Open **Settings → Help → What's new** to revisit it. Each of the four
   silent demos starts automatically and loops while you stay on its slide.
+  Windows and macOS share the topics and use their own local recordings,
+  opening images and stills. Updating a recording won’t reopen a dismissed tour.
   Use Back, Next, the page indicators or the arrow keys to move between
   features. Escape closes the tour. Switching to another app pauses playback.
   With reduced motion enabled, each demo becomes a still of the key action.

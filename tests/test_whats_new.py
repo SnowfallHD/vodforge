@@ -1,4 +1,8 @@
+import hashlib
+import json
+import re
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 
 import pytest
 
@@ -75,14 +79,19 @@ def test_recorded_editorial_assets_are_paired_packaged_basenames():
         )
 
 
-def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
-    import hashlib
-    import json
-    from pathlib import Path
+ROOT = Path(__file__).parents[1]
+TOUR = ROOT / "assets/whats-new"
 
-    root = Path(__file__).parents[1]
-    assets = root / "assets/whats-new"
+
+@pytest.fixture(params=[TOUR, TOUR / "windows"], ids=["macos", "windows"])
+def assets(request):
+    return request.param
+
+
+def test_recorded_showcase_manifest_integrity_and_explicit_packaging(assets):
     manifest = json.loads((assets / "manifest.json").read_text())
+    windows = assets.name == "windows"
+    assert manifest["platform"] == ("windows" if windows else "macos")
     entries = manifest["clips"]
     assert len(entries) == len(HIGHLIGHTS) == 4
     assert {(entry["width"], entry["height"]) for entry in entries} == {(1280, 720)}
@@ -109,24 +118,24 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
     assert sum((assets / name).stat().st_size for name in names) < 12_000_000
     from scripts.macos_package_contents import DATA
 
-    windows = (root / "build_windows.ps1").read_text()
-    for name in names:
-        assert (f"assets/whats-new/{name}", "assets/whats-new") in DATA
-        assert f"assets/whats-new/{name};assets/whats-new" in windows
+    if windows:
+        script = (ROOT / "build_windows.ps1").read_text()
+        packaged = set(re.findall(r'"(assets/whats-new[^;"]*);([^"]+)"', script))
+    else:
+        packaged = {pair for pair in DATA if pair[0].startswith("assets/whats-new")}
+    folder = assets.relative_to(ROOT).as_posix()
+    assert packaged == {(f"{folder}/{name}", folder) for name in names}
     public = (assets / "manifest.json").read_text()
-    assert "/Users/" not in public and "launch_id" not in public
+    assert not any(token in public for token in ("/Users/", "\\Users\\", "launch_id"))
 
 
-def test_tour_films_are_silent_and_match_their_manifest():
-    import json
+def test_tour_films_are_silent_and_match_their_manifest(assets):
     import shutil
     import subprocess
-    from pathlib import Path
 
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         pytest.skip("ffprobe is needed to check the recordings")
-    assets = Path(__file__).parents[1] / "assets/whats-new"
     for entry in json.loads((assets / "manifest.json").read_text())["clips"]:
         movie = str(assets / entry["recording"])
         info = subprocess.check_output(
@@ -145,19 +154,16 @@ def test_tour_films_are_silent_and_match_their_manifest():
     "highlight", [h for h in HIGHLIGHTS if h.recording], ids=lambda item: item.key
 )
 @pytest.mark.parametrize("moment", ["first", "last", "still"])
-def test_recorded_showcase_returns_to_its_poster(highlight, moment):
+def test_recorded_showcase_returns_to_its_poster(assets, highlight, moment):
     import io
-    import json
     import shutil
     import subprocess
-    from pathlib import Path
 
     from PIL import Image, ImageChops, ImageStat
 
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("Existing FFmpeg is required to compare decoded frames")
-    assets = Path(__file__).parents[1] / "assets/whats-new"
     seek = ["-sseof", "-0.12"] if moment == "last" else []
     filters = []
     if moment == "still":

@@ -1,0 +1,53 @@
+{
+  "platform": "windows",
+  "clips": [
+    {
+      "recording": "caption-search.mp4",
+      "poster": "caption-search.jpg",
+      "still": "caption-search-still.jpg",
+      "width": 1280,
+      "height": 720,
+      "duration_seconds": 14.6,
+      "still_frame": 264,
+      "sha256": "ef7dbd7cbba92784bb78b71d140da773cf80c480793538fa63d8463839bd4b0d",
+      "poster_sha256": "4c3f0ac269cc99648d7bfbcf6a1c68c234bb3bc57858182b561c4deb5e4458e2",
+      "still_sha256": "f7d2bc1d8dc52dc23ae4e455be82cc051d32bbdec0b285ed6aca364fbab88545"
+    },
+    {
+      "recording": "playlist-review.mp4",
+      "poster": "playlist-review.jpg",
+      "still": "playlist-review-still.jpg",
+      "width": 1280,
+      "height": 720,
+      "duration_seconds": 16.233333,
+      "still_frame": 216,
+      "sha256": "710b5fda0d264d7f558d996b71351c7f3a36a2de9cbb9911bf4a940a4426c7a9",
+      "poster_sha256": "d800d644bea744b68319c25e6c76919cd440fe6766fd86aabdee5fcdee2e20f9",
+      "still_sha256": "03de675ba533360d20508b1934da9caf0ae790d02c5dd9984d6936a1d04691e4"
+    },
+    {
+      "recording": "collections.mp4",
+      "poster": "collections.jpg",
+      "still": "collections-still.jpg",
+      "width": 1280,
+      "height": 720,
+      "duration_seconds": 15.9,
+      "still_frame": 216,
+      "sha256": "8670351148901bfa587d4a024e2b6daf13647f86ea5be419bd088504762cf90e",
+      "poster_sha256": "23a1fd2e9c9f25e46b8683397749899ca0b83c7e506be600104de7ed168e6220",
+      "still_sha256": "d9580519ac29d5736de2950c7bd3f235995dd63b3805042a383e262b44d34bde"
+    },
+    {
+      "recording": "appearance.mp4",
+      "poster": "appearance.jpg",
+      "still": "appearance-still.jpg",
+      "width": 1280,
+      "height": 720,
+      "duration_seconds": 23.366667,
+      "still_frame": 525,
+      "sha256": "330e752478855764ea5266e24b86f3ed7f89ed3c8c93d14a94e8b371634b4439",
+      "poster_sha256": "55c0e4ad00cb90c03658fbc0ea0585c9fcce1de889e231f6681c82b3c32b267a",
+      "still_sha256": "10adfd5ef76b88e9c61a3cfb30c5a61e92f572d5b1c8239a9fd03db678268191"
+    }
+  ]
+}

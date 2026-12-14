@@ -5,10 +5,10 @@ and appearance. Each silent recording starts with the full desktop window,
 zooms in on the controls and shows the result before returning to the opening
 view. Record the actual Qt interface with fictional Library items, bundled
 sample imagery and local caption or playlist data. The Appearance recording
-opens **Choose image…**, selects a sample photo in the macOS file picker
+opens **Choose image…**, selects a sample photo in the system file picker
 and shows the same background in dark and light modes. Use an isolated
-folder of sample photos and hide the sidebar when recording. The file
-picker follows the operating system on each platform.
+folder of sample photos. Keep personal folders, paths and recent files out
+of the recording.
 
 The visible demo plays automatically and loops. Navigation stays under the
 reader's control. Switching apps pauses playback. Changing pages, hiding the
@@ -17,8 +17,14 @@ and video errors show a close-up of the key action.
 
 The catalog and release switch live in `yt_downloader/whats_new.py`. Choose a fresh showcase ID when enabling a new set of highlights. An existing user sees it once after consent is settled and the app is idle. A new installation shows the welcome screen and can open What’s New from Help. Dismissal records only the showcase ID.
 
-Package each silent 1280 × 720 H.264 clip, its opening poster and a separate
-still on Mac and Windows. The manifest records hashes, dimensions, durations
-and the frame chosen for each still. Compare both ends of the loop with the
-opening poster and the still with its source frame. Check the controls and
-the loop in both packaged apps.
+Record each workflow on both systems. Window controls, layout, file actions
+and native dialogs can differ even when the steps are the same. The Mac
+captures live in this folder and the Windows captures in `windows/`. Use
+the same filenames in both sets. Each build includes only its own four
+silent 1280 × 720 H.264 clips, opening posters, separate stills and manifest.
+Keep each set under 12 MB.
+
+Each manifest records the platform, hashes, dimensions, durations and the
+frame chosen for each still. Compare both ends of each loop with its opening
+poster and the still with its source frame. Check the controls and looping
+in both packaged apps. Replacing a recording keeps the current showcase ID.

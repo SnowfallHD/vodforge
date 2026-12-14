@@ -141,8 +141,9 @@ locally and requires no speech recognition service.
 ### Settings
 
 Open **Settings → Help → What's new** for a tour of the latest features.
-Each demo plays silently on a loop using bundled samples. Use the arrow keys
-to change slides or Escape to close. Reduced motion shows a still image.
+Each demo plays silently on a loop. The Windows and Mac editions include
+recordings of their own controls and file pickers. Use the arrow keys to
+change slides or Escape to close. Reduced motion shows a still image.
 
 Open the gear and choose **Downloads**, **Video & audio**, **Metadata & files**,
 **Appearance** or **Privacy & updates**. In **Appearance**, use the sun and moon

@@ -12,6 +12,8 @@ FocusScope {
     signal navigate(int page)
     signal finish(bool tryIt)
     readonly property var slide: slides[page] || ({})
+    // Keep the movie, opening poster and reduced-motion image on the same platform.
+    readonly property string mediaRoot: assetUrl + (Qt.platform.os === "windows" ? "whats-new/windows/" : "whats-new/")
     readonly property bool compact: width <= 410
     readonly property real captureRatio: 16 / 9
     readonly property real desktopInset: 19
@@ -105,9 +107,9 @@ FocusScope {
                             anchors.fill: parent
                             active: panel.visible && content.contentY < body.y + art.height
                             reducedMotion: panel.reducedMotion
-                            recordingSource: panel.slide.recording ? assetUrl + "whats-new/" + panel.slide.recording : ""
-                            posterSource: panel.slide.poster ? assetUrl + "whats-new/" + panel.slide.poster : ""
-                            stillSource: panel.slide.still ? assetUrl + "whats-new/" + panel.slide.still : ""
+                            recordingSource: panel.slide.recording ? panel.mediaRoot + panel.slide.recording : ""
+                            posterSource: panel.slide.poster ? panel.mediaRoot + panel.slide.poster : ""
+                            stillSource: panel.slide.still ? panel.mediaRoot + panel.slide.still : ""
                             description: panel.slide.description || ""
                         }
                         Rectangle {

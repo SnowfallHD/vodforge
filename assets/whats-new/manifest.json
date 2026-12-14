@@ -1,4 +1,5 @@
 {
+  "platform": "macos",
   "clips": [
     {
       "recording": "caption-search.mp4",

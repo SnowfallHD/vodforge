@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -38,9 +39,12 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    media = Path(__file__).parents[1] / "assets/whats-new"
+    if sys.platform == "win32":
+        media /= "windows"
     movie = tmp_path / "decoder-fixture.mp4"
     if asset:
-        movie = Path(__file__).parents[1] / "assets/whats-new" / f"{asset}.mp4"
+        movie = media / f"{asset}.mp4"
     else:
         subprocess.run(
             [
@@ -127,7 +131,7 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
             "appearance",
         ):
             old_player = player
-            target = Path(__file__).parents[1] / "assets/whats-new" / f"{key}.mp4"
+            target = media / f"{key}.mp4"
             if player.source() == QUrl.fromLocalFile(str(target)):
                 continue
             preview.setProperty("recordingSource", QUrl.fromLocalFile(str(target)))
