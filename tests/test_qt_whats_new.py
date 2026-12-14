@@ -5,10 +5,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QEventLoop, QMetaObject, QObject, QPoint, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QMetaObject, QObject, QPoint, QSize, Qt, QTimer
 from PySide6.QtTest import QSignalSpy, QTest
 
-from tests.test_qt_scene_port import qt_app, settle_popups, visual_item
+from tests.test_qt_scene_port import (
+    qt_app,
+    settle_popups,
+    visual_item,
+    wait_for_scene_frame,
+)
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.settings_store import load_settings
 
@@ -175,14 +180,6 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
                 assert film.isVisible()
                 assert film.property("recordingSource").fileName() == slide["recording"]
                 assert film.property("posterSource").fileName() == slide["poster"]
-            elif slide["preview"] == "parallel-downloads":
-                assert window.findChild(QObject, "showcasePlayComparison").isVisible()
-                assert (
-                    visual_item(window.contentItem(), "showcaseParallelTime").property(
-                        "text"
-                    )
-                    == "22.5"
-                )
             for item in (title, description):
                 assert item.isVisible()
                 position = item.mapToItem(popup.property("contentItem"), 0, 0)
@@ -206,6 +203,7 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
     window = engine.rootObjects()[0]
     popup = window.findChild(QObject, "editorialPopup")
     assert bridge.openWhatsNew()
+    wait_for_scene_frame(window)
     settle_popups(window)
 
     def visible_item(name):
@@ -226,19 +224,23 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         settle(35)
 
     try:
-        assert bridge.showcaseVersion == "0.3.1"
-        popup.setProperty("reducedMotion", True)
-        assert visible_item("showcaseParallelTime").property("text") == "22.5"
-        selector = visible_item("showcaseNetworkCondition")
-        selector.forceActiveFocus()
-        QTest.keyClick(window, Qt.Key_Right)
-        assert popup.property("index") == 0
-        assert visible_item("showcaseParallelTime").property("text") == "45.9"
-        click("showcasePlayComparison")
-        assert visible_item("showcaseSerialTime").property("text") == "47.4"
-        click("showcaseDot1")
+        assert bridge.showcaseVersion == "0.4.0"
+        popup.setProperty("reducedMotion", False)
         film = visible_item("recordedFeaturePreview")
+        click("recordedFeaturePreview")
+        assert film.property("loadRecording")
+        assert visible_item("showcasePlayRecording").property("label") == "Stop demo"
         click("showcasePlayRecording")
+        assert film.property("mediaPlayer") is None
+        click("showcasePlayRecording")
+        assert film.property("mediaPlayer") is not None
+        click("showcaseDot1")
+        assert film.property("mediaPlayer") is None
+        popup.setProperty("reducedMotion", True)
+        click("showcaseDot0")
+        click("showcaseDot1")
+        assert not window.findChild(QObject, "showcasePlayRecording").isVisible()
+        click("recordedFeaturePreview")
         assert film.property("mediaPlayer") is None
         assert visible_item("showcaseMark1").width() == 16
         assert visible_item("showcaseMark0").width() == 6
@@ -251,12 +253,70 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         visible_item("showcaseDot0").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Space)
         assert popup.property("index") == 0
-        visible_item("showcaseDot2").forceActiveFocus()
+        visible_item("showcaseDot3").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
-        assert popup.property("index") == 2
+        assert popup.property("index") == 3
         visible_item("showcaseNext").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
         settle()
+        assert not popup.property("visible")
+    finally:
+        window.close()
+        engine.deleteLater()
+        settle()
+
+
+@pytest.mark.parametrize("width,height", [(820, 560), (370, 550)])
+def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
+    bridge, width, height
+):
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    try:
+        # Exercise the compact popup independently of the main window minimum.
+        window.setMinimumSize(QSize(330, 400))
+        window.resize(width, height)
+        assert bridge.openWhatsNew()
+        popup = window.findChild(QObject, "editorialPopup")
+        popup.setProperty("reducedMotion", False)
+        wait_for_scene_frame(window)
+        settle_popups(window)
+
+        def item(name):
+            return visual_item(window.contentItem(), name)
+
+        footer = item("showcaseFooter")
+        origin = footer.mapToItem(None, 0, 0)
+        mark = item("showcaseDot0").mapToItem(None, 0, 0)
+        body = item("showcaseContent")
+        for index, slide in enumerate(bridge.editorialSlides):
+            popup.setProperty("index", index)
+            settle(45)
+            assert item("releaseSlideTitle").property("text") == slide["title"]
+            assert body.property("contentHeight") <= body.height() + 1
+            assert footer.mapToItem(None, 0, 0) == origin
+            assert item("showcaseDot0").mapToItem(None, 0, 0) == mark
+            art = item("showcaseArt")
+            picture = item("recordedFeaturePreview")
+            button = item("showcasePlayRecording")
+            assert picture.mapToItem(art, 0, 0).y() >= 2
+            assert picture.mapToItem(button, 0, picture.height()).y() <= 1
+            assert button.mapToItem(art, 0, button.height()).y() <= art.height() + 1
+            assert abs(picture.width() / picture.height() - 2.4) < 0.01
+
+        slides = bridge.editorialSlides
+        slides[-1]["description"] *= 8
+        popup.setProperty("slides", slides)
+        settle(80)
+        assert body.property("contentHeight") > body.height()
+        body.setProperty("contentY", body.property("contentHeight") - body.height())
+        assert footer.mapToItem(None, 0, 0) == origin
+        popup.setProperty("index", 0)
+        settle(80)
+        assert body.property("contentY") == 0
+        QTest.keyClick(window, Qt.Key_Escape)
+        settle(80)
         assert not popup.property("visible")
     finally:
         window.close()
@@ -348,6 +408,7 @@ def test_actual_fresh_profile_uses_one_welcome_and_no_upgrade_invitation(
         "output-settings-presets-v2",
         "workspace-orientation-v1",
         "release-0.2.5-design-v1",
+        "release-0.3.1-parallel-downloads",
     ],
 )
 def test_release_catalog_reaches_upgraders_and_keeps_the_reviewed_demos(
@@ -357,13 +418,16 @@ def test_release_catalog_reaches_upgraders_and_keeps_the_reviewed_demos(
     bridge.checkEditorial(True)
     slides = bridge.editorialSlides
     assert [s["key"] for s in slides] == [
-        "parallel-downloads",
-        "playlist-selection",
-        "subtitle-retry",
+        "caption-search",
+        "playlist-review",
+        "collections",
+        "appearance",
     ]
     assert {s["recording"] for s in slides if s.get("recording")} == {
-        "playlist-selection.mp4",
-        "subtitle-retry.mp4",
+        "caption-search.mp4",
+        "playlist-review.mp4",
+        "collections.mp4",
+        "appearance.mp4",
     }
     bridge.dismissEditorial(False)
     assert bridge._settings["whats_new_seen"] == qt_main.SHOWCASE_ID

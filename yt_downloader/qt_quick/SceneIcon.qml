@@ -124,6 +124,8 @@ Canvas {
             c.fill()
         } else if (name === "play") {
             line([[.25, .12], [.82, .5], [.25, .88], [.25, .12]])
+        } else if (name === "stop") {
+            c.fillRect(s * .18, s * .18, s * .64, s * .64)
         } else if (name === "pause") {
             if (prominent) c.lineWidth = s * .14
             line([[.28, .14], [.28, .86]])

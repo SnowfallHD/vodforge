@@ -74,12 +74,11 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
     assets = root / "assets/whats-new"
     manifest = json.loads((assets / "manifest.json").read_text())
     entries = manifest["clips"]
-    assert len(entries) == 2
-    assert len(HIGHLIGHTS) == 3
+    assert len(entries) == len(HIGHLIGHTS) == 4
     # Each exhibit crops the real control so the selections remain legible.
     assert {(entry["width"], entry["height"]) for entry in entries} == {
-        (940, 424),
-        (750, 268),
+        (1056, 440),
+        (1248, 520),
     }
     assert {(h.recording, h.poster) for h in HIGHLIGHTS if h.recording} == {
         (entry["recording"], entry["poster"]) for entry in entries
@@ -93,6 +92,9 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
             payload = (assets / name).read_bytes()
             assert hashlib.sha256(payload).hexdigest() == entry[hash_field]
             names.add(name)
+    assert {
+        p.name for p in assets.iterdir() if p.suffix in {".mp4", ".jpg"}
+    } == names - {"manifest.json"}
     assert sum((assets / name).stat().st_size for name in names) < 12_000_000
     from scripts.macos_package_contents import DATA
 
@@ -107,7 +109,8 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
 @pytest.mark.parametrize(
     "highlight", [h for h in HIGHLIGHTS if h.recording], ids=lambda item: item.key
 )
-def test_recorded_showcase_poster_matches_opening_frame(highlight):
+@pytest.mark.parametrize("seek", [[], ["-sseof", "-0.12"]], ids=["first", "last"])
+def test_recorded_showcase_returns_to_its_poster(highlight, seek):
     import io
     import shutil
     import subprocess
@@ -125,6 +128,7 @@ def test_recorded_showcase_poster_matches_opening_frame(highlight):
             "-hide_banner",
             "-loglevel",
             "error",
+            *seek,
             "-i",
             str(assets / highlight.recording),
             "-frames:v",

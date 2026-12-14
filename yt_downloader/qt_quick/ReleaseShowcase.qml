@@ -14,11 +14,17 @@ FocusScope {
     readonly property bool compact: width <= 410
     readonly property real inset: compact ? 11 : 19
     readonly property real textScale: Math.max(1, Qt.application.font.pointSize / 13)
+    readonly property bool lastPage: page === slides.length - 1
+    readonly property bool narrow: footer.width < pagination.width + 170
     readonly property real typeSize: Math.round((compact ? 13 : 14) * textScale)
     implicitHeight: Math.max(504, header.height + content.contentHeight + footer.height + 8)
     onPageChanged: { content.contentY = 0; demonstrationRequested = false }
     onReducedMotionChanged: if (reducedMotion) demonstrationRequested = false
     property bool demonstrationRequested: false
+    function toggleDemo() {
+        if (slide.recording && !reducedMotion)
+            demonstrationRequested = !demonstrationRequested
+    }
     Keys.onLeftPressed: event => { if (page > 0) navigate(page - 1); event.accepted = true }
     Keys.onRightPressed: event => { if (page + 1 < slides.length) navigate(page + 1); event.accepted = true }
 
@@ -49,7 +55,7 @@ FocusScope {
         ShowcaseButton {
             id: closeButton
             objectName: "showcaseClose"
-            label: "×"; accessibilityLabel: "Close What’s New"; fontPixels: 19; quiet: true
+            sceneIcon: "close"; accessibilityLabel: "Close What’s New"; quiet: true
             Layout.preferredWidth: bridge.touchScreenAvailable ? 44 : 32
             reducedMotion: panel.reducedMotion
             onActivated: panel.finish(false)
@@ -61,6 +67,7 @@ FocusScope {
     }
     Flickable {
         id: content
+        objectName: "showcaseContent"
         VerticalScrollChain { scrolledItem: content }
         anchors { left: header.left; right: header.right; top: header.bottom; bottom: footer.top; bottomMargin: 7 }
         clip: true
@@ -76,7 +83,11 @@ FocusScope {
             spacing: 0
             Rectangle {
                 objectName: "showcaseArt"
-                width: parent.width; height: panel.compact ? 214 : 226
+                width: parent.width
+                // Keep the footer stable across pages. Fit the illustration
+                // to shorter windows before asking the reader to scroll.
+                height: Math.min(panel.compact ? 214 : 226,
+                                 Math.max(154, content.height - (panel.compact ? 128 : 142)))
                 radius: 12; border.color: theme.border
                 gradient: Gradient {
                     GradientStop { position: 0; color: theme.focus_surface }
@@ -85,41 +96,52 @@ FocusScope {
                 }
                 Loader {
                     anchors.fill: parent
-                    sourceComponent: panel.slide.preview === "parallel-downloads" ? comparison :
-                                     panel.slide.recording ? capture : nativePreview
-                }
-                Component {
-                    id: comparison
-                    ParallelTransferPreview { reducedMotion: panel.reducedMotion; playLabel: panel.slide.playLabel || "" }
+                    sourceComponent: panel.slide.recording ? capture : nativePreview
                 }
                 Component {
                     id: capture
-                    ColumnLayout {
-                        spacing: 2
-                        Item { Layout.fillHeight: true }
-                        RecordedFeaturePreview {
-                            id: film
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: Math.min(365, body.width - 24)
-                            Layout.preferredHeight: Math.min(164, Layout.preferredWidth * (panel.slide.preview === "playlist-selection" ? 424/940 : 268/750))
-                            active: panel.visible && panel.demonstrationRequested
-                            reducedMotion: panel.reducedMotion
-                            recordingSource: panel.slide.recording ? assetUrl + "whats-new/" + panel.slide.recording : ""
-                            posterSource: panel.slide.poster ? assetUrl + "whats-new/" + panel.slide.poster : ""
-                            description: panel.slide.description || ""
-                            onFinished: panel.demonstrationRequested = false
+                    Item {
+                        id: demo
+                        readonly property real reserved: playDemo.visible ? 44 : 0
+                        RoundedViewport {
+                            id: picture
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(parent.width - 16, (parent.height - demo.reserved - 10) * 2.4)
+                            height: width / 2.4
+                            y: Math.round((parent.height - height - demo.reserved) / 2 + (playDemo.visible ? 3 : 0))
+                            radius: 8
+                            RecordedFeaturePreview {
+                                id: film
+                                anchors.fill: parent
+                                active: panel.visible && panel.demonstrationRequested
+                                reducedMotion: panel.reducedMotion
+                                recordingSource: panel.slide.recording ? assetUrl + "whats-new/" + panel.slide.recording : ""
+                                posterSource: panel.slide.poster ? assetUrl + "whats-new/" + panel.slide.poster : ""
+                                description: panel.slide.description || ""
+                                onFinished: panel.demonstrationRequested = false
+                                HoverHandler {
+                                    enabled: !panel.reducedMotion
+                                    cursorShape: Qt.PointingHandCursor
+                                }
+                                TapHandler {
+                                    enabled: !panel.reducedMotion
+                                    onTapped: panel.toggleDemo()
+                                }
+                            }
                         }
                         ShowcaseButton {
+                            id: playDemo
+                            anchors.top: picture.bottom
                             objectName: "showcasePlayRecording"
-                            Layout.alignment: Qt.AlignHCenter
-                            fontPixels: 11
-                            label: "▸  " + (panel.slide.playLabel || "")
-                            accessibilityLabel: panel.slide.playLabel || ""
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            visible: !panel.reducedMotion
+                            width: 126; height: 44
+                            sceneIcon: panel.demonstrationRequested ? "stop" : "play"
+                            label: panel.demonstrationRequested ? "Stop demo" : "Play demo"
+                            accessibilityLabel: panel.demonstrationRequested ? label : (panel.slide.playLabel || label)
                             reducedMotion: panel.reducedMotion
-                            enabled: !panel.demonstrationRequested
-                            onActivated: { if (!panel.reducedMotion) panel.demonstrationRequested = true }
+                            onActivated: panel.toggleDemo()
                         }
-                        Item { Layout.fillHeight: true }
                     }
                 }
                 Component {
@@ -134,6 +156,8 @@ FocusScope {
             Item { width: 1; height: 17 }
             Text {
                 objectName: "releaseSlideTitle"; width: parent.width; text: panel.slide.title || ""
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
                 font.pixelSize: (panel.compact ? 20 : 25) * panel.textScale; font.weight: Font.DemiBold; color: theme.text
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             }
@@ -141,7 +165,7 @@ FocusScope {
             Text {
                 objectName: "releaseSlideDescription"; anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(420, parent.width); text: panel.slide.description || ""
-                font.pixelSize: panel.typeSize; lineHeight: 1.20; color: theme.muted
+                font.pixelSize: panel.typeSize; lineHeight: 1.22; color: theme.muted
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             }
             Item { visible: note.visible; width: 1; height: 8 }
@@ -155,16 +179,21 @@ FocusScope {
     }
     Item {
         id: footer
+        objectName: "showcaseFooter"
         anchors { bottom: parent.bottom; left: header.left; right: header.right }
         height: 62
         Rectangle { width: parent.width; height: 1; color: theme.border }
         ShowcaseButton {
             objectName: "showcasePrevious"; anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-            label: panel.compact ? "Back" : "← Back"; accessibilityLabel: "Previous highlight"
+            label: panel.narrow ? "" : "Back"
+            width: panel.narrow ? 44 : 80
+            sceneIcon: "chevron"; reverseIcon: true
+            accessibilityLabel: "Previous highlight"
             visible: panel.page > 0; reducedMotion: panel.reducedMotion
             onActivated: panel.navigate(panel.page - 1)
         }
         Row {
+            id: pagination
             objectName: "showcasePagination"
             anchors.centerIn: parent
             Repeater {
@@ -189,7 +218,7 @@ FocusScope {
                         width: dot.selected ? 16 : 6; height: 6; radius: 3
                         color: dot.selected ? Qt.lighter(theme.accent, 1.15) : Qt.darker(theme.subtle, 1.08)
                         Behavior on width { NumberAnimation { duration: panel.reducedMotion ? 0 : 160; easing.type: Easing.BezierSpline; easing.bezierCurve: [.2,.75,.25,1,1,1] } }
-                        Behavior on color { ColorAnimation { duration: panel.reducedMotion ? 0 : 160 } }
+                        Behavior on color { ColorAnimation { duration: panel.reducedMotion ? 0 : 160; easing.type: Easing.BezierSpline; easing.bezierCurve: [.2,.75,.25,1,1,1] } }
                     }
                     onActivated: panel.navigate(index)
                 }
@@ -198,8 +227,11 @@ FocusScope {
         ShowcaseButton {
             objectName: "showcaseNext"; anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             primary: true; reducedMotion: panel.reducedMotion
-            width: Math.max(74, implicitWidth)
-            label: panel.page === panel.slides.length - 1 ? panel.finishLabel : panel.compact ? "Next" : "Next →"
+            width: panel.narrow ? (panel.lastPage ? 58 : 44) : 80
+            sceneIcon: panel.lastPage ? "" : "chevron"
+            trailingIcon: true
+            label: panel.lastPage ? panel.finishLabel : panel.narrow ? "" : "Next"
+            accessibilityLabel: panel.lastPage ? panel.finishLabel : "Next highlight"
             onActivated: {
                 if (panel.page + 1 < panel.slides.length) panel.navigate(panel.page + 1)
                 else panel.finish(panel.finishLabel === "Try it")

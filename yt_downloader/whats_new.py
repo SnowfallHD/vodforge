@@ -8,9 +8,10 @@ from enum import Enum
 
 
 class NativePreview(str, Enum):
-    PARALLEL = "parallel-downloads"
-    PLAYLIST_SELECTION = "playlist-selection"
-    SUBTITLE_RETRY = "subtitle-retry"
+    CAPTION_SEARCH = "caption-search"
+    PLAYLIST_REVIEW = "playlist-review"
+    COLLECTIONS = "collections"
+    APPEARANCE = "appearance"
     YOUTUBE_ACCESS_EXPANDED = "youtube-access-expanded"
     PLAYLISTS = "playlists"
     YOUTUBE_ACCESS = "youtube-access"
@@ -50,37 +51,48 @@ class FeatureHighlight:
 # Editorial opt-in: change this ID ONLY when intentionally shipping a new
 # showcase. A new app version, patch release, or release-note edit is not enough.
 # An empty highlights tuple disables the showcase. Keep copy factual and short.
-SHOWCASE_ID = "release-0.3.1-parallel-downloads"
-SHOWCASE_VERSION = "0.3.1"
+SHOWCASE_ID = "release-0.4.0-local-library"
+SHOWCASE_VERSION = "0.4.0"
 HIGHLIGHTS = (
     FeatureHighlight(
-        "parallel-downloads",
-        "Parallel downloads",
-        "VODForge can fetch up to four parts of a supported download at once. "
-        "How much time you save depends on your connection.",
-        NativePreview.PARALLEL,
-        play_label="Play comparison",
-        note="Measured on one YouTube video with 80 ms of added latency. Times cover the transfer only.",
+        "caption-search",
+        "Find a moment by its words",
+        "Open Transcript in the player to search saved captions. "
+        "Select a timestamp to jump straight to that line.",
+        NativePreview.CAPTION_SEARCH,
+        recording="caption-search.mp4",
+        poster="caption-search.jpg",
+        play_label="Play caption search demo",
     ),
     FeatureHighlight(
-        "playlist-selection",
-        "Choose videos from a playlist",
-        "Paste a playlist link, select Choose videos, and check the ones you want. "
-        "VODForge remembers your picks when you resume or retry.",
-        NativePreview.PLAYLIST_SELECTION,
-        recording="playlist-selection.mp4",
-        poster="playlist-selection.jpg",
-        play_label="Play selection",
+        "playlist-review",
+        "See what’s missing",
+        "Review playlist checks your Library and selects new and missing videos. "
+        "You confirm the count before downloading.",
+        NativePreview.PLAYLIST_REVIEW,
+        recording="playlist-review.mp4",
+        poster="playlist-review.jpg",
+        play_label="Play playlist review demo",
     ),
     FeatureHighlight(
-        "subtitle-retry",
-        "Change subtitles for one retry",
-        "If subtitles hold up an MP4, open Retry → Change settings. Pick another translation "
-        "or turn it off for that download. Your usual settings stay saved.",
-        NativePreview.SUBTITLE_RETRY,
-        recording="subtitle-retry.mp4",
-        poster="subtitle-retry.jpg",
-        play_label="Play subtitle change",
+        "collections",
+        "Sort videos into collections",
+        "Choose Organize in Library and type to filter your collections. "
+        "Pick a match or enter a new name, then choose Save.",
+        NativePreview.COLLECTIONS,
+        recording="collections.mp4",
+        poster="collections.jpg",
+        play_label="Play collections demo",
+    ),
+    FeatureHighlight(
+        "appearance",
+        "Make VODForge yours",
+        "In Settings → Appearance, pair a theme or custom accent "
+        "with artwork, a solid color or your own image.",
+        NativePreview.APPEARANCE,
+        recording="appearance.mp4",
+        poster="appearance.jpg",
+        play_label="Play appearance demo",
     ),
 )
 

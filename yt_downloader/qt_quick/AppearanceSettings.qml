@@ -110,7 +110,7 @@ ColumnLayout {
                 width: 48; height: 48
                 source: assetUrl + "brand/icon-180.png"
                 fillMode: Image.PreserveAspectFit
-                mipmap: true
+                smooth: true
             }
             Text { anchors.verticalCenter: parent.verticalCenter; text: "VOD"; color: theme.accent; font.pixelSize: 24; font.bold: true }
             Text { anchors.verticalCenter: parent.verticalCenter; text: "Forge"; color: theme.text; font.pixelSize: 24; font.bold: true }

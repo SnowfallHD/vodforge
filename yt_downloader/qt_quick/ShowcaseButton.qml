@@ -4,8 +4,10 @@ StoneButton {
     id: control
     property bool reducedMotion: false
     property real fontPixels: 13
+    property bool trailingIcon: false
+    property bool reverseIcon: false
     customFace: true
-    implicitWidth: Math.max(44, caption.implicitWidth + 22)
+    implicitWidth: Math.max(44, contents.implicitWidth + 22)
     implicitHeight: 44
 
     Rectangle {
@@ -24,14 +26,29 @@ StoneButton {
         Behavior on color { ColorAnimation { duration: control.reducedMotion ? 0 : 120 } }
         Behavior on offset { NumberAnimation { duration: control.reducedMotion ? 0 : 80 } }
     }
-    Text {
-        id: caption
+    Row {
+        id: contents
         anchors.centerIn: parent
-        text: control.label
-        color: control.primary ? theme.focus_surface : theme.text
-        font.pixelSize: control.fontPixels
-        font.weight: control.primary ? Font.DemiBold : Font.Medium
+        spacing: 5
+        layoutDirection: control.trailingIcon ? Qt.RightToLeft : Qt.LeftToRight
         transform: Translate { y: face.offset }
+        SceneIcon {
+            visible: !!name
+            name: control.sceneIcon
+            tone: caption.color
+            anchors.verticalCenter: parent.verticalCenter
+            rotation: control.reverseIcon ? 180 : 0
+            width: 14; height: 14
+        }
+        Text {
+            id: caption
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !!text
+            text: control.label
+            color: control.primary ? theme.focus_surface : theme.text
+            font.pixelSize: control.fontPixels
+            font.weight: control.primary ? Font.DemiBold : Font.Medium
+        }
     }
     Rectangle {
         anchors.centerIn: parent

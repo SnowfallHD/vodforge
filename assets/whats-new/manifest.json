@@ -1,22 +1,40 @@
 {
   "clips": [
     {
-      "recording": "playlist-selection.mp4",
-      "poster": "playlist-selection.jpg",
-      "width": 940,
-      "height": 424,
-      "duration_seconds": 2.9,
-      "sha256": "b7aadf159a807537a8f2a6e14fca5fd8cc0394034494ec18d607d572d2616c1b",
-      "poster_sha256": "ac61303055e5f1a10601ea08d01d79f8eedd3d85afdb8126518d543977dcc5e9"
+      "recording": "caption-search.mp4",
+      "poster": "caption-search.jpg",
+      "width": 1056,
+      "height": 440,
+      "duration_seconds": 3.5,
+      "sha256": "d2f9949ef8b05141e5dd1aeffdb303c5aba5ae1bde781c13e8ccd8b95bbc08b5",
+      "poster_sha256": "12588cbdc67ffb60b67b76f720ae207dc84114fc1da6e9515f225a9472d4564c"
     },
     {
-      "recording": "subtitle-retry.mp4",
-      "poster": "subtitle-retry.jpg",
-      "width": 750,
-      "height": 268,
-      "duration_seconds": 2.9,
-      "sha256": "0d372a786d5c357af413dc664bea039cbb0b2cd99d5c9dd519261daf186bc505",
-      "poster_sha256": "3fd39c668c41d2819e7185cac267a75a600bfe8be506136eff26269b82d6bdd7"
+      "recording": "playlist-review.mp4",
+      "poster": "playlist-review.jpg",
+      "width": 1056,
+      "height": 440,
+      "duration_seconds": 3.5,
+      "sha256": "ead46abe1a78dcbd732f810c79940f266d45cf8ed937e1334d831018fa1fd91c",
+      "poster_sha256": "e2cff88d8254f476da9c2a4e88cb89e009adfe01f0a9a516acabc5f8d30307f8"
+    },
+    {
+      "recording": "collections.mp4",
+      "poster": "collections.jpg",
+      "width": 1056,
+      "height": 440,
+      "duration_seconds": 3.416667,
+      "sha256": "672a00cd71ba919df7e60bd8e0d0f65c3695977180d062943456946b1babdb50",
+      "poster_sha256": "b3567be02d843c18b27c08d97dbad26e4d155789eb8d095cd7233d738f893f29"
+    },
+    {
+      "recording": "appearance.mp4",
+      "poster": "appearance.jpg",
+      "width": 1248,
+      "height": 520,
+      "duration_seconds": 3.916667,
+      "sha256": "160e546babb67bc483665a4ae66b56a7fea0b3dfeec2952e3ed856fd6bb61f7b",
+      "poster_sha256": "6a4ad5ab1078cec204a4b6adb8e4f01ae2da5b0a5e19a3f1e59a4a6dc9bc00e0"
     }
   ]
 }

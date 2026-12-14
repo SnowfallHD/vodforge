@@ -140,6 +140,9 @@ locally and requires no speech recognition service.
 
 ### Settings
 
+**Help → What's new** in Settings replays the release highlights. The demos
+use bundled samples and play locally.
+
 Open the gear and choose **Downloads**, **Video & audio**, **Metadata & files**,
 **Appearance** or **Privacy & updates**. In **Appearance**, pick a **Theme** and
 **Artwork** independently. Keep the matching artwork, choose another design or

@@ -15,13 +15,16 @@ the Qt app.
 - The full six-slide welcome tour is available at any time from **Welcome tour**
   (Help popup) or **Help → Welcome Tour** (menu bar). Its playlist and YouTube
   access examples do not change saved settings.
-- What's New and the Did you know? tip appear automatically only when a release
-  sets `SHOWCASE_MODE` in `yt_downloader/whats_new.py` to `whats-new` or
-  `did-you-know`; each showcase appears once per `SHOWCASE_ID`. The current
-  setting is `none`, so neither appears, and the What's new entries are hidden
-  (they show only in `whats-new` mode). The Did you know? tip ends with
-  **Try it**, which closes it and opens Settings. A fresh profile's welcome marks
-  the current showcase as seen.
+- A release can select one announcement in `yt_downloader/whats_new.py`.
+  The development version uses `whats-new` for the 0.4.0 tour. Existing users
+  see it once per `SHOWCASE_ID`. A fresh profile's welcome marks it as seen.
+  Open **Settings → Help → What's new** to revisit it. Its four optional
+  demonstrations run locally. Click a picture to replay it, use the arrow
+  keys to change pages or press Escape to close. Reduced motion keeps a
+  still image in place of each demonstration.
+- Set `SHOWCASE_MODE` to `none` to omit release announcements or to
+  `did-you-know` for a tip that ends with **Try it** and opens Settings.
+  The What's new entries appear only in `whats-new` mode.
 - Existing users may see one support invitation (Follow @VODForge on X) after
   eight seconds of idle UI, once higher-priority prompts have settled. Not now,
   Escape and Follow all dismiss it permanently. The first-run welcome already

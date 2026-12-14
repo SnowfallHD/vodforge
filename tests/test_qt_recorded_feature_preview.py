@@ -13,6 +13,7 @@ from PySide6.QtTest import QSignalSpy
 
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.qt_quick import main
+from yt_downloader.whats_new import HIGHLIGHTS
 
 
 def wait_until(predicate, timeout=3):
@@ -26,7 +27,7 @@ def wait_until(predicate, timeout=3):
 
 @pytest.mark.parametrize(
     "asset",
-    [None, "playlist-selection", "subtitle-retry"],
+    [None, *(Path(slide.recording).stem for slide in HIGHLIGHTS if slide.recording)],
 )
 def test_recorded_preview_decodes_silently_and_releases_hidden_media(
     tmp_path, monkeypatch, asset
@@ -102,9 +103,11 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
         )
         # Paging must retire the old decoder/output owner, including rapid reversals.
         for key in (
-            "subtitle-retry",
-            "playlist-selection",
-            "subtitle-retry",
+            "appearance",
+            "playlist-review",
+            "collections",
+            "caption-search",
+            "appearance",
         ):
             old_player = player
             target = Path(__file__).parents[1] / "assets/whats-new" / f"{key}.mp4"
