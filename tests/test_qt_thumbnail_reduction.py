@@ -5,9 +5,32 @@ from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl
 
 from yt_downloader.qt_quick.artwork import ThumbnailReductionProvider
+
+
+@pytest.fixture
+def provider():
+    owner = QObject()
+    yield ThumbnailReductionProvider(owner)
+
+
+def test_engine_closes_worker_even_when_provider_is_still_referenced():
+    from PySide6.QtQml import QQmlEngine
+
+    from tests.test_qt_scene_port import qt_app
+
+    qt_app()
+    engine = QQmlEngine()
+    provider = ThumbnailReductionProvider(engine)
+    engine.addImageProvider("vodforge-thumbnails", provider)
+    worker = provider._worker
+    assert worker._thread.is_alive()
+    engine.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    worker._thread.join(2)
+    assert not worker._thread.is_alive()
 
 
 def request(provider, path, width, height, cover=False):
@@ -16,7 +39,9 @@ def request(provider, path, width, height, cover=False):
 
 @pytest.mark.parametrize("dpr", [1, 2])
 @pytest.mark.parametrize("dimensions", [(152, 86), (61, 48)])
-def test_reduction_removes_aliasing_preserves_original(tmp_path, dpr, dimensions):
+def test_reduction_removes_aliasing_preserves_original(
+    tmp_path, dpr, dimensions, provider
+):
     source = tmp_path / "original.png"
     image = Image.new("RGB", (1280, 720))
     draw = ImageDraw.Draw(image)
@@ -25,7 +50,7 @@ def test_reduction_removes_aliasing_preserves_original(tmp_path, dpr, dimensions
     image.save(source)
     before = hashlib.sha256(source.read_bytes()).digest()
     w, h = (n * dpr for n in dimensions)
-    result = request(ThumbnailReductionProvider(), source, w, h)
+    result = request(provider, source, w, h)
     assert not result.isNull()
     assert result.width() <= w and result.height() <= h
     assert abs(result.width() / result.height() - 1280 / 720) < 0.04
@@ -34,13 +59,12 @@ def test_reduction_removes_aliasing_preserves_original(tmp_path, dpr, dimensions
     assert hashlib.sha256(source.read_bytes()).digest() == before
 
 
-def test_cover_geometry_and_source_revision(tmp_path):
+def test_cover_geometry_and_source_revision(tmp_path, provider):
     source = tmp_path / "original.png"
     picture = Image.new("RGB", (1280, 720), "red")
     picture.paste("white", (0, 0, 140, 720))
     picture.paste("white", (1140, 0, 1280, 720))
     picture.save(source)
-    provider = ThumbnailReductionProvider()
     fit = request(provider, source, 61, 48)
     cover = request(provider, source, 61, 48, True)
     assert (fit.width(), fit.height()) == (61, 34)
@@ -60,8 +84,7 @@ def test_cover_geometry_and_source_revision(tmp_path):
     assert fit.pixelColor(30, 20).red() == 255
 
 
-def test_cache_is_bounded_and_nonlocal_requests_rejected(tmp_path):
-    provider = ThumbnailReductionProvider()
+def test_cache_is_bounded_and_nonlocal_requests_rejected(tmp_path, provider):
     source = tmp_path / "original.png"
     Image.new("RGB", (1280, 720), "red").save(source)
     for width in range(50, 150):
@@ -98,7 +121,7 @@ from yt_downloader.qt_quick.artwork import ThumbnailReductionProvider
 app=QGuiApplication([]);view=QQuickView()
 class TrackingProvider(ThumbnailReductionProvider):
  def __init__(self):
-  super().__init__();self.threads=[];self.sizes=[];self.types=[];self.deliveries=[]
+  super().__init__(view.engine());self.threads=[];self.sizes=[];self.types=[];self.deliveries=[]
  def imageType(self):
   self.types.append(threading.get_ident())
   return super().imageType()

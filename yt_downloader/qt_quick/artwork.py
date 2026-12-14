@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QImage, QPainter, QPainterPath
 from PySide6.QtQuick import QQuickImageProvider
 
@@ -376,10 +376,14 @@ class ThumbnailReductionProvider(QQuickImageProvider):
     ready = Signal(int, QUrl)
     _MAX_BYTES = 32 * 1024 * 1024
 
-    def __init__(self) -> None:
+    def __init__(self, engine: QObject) -> None:
         super().__init__(QQuickImageProvider.ImageType.Image)
         self._worker = ArchiveWorkOwner()
-        self.destroyed.connect(self._worker.close)
+        # The engine releases its image providers during native teardown.
+        # A Python destroyed handler on the provider itself can corrupt
+        # PySide's slot registry at that point. Close the plain worker from
+        # the engine's own lifetime signal without touching the provider.
+        engine.destroyed.connect(self._worker.close)
         self._pending: dict[int, tuple[QUrl, int, int, bool, float]] = {}
         self._serial = 0
         self._active = 0
