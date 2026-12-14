@@ -40,6 +40,7 @@ def test_exact_original_plus_one_explicit_translation(uploaded):
     opts = {"postprocessors": []}
     prepared = apply_original_caption_options(opts, info, "en")
     assert opts["subtitleslangs"] == ["ru", "en"]
+    assert opts["sleep_interval_subtitles"] > 0
     assert set(prepared["subtitles"]) | set(prepared["automatic_captions"]) == {
         "ru",
         "en",
@@ -61,6 +62,7 @@ def test_off_same_or_unavailable_does_not_invent_translation(target):
     opts = {"postprocessors": []}
     prepared = apply_original_caption_options(opts, source_info(), target)
     assert opts["subtitleslangs"] == ["ru"]
+    assert "sleep_interval_subtitles" not in opts
     assert len(prepared["vodforge_subtitle_tracks"]) == 1
 
 
@@ -330,13 +332,48 @@ def test_runasimi_code_and_rate_limit_guidance_preserve_explicit_choice():
             "Unable to download video subtitles for 'qu': HTTP Error 429: Too Many Requests"
         )
     )
-    assert "subtitles" in message and "No output was committed" in message
-    assert "Change settings" in message and "translated subtitles Off" in message
+    assert "subtitle" in message and "No video was saved" in message
+    assert "Retry" in message and "captions" in message
     assert "Wait before retrying" in message
     unavailable = download_error_message(
         "Selected translated subtitles are unavailable"
     )
     assert "Change settings" in unavailable and "Off for this run" in unavailable
+
+
+@pytest.mark.parametrize(
+    ("target", "rejected", "description"),
+    [
+        ("en", "en", "translated subtitles"),
+        ("en", "ru", "original captions"),
+        ("ru", "ru", "original captions"),
+        (None, "ru", "original captions"),
+        ("en", "xx", "subtitles"),
+    ],
+)
+def test_subtitle_limit_reports_only_a_verified_role(
+    tmp_path, target, rejected, description
+):
+    from types import SimpleNamespace
+
+    from yt_downloader.download_service import format_ytdlp_user_error
+
+    job = replace(make_job(tmp_path), translated_subtitle_language=target)
+    result = SimpleNamespace(analysis=SimpleNamespace(preflight_info=source_info()))
+    error = RuntimeError(
+        f"ERROR: Unable to download video subtitles for {rejected!r}: "
+        "HTTP Error 429: Too Many Requests https://example.invalid/?private=token"
+    )
+    message = format_ytdlp_user_error(error, job=job, result=result)
+    assert description in message and "No video was saved" in message
+    assert "Wait before retrying" in message and "Retry" in message
+    assert all(word not in message for word in ["example.invalid", "private", "token"])
+    if rejected == "xx":
+        assert "original" not in message and "translated" not in message
+    regular = format_ytdlp_user_error(
+        RuntimeError("HTTP Error 429: Too Many Requests"), job=job, result=result
+    )
+    assert "captions" not in regular and "subtitles" not in regular
 
 
 @pytest.mark.parametrize("target", [None, "ru", "en", "qu"])

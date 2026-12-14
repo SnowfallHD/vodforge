@@ -4770,10 +4770,35 @@ def _normalize_download_source_result(
     return playlist_info, entries
 
 
-def format_ytdlp_user_error(error: Any) -> str:
+def format_ytdlp_user_error(
+    error: Any,
+    *,
+    job: DownloadJob | None = None,
+    result: _DownloadItemResult | None = None,
+) -> str:
     from .download_error_presentation import download_error_message
 
-    return download_error_message(error)
+    # Match yt-dlp's failed track against this item's verified selection
+    # before diagnostic redaction. Never copy provider text into the message.
+    role = ""
+    prefix = "Unable to download video subtitles for "
+    text = str(error).removeprefix("ERROR: ")
+    if (
+        text.startswith(prefix)
+        and job is not None
+        and job.output_type is OutputType.MP4
+        and job.include_captions
+        and result is not None
+        and result.analysis is not None
+        and (selection := original_caption_selection(result.analysis.preflight_info))
+    ):
+        original = selection[0].removesuffix("-orig")
+        target = job.translated_subtitle_language
+        if text.startswith(f"{prefix}{original!r}:"):
+            role = "original"
+        elif target and text.startswith(f"{prefix}{target!r}:"):
+            role = "translated"
+    return download_error_message(error, subtitle_role=role)
 
 
 def apply_ytdlp_cookie_options(
@@ -5034,6 +5059,10 @@ def apply_original_caption_options(
         subtitleslangs=[re.escape(track["language"]) for track in summaries],
         subtitlesformat="vtt/srt/best",
     )
+    if len(summaries) > 1:
+        # Space the two caption requests. Do not retry a refusal or silently
+        # omit a requested stream. Single-track and caption-free runs are unchanged.
+        options["sleep_interval_subtitles"] = 2
     options["postprocessors"].append({"key": "FFmpegEmbedSubtitle"})
     return prepared
 
@@ -5401,12 +5430,16 @@ class DownloadWorkerCore:
                 outcome = outcome.combined_with(DownloadOutcome(skipped_count=1))
             except Exception as exc:  # noqa: BLE001 - each provider child failure is isolated in the batch result
                 provider_error = exc
+                failed_item = None
                 if isinstance(exc, _DownloadItemExecutionError):
+                    failed_item = exc.result
                     outcome = outcome.combined_with(
-                        _committed_download_outcome(exc.result)
+                        _committed_download_outcome(failed_item)
                     )
                     provider_error = exc.error
-                issue = format_ytdlp_user_error(provider_error)
+                issue = format_ytdlp_user_error(
+                    provider_error, job=child, result=failed_item
+                )
                 if job.failure_diagnostic is None:
                     # The item's own diagnostic knows its stage and warnings.
                     job.failure_diagnostic = (
@@ -6948,7 +6981,7 @@ class DownloadWorkerCore:
         job.retry_hint = recovery_hint(error, job.failure_diagnostic)
         issue = known_youtube_cause_message(
             job.failure_diagnostic
-        ) or format_ytdlp_user_error(error)
+        ) or format_ytdlp_user_error(error, job=job, result=result)
         if item.total <= 1:
             raise _DownloadItemExecutionError(error, result) from error
         access_blocked = is_youtube_access_challenge(job.failure_diagnostic)
@@ -7689,7 +7722,7 @@ class DownloadWorkerCore:
         re_raise: bool,
     ) -> DownloadOutcome:
         self._active_progress_context = None
-        user_error = format_ytdlp_user_error(error)
+        user_error = format_ytdlp_user_error(error, job=job, result=result)
         job.failure_diagnostic = capture_failure(
             error, stage=job.failure_stage, extractor_warnings=job.extractor_warnings
         )

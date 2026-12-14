@@ -283,7 +283,49 @@ def retry_action_label(hint: str) -> str:
     return RETRY_ACTIONS.get(hint, "")
 
 
-def download_error_message(error: object) -> str:
+_SUBTITLE_LIMIT = {
+    "original": "The site is limiting requests for original captions.",
+    "translated": "The site is limiting requests for translated subtitles.",
+    "": "The site is limiting requests for subtitles.",
+}
+
+
+def _subtitle_limit_message(role: str) -> str:
+    return (
+        f"{_SUBTITLE_LIMIT[role]} No video was saved. "
+        "Wait before retrying, or choose different captions under Retry."
+    )
+
+
+def saved_failure_message(message: str) -> str:
+    """Present older subtitle failures without rewriting their saved evidence."""
+    if message.startswith("The site rate-limited the selected subtitles"):
+        return _subtitle_limit_message("")
+    return message
+
+
+def caption_retry_choices(message: str, *, translated: bool) -> list[str]:
+    """Offer only changes that can help the affected track."""
+    message = saved_failure_message(message)
+    if message.startswith(
+        (_SUBTITLE_LIMIT["original"], "Original-language captions could not")
+    ):
+        return ["none"]
+    if message.startswith(
+        (
+            _SUBTITLE_LIMIT[""],
+            _SUBTITLE_LIMIT["translated"],
+            "The selected translation is unavailable",
+            "Selected translated subtitles",
+            "Selected subtitle language could not",
+            "Selected subtitle tracks could not",
+        )
+    ):
+        return ["original", "none"] if translated else ["none"]
+    return []
+
+
+def download_error_message(error: object, *, subtitle_role: str = "") -> str:
     """Pair every known category and unknown failure with a bounded next step."""
     path_error = _output_path_budget_error(error)
     if path_error is not None:
@@ -302,12 +344,7 @@ def download_error_message(error: object) -> str:
         if "yt-dlp import failed" in text:
             return "VODForge could not load its download engine (yt-dlp). Check for updates in Settings, then retry."
     if "subtitles" in text and reason == "rate_limited":
-        return (
-            "The site rate-limited the selected subtitles. No output was committed. "
-            "Wait before retrying, or choose Retry without captions in Issues & Recovery to save the video. "
-            "If this run requested a translation, choose Change settings "
-            "and turn translated subtitles Off to retry with original captions only."
-        )
+        return _subtitle_limit_message(subtitle_role)
     if "selected translated subtitles are unavailable" in text:
         return (
             "The selected translation is unavailable or its source language could not "
