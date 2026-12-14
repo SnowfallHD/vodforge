@@ -1971,14 +1971,18 @@ Window {
                 return playerScene.visible ? "" : "Watch/" + watchBrowseScene.route
             return bridge.selection
         }
+        // Opacity cascades through each layer. Leave Watch's shading opaque
+        // on entry and fade its foreground alongside the other pages.
+        property real pageReveal: 1
+        opacity: watchBrowseScene.visible && watchBrowseScene.hasHero ? 1 : pageReveal
         onDestinationChanged: {
             if (window.visible && destination && motion.fade) pageEntrance.restart()
-            else { pageEntrance.stop(); opacity = 1 }
+            else { pageEntrance.stop(); pageReveal = 1 }
         }
         NumberAnimation {
             id: pageEntrance
             target: workspace
-            property: "opacity"
+            property: "pageReveal"
             from: 0.72; to: 1
             duration: motion.fade
             easing.type: Easing.OutCubic
@@ -2302,12 +2306,20 @@ Window {
                         Math.min(forgeScene.width * 0.44, 508, Math.max(192, (forgeSelectedMedia.height - 12) * 16 / 9)) :
                         (window.compactHeight ? 120 : 170)
                     height: width * 9 / 16
-                    ArtworkImage {
-                        objectName: "forgeHeroMediaImage"
+                    // A single image samples the saved thumbnail at its final
+                    // crop. Never swap in a different reduction after selection.
+                    RoundedViewport {
                         anchors.fill: parent
-                        source: window.selectedForgeRun.artwork || ""
-                        cover: true
-                        inset: 0
+                        radius: 9
+                        visible: !!window.selectedForgeRun.artwork
+                        Image {
+                            objectName: "forgeHeroMediaImage"
+                            anchors.fill: parent
+                            source: window.selectedForgeRun.artwork || ""
+                            asynchronous: true
+                            mipmap: true
+                            fillMode: Image.PreserveAspectCrop
+                        }
                     }
                     Rectangle {
                         anchors.fill: parent
@@ -2795,6 +2807,7 @@ Window {
         WatchScene {
             id: watchBrowseScene
             objectName: "watchBrowseScene"
+            foregroundReveal: hasHero ? workspace.pageReveal : 1
             hintsEnabled: window.menuNavigationAllowed
             onImportRequested: libraryImportDialog.open()
             visible: bridge.selection === "Watch" &&

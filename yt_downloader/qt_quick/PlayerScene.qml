@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Effects
 import QtMultimedia
 
 Item {
@@ -688,24 +687,11 @@ Item {
                     Layout.minimumWidth: 0
                     spacing: 10
 
-                    Item {
+                    RoundedViewport {
                         id: stageViewport
                         objectName: "playerStageViewport"
                         width: Math.min(parent.width, scene.stageWidthLimit)
                         height: Math.max(1, Math.min(scene.stageHeightLimit, width / Math.min(scene.videoAspect, 16 / 9)))
-                        clip: true
-                        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
-                        layer.effect: MultiEffect {
-                            maskEnabled: true
-                            maskSource: ShaderEffectSource {
-                                sourceItem: Rectangle {
-                                    width: stageViewport.width
-                                    height: stageViewport.height
-                                    radius: 11
-                                    color: "white"
-                                }
-                            }
-                        }
                         Rectangle { anchors.fill: parent; color: "#09090d" }
                         HoverHandler { id: embeddedHover }
                         MouseArea {

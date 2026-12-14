@@ -48,6 +48,8 @@ Item {
         }
     }
     readonly property string route: projection.route || "home"
+    readonly property bool hasHero: route === "home" && !emptyHome && !!projection.hero.owner
+    property real foregroundReveal: 1
     readonly property var videos: projection.videos || []
     readonly property bool emptyHome: route === "home" && videos.length === 0
     readonly property string viewKey: route + "|" + (projection.query || "") + "|" +
@@ -273,7 +275,7 @@ Item {
                 }
             }
             Item {
-                visible: scene.route === "home" && !scene.emptyHome && !!scene.projection.hero.owner
+                visible: scene.hasHero
                 width: parent.width
                 id: hero
                 readonly property color canvas: theme.bg
@@ -316,75 +318,80 @@ Item {
                         GradientStop { position: 1.0; color: Qt.rgba(hero.canvas.r, hero.canvas.g, hero.canvas.b, 0.70) }
                     }
                 }
-                Text {
-                    x: 36; y: hero.compact ? 24 : 42
-                    text: scene.heroProgress.resume ?
-                          (scene.projection.hero.kind === "audio" ? "CONTINUE LISTENING" : "CONTINUE WATCHING") :
-                          (scene.projection.hero.kind === "video" ? "READY TO WATCH" : "READY TO PLAY")
-                    color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1.2
-                }
-                Text {
-                    id: heroTitle
-                    objectName: "watchHeroTitle"
-                    x: 36; y: hero.compact ? 49 : 69
-                    width: Math.min(parent.width - 72, Math.max(268, Math.min(620, parent.width * 0.55)))
-                    text: scene.projection.hero.title || ""
-                    textFormat: Text.PlainText
-                    color: theme.text; font.pixelSize: parent.width >= 1000 ? 43 : 34; font.bold: true
-                    wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                }
-                Text {
-                    id: heroChips
-                    objectName: "watchHeroMetadata"
-                    x: 36; y: heroTitle.y + heroTitle.height + 13
-                    width: heroTitle.width
-                    text: [scene.projection.hero.creator, scene.projection.hero.playlist,
-                           scene.projection.hero.type, scene.projection.hero.duration]
-                            .filter(value => !!value && value !== "—").join("   ·   ")
-                    textFormat: Text.PlainText
-                    color: theme.text; font.pixelSize: 14
-                    wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                }
-                Text {
-                    id: heroDescription
-                    x: 36; y: heroChips.y + heroChips.height + 17
-                    width: heroTitle.width
-                    text: scene.projection.hero.description || ""
-                    textFormat: Text.PlainText
-                    visible: text.length > 0
-                    color: theme.muted; font.pixelSize: 15
-                    lineHeight: 1.2
-                    wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                }
-                Rectangle {
-                    id: heroProgressTrack
-                    visible: !!scene.heroProgress.resume
-                    x: 40; y: Math.max(hero.compact ? 162 : 210, heroDescription.y + (heroDescription.visible ? heroDescription.height : 0) + 20)
-                    width: Math.min(400, heroTitle.width - 130)
-                    height: 8; radius: 4; color: theme.border
-                    Rectangle { width: parent.width * (scene.heroProgress.progress || 0); height: parent.height; radius: 4; color: theme.progress }
-                }
-                Text {
-                    objectName: "watchHeroProgressLabel"
-                    visible: heroProgressTrack.visible
-                    x: heroProgressTrack.x + heroProgressTrack.width + 16
-                    y: heroProgressTrack.y - 8
-                    text: scene.heroProgress.progressLabel || ""
-                    color: theme.text; font.pixelSize: 15
-                }
-                Row {
-                    id: heroActions
-                    x: 36
-                    y: heroProgressTrack.y + (scene.heroProgress.resume ? 28 : 7)
-                    spacing: 10
-                    height: 48
-                    StoneButton { objectName: "watchHeroPlay"; label: scene.heroProgress.resume ? "Resume" : "Play"; sceneIcon: "play"; primary: true; width: 146; height: 48; onActivated: scene.appBridge.playWatchHero(scene.projection.hero.owner) }
-                    StoneButton { label: "View in Library"; icon: "image://vodforge/icon/folder.png/r" + scene.appBridge.themeRevision; width: 181; height: 48; onActivated: scene.showLibraryDetails(scene.projection.hero.owner) }
-                    StoneButton { id: heroMoreButton; objectName: "watchHeroMoreButton"; label: "⋯"; accessibilityLabel: "More actions"; width: 54; height: 48; onActivated: scene.openMore(scene.projection.hero.owner, heroMoreButton) }
+                Item {
+                    anchors.fill: parent
+                    opacity: scene.foregroundReveal
+                    Text {
+                        x: 36; y: hero.compact ? 24 : 42
+                        text: scene.heroProgress.resume ?
+                              (scene.projection.hero.kind === "audio" ? "CONTINUE LISTENING" : "CONTINUE WATCHING") :
+                              (scene.projection.hero.kind === "video" ? "READY TO WATCH" : "READY TO PLAY")
+                        color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1.2
+                    }
+                    Text {
+                        id: heroTitle
+                        objectName: "watchHeroTitle"
+                        x: 36; y: hero.compact ? 49 : 69
+                        width: Math.min(parent.width - 72, Math.max(268, Math.min(620, parent.width * 0.55)))
+                        text: scene.projection.hero.title || ""
+                        textFormat: Text.PlainText
+                        color: theme.text; font.pixelSize: parent.width >= 1000 ? 43 : 34; font.bold: true
+                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                    }
+                    Text {
+                        id: heroChips
+                        objectName: "watchHeroMetadata"
+                        x: 36; y: heroTitle.y + heroTitle.height + 13
+                        width: heroTitle.width
+                        text: [scene.projection.hero.creator, scene.projection.hero.playlist,
+                               scene.projection.hero.type, scene.projection.hero.duration]
+                                .filter(value => !!value && value !== "—").join("   ·   ")
+                        textFormat: Text.PlainText
+                        color: theme.text; font.pixelSize: 14
+                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                    }
+                    Text {
+                        id: heroDescription
+                        x: 36; y: heroChips.y + heroChips.height + 17
+                        width: heroTitle.width
+                        text: scene.projection.hero.description || ""
+                        textFormat: Text.PlainText
+                        visible: text.length > 0
+                        color: theme.muted; font.pixelSize: 15
+                        lineHeight: 1.2
+                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        id: heroProgressTrack
+                        visible: !!scene.heroProgress.resume
+                        x: 40; y: Math.max(hero.compact ? 162 : 210, heroDescription.y + (heroDescription.visible ? heroDescription.height : 0) + 20)
+                        width: Math.min(400, heroTitle.width - 130)
+                        height: 8; radius: 4; color: theme.border
+                        Rectangle { width: parent.width * (scene.heroProgress.progress || 0); height: parent.height; radius: 4; color: theme.progress }
+                    }
+                    Text {
+                        objectName: "watchHeroProgressLabel"
+                        visible: heroProgressTrack.visible
+                        x: heroProgressTrack.x + heroProgressTrack.width + 16
+                        y: heroProgressTrack.y - 8
+                        text: scene.heroProgress.progressLabel || ""
+                        color: theme.text; font.pixelSize: 15
+                    }
+                    Row {
+                        id: heroActions
+                        x: 36
+                        y: heroProgressTrack.y + (scene.heroProgress.resume ? 28 : 7)
+                        spacing: 10
+                        height: 48
+                        StoneButton { objectName: "watchHeroPlay"; label: scene.heroProgress.resume ? "Resume" : "Play"; sceneIcon: "play"; primary: true; width: 146; height: 48; onActivated: scene.appBridge.playWatchHero(scene.projection.hero.owner) }
+                        StoneButton { label: "View in Library"; icon: "image://vodforge/icon/folder.png/r" + scene.appBridge.themeRevision; width: 181; height: 48; onActivated: scene.showLibraryDetails(scene.projection.hero.owner) }
+                        StoneButton { id: heroMoreButton; objectName: "watchHeroMoreButton"; label: "⋯"; accessibilityLabel: "More actions"; width: 54; height: 48; onActivated: scene.openMore(scene.projection.hero.owner, heroMoreButton) }
+                    }
                 }
             }
 
             RowLayout {
+                opacity: scene.foregroundReveal
                 visible: (scene.route === "home" && !scene.emptyHome) || scene.route === "group"
                 width: parent.width
                 height: 42
@@ -400,6 +407,7 @@ Item {
             }
             Flow {
                 id: mediaFlow
+                opacity: scene.foregroundReveal
                 objectName: "watchMediaFlow"
                 visible: (scene.route === "home" && !scene.emptyHome) || scene.route === "videos" || scene.route === "group"
                 width: parent.width
@@ -474,6 +482,7 @@ Item {
             }
 
             Column {
+                opacity: scene.foregroundReveal
                 width: parent.width
                 spacing: 18
             Repeater {
