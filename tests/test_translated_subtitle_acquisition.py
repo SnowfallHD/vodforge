@@ -71,8 +71,26 @@ def test_generated_translation_must_match_original_source():
     info["automatic_captions"]["en-ru"][0]["url"] = (
         "https://example.invalid/?lang=es&tlang=en"
     )
-    with pytest.raises(RuntimeError, match="no output was committed"):
-        apply_original_caption_options({"postprocessors": []}, info, "en")
+    opts = {"postprocessors": []}
+    prepared = apply_original_caption_options(opts, info, "en")
+    assert opts["subtitleslangs"] == ["ru"]
+    assert prepared["automatic_captions"] == {}
+
+
+@pytest.mark.parametrize("broken", [[{}], [{"url": "https://["}], 12, ["unknown"]])
+def test_malformed_optional_track_does_not_break_selection(broken):
+    info = source_info()
+    info["automatic_captions"]["en-ru"] = broken
+    options = {"postprocessors": []}
+    prepared = apply_original_caption_options(options, info, "en")
+    assert options["subtitleslangs"] == ["ru"]
+    assert prepared["automatic_captions"] == {}
+    info["subtitles"]["ru"] = broken
+    info["automatic_captions"]["ru-orig"] = broken
+    options = {"postprocessors": []}
+    prepared = apply_original_caption_options(options, info, "en")
+    assert "subtitleslangs" not in options
+    assert "vodforge_subtitle_tracks" not in prepared
 
 
 @pytest.mark.parametrize("invalid", ["all", "en.*", "xx", "https://secret", 1])
@@ -316,11 +334,15 @@ def test_automatic_original_and_translation_both_requested():
 @pytest.mark.parametrize(
     "target,info", [("de", source_info()), ("qu", {}), ("qu", source_info())]
 )
-def test_explicit_unavailable_translation_refuses_without_silent_fallback(target, info):
+def test_unavailable_translation_keeps_verified_original_only(target, info):
     options = {"postprocessors": []}
-    with pytest.raises(RuntimeError, match="no output was committed"):
-        apply_original_caption_options(options, info, target)
-    assert options == {"postprocessors": []}
+    prepared = apply_original_caption_options(options, info, target)
+    if info:
+        assert options["subtitleslangs"] == ["ru"]
+        assert prepared["automatic_captions"] == {}
+    else:
+        assert options == {"postprocessors": []}
+        assert prepared is info
 
 
 def test_runasimi_code_and_rate_limit_guidance_preserve_explicit_choice():
@@ -421,17 +443,10 @@ def test_worker_subtitle_reporting_matches_requested_tracks(
             progress_callback=lambda _: None,
         )
 
-    if target == "qu":
-        with pytest.raises(
-            RuntimeError, match="Selected translated subtitles are unavailable"
-        ):
-            run()
-        assert transfers == []
-    else:
-        result = run()
-        assert len(transfers) == 1
-        assert [
-            track["language"] for track in result.metadata["vodforge_subtitle_tracks"]
-        ] == (["ru", "en"] if target == "en" else ["ru"])
+    result = run()
+    assert len(transfers) == 1
+    assert [
+        track["language"] for track in result.metadata["vodforge_subtitle_tracks"]
+    ] == (["ru", "en"] if target == "en" else ["ru"])
     assert not any("subtitles unavailable" in line for line in logs)
     assert job.translated_subtitle_language == target

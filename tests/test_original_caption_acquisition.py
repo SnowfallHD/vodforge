@@ -71,7 +71,12 @@ def test_caption_probe_is_resolved_before_transfer_and_used_for_validation(
     worker = _worker_test_app()
     job = _worker_test_job(tmp_path)
     item = service._DownloadItemContext({}, 1, 1, job.url, "Video 1 of 1")
-    info = {"id": "fixture", "automatic_captions": {"en-orig": [{"ext": "vtt"}]}}
+    info = {
+        "id": "fixture",
+        "automatic_captions": {
+            "en-orig": [{"ext": "vtt", "url": "https://example.invalid/captions.vtt"}]
+        },
+    }
     analyzed = service._AnalyzedDownloadItem(
         info, {}, _worker_test_export_plan(), (), False
     )

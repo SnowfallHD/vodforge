@@ -67,6 +67,7 @@ from .export_planning import (
 from .failure_diagnostics import (
     DownloadArtifactError,
     FailureDiagnostic,
+    QuietLogger,
     SourceSelectionError,
     capture_failure,
     extractor_warning_code,
@@ -3443,6 +3444,135 @@ def _bind_staged_metadata_retry(ydl, lifetime, staging, control_check):
             lifetime.callback(delattr, processor, "run")
 
 
+def _has_caption_text(
+    ffmpeg: str, path: Path, control_check: Callable[[], None]
+) -> bool:
+    """An HTTP 200 or an empty mov_text stream is not evidence of captions."""
+    from .subtitle_cues import parse_srt
+
+    try:
+        result = run_cancellable_process_capture(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-v",
+                "quiet",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                "webvtt,srt,ass,ttml,sami,subviewer,microdvd",
+                "-i",
+                str(path),
+                "-map",
+                "0:s:0",
+                "-frames:s",
+                "8",
+                "-fs",
+                "65536",
+                "-f",
+                "srt",
+                "pipe:1",
+            ],
+            timeout_seconds=10,
+            control_check=control_check,
+            **hidden_window_subprocess_kwargs(),
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    if result.returncode:
+        return False
+    try:
+        return bool(parse_srt(result.stdout))
+    except ValueError:
+        return False
+
+
+def _bind_optional_captions(
+    ydl: Any,
+    lifetime: ExitStack,
+    staging: Path,
+    tracks: list[dict[str, str]],
+    control_check: Callable[[], None],
+) -> None:
+    """Keep failures local to the caption requests on this one downloader."""
+    from yt_dlp.postprocessor.ffmpeg import (
+        FFmpegEmbedSubtitlePP,
+        FFmpegPostProcessorError,
+    )
+    from yt_dlp.utils import DownloadError, prepend_extension
+
+    processor = next(
+        pp for pp in ydl._pps["post_process"] if type(pp) is FFmpegEmbedSubtitlePP
+    )
+    embed = processor.run
+    write = ydl._write_subtitles
+
+    def fetch_and_embed(info):
+        requested = info.get("requested_subtitles") or {}
+        kept = {}
+        delay = ydl.params.get("sleep_interval_subtitles", 0)
+        for track in tracks:
+            control_check()
+            language = track["language"]
+            selected = requested.get(language)
+            if not selected:
+                break
+            single = {**info, "requested_subtitles": {language: selected}}
+            ydl.params["sleep_interval_subtitles"] = delay if kept else 0
+            try:
+                written = write(single, info["filepath"])
+            except DownloadError:
+                # Never request a translation after a refused original.
+                control_check()
+                break
+            if not written or not selected.get("filepath"):
+                break
+            path = Path(selected["filepath"])
+            if not is_regular_file_beneath(staging, path) or not _has_caption_text(
+                processor.executable, path, control_check
+            ):
+                break
+            kept[language] = selected
+        info["requested_subtitles"] = kept
+        del tracks[len(kept) :]
+        # The processor only replaces the media on success. Don't let a
+        # failed mux leave a partial MP4 eligible for staged file selection.
+        temporary = Path(prepend_extension(info["filepath"], "temp"))
+        while tracks:
+            control_check()
+            try:
+                return embed(info)
+            except FFmpegPostProcessorError:
+                control_check()
+                if is_regular_file_beneath(staging, temporary):
+                    temporary.unlink()
+                kept.pop(tracks.pop()["language"])
+        return [], info
+
+    def embed_tracks(info):
+        params, hooks = ydl.params, ydl._progress_hooks
+        try:
+            # Keep caption requests out of the media progress, access logs
+            # and retry budget. Preserve cookies and the original session.
+            ydl.params = {
+                **params,
+                "logger": QuietLogger(),
+                "retries": 0,
+                "fragment_retries": 0,
+            }
+            ydl._progress_hooks = [lambda _progress: control_check()]
+            return fetch_and_embed(info)
+        finally:
+            ydl.params, ydl._progress_hooks = params, hooks
+
+    # Defer the pinned extractor's early subtitle write to its final embedding
+    # pass. No sidecars are published and media failures never fetch captions.
+    ydl._write_subtitles = lambda _info, _filename: []
+    lifetime.callback(delattr, ydl, "_write_subtitles")
+    processor.run = embed_tracks
+    lifetime.callback(delattr, processor, "run")
+
+
 def _download_preflight_result_step(
     ytdlp_module: Any,
     ydl_options: dict[str, Any],
@@ -3458,6 +3588,13 @@ def _download_preflight_result_step(
         ydl_options = {**ydl_options, "concurrent_fragment_downloads": 1}
     with ytdlp_module.YoutubeDL(ydl_options) as ydl, ExitStack() as lifetime:
         staging = (ydl_options.get("paths") or {}).get("home")
+        captions = sanitized_subtitle_tracks(
+            preflight_info.get("vodforge_subtitle_tracks")
+        )
+        if captions and staging and ydl_options.get("subtitleslangs"):
+            _bind_optional_captions(
+                ydl, lifetime, Path(staging), captions, control_check
+            )
         if sys.platform == "win32" and staging:
             _bind_staged_metadata_retry(ydl, lifetime, staging, control_check)
         if (
@@ -3474,6 +3611,8 @@ def _download_preflight_result_step(
             control_check=control_check,
             fragment_resume=fragment_resume if not session_cookies else None,
         )
+        if isinstance(downloaded_info, dict) and ydl_options.get("subtitleslangs"):
+            downloaded_info["vodforge_subtitle_tracks"] = captions
         return downloaded_info, snapshot_ytdlp_session_cookies(ydl)
 
 
@@ -4976,6 +5115,24 @@ def without_caption_metadata(info: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in info.items() if key not in omitted}
 
 
+def _usable_caption_formats(tracks: Any) -> list[dict[str, Any]]:
+    """Don't let a malformed optional track break the media preflight."""
+    result = []
+    for track in tracks if isinstance(tracks, list) else ():
+        if not isinstance(track, dict):
+            continue
+        if isinstance(track.get("data"), str) and track.get("ext"):
+            result.append(track)
+            continue
+        try:
+            url = urllib.parse.urlparse(str(track.get("url") or ""))
+            if url.scheme in {"http", "https"} and url.hostname:
+                result.append(track)
+        except ValueError:
+            continue
+    return result
+
+
 def apply_original_caption_options(
     options: dict[str, Any],
     info: dict[str, Any],
@@ -4985,12 +5142,6 @@ def apply_original_caption_options(
     target = validate_translation_language(translation_language)
     selection = original_caption_selection(info)
     if selection is None:
-        if target:
-            raise RuntimeError(
-                "Selected translated subtitles are unavailable or their source language "
-                "could not be verified; no output was committed. "
-                "Choose another language or turn translated subtitles Off."
-            )
         return info
     key, kind = selection
     language = key.removesuffix("-orig")
@@ -5011,18 +5162,20 @@ def apply_original_caption_options(
         summaries.append({"language": code, "source_kind": source_kind, "role": role})
 
     source = "subtitles" if kind == "manual" else "automatic_captions"
-    add_track(language, source, info[source][key], kind, "original")
+    originals = _usable_caption_formats(info[source][key])
+    if not originals:
+        return without_caption_metadata(info)
+    add_track(language, source, originals, kind, "original")
     if target and target != language:
-        uploaded = (info.get("subtitles") or {}).get(target)
+        uploaded = _usable_caption_formats((info.get("subtitles") or {}).get(target))
         if uploaded:
             add_track(target, "subtitles", uploaded, "manual", "translated")
         else:
             automatic = info.get("automatic_captions") or {}
             for translated_key in (f"{target}-{language}", target):
-                tracks = automatic.get(translated_key) or []
                 matching = []
-                for track in tracks:
-                    if not isinstance(track, dict):
+                for track in _usable_caption_formats(automatic.get(translated_key)):
+                    if not track.get("url"):
                         continue
                     query = urllib.parse.parse_qs(
                         urllib.parse.urlparse(str(track.get("url") or "")).query
@@ -5040,15 +5193,6 @@ def apply_original_caption_options(
                         "translated",
                     )
                     break
-    if (
-        target
-        and target != language
-        and not any(track["role"] == "translated" for track in summaries)
-    ):
-        raise RuntimeError(
-            "Selected translated subtitles are unavailable; no output was committed. "
-            "Choose another language or turn translated subtitles Off."
-        )
     prepared["vodforge_caption_summary"] = summaries[0]
     prepared["vodforge_subtitle_tracks"] = summaries
     options.update(
@@ -5058,8 +5202,7 @@ def apply_original_caption_options(
         subtitlesformat="vtt/srt/best",
     )
     if len(summaries) > 1:
-        # Space the two caption requests. Do not retry a refusal or silently
-        # omit a requested stream. Single-track and caption-free runs are unchanged.
+        # Space the two requests. Never retry a refusal.
         options["sleep_interval_subtitles"] = 2
     options["postprocessors"].append({"key": "FFmpegEmbedSubtitle"})
     return prepared
@@ -5638,12 +5781,31 @@ class DownloadWorkerCore:
         )
         remember_video_output_dir(info, existing_path.parent)
         reused_info = build_encoding_summary_metadata(
-            info,
+            without_caption_metadata(info),
             plan,
             output_path=existing_path,
             ffprobe_data=existing_probe,
             validation_status="Validated existing output",
         )
+        # The provider's current listing cannot describe an earlier export.
+        # Restore track roles only for the same owned, byte-verified file.
+        previous = owned.get(existing_path, {})
+        proof = saved_output_integrity(previous.get("vodforge_output_integrity"))
+        if (
+            job.output_type == OutputType.MP4
+            and job.include_captions
+            and proof
+            and proof == existing_probe.get("vodforge_output_integrity")
+        ):
+            saved = previous.get("vodforge_subtitle_tracks")
+            if saved == [] or sanitized_subtitle_tracks(saved):
+                reused_info["vodforge_subtitle_tracks"] = sanitized_subtitle_tracks(
+                    saved
+                )
+            if original := sanitized_caption_summary(
+                previous.get("vodforge_caption_summary")
+            ):
+                reused_info["vodforge_caption_summary"] = original
         self.events.put(job_info_event("job_metadata", job, reused_info))
         self.events.put(
             history_record_event(
@@ -5866,6 +6028,12 @@ class DownloadWorkerCore:
                 require_selected_subtitle_streams(
                     probe_data, info.get("vodforge_subtitle_tracks")
                 )
+            elif info.get("vodforge_subtitle_tracks") == [] and any(
+                stream.get("codec_type") == "subtitle"
+                for stream in probe_data.get("streams", [])
+            ):
+                # A direct source can contain a track that we didn't select.
+                info.pop("vodforge_subtitle_tracks")
             validated_staged.append((staged_info, staged_path, probe_data))
         control_check()
         write_diagnostic(
@@ -6633,10 +6801,7 @@ class DownloadWorkerCore:
                 options, transfer_info, job.translated_subtitle_language
             )
             if "subtitleslangs" not in options:
-                self._emit_job_log(
-                    job,
-                    f"{item.label}: original-language captions unavailable or language unverified; no translated track selected.",
-                )
+                transfer_info = without_caption_metadata(transfer_info)
         elif job.output_type == OutputType.MP4:
             transfer_info = without_caption_metadata(transfer_info)
         caption_ffprobe = None
@@ -6669,20 +6834,25 @@ class DownloadWorkerCore:
         restart = TransferRestartRefresh(transfer_info, plan.format_selector)
 
         def prepare_refreshed(fresh: dict[str, Any]) -> dict[str, Any]:
-            """Apply the same caption choice to the fresh metadata, or stop."""
+            """Only retain still-verified selections after a media link refresh."""
             if job.output_type == OutputType.MP4 and not job.include_captions:
                 return without_caption_metadata(fresh)
             if "subtitleslangs" not in options:
                 return fresh
+            planned = transfer_info["vodforge_subtitle_tracks"]
             scratch: dict[str, Any] = {"postprocessors": []}
             prepared = apply_original_caption_options(
-                scratch, fresh, job.translated_subtitle_language
+                scratch,
+                fresh,
+                job.translated_subtitle_language if len(planned) > 1 else None,
             )
-            keys = ("writesubtitles", "writeautomaticsub", "subtitleslangs")
-            if any(scratch.get(key) != options.get(key) for key in keys):
-                raise TransferRefreshError(
-                    "Caption tracks changed during transfer refresh; retry with a new run."
-                )
+            tracks = prepared.get("vodforge_subtitle_tracks")
+            if (
+                "subtitleslangs" not in scratch
+                or not tracks
+                or tracks != planned[: len(tracks)]
+            ):
+                return without_caption_metadata(fresh)
             return prepared
 
         def refresh_transfer_metadata():
@@ -6776,10 +6946,25 @@ class DownloadWorkerCore:
             ),
             job.output_type,
         )
-        if "subtitleslangs" in options:
-            info["vodforge_original_caption_expected"] = True
-            info["vodforge_caption_summary"] = transfer_info["vodforge_caption_summary"]
-            info["vodforge_subtitle_tracks"] = transfer_info["vodforge_subtitle_tracks"]
+        if job.output_type == OutputType.MP4:
+            info.pop("vodforge_original_caption_expected", None)
+            info.pop("vodforge_caption_summary", None)
+            actual = info.pop("vodforge_subtitle_tracks", None)
+            if job.include_captions:
+                tracks = []
+                if "subtitleslangs" in options:
+                    planned = transfer_info["vodforge_subtitle_tracks"]
+                    tracks = sanitized_subtitle_tracks(
+                        planned if actual is None else actual
+                    )
+                    if tracks != planned[: len(tracks)]:
+                        raise RuntimeError(
+                            "Unexpected caption selection during download."
+                        )
+                info["vodforge_subtitle_tracks"] = tracks
+                if tracks:
+                    info["vodforge_original_caption_expected"] = True
+                    info["vodforge_caption_summary"] = tracks[0]
         info = annotate_job_metadata(job, info)
         encoding_summary = analyzed_item.display_info.get("vodforge_encoding_summary")
         if encoding_summary:

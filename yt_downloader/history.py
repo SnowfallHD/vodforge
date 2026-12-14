@@ -581,6 +581,11 @@ def sanitize_history_record(
         elif key == "vodforge_subtitle_tracks":
             from .subtitle_cues import sanitize_subtitle_tracks
 
+            # An explicitly checked empty list differs from old or imported
+            # files whose captions have never been measured.
+            if value == []:
+                record[key] = []
+                continue
             value = sanitize_subtitle_tracks(value)
         elif key == "vodforge_caption_summary":
             from .subtitle_cues import sanitize_caption_summary
