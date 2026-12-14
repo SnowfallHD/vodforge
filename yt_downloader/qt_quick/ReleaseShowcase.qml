@@ -107,6 +107,7 @@ FocusScope {
                             reducedMotion: panel.reducedMotion
                             recordingSource: panel.slide.recording ? assetUrl + "whats-new/" + panel.slide.recording : ""
                             posterSource: panel.slide.poster ? assetUrl + "whats-new/" + panel.slide.poster : ""
+                            stillSource: panel.slide.still ? assetUrl + "whats-new/" + panel.slide.still : ""
                             description: panel.slide.description || ""
                         }
                         Rectangle {

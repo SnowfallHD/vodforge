@@ -35,14 +35,21 @@ class FeatureHighlight:
     preview: NativePreview
     recording: str = ""
     poster: str = ""
+    still: str = ""
     note: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.preview, NativePreview):
             raise TypeError("What's New requires a supported native preview")
-        if bool(self.recording) != bool(self.poster):
+        if bool(self.recording) != bool(self.poster) or (
+            self.still and not self.recording
+        ):
             raise ValueError("Recorded previews require both a clip and poster")
-        for name, extension in ((self.recording, "mp4"), (self.poster, "jpg")):
+        for name, extension in (
+            (self.recording, "mp4"),
+            (self.poster, "jpg"),
+            (self.still, "jpg"),
+        ):
             if name and not re.fullmatch(r"[a-z0-9][a-z0-9-]*\." + extension, name):
                 raise ValueError("Recorded previews require a packaged asset basename")
 
@@ -61,15 +68,16 @@ HIGHLIGHTS = (
         NativePreview.CAPTION_SEARCH,
         recording="caption-search.mp4",
         poster="caption-search.jpg",
+        still="caption-search-still.jpg",
     ),
     FeatureHighlight(
         "playlist-review",
         "Choose what to download",
-        "Review playlist selects new and missing videos. "
-        "Uncheck any you want to skip.",
+        "Review playlist selects new and missing videos. Uncheck any you want to skip.",
         NativePreview.PLAYLIST_REVIEW,
         recording="playlist-review.mp4",
         poster="playlist-review.jpg",
+        still="playlist-review-still.jpg",
     ),
     FeatureHighlight(
         "collections",
@@ -79,6 +87,7 @@ HIGHLIGHTS = (
         NativePreview.COLLECTIONS,
         recording="collections.mp4",
         poster="collections.jpg",
+        still="collections-still.jpg",
     ),
     FeatureHighlight(
         "appearance",
@@ -88,6 +97,7 @@ HIGHLIGHTS = (
         NativePreview.APPEARANCE,
         recording="appearance.mp4",
         poster="appearance.jpg",
+        still="appearance-still.jpg",
     ),
 )
 

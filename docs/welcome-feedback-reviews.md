@@ -18,10 +18,11 @@ the Qt app.
 - A release can select one announcement in `yt_downloader/whats_new.py`.
   The development version uses `whats-new` for the 0.4.0 tour. Existing users
   see it once per `SHOWCASE_ID`. A fresh profile's welcome marks it as seen.
-  Open **Settings → Help → What's new** to revisit it. Its four optional
-  demonstrations run locally. Click a picture to replay it, use the arrow
-  keys to change pages or press Escape to close. Reduced motion keeps a
-  still image in place of each demonstration.
+  Open **Settings → Help → What's new** to revisit it. Each of the four
+  silent demos starts automatically and loops while you stay on its slide.
+  Use Back, Next, the page indicators or the arrow keys to move between
+  features. Escape closes the tour. Switching to another app pauses playback.
+  With reduced motion enabled, each demo becomes a still of the key action.
 - Set `SHOWCASE_MODE` to `none` to omit release announcements or to
   `did-you-know` for a tip that ends with **Try it** and opens Settings.
   The What's new entries appear only in `whats-new` mode.

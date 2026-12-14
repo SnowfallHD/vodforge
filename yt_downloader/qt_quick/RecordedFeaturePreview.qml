@@ -6,6 +6,7 @@ Item {
     objectName: "recordedFeaturePreview"
     property url recordingSource: ""
     property url posterSource: ""
+    property url stillSource: ""
     property string description: "Recorded UI demonstration"
     property bool active: false
     property bool reducedMotion: false
@@ -29,7 +30,10 @@ Item {
     Image {
         objectName: "recordedPreviewPoster"
         anchors.fill: parent
-        source: preview.posterSource
+        // The opening poster blends into the first video frame. For a static
+        // presentation, show a close-up of the feature instead.
+        readonly property bool useStill: preview.reducedMotion || !!(recordingLoader.item && recordingLoader.item.failed)
+        source: useStill && preview.stillSource.toString() ? preview.stillSource : preview.posterSource
         fillMode: Image.PreserveAspectFit
         visible: !preview.frameReady
         smooth: true
@@ -48,9 +52,11 @@ Item {
             id: recording
             property url sourceOwner: ""
             property alias mediaPlayer: player
-            readonly property bool frameReady: video.sourceRect.width > 0 && player.error === MediaPlayer.NoError
+            readonly property bool failed: player.error !== MediaPlayer.NoError
+            readonly property bool frameReady: video.sourceRect.width > 0 && !failed
+            visible: !failed
             function syncPlayback() {
-                if (recordingLoader.item !== recording || sourceOwner !== preview.recordingSource) return
+                if (failed || recordingLoader.item !== recording || sourceOwner !== preview.recordingSource) return
                 if (preview.playRecording) player.play()
                 else if (player.playbackState === MediaPlayer.PlayingState) player.pause()
             }

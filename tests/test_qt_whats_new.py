@@ -180,6 +180,7 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
                 assert film.isVisible()
                 assert film.property("recordingSource").fileName() == slide["recording"]
                 assert film.property("posterSource").fileName() == slide["poster"]
+                assert film.property("stillSource").fileName() == slide["still"]
             for item in (title, description):
                 assert item.isVisible()
                 position = item.mapToItem(popup.property("contentItem"), 0, 0)
@@ -242,7 +243,8 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         click("showcaseDot1")
         click("recordedFeaturePreview")
         assert film.property("mediaPlayer") is None
-        assert visible_item("recordedPreviewPoster").isVisible()
+        poster = visible_item("recordedPreviewPoster")
+        assert poster.property("source").fileName() == "playlist-review-still.jpg"
         assert visible_item("showcaseMark1").width() == 16
         assert visible_item("showcaseMark0").width() == 6
         click("showcaseNext")

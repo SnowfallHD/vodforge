@@ -2707,6 +2707,7 @@ class Bridge(QObject):
                 "preview": slide.preview.value,
                 "recording": slide.recording,
                 "poster": slide.poster,
+                "still": slide.still,
                 "note": slide.note,
             }
             for slide in self._editorial_slides

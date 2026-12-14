@@ -63,6 +63,16 @@ def test_recorded_editorial_assets_are_paired_packaged_basenames():
             NativePreview.PLAYER,
             recording="watch-transfer.mp4",
         )
+    with pytest.raises(ValueError, match="packaged asset basename"):
+        FeatureHighlight(
+            "clip",
+            "Clip",
+            "Actual UI",
+            NativePreview.PLAYER,
+            recording="watch-transfer.mp4",
+            poster="watch-transfer.jpg",
+            still="../private.jpg",
+        )
 
 
 def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
@@ -75,18 +85,19 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
     manifest = json.loads((assets / "manifest.json").read_text())
     entries = manifest["clips"]
     assert len(entries) == len(HIGHLIGHTS) == 4
-    # Each exhibit crops the real control so the selections remain legible.
-    assert {(entry["width"], entry["height"]) for entry in entries} == {
-        (1056, 440),
-        (1248, 520),
-    }
-    assert {(h.recording, h.poster) for h in HIGHLIGHTS if h.recording} == {
-        (entry["recording"], entry["poster"]) for entry in entries
+    assert {(entry["width"], entry["height"]) for entry in entries} == {(1280, 720)}
+    assert {(h.recording, h.poster, h.still) for h in HIGHLIGHTS if h.recording} == {
+        (entry["recording"], entry["poster"], entry["still"]) for entry in entries
     }
     names = {"manifest.json"}
     for entry in entries:
-        assert 2 < entry["duration_seconds"] < 4
-        for field, hash_field in (("recording", "sha256"), ("poster", "poster_sha256")):
+        assert 12 <= entry["duration_seconds"] <= 24
+        assert 0 < entry["still_frame"] < entry["duration_seconds"] * 30
+        for field, hash_field in (
+            ("recording", "sha256"),
+            ("poster", "poster_sha256"),
+            ("still", "still_sha256"),
+        ):
             name = entry[field]
             assert Path(name).name == name
             payload = (assets / name).read_bytes()
@@ -106,12 +117,37 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging():
     assert "/Users/" not in public and "launch_id" not in public
 
 
+def test_tour_films_are_silent_and_match_their_manifest():
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        pytest.skip("ffprobe is needed to check the recordings")
+    assets = Path(__file__).parents[1] / "assets/whats-new"
+    for entry in json.loads((assets / "manifest.json").read_text())["clips"]:
+        movie = str(assets / entry["recording"])
+        info = subprocess.check_output(
+            [ffprobe, "-v", "error", "-show_streams", "-of", "json", movie],
+            timeout=15,
+        )
+        (stream,) = json.loads(info)["streams"]
+        assert stream["codec_type"] == "video"
+        assert (stream["codec_name"], stream["pix_fmt"]) == ("h264", "yuv420p")
+        assert stream["avg_frame_rate"] == "30/1"
+        assert float(stream["duration"]) == pytest.approx(entry["duration_seconds"])
+        assert (stream["width"], stream["height"]) == (entry["width"], entry["height"])
+
+
 @pytest.mark.parametrize(
     "highlight", [h for h in HIGHLIGHTS if h.recording], ids=lambda item: item.key
 )
-@pytest.mark.parametrize("seek", [[], ["-sseof", "-0.12"]], ids=["first", "last"])
-def test_recorded_showcase_returns_to_its_poster(highlight, seek):
+@pytest.mark.parametrize("moment", ["first", "last", "still"])
+def test_recorded_showcase_returns_to_its_poster(highlight, moment):
     import io
+    import json
     import shutil
     import subprocess
     from pathlib import Path
@@ -120,8 +156,14 @@ def test_recorded_showcase_returns_to_its_poster(highlight, seek):
 
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        pytest.skip("Existing FFmpeg is required to compare decoded opening frames")
+        pytest.skip("Existing FFmpeg is required to compare decoded frames")
     assets = Path(__file__).parents[1] / "assets/whats-new"
+    seek = ["-sseof", "-0.12"] if moment == "last" else []
+    filters = []
+    if moment == "still":
+        clips = json.loads((assets / "manifest.json").read_text())["clips"]
+        entry = next(c for c in clips if c["recording"] == highlight.recording)
+        filters = ["-vf", f"select=eq(n\\,{entry['still_frame']})"]
     frame = subprocess.run(
         [
             ffmpeg,
@@ -131,6 +173,7 @@ def test_recorded_showcase_returns_to_its_poster(highlight, seek):
             *seek,
             "-i",
             str(assets / highlight.recording),
+            *filters,
             "-frames:v",
             "1",
             "-f",
@@ -143,9 +186,10 @@ def test_recorded_showcase_returns_to_its_poster(highlight, seek):
         capture_output=True,
         timeout=15,
     ).stdout
-    opening = Image.open(io.BytesIO(frame)).convert("RGB")
-    poster = Image.open(assets / highlight.poster).convert("RGB")
-    assert poster.size == opening.size
+    decoded = Image.open(io.BytesIO(frame)).convert("RGB")
+    expected = highlight.still if moment == "still" else highlight.poster
+    poster = Image.open(assets / expected).convert("RGB")
+    assert poster.size == decoded.size
     # JPEG compression is allowed; a different camera/result frame is not.
-    difference = ImageStat.Stat(ImageChops.difference(poster, opening))
+    difference = ImageStat.Stat(ImageChops.difference(poster, decoded))
     assert max(difference.mean) < 4
