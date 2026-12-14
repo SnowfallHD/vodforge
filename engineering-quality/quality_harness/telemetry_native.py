@@ -50,7 +50,9 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/ActionItem.qml",
     "yt_downloader/qt_quick/AnchoredPopup.qml",
     "yt_downloader/qt_quick/ApplicationMenuBar.qml",
+    "yt_downloader/qt_quick/ArtworkImage.qml",
     "yt_downloader/qt_quick/CaptionTracks.qml",
+    "yt_downloader/qt_quick/CardCaption.qml",
     "yt_downloader/qt_quick/CollectionTargetDialog.qml",
     "yt_downloader/qt_quick/FileReviewDialog.qml",
     "yt_downloader/qt_quick/FloatingSurface.qml",
@@ -60,6 +62,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/LibraryScene.qml",
     "yt_downloader/qt_quick/LiquidToolTip.qml",
     "yt_downloader/qt_quick/Main.qml",
+    "yt_downloader/qt_quick/MediaCard.qml",
     "yt_downloader/qt_quick/MediaTime.qml",
     "yt_downloader/qt_quick/MiniPlayer.qml",
     "yt_downloader/qt_quick/NoteEditor.qml",
@@ -70,6 +73,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/PageScrollView.qml",
     "yt_downloader/qt_quick/PlayerOverlay.qml",
     "yt_downloader/qt_quick/PlayerScene.qml",
+    "yt_downloader/qt_quick/PlayerThumbnailCard.qml",
     "yt_downloader/qt_quick/PlaylistPicker.qml",
     "yt_downloader/qt_quick/RelinkDialog.qml",
     "yt_downloader/qt_quick/RunDeck.qml",
@@ -80,6 +84,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/StonePopup.qml",
     "yt_downloader/qt_quick/SubtitleLanguageMenu.qml",
     "yt_downloader/qt_quick/TranscriptDialog.qml",
+    "yt_downloader/qt_quick/WatchGroupCard.qml",
     "yt_downloader/qt_quick/WatchScene.qml",
     "yt_downloader/qt_quick/artwork.py",
     "yt_downloader/qt_quick/file_review.py",
@@ -93,7 +98,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_chrome.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "df9b1f0475141da3edb50c28147f573835762a9b38e4519ee7dc8626569908c1"
+_COLLECTION_DIGEST = "639dd6dc392c0466d407bbd1a6a9537032291d5511d221c2b880ddae441eade5"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
