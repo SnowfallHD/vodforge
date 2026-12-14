@@ -71,7 +71,14 @@ ToolTip {
     exit: Transition {
         NumberAnimation { target: tooltip; property: "reveal"; to: 0; duration: motion.tipOut; easing.type: Easing.OutCubic }
     }
-    background: LiquidSurface { reveal: tooltip.reveal; growUp: tooltip.y < 0 }
+    // A short fade keeps the label and its background together, including
+    // when the pointer moves away during the first few frames.
+    opacity: reveal
+    background: Rectangle {
+        radius: 8
+        color: theme.bg
+        border.color: theme.border
+    }
     contentItem: Text {
         id: tooltipLabel
         objectName: "liquidTooltipLabel"
@@ -92,6 +99,5 @@ ToolTip {
         wrapMode: tooltip.singleLine ? Text.NoWrap : Text.Wrap
         elide: Text.ElideRight
         clip: true
-        opacity: Math.max(0, (tooltip.reveal - 0.6) / 0.4)
     }
 }

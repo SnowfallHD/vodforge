@@ -163,6 +163,53 @@ def test_collection_picker_filters_without_stealing_the_caret(tmp_path, monkeypa
         _close(bridge, engine, window)
 
 
+@pytest.mark.parametrize("touchpad", [False, True])
+def test_long_collection_list_scrolls_and_keeps_the_caret(
+    tmp_path, monkeypatch, touchpad
+):
+    from tests.test_qt_watch_scroll_extent import gesture
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]
+    )
+    try:
+        window.resize(820, 560)
+        assert bridge.openAnnotation(0)
+        dialog = window.findChild(QObject, "libraryAnnotationPopup")
+        names = [f"Collection {index:03}" for index in range(150)] + ["Zoom"]
+        dialog.setProperty("collections", names)
+        dialog.open()
+        QTest.qWait(100)
+        field = window.findChild(QObject, "annotationCategoryInput")
+        menu = window.findChild(QObject, "annotationCategoryMenu")
+        results = window.findChild(QObject, "annotationCategoryResults")
+        click(window, field)
+        assert results.property("count") == len(names)
+        assert results.property("contentHeight") > 20 * results.height()
+        assert menu.property("y") + menu.property("height") < window.height()
+        start = results.property("contentY")
+        gesture(window, center(results), dy=-180, touchpad=touchpad)
+        assert results.property("contentY") > start
+        assert field.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Up)
+        QTest.qWait(40)
+        assert results.property("currentIndex") == len(names) - 1
+        assert results.property("atYEnd")
+        QTest.keyClick(window, Qt.Key_Return)
+        settle_liquid(window)
+        assert field.property("text") == "Zoom" and field.hasActiveFocus()
+        field.selectAll()
+        QTest.keyClick(window, Qt.Key_Z)
+        settle_liquid(window)
+        assert menu.property("opened")
+        assert results.property("count") == 2 and results.property("atYBeginning")
+        QTest.keyClick(window, Qt.Key_Down)
+        click(window, results.property("currentItem"))
+        assert field.property("text") == "Zoom" and field.hasActiveFocus()
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_collections_hover_trigger_second_click_remains_closed(tmp_path, monkeypatch):
     _app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]

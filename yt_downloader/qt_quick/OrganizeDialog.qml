@@ -216,7 +216,8 @@ StonePopup {
         readonly property bool offerNew: !!folded && !matches.some(
             name => name.toLocaleLowerCase() === folded)
         readonly property int rowCount: matches.length + (offerNew ? 1 : 0)
-        height: rowsHeight(Math.min(5, rowCount))
+        readonly property int shownRows: 5
+        height: rowsHeight(Math.min(shownRows, rowCount))
 
         function resetCursor() {
             results.currentIndex = -1
@@ -255,12 +256,16 @@ StonePopup {
             currentIndex: -1
             highlightMoveDuration: 0
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            VerticalScrollChain { scrolledItem: results }
+            ScrollBar.vertical: ScrollBar {
+                id: resultScroll
+                policy: results.count > suggestions.shownRows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            }
             delegate: StoneButton {
                 required property int index
                 readonly property bool creating: index === suggestions.matches.length
                 readonly property bool current: !creating && collection.text === label
-                width: results.width - (results.count > 5 ? 10 : 0)
+                width: results.width - (results.count > suggestions.shownRows ? resultScroll.width + 2 : 0)
                 height: menuMetrics.row
                 size: "compact"
                 quiet: true
