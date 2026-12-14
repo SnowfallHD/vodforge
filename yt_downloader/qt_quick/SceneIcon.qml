@@ -209,6 +209,22 @@ Canvas {
             c.stroke()
             line([[.18,.83],[.55,.48],[.88,.78]])
             oval(.25,.29,.16,.16,true)
+        } else if (name === "sun") {
+            c.lineWidth = s * .09
+            oval(.30,.30,.40,.40,false)
+            for (let ray = 0; ray < 8; ++ray) {
+                const dx = Math.cos(ray * Math.PI / 4)
+                const dy = Math.sin(ray * Math.PI / 4)
+                line([[.5+.34*dx,.5+.34*dy],[.5+.44*dx,.5+.44*dy]])
+            }
+        } else if (name === "moon") {
+            c.lineWidth = s * .09
+            c.beginPath()
+            c.moveTo(.43*s,.1*s)
+            c.bezierCurveTo(.09*s,.16*s,.00*s,.56*s,.22*s,.78*s)
+            c.bezierCurveTo(.44*s,1.00*s,.84*s,.91*s,.90*s,.57*s)
+            c.bezierCurveTo(.58*s,.68*s,.32*s,.42*s,.43*s,.10*s)
+            c.closePath(); c.stroke()
         } else if (name === "palette") {
             c.beginPath()
             c.moveTo(.5*s,.1*s)

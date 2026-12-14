@@ -255,7 +255,7 @@ Item {
         y: -height + 9
         color: "#f009090d"
         border.width: 1
-        border.color: theme.accent
+        border.color: theme.media_accent
         Image {
             id: hoverPreviewImage
             onStatusChanged: Qt.callLater(controls.observePreview)
@@ -271,7 +271,7 @@ Item {
             anchors.centerIn: hoverPreviewImage
             visible: controls.previewUnavailable && hoverPreviewImage.height >= 24
             text: qsTr("Preview unavailable")
-            color: theme.muted
+            color: "white"
             font.pixelSize: 12
         }
         Text {

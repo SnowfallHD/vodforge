@@ -242,6 +242,7 @@ from yt_downloader.product_theme import (
     THEME_MOTIFS,
     THEME_NAMES,
     ThemeRenderOwner,
+    ThemeSelection,
     apply_theme_selection,
     preview_palette,
     theme_motif,
@@ -792,12 +793,11 @@ class Bridge(QObject):
         self._launch_check_done = False
         self._launch_check_unrecorded = False
         self._automatic_updates_supported = not self._updates.local_preview
-        selection = apply_theme_selection(
+        self._appearance = apply_theme_selection(
             self._settings.get("appearance_theme", DEFAULT_THEME_NAME),
             self._settings.get("custom_accent", DEFAULT_CUSTOM_ACCENT),
+            light=self._settings.get("appearance_mode") == "light",
         )
-        self._appearance_theme = selection.name
-        self._custom_accent = selection.custom_accent
         self._theme_revision = 0
         self._theme_engine: QQmlApplicationEngine | None = None
         self._theme_materials: Materials | None = None
@@ -3279,11 +3279,15 @@ class Bridge(QObject):
 
     @Property(str, notify=appearanceChanged)
     def appearanceTheme(self) -> str:
-        return self._appearance_theme
+        return self._appearance.name
+
+    @Property(bool, notify=appearanceChanged)
+    def lightMode(self) -> bool:
+        return self._appearance.light
 
     @Property(str, notify=appearanceChanged)
     def customAccent(self) -> str:
-        return self._custom_accent
+        return self._appearance.custom_accent
 
     @Property(str, constant=True)
     def defaultAccent(self) -> str:
@@ -3293,9 +3297,9 @@ class Bridge(QObject):
     def artworkSettings(self) -> ArtworkSettings:
         return self._artwork_settings
 
-    @Slot(str, str, result=_QVARIANT_MAP)
-    def previewPalette(self, name: str, color: str) -> dict[str, str]:
-        return preview_palette(name, color)
+    @Slot(str, str, bool, result=_QVARIANT_MAP)
+    def previewPalette(self, name: str, color: str, light: bool) -> dict[str, str]:
+        return preview_palette(name, color, light=light)
 
     @Property(_QVARIANT_LIST, constant=True)
     def appearanceThemes(self) -> list[str]:
@@ -3319,8 +3323,8 @@ class Bridge(QObject):
                 "changed",
                 dimensions={
                     "theme": "custom"
-                    if self._appearance_theme == CUSTOM_THEME_NAME
-                    else self._appearance_theme.lower()
+                    if self._appearance.name == CUSTOM_THEME_NAME
+                    else self._appearance.name.lower()
                 },
             )
 
@@ -3330,14 +3334,24 @@ class Bridge(QObject):
             self._status = "Choose a theme and use a #RRGGBB custom accent."
             self.statusChanged.emit()
             return False
-        if (name, accent.lower()) == (self._appearance_theme, self._custom_accent):
-            return True
-        self._appearance_theme = name
-        self._custom_accent = accent.lower()
-        self._theme_owner.request(name, accent)
+        self._set_appearance(
+            ThemeSelection(name, accent.lower(), self._appearance.light)
+        )
+        return True
+
+    @Slot(bool)
+    def setLightMode(self, light: bool) -> None:
+        self._set_appearance(replace(self._appearance, light=light))
+
+    def _set_appearance(self, selection: ThemeSelection) -> None:
+        if selection == self._appearance:
+            return
+        self._appearance = selection
+        self._theme_owner.request(
+            selection.name, selection.custom_accent, light=selection.light
+        )
         self.appearanceChanged.emit()
         self._schedule_preferences_save()
-        return True
 
     @Slot(str, result=bool)
     def setExtraTags(self, value: str) -> bool:
@@ -6781,9 +6795,10 @@ class Bridge(QObject):
             "output_type": self._output_format,
             "quality": self._quality,
             "export_mode": self._export_mode,
-            "appearance_theme": self._appearance_theme,
+            "appearance_theme": self._appearance.name,
+            "appearance_mode": "light" if self._appearance.light else "dark",
             "appearance_artwork": self._artwork_settings.choice,
-            "custom_accent": self._custom_accent,
+            "custom_accent": self._appearance.custom_accent,
             "translated_subtitle_language": self._translated_subtitle_language,
             **self.downloadOptions,
             **self._manual_values,

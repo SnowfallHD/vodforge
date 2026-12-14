@@ -322,7 +322,7 @@ def field_border_image(
 
 
 def primary_action_color() -> str:
-    return _blend_color(THEME["surface_2"], THEME["accent"], 0.06)
+    return _blend_color(THEME["surface_2"], THEME["control_tint"], 0.06)
 
 
 def _theme_button_lighting() -> tuple[str, str]:
@@ -362,10 +362,14 @@ def action_button_image(
         else THEME["surface_2"]
     )
     if state == "hover":
-        fill = _blend_color(fill, THEME["text"] if primary else THEME["accent"], 0.14)
+        fill = _blend_color(
+            fill, THEME["text"] if primary else THEME["control_tint"], 0.14
+        )
     if state == "pressed":
         fill = _blend_color(
-            fill, THEME["bg"] if primary else THEME["accent"], 0.13 if primary else 0.18
+            fill,
+            THEME["bg"] if primary else THEME["control_tint"],
+            0.13 if primary else 0.18,
         )
     if state == "disabled":
         fill = _blend_color(fill, THEME["bg"], 0.65)

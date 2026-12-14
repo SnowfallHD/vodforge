@@ -12,16 +12,16 @@ StoneButton {
 
     Rectangle {
         id: face
-        readonly property color faceColor: control.primary ? Qt.lighter(theme.accent, 1.18) : theme.surface_2
+        readonly property color faceColor: control.primary ? theme.accent : theme.surface_2
         property real offset: control.pressed ? 1 : 0
         anchors.centerIn: parent
         width: parent.width
         height: Math.min(parent.height, Math.max(32, caption.implicitHeight + 10))
         radius: 8
         visible: !control.quiet || control.hovered || control.pressed
-        color: control.hovered && control.enabled ? Qt.lighter(faceColor, 1.08) : faceColor
+        color: control.hovered && control.enabled ? (control.primary ? Qt.lighter(faceColor, 1.08) : theme.accent_surface) : faceColor
         border.width: 1
-        border.color: control.primary ? Qt.lighter(theme.accent, 1.28) : Qt.lighter(theme.border, 1.30)
+        border.color: control.primary ? Qt.lighter(theme.accent, 1.12) : theme.border
         transform: Translate { y: face.offset }
         Behavior on color { ColorAnimation { duration: control.reducedMotion ? 0 : 120 } }
         Behavior on offset { NumberAnimation { duration: control.reducedMotion ? 0 : 80 } }
@@ -45,7 +45,7 @@ StoneButton {
             anchors.verticalCenter: parent.verticalCenter
             visible: !!text
             text: control.label
-            color: control.primary ? theme.focus_surface : theme.text
+            color: control.primary ? theme.primary_text : theme.text
             font.pixelSize: control.fontPixels
             font.weight: control.primary ? Font.DemiBold : Font.Medium
         }

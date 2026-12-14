@@ -1710,7 +1710,7 @@ Window {
     function applyNativeToolbarTheme() {
         if (!nativeToolbar) return
         nativeToolbar.applyTheme({ accent: theme.accent, text: theme.text, muted: theme.muted,
-            icon: theme.icon, selection: theme.selection, surface: window.glassSurfaceColor })
+            wordmark: theme.wordmark, icon: theme.icon, selection: theme.selection, surface: window.glassSurfaceColor })
         syncNativeToolbar()
     }
     onNativeToolbarChanged: { applyNativeToolbarTheme(); watchNativeDimmers() }
@@ -1899,7 +1899,7 @@ Window {
                     Text {
                         objectName: "brandForgeText"
                         text: "Forge"
-                        color: "#ffffff"
+                        color: theme.wordmark
                         font.pixelSize: 19
                         font.bold: true
                     }

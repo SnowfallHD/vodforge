@@ -19,7 +19,7 @@ TextArea {
     wrapMode: TextEdit.WordWrap
     color: theme.text
     selectionColor: theme.selection
-    selectedTextColor: theme.text
+    selectedTextColor: theme.primary_text
     Accessible.role: Accessible.StaticText
     Accessible.name: text
     Accessible.focusable: selectionEnabled

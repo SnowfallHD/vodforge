@@ -145,9 +145,14 @@ Each demo plays silently on a loop using bundled samples. Use the arrow keys
 to change slides or Escape to close. Reduced motion shows a still image.
 
 Open the gear and choose **Downloads**, **Video & audio**, **Metadata & files**,
-**Appearance** or **Privacy & updates**. In **Appearance**, pick a **Theme** and
-**Artwork** independently. Keep the matching artwork, choose another design or
-use **Solid color**. **Edit color** previews a custom accent until you apply it.
+**Appearance** or **Privacy & updates**. In **Appearance**, use the sun and moon
+switch to move between **Light mode** and **Dark mode**. VODForge starts in dark
+mode and remembers your choice. Switching modes keeps your theme, custom accent
+and background. The app adjusts the shades for contrast.
+
+Pick a **Theme** and **Artwork** independently. Keep the matching artwork, choose
+another design or use **Solid color**. **Edit color** previews a custom accent
+until you apply it.
 
 **Choose image** saves a local background copy of a JPEG, PNG or WebP file.
 VODForge strips metadata and scales large images to fit within 1920 × 1200.

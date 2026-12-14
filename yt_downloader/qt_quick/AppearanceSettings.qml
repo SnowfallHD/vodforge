@@ -53,7 +53,7 @@ ColumnLayout {
         anchors.verticalCenter: parent.verticalCenter
         width: 17; height: 17
         radius: width / 2
-        border.color: "#40ffffff"
+        border.color: theme.border
     }
     RowLayout {
         Layout.fillWidth: true
@@ -99,8 +99,20 @@ ColumnLayout {
             anchors.fill: parent
             source: settings.backgroundArtwork.source
             asynchronous: settings.backgroundArtwork.photo
-            opacity: settings.backgroundArtwork.photo ? 0.36 : 1
+            opacity: settings.backgroundArtwork.photo ? 0.62 : 1
             fillMode: Image.PreserveAspectCrop
+        }
+        // Protect the wordmark even over an all-white or all-black photo.
+        Rectangle {
+            id: photoShade
+            visible: settings.backgroundArtwork.photo
+            anchors.fill: parent
+            readonly property color paper: theme.bg
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.33; color: Qt.rgba(photoShade.paper.r, photoShade.paper.g, photoShade.paper.b, 0.82) }
+                GradientStop { position: 0.76; color: "transparent" }
+            }
         }
         Row {
             anchors.left: parent.left
@@ -126,7 +138,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 10
         FieldLabel { text: "Custom accent"; color: theme.text; Layout.fillWidth: true; font.pixelSize: 15 }
-        Rectangle { width: 17; height: 17; radius: 9; color: bridge.customAccent; border.color: "#55ffffff" }
+        Rectangle { width: 17; height: 17; radius: 9; color: bridge.customAccent; border.color: theme.border }
         FieldLabel { text: bridge.customAccent.toUpperCase(); Layout.rightMargin: 6 }
         StoneButton {
             objectName: "settingsAccentButton"
@@ -206,7 +218,7 @@ ColumnLayout {
                     quiet: true; quietInset: 40
                     label: modelData
                     selected: bridge.appearanceTheme === modelData
-                    Swatch { color: bridge.previewPalette(option.modelData, bridge.customAccent).accent }
+                    Swatch { color: bridge.previewPalette(option.modelData, bridge.customAccent, bridge.lightMode).accent }
                     onActivated: {
                         themes.editing = modelData === "Custom accent"
                         themes.close()

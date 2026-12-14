@@ -295,7 +295,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
             fraction:1 respectFlipped:YES hints:nil];
     if (_header->_compact) { [_header applyDim:self.bounds]; return; }
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"VODForge"
-        attributes:@{NSFontAttributeName: VFTBFont(19, YES), NSForegroundColorAttributeName: [NSColor whiteColor]}];
+        attributes:@{NSFontAttributeName: VFTBFont(19, YES), NSForegroundColorAttributeName: [_header color:@"wordmark"]}];
     [text addAttribute:NSForegroundColorAttributeName value:[_header color:@"accent"] range:NSMakeRange(0, 3)];
     [text drawAtPoint:NSMakePoint(VFTBBrandLeading + w + gap, round(22 - text.size.height / 2))];
     [text release];

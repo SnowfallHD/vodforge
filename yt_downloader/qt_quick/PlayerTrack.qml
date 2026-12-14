@@ -10,12 +10,12 @@ Item {
         width: Math.max(1, track.width - 10)
         height: 3
         radius: 1.5
-        color: theme.border
+        color: theme.media_track
         Rectangle {
             width: parent.width * Math.max(0, Math.min(1, track.position))
             height: parent.height
             radius: parent.radius
-            color: theme.accent
+            color: theme.media_accent
         }
     }
 }

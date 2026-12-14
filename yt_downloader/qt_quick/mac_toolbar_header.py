@@ -37,7 +37,7 @@ _ABI_VERSION = 3
 _BUTTON_SIZE = (120, 44)
 _FIELD_SIZE = (200, 40)
 _CAP = 14
-_THEME_ROLES = ("accent", "text", "muted", "icon", "selection", "surface")
+_THEME_ROLES = ("accent", "text", "wordmark", "muted", "icon", "selection", "surface")
 
 
 @lru_cache(maxsize=1)

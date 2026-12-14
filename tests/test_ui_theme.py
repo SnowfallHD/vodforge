@@ -10,6 +10,8 @@ from yt_downloader.product_theme import (
     ThemeRenderOwner,
     apply_theme_selection,
     normalize_hex_color,
+    preview_palette,
+    theme_motif,
 )
 
 
@@ -63,3 +65,21 @@ def test_live_custom_theme_waits_for_complete_hex_color() -> None:
     assert owner.request(CUSTOM_THEME_NAME, "#12") is False
     assert owner.request(CUSTOM_THEME_NAME, "#123456") is True
     assert renders == [THEME["accent"]]
+
+
+def test_color_mode_has_one_render_and_reversible_accent():
+    renders = []
+    owner = ThemeRenderOwner(lambda before, after: renders.append((before, after)))
+    assert owner.request(CUSTOM_THEME_NAME, "#efff00")
+    dark = dict(THEME)
+    motif = theme_motif()
+    preview = preview_palette(CUSTOM_THEME_NAME, "#efff00", light=True)
+    assert dark == THEME and preview != dark
+    assert owner.request(CUSTOM_THEME_NAME, "#efff00", light=True)
+    assert not owner.request(CUSTOM_THEME_NAME, "#efff00", light=True)
+    assert not owner.request(CUSTOM_THEME_NAME, "#bad", light=True)
+    assert THEME == preview and theme_motif() == motif
+    assert owner.request(CUSTOM_THEME_NAME, "#efff00", light=False)
+    assert THEME == dark
+    assert len(renders) == 3
+    assert renders[1] == renders[2][::-1]

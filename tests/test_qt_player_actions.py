@@ -102,6 +102,10 @@ def test_center_cue_tracks_transport_and_ended_frame_follows_player(videos):
         QPointF(surface.width() / 2, surface.height() / 2)
     ).toPoint()
     player = window.property("mediaPlayer")
+    # The preceding scene can leave Qt's test pointer at this exact center.
+    # Start outside the video so the move exercises an actual hover entry.
+    QTest.mouseMove(window, QPoint(5, 5))
+    until(lambda: not bar.property("surfaceHovered"))
     QTest.mouseMove(window, center)
     until(lambda: cue.isVisible() and play.property("sceneIcon") == "pause")
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)

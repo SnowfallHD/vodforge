@@ -171,3 +171,60 @@ def test_every_primary_fill_has_dark_legible_text(name, seed):
             assert contrast(THEME["primary_text"], fill) >= 4.5
     finally:
         apply_theme_selection("Violet")
+
+
+@pytest.mark.parametrize(
+    "name,seed",
+    [(name, "#7170ff") for name in THEME_NAMES]
+    + [
+        ("Custom accent", color)
+        for color in (
+            "#000000",
+            "#ffffff",
+            "#888888",
+            "#ff000d",
+            "#ffff00",
+            "#00ff00",
+            "#0400ff",
+        )
+    ],
+)
+def test_light_palette_contrast_on_photos_and_rendered_controls(name, seed):
+    from yt_downloader.visual_chrome import action_button_image
+
+    try:
+        apply_theme_selection(name, seed)
+        dark = dict(THEME)
+        motif = theme_motif()
+        apply_theme_selection(name, seed, light=True)
+        assert dark.keys() == THEME.keys()
+        assert theme_motif() == motif
+        assert luminance(THEME["bg"]) > 0.8
+        assert THEME["media_accent"] == dark["media_accent"]
+        assert THEME["media_track"] == dark["media_track"]
+        assert contrast(THEME["media_track"], THEME["media_accent"]) >= 4.5
+        assert contrast(THEME["focus"], THEME["surface_2"]) >= 3
+        assert contrast(THEME["primary_text"], THEME["selection"]) >= 4.5
+        # Black is the worst case for dark ink over a photo in light mode.
+        bg = THEME["bg"]
+        photo = "#" + "".join(
+            f"{round(int(bg[i : i + 2], 16) * 0.85):02x}" for i in (1, 3, 5)
+        )
+        surfaces = [photo] + [
+            THEME[r] for r in ("bg", "surface", "panel", "surface_2", "accent_surface")
+        ]
+        for state in ("normal", "hover", "pressed"):
+            for primary in (True, False):
+                image = action_button_image(
+                    96, 40, state=state, accent=not primary, primary=primary
+                )
+                fill = "#" + "".join(f"{c:02x}" for c in image.getpixel((48, 20))[:3])
+                if primary:
+                    assert contrast(THEME["primary_text"], fill) >= 4.5
+                else:
+                    surfaces.append(fill)
+        for role in ("text", "wordmark", "muted", "accent", *FOREGROUND_ROLES):
+            for surface in surfaces:
+                assert contrast(THEME[role], surface) >= 4.5, (role, surface)
+    finally:
+        apply_theme_selection("Violet")

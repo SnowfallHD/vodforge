@@ -70,6 +70,7 @@ class FakeToolbar(QObject):
 
     @Slot("QVariantMap")
     def applyTheme(self, colors):
+        self.colors = colors
         self.calls.append(("theme", sorted(colors)))
 
     @Slot(str)
@@ -127,7 +128,7 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         assert slot.mapToScene(slot.boundingRect().bottomLeft()).y() == 52
         assert (
             "theme",
-            ["accent", "icon", "muted", "selection", "surface", "text"],
+            ["accent", "icon", "muted", "selection", "surface", "text", "wordmark"],
         ) in toolbar.calls
         assert ("selection", "Forge") in toolbar.calls
         assert any(c[0] == "search" and c[1] is False for c in toolbar.calls)
@@ -141,6 +142,13 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         QTest.qWait(200)
         assert not hint.property("visible")
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
+        assert QColor(toolbar.colors["wordmark"]) == QColor("#ffffff")
+        bridge.setLightMode(True)
+        assert QColor(toolbar.colors["wordmark"]) == QColor(toolbar.colors["text"])
+        assert QColor(toolbar.colors["wordmark"]).lightnessF() < 0.2
+        assert QColor(toolbar.colors["surface"]).lightnessF() > 0.9
+        bridge.setLightMode(False)
+        assert QColor(toolbar.colors["wordmark"]) == QColor("#ffffff")
     finally:
         _close(bridge, engine, window)
 

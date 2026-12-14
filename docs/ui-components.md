@@ -89,7 +89,7 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | Saved media | `MediaCard.qml`, `CardCaption.qml` | Whole-card hover, stable content bounds, delayed hints for truncated text |
 | Run card/status/progress | `RunDeckCard.qml`, `RunStatusTone.qml`, `RunProgress.qml`, `ActivityLines.qml` | Existing run projection; preserve delegate identity during progress |
 | Catalogs, files and inspector | `LibraryScene.qml`, `LibraryFolders.qml`, `LibraryFolderInspector.qml`, `WatchScene.qml` | Scoped projection and retained navigation/selection |
-| Settings | `SettingsPanel.qml`, `AppearanceSettings.qml`, `AccentDialog.qml` | Section and focus stay local to the panel. Existing download preferences, theme and artwork owners persist changes. |
+| Settings | `SettingsPanel.qml`, `AppearanceSettings.qml`, `ColorModeSwitch.qml`, `AccentDialog.qml` | Section and focus stay local to the panel. Existing download preferences, theme and artwork owners persist changes. |
 | Playback cue | `PlaybackCue` in `PlayerScene.qml` and `SceneIcon.qml` | Show the next action over the picture and leave the pointer with the video surface. |
 | Playlist channel | `ChannelShortcut.qml` | Open a channel only if the full saved group identifies one channel. |
 | Playlist review | `PlaylistPicker.qml` and `metadata_preview.py` | Validated link, captured profile and current history |
@@ -185,6 +185,16 @@ pickers remain platform-owned.
   content rails, where vertical wheel intent still reaches the surrounding page.
 
 ### Material, icons, artwork and text
+
+The sun and moon control in Appearance is a native Qt switch. It supports
+click, drag, Space and the arrow keys. Left selects light and right selects
+dark. Its accessible name stays **Dark mode**, with checked meaning dark.
+The mode belongs to the theme selection. Missing or unknown modes open in
+dark. Preserve the custom hex value and the artwork choice across mode
+changes. A change refreshes the shared colors, materials, previews and native
+toolbar together. Keep text legible over the darkest and lightest allowed
+backgrounds. Video controls drawn directly on darkened footage retain their
+high-contrast track colors in either mode.
 
 Use the continuous smooth matte substrate and one shared lighting convention.
 Actions rest softly raised; hover/pressed/selected use shared concavity. Fields

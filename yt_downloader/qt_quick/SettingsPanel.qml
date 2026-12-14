@@ -28,7 +28,7 @@ StonePopup {
         { key: "metadata", title: "Metadata & files", icon: "file",
           description: "Choose what to include with your saved media." },
         { key: "appearance", title: "Appearance", icon: "palette",
-          description: "Choose a color theme and a background for VODForge." },
+          description: "Pair any theme with artwork or your own photo." },
         { key: "privacy", title: "Privacy & updates", icon: "shield-check",
           description: "Manage usage analytics and software updates." }
     ]
@@ -248,23 +248,29 @@ StonePopup {
             Layout.fillHeight: true
             Layout.margins: panel.inset
             spacing: panel.compact ? 10 : 14
-            ColumnLayout {
-                spacing: 4
+            RowLayout {
+                spacing: 12
                 Layout.fillWidth: true
-                Text {
-                    objectName: "settingsPageTitle"
-                    text: panel.sections[panel.currentSection].title
-                    font.pixelSize: 22
-                    font.bold: true
-                    color: theme.text
-                    Accessible.role: Accessible.Heading
-                    Accessible.name: text
+                ColumnLayout {
+                    spacing: 4
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Text {
+                        objectName: "settingsPageTitle"
+                        text: panel.sections[panel.currentSection].title
+                        font.pixelSize: 22
+                        font.bold: true
+                        color: theme.text
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
+                    }
+                    Hint {
+                        objectName: "settingsSubtitle"
+                        text: panel.sections[panel.currentSection].description
+                        font.pixelSize: 14
+                    }
                 }
-                Hint {
-                    objectName: "settingsSubtitle"
-                    text: panel.sections[panel.currentSection].description
-                    font.pixelSize: 14
-                }
+                ColorModeSwitch { visible: panel.section === "appearance" }
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.border }
             PageScrollView {

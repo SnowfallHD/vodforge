@@ -27,7 +27,7 @@ StonePopup {
     readonly property string colorCode: normalized(hex.text)
     readonly property bool valid: !!colorCode
     readonly property var sample: bridge.previewPalette("Custom accent",
-        valid ? colorCode : bridge.customAccent)
+        valid ? colorCode : bridge.customAccent, bridge.lightMode)
     function readColor(code) {
         const value = parseInt(code.replace(/^#/, ""), 16)
         const color = Qt.rgba(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255, 1)
@@ -183,7 +183,7 @@ StonePopup {
                     x: 13; anchors.verticalCenter: parent.verticalCenter
                     width: 21; height: 21; radius: 11
                     color: dialog.valid ? dialog.colorCode : "transparent"
-                    border.color: "#60ffffff"
+                    border.color: theme.border
                 }
                 TextField {
                     id: hex

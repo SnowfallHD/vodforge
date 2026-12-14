@@ -5,14 +5,20 @@ from unittest.mock import patch
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtCore import QObject, QPointF, Qt, QUrl
+from PySide6.QtGui import QAccessible, QColor
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_popup_toggle_order import click
 from tests.test_qt_scene_port import select_settings_section, visual_item
 from tests.test_qt_transcript import until
-from yt_downloader.product_theme import DEFAULT_THEME_NAME, apply_theme_selection
+from yt_downloader.product_theme import (
+    DEFAULT_THEME_NAME,
+    THEME,
+    apply_theme_selection,
+    preview_palette,
+)
 from yt_downloader.qt_quick.artwork import ArtworkSettings
 from yt_downloader.settings_store import load_settings, settings_file_path
 
@@ -21,6 +27,90 @@ from yt_downloader.settings_store import load_settings, settings_file_path
 def restore_palette():
     yield
     apply_theme_selection(DEFAULT_THEME_NAME)
+
+
+def test_mode_switch_click_drag_keys_and_live_preview(tmp_path, monkeypatch):
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+
+        def obj(name):
+            return window.findChild(QObject, name)
+
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        window.requestActivate()
+        panel = obj("downloadSettingsPopup")
+        panel.open()
+        switch = obj("colorModeSwitch")
+        assert not switch.isVisible()
+        select_settings_section(window, "appearance")
+        until(lambda: panel.property("opened") and switch.isVisible())
+        assert not bridge.lightMode and switch.property("checked")
+        interface = QAccessible.queryAccessibleInterface(switch)
+        assert interface.role() == QAccessible.Role.CheckBox
+        assert interface.text(QAccessible.Text.Name) == "Dark mode"
+        assert interface.state().checkable and interface.state().checked
+        assert obj("settingsSubtitle").property("lineCount") <= 2
+        assert switch.width() >= switch.implicitWidth()
+
+        def point(right_inset):
+            return switch.mapToScene(
+                QPointF(switch.width() - right_inset, switch.height() / 2)
+            ).toPoint()
+
+        assert bridge.setAppearance("Custom accent", "#ffff00")
+        assert bridge.artworkSettings.select("blossoms")
+        before = bridge.themeRevision
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point(58))
+        until(lambda: bridge.lightMode and not interface.state().checked)
+        assert bridge.themeRevision == before + 1
+        assert obj("brandForgeText").property("color") == QColor(THEME["text"])
+        assert obj("accentPreview").property("color") == QColor(THEME["bg"])
+        assert "blossoms" in obj("fullCoverArtwork").property("source").toString()
+        assert THEME == preview_palette("Custom accent", "#ffff00", light=True)
+        bridge.setLightMode(True)
+        assert bridge.themeRevision == before + 1
+        until(lambda: obj("colorModeThumb").x() == 4)
+        QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point(58))
+        for inset in (43, 30, 18):
+            QTest.mouseMove(window, point(inset))
+        assert switch.property("position") > 0.5
+        assert bridge.themeRevision == before + 1
+        QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, point(18))
+        until(lambda: not bridge.lightMode and interface.state().checked)
+        assert bridge.themeRevision == before + 2
+        assert bridge.artworkSettings.choice == "blossoms"
+        assert bridge.customAccent == "#ffff00"
+
+        switch.forceActiveFocus(Qt.TabFocusReason)
+        for key, light in (
+            (Qt.Key_Left, True),
+            (Qt.Key_Right, False),
+            (Qt.Key_Space, True),
+            (Qt.Key_Return, False),
+            (Qt.Key_Enter, True),
+        ):
+            QTest.keyClick(window, key)
+            assert bridge.lightMode is light and switch.hasActiveFocus()
+        assert bridge.artworkSettings.select("solid")
+        assert bridge.setAppearance("Rose", bridge.customAccent)
+        assert THEME == preview_palette("Rose", "#ffff00", light=True)
+        assert obj("fullCoverArtwork").property("source").isEmpty()
+        click(window, obj("settingsAccentButton"))
+        until(lambda: obj("accentInput").hasActiveFocus())
+        assert obj("accentPreview").property("color") == QColor(
+            preview_palette("Custom accent", "#ffff00", light=True)["bg"]
+        )
+        QTest.keyClick(window, Qt.Key_Escape)
+        until(lambda: obj("settingsAccentButton").hasActiveFocus())
+        assert bridge.lightMode and bridge.appearanceTheme == "Rose"
+        select_settings_section(window, "downloads")
+        assert not switch.isVisible()
+        select_settings_section(window, "appearance")
+        assert not switch.property("checked") and bridge.lightMode
+        click(window, obj("settingsDoneButton"))
+        until(lambda: not panel.property("visible"))
+    finally:
+        _close(bridge, engine, window)
 
 
 def test_background_choice_is_independent_and_local_copy_survives_restart(
@@ -58,10 +148,16 @@ def test_background_choice_is_independent_and_local_copy_survives_restart(
             assert photo.size == (600, 1200)
             assert not photo.getexif() and not photo.info
         assert b"Private artist" not in copy.read_bytes()
+        original_copy = copy.read_bytes()
+        bridge.setLightMode(True)
+        assert cover.property("source") == artwork.image
+        assert copy.read_bytes() == original_copy
         until(
             lambda: (
                 load_settings(settings_file_path()).get("appearance_artwork")
                 == "custom"
+                and load_settings(settings_file_path()).get("appearance_mode")
+                == "light"
             )
         )
         assert "My personal file" not in settings_file_path().read_text()
@@ -74,6 +170,12 @@ def test_background_choice_is_independent_and_local_copy_survives_restart(
         artwork = bridge.artworkSettings
         assert bridge.appearanceTheme == "Jade" and artwork.choice == "custom"
         assert bridge.customAccent == "#321acf"
+        assert bridge.lightMode and THEME == preview_palette(
+            "Jade", "#321acf", light=True
+        )
+        assert copy.read_bytes() == original_copy
+        bridge.setLightMode(False)
+        assert artwork.choice == "custom" and copy.read_bytes() == original_copy
         view = window.findChild(QObject, "fullCoverArtwork")
         until(lambda: view.property("sourceSize").height() == 1200)
         assert view.property("source") == artwork.image
