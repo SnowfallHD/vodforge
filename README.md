@@ -15,9 +15,10 @@ Paste a YouTube link. Save **MP4 video**, **MP3 audio** or the **original audio 
 Choose a few recordings from a playlist or bring in files you already have.
 Browse them together in Library and play them offline in Watch.
 
-**Development preview** · The current source can check a playlist against your files,
-resume an interrupted selection and verify a collection. Packaged downloads still
-provide the [latest public release](https://github.com/SnowfallHD/vodforge/releases/latest).
+**Development preview** · The current source can check a playlist against your
+files, resume an interrupted selection, verify a collection and search embedded
+captions. See the [latest release notes](https://github.com/SnowfallHD/vodforge/releases/latest)
+for features available in packaged downloads.
 Only save material you have permission to download.
 
 ![Forge saves an MP4 and resumes a playlist. Library verifies the files and Watch shows the local collection.](assets/readme/forge-library-watch.gif)
@@ -72,7 +73,9 @@ the retained log. After a save, check the measured resolution, file size and
 folder, then play the result or show it in Library. The row of recent items also
 shows queued and interrupted work. After a playlist run, the summary here counts
 the positions you selected. It separates new saves, reuse, skipped items, failures,
-unfinished work and optional extras. Open **All** for the complete list.
+unfinished work and optional extras. Hover over the **All items** count to
+browse runs, or focus it and press ↑ or ↓. Click the count or press Enter to
+open Library.
 
 ![Forge shows a finished MP4, where it was saved and how to play it](assets/onboarding/forge.png)
 
@@ -142,30 +145,31 @@ Support offers separate choices for a reply and optional diagnostics.
 
 ## Install a packaged release
 
-Get VODForge from the [website](https://getvodforge.com/) or
+Download VODForge from the [website](https://getvodforge.com/) or
 [GitHub Releases](https://github.com/SnowfallHD/vodforge/releases/latest).
-Packaged downloads include the required runtimes; you do not need Python to use them.
+Each package includes Python, FFmpeg and Deno.
 
-GitHub Releases are the intended public download channel. Mac users download one
-DMG, `VODForge-macOS-universal2-v<version>.dmg`: open it and double-click
-**Install VODForge**. It installs a universal app that runs natively on Apple
-silicon and Intel Macs with macOS 15 or newer. Releases up to 0.2.5
-shipped separate Apple silicon and Intel ZIPs; installed copies of those versions
-keep updating in place (see [Releasing VODForge](docs/release.md)).
+| Platform | Download | How to install |
+| --- | --- | --- |
+| Windows | `VODForge-Windows-Setup-v<version>.exe` | Run the installer. It adds shortcuts and an uninstaller for your Windows account. |
+| Windows portable | `VODForge-Windows-Portable-v<version>.zip` | Extract the entire folder and open `VODForge.exe`. Keep the `_internal` folder beside it. |
+| macOS 15 or newer, Apple silicon and Intel | `VODForge-macOS-universal2-v<version>.dmg` | Open the disk image and double-click **Install VODForge**. |
 
-On Windows, use the per-user `VODForge-Windows-Setup` installer. It installs under `%LOCALAPPDATA%\Programs\VODForge`, keeps the packaged `_internal` runtime beside the app automatically, adds normal shortcuts, and provides an uninstaller. The portable ZIP remains available for users who specifically want it.
-
-The installed macOS app is a normal `VODForge.app`; its bundled runtime is inside the application package. Public macOS releases are Developer ID signed, notarized, stapled, and Gatekeeper-checked before publication. Unsigned workflow artifacts are explicitly named `unsigned-review` and are never public-ready downloads.
+The extra Mac ZIP files on GitHub serve [in-app updates](docs/release.md#why-the-apple-silicon-and-intel-zips-still-exist).
+Official Mac releases are signed and notarized. Use the DMG for a new installation.
 
 ## Run from source
 
-You need Python 3.11 or newer. The current interface uses PySide6 / Qt Quick.
-`main.py` is the maintained Qt entry point; `qt_main.py` provides the same explicit
-Qt entry. Both platform build scripts package Qt by default.
+Use Python 3.13 for the steps below. CI also tests Python 3.11. Both
+`main.py` and `qt_main.py` start the same Qt Quick interface. Install from
+[requirements.txt](requirements.txt) so pip selects the tested PySide6
+version for your platform. The [Mac build guide](engineering-quality/UNIVERSAL_MACOS.md)
+explains the current difference.
 
 ### macOS
 
-Homebrew is used to install Python, FFmpeg, and Deno. The application is a native Python/Qt desktop app; it does not require Electron.
+The setup script uses Homebrew to install Python 3.13, FFmpeg and Deno,
+then installs the Python dependencies into `.venv`.
 
 ```bash
 git clone https://github.com/SnowfallHD/vodforge.git
@@ -226,10 +230,14 @@ Everyday for broader playback compatibility. Captions, artwork and file metadata
 can still change the MP4 container.
 
 **Translated subtitles** add a second track when the site offers a verified
-translation. If a site limits subtitle requests, wait before retrying with the
-same settings. To keep going without the translation, open **Retry** and
-choose **Original captions only** when available. **Without captions** skips
-subtitle requests for that video. Both choices leave your defaults unchanged.
+translation. If the site limits subtitle requests, VODForge stops before
+saving an incomplete MP4. Open **Retry** on the failed video in Forge.
+
+- **Same output settings** requests both tracks again. Wait for the limit to clear first.
+- **Original captions only** keeps the source track. This option is hidden when the site specifically refused that track.
+- **Without captions** skips all subtitle requests for this video.
+
+These choices affect one retry. Your saved subtitle preferences stay the same.
 
 The automatic encoding presets use a suitable SDR source within your quality ceiling and
 produce H.264 MP4 with AAC stereo. They preserve source dimensions and aspect
@@ -512,7 +520,12 @@ Record source identity and distinguish generated input, physical input, and exac
 packaged evidence. Follow the [release gate](engineering-quality/RELEASE_GATE.md)
 before producing a release.
 
-`yt-dlp` and its matching EJS challenge scripts are pinned in `requirements.txt` so every Windows and macOS artifact uses the same reviewed extractor. YouTube changes frequently, so update that pin deliberately during normal app maintenance, then run the full suite and the packaged metadata-only probe (`VODForge --debug-preflight <public-test-url>`) before releasing. VODForge leaves YouTube player-client selection to the pinned `yt-dlp` version; do not hard-code a client list without a current cross-video format-availability test.
+Keep the `yt-dlp` and `yt-dlp-ejs` pins in [requirements.txt](requirements.txt)
+in sync with the runtime checks in [download_service.py](yt_downloader/download_service.py).
+Before release, run the full suite and the metadata-only probe
+(`VODForge --debug-preflight <public-test-url>`) on the packaged app.
+VODForge leaves YouTube player-client selection to the pinned extractor.
+Test format availability across multiple videos before changing that behavior.
 
 ## Important notes
 

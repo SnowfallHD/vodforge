@@ -1,7 +1,7 @@
 # Universal macOS app and DMG
 
-From the next public release, every Mac gets one download: a DMG that installs a
-universal2 `VODForge.app` (native arm64 and x86_64). The legacy Apple silicon and
+The public Mac download is a DMG that installs one universal2 `VODForge.app`
+with native arm64 and x86_64 binaries. The legacy Apple silicon and
 Intel ZIP names keep carrying that same universal app so VODForge 0.2.5 and earlier
 can still update. The release-facing plan is in [Releasing VODForge](../docs/release.md).
 
@@ -33,10 +33,12 @@ The draft workflow builds the unsigned universal app. The Mac finalizer signs an
 
 Steps 1–4 run in CI; steps 5–6 run on the signing Mac.
 
-**Python version:** the universal environment uses python.org 3.13.17, the newest
-3.13 release with a macOS installer (later 3.13 releases are source-only). To move
-on, update `PYTHON_VERSION` and `PYTHON_PKG_SHA256` in
-`scripts/create_universal_python_env.py` from python.org's release file list.
+The universal environment uses Python 3.13.17, the last 3.13 release with a
+python.org macOS installer. [Python 3.13.18](https://www.python.org/downloads/release/python-31318/)
+is a source-only release. The installer step requires a universal package signed
+by the Python Software Foundation. For a new binary release, update
+`PYTHON_VERSION` and `PYTHON_PKG_SHA256` together in
+`scripts/create_universal_python_env.py`. Verify both native imports before packaging.
 
 **Intel and entitlements:** the per-architecture Intel app used to be signed with
 `com.apple.security.cs.allow-unsigned-executable-memory` because PyObjC and ctypes

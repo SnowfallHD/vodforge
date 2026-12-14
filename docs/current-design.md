@@ -32,6 +32,12 @@ output facts on demand. Playlist scope is visible beside the link. Keep unknown
 positions in the review and exclude them from submission.
 
 Run cards retain identity, artwork and open menus while progress changes.
+Hovering over the exposed **All items** count or pressing an arrow key on
+it opens the recent runs list. Activating the count opens Library. The
+floating player blocks hover on the part of the count it covers.
+On a subtitle refusal, **Retry** shows the choices available for that video.
+Use the saved language and keep retry choices separate from the next download.
+
 Watch also retains its featured item and rails during playback, while its progress
 label and Resume/Play state follow the current saved playback position, including
 replay and backwards seeks. Progress updates must not rebuild the browse page.

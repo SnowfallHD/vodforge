@@ -37,11 +37,12 @@ The website and the GitHub release notes offer one Mac download, the DMG. The ZI
 files are attached to the release for in-app updates only; the notes mention them
 but don't link them.
 
-The universal app needs macOS 15 or newer on both Apple silicon and Intel
-for the current official release. Don't lower that claim
-without testing on the older OS, and never declare a minimum above what the files
-inside need: until 0.2.9 the Apple silicon minimum was 26 for no technical reason,
-and macOS refused to open the app or its installer on older Apple silicon Macs.
+The universal app supports macOS 15 and newer on Apple silicon and Intel.
+Check both slices of the [native dependencies](../engineering-quality/UNIVERSAL_MACOS.md)
+when updating Python, Qt or the bundled helpers. A wheel's filename can advertise
+an older OS than its binaries support. Open the finished app and installer on
+the oldest supported system. Before raising the minimum, verify that existing
+clients on older systems can keep their last working version.
 
 ## Why the Apple silicon and Intel ZIPs still exist
 
