@@ -78,7 +78,6 @@ StoneField {
                 parent: card
                 visible: card.visible && card.hintsEnabled && textHover.hovered && !textHover.acknowledged &&
                     (title.truncated || status.truncated || status.text !== card.record.status || warning.truncated)
-                delay: 450
                 preferAbove: true
                 text: title.text + "\n" + (card.record.status || "") +
                     (warning.visible ? "  ·  " + warning.text : "")

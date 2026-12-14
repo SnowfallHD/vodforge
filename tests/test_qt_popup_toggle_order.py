@@ -114,6 +114,55 @@ def test_category_trigger_closes_after_text_field_focus_open(
         _close(bridge, engine, window)
 
 
+def test_collection_picker_filters_without_stealing_the_caret(tmp_path, monkeypatch):
+    records = [saved(tmp_path, f"Item {n}", "MP4") for n in range(5)]
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(820, 560)
+        owners = [row["owner"] for row in bridge.collectionPicker["videos"]]
+        for owner, name in zip(owners, ["Review", "Wildlife", "Winter", "Trips"]):
+            assert bridge.createCollection(name, [owner])
+        assert bridge.openAnnotationOwner(owners[-1])
+        dialog = window.findChild(QObject, "libraryAnnotationPopup")
+        dialog.open()
+        QTest.qWait(80)
+        field = window.findChild(QObject, "annotationCategoryInput")
+        menu = window.findChild(QObject, "annotationCategoryMenu")
+        results = window.findChild(QObject, "annotationCategoryResults")
+        click(window, field)
+        QTest.keyClick(window, Qt.Key_W)
+        assert field.hasActiveFocus() and menu.property("opened")
+        assert results.property("count") == 4  # Three matches and the typed name.
+        click(window, field)
+        assert results.property("count") == 4
+        QTest.keyClick(window, Qt.Key_Down)
+        assert results.property("currentItem").property("label") == "Wildlife"
+        QTest.keyClick(window, Qt.Key_I)
+        assert field.property("text") == "wi"
+        assert results.property("count") == 3
+        assert results.property("currentIndex") == -1
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.keyClick(window, Qt.Key_Return)
+        settle_liquid(window)
+        assert field.property("text") == "Winter"
+        assert field.hasActiveFocus() and not menu.property("visible")
+        assert dialog.property("opened") and not bridge.annotationValues["category"]
+        field.selectAll()
+        QTest.keyClick(window, Qt.Key_X)
+        settle_liquid(window)
+        assert results.property("count") == 1 and menu.property("opened")
+        QTest.keyClick(window, Qt.Key_Escape)
+        settle_liquid(window)
+        assert field.property("text") == "x"
+        assert dialog.property("opened") and not menu.property("visible")
+        click(window, window.findChild(QObject, "annotationSave"))
+        assert not dialog.property("visible")
+        assert bridge._annotations.annotation_for(owners[-1]).category == "x"
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_collections_hover_trigger_second_click_remains_closed(tmp_path, monkeypatch):
     _app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]

@@ -7,6 +7,9 @@ ToolTip {
     // tooltip window keeps this informative surface outside its input aperture.
     property bool independentWindow: false
     popupType: independentWindow ? Popup.Window : Popup.Item
+    // Let a pointer pass through several controls without opening each hint.
+    readonly property int hoverDelay: 400
+    delay: hoverDelay
     property real reveal: 0
     property bool singleLine: false
     property bool preferAbove: false

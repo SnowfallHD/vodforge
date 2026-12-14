@@ -798,6 +798,35 @@ def _tip_settle(app):
         QTest.qWait(10)
 
 
+def test_forge_title_waits_for_intent_and_cancels_a_pass_through(tmp_path, monkeypatch):
+    from tests.test_qt_click_reliability import center
+    from tests.test_qt_transcript import until
+
+    record = saved(tmp_path, "River", "MP4")
+    record["title"] = "Around the river bend " * 12
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        _tip_settle(app)
+        title = window.findChild(QObject, "forgeSelectedTitle")
+        tip = window.findChild(QObject, "forgeSelectedTitleTip")
+        assert title.property("truncated")
+        assert 300 <= tip.property("delay") <= 500
+        opened = []
+        tip.aboutToShow.connect(lambda: opened.append(True))
+        QTest.mouseMove(window, center(title))
+        QTest.qWait(80)
+        QTest.mouseMove(window, QPoint(14, 145))
+        QTest.qWait(tip.property("delay") + 80)
+        assert not opened and not tip.property("visible")
+        QTest.mouseMove(window, center(title))
+        until(lambda: tip.property("opened"))
+        assert opened == [True] and tip.property("text") == record["title"]
+        QTest.mouseMove(window, QPoint(14, 145))
+        until(lambda: not tip.property("visible"))
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
     # The tip once mapped its position in a binding, evaluated before layouts
     # placed the item and never again: the Forge title tip opened hundreds of
@@ -810,6 +839,7 @@ def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
         tip = window.findChild(QObject, "forgeSelectedTitleTip")
         root = window.contentItem()
         origin = title.mapToItem(root, QPointF(0, 0))
+        tip.setProperty("delay", 0)  # Test layout independently of pointer dwell.
         tip.setProperty("text", "A long title that does not fit in the row")
         tip.setProperty("pointerX", float("nan"))
         tip.setProperty("visible", True)
@@ -854,6 +884,7 @@ def test_long_hint_wraps_clear_of_its_title_then_shrinks(tmp_path, monkeypatch):
         tip = window.findChild(QObject, "forgeSelectedTitleTip")
         text = tip.findChild(QObject, "liquidTooltipLabel")
         assert title.isVisible()
+        tip.setProperty("delay", 0)
         tip.setProperty("text", "Autumn by the river " * 120)
         tip.open()
         for size in ((820, 584), (1160, 760), (820, 584)):

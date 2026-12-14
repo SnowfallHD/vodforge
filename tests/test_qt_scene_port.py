@@ -7595,7 +7595,7 @@ def test_qt_short_tooltip_single_line_and_clamped_edges(tmp_path, monkeypatch, l
         QUrl.fromLocalFile(str(Path(qt_main.__file__).parent / "LiquidToolTip.qml")),
     )
     tooltip = component.createWithInitialProperties(
-        {"parent": anchor, "singleLine": True, "text": label}, context
+        {"parent": anchor, "singleLine": True, "text": label, "delay": 0}, context
     )
     try:
         assert tooltip is not None, component.errors()

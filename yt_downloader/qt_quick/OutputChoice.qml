@@ -16,7 +16,6 @@ StoneButton {
         sourceComponent: LiquidToolTip {
             parent: choice
             visible: choice.hovered && !choice.pressed
-            delay: 400
             text: choice.label
         }
     }

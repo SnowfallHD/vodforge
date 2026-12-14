@@ -153,7 +153,6 @@ Item {
         HoverHandler { id: hintHover }
         LiquidToolTip {
             objectName: action.objectName + "Tip"
-            delay: 430
             preferAbove: true
             visible: action.visible && !action.pressed && hintHover.hovered &&
                      controls.controlsShown && !controls.menuOpen

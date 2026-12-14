@@ -462,7 +462,6 @@ Item {
                         accessibilityLabel: selected ? "Filter, " + scene.mediaFilters.join(", ") : label
                         LiquidToolTip {
                             visible: filterButton.selected && filterButton.hovered && !filterPopup.visible
-                            delay: 360
                             text: scene.mediaFilters.join("  ·  ")
                         }
                         width: 96

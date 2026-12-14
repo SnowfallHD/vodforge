@@ -18,6 +18,7 @@ StonePopup {
     }
     onAboutToShow: {
         editError = ""
+        suggestions.query = ""
         collection.text = saved.category || ""
         tags.text = saved.tags || ""
         note.text = saved.note || ""
@@ -67,30 +68,50 @@ StonePopup {
                 placeholderText: showCollections.visible ? "Choose a collection or enter a new name" : "Enter a new collection name"
                 color: theme.text; placeholderTextColor: theme.muted
                 font.pixelSize: 15; background: Item {}
-                // Restoring focus after dismissal isn't a new open request.
+                // The editor keeps the caret while its choices are visible.
+                selectByMouse: true
+                hoverEnabled: true
                 onActiveFocusChanged: {
-                    if (activeFocus && focusReason !== Qt.PopupFocusReason && showCollections.visible)
-                        suggestions.open()
+                    if (!activeFocus) suggestions.close()
+                    else if (focusReason !== Qt.PopupFocusReason) suggestions.browse()
                 }
-                onTextEdited: suggestions.close()
+                onPressed: if (showCollections.visible && (!suggestions.visible || suggestions.exitInProgress))
+                    suggestions.open()
+                onTextEdited: {
+                    if (!showCollections.visible) return
+                    suggestions.query = text.trim()
+                    suggestions.resetCursor()
+                    suggestions.open()
+                }
                 Keys.onEscapePressed: event => {
-                    if (suggestions.visible) suggestions.close()
+                    if (suggestions.visible && !suggestions.exitInProgress) suggestions.close()
                     else event.accepted = false
                 }
-                Keys.onDownPressed: event => {
-                    if (!showCollections.visible) { event.accepted = false; return }
-                    if (!suggestions.visible) suggestions.open()
-                    suggestions.focusSelection(true)
-                }
+                Keys.onDownPressed: event => suggestions.step(event, 1)
+                Keys.onUpPressed: event => suggestions.step(event, -1)
+                onAccepted: if (suggestions.visible) suggestions.choose(results.currentIndex)
             }
             StoneButton {
                 id: showCollections
                 objectName: "annotationCategoryButton"
                 x: parent.width - 40; y: 3; width: 36; height: 34
                 visible: dialog.collections.length > 0
-                label: "▾"; size: "inline"
+                flat: true
+                SceneIcon {
+                    anchors.centerIn: parent
+                    width: 14; height: 14
+                    name: "chevron"
+                    tone: theme.icon
+                    rotation: suggestions.visible && !suggestions.exitInProgress ? -90 : 90
+                }
                 accessibilityLabel: "Choose an existing collection"
-                onActivated: suggestions.toggleFrom(this)
+                onActivated: {
+                    if (suggestions.toggleFrom(this)) {
+                        collection.forceActiveFocus(Qt.PopupFocusReason)
+                        suggestions.query = ""
+                        suggestions.resetCursor()
+                    }
+                }
             }
         }
         Text {
@@ -176,26 +197,80 @@ StonePopup {
         anchorItem: collection.parent
         parent: dialog.parent
         width: fieldWidth(200)
-        height: rowsHeight(Math.min(6, dialog.collections.length))
-        PageScrollView {
+        overlap: -4
+        focus: false
+        // Repositioning the caret is still part of the same edit.
+        closePolicy: Popup.CloseOnEscape | (collection.hovered ? Popup.NoAutoClose : Popup.CloseOnPressOutside)
+        property string query: ""
+        readonly property string folded: query.toLocaleLowerCase()
+        readonly property var matches: {
+            if (!folded) return dialog.collections
+            const prefixes = [], others = []
+            for (const name of dialog.collections) {
+                const index = name.toLocaleLowerCase().indexOf(folded)
+                if (index === 0) prefixes.push(name)
+                else if (index > 0) others.push(name)
+            }
+            return prefixes.concat(others)
+        }
+        readonly property bool offerNew: !!folded && !matches.some(
+            name => name.toLocaleLowerCase() === folded)
+        readonly property int rowCount: matches.length + (offerNew ? 1 : 0)
+        height: rowsHeight(Math.min(5, rowCount))
+
+        function resetCursor() {
+            results.currentIndex = -1
+            results.positionViewAtBeginning()
+        }
+        function browse() {
+            if (!showCollections.visible) return
+            query = ""
+            resetCursor()
+            open()
+        }
+        function step(event, direction) {
+            if (!showCollections.visible || collection.inputMethodComposing) {
+                event.accepted = false
+                return
+            }
+            if (!visible || exitInProgress) browse()
+            const i = results.currentIndex
+            results.currentIndex = i < 0 && direction < 0 ? rowCount - 1 : (i + direction + rowCount) % rowCount
+            results.positionViewAtIndex(results.currentIndex, ListView.Contain)
+        }
+        function choose(index) {
+            if (index >= 0 && index < rowCount)
+                collection.text = index < matches.length ? matches[index] : query
+            collection.forceActiveFocus(Qt.PopupFocusReason)
+            close()
+        }
+        onClosed: query = ""
+        ListView {
+            id: results
+            objectName: "annotationCategoryResults"
             anchors.fill: parent
             clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            Column {
-                width: parent.width
-                spacing: menuMetrics.gap
-                Repeater {
-                    model: dialog.collections
-                    StoneButton {
-                        required property string modelData
-                        width: parent.width; height: menuMetrics.row
-                        size: "compact"
-                        label: modelData
-                        selected: collection.text === modelData
-                        onActivated: { collection.text = modelData; suggestions.close() }
-                    }
-                }
+            spacing: menuMetrics.gap
+            model: suggestions.rowCount
+            currentIndex: -1
+            highlightMoveDuration: 0
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: StoneButton {
+                required property int index
+                readonly property bool creating: index === suggestions.matches.length
+                readonly property bool current: !creating && collection.text === label
+                width: results.width - (results.count > 5 ? 10 : 0)
+                height: menuMetrics.row
+                size: "compact"
+                quiet: true
+                quietInset: 10
+                activeFocusOnTab: false
+                sceneIcon: creating ? "plus" : current ? "check" : "folder"
+                label: creating ? "Use “" + suggestions.query + "”" : suggestions.matches[index] || ""
+                selected: ListView.isCurrentItem
+                pressedWhenSelected: true
+                onActivated: suggestions.choose(index)
             }
         }
     }

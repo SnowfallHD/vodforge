@@ -90,7 +90,6 @@ FloatingSurface {
         size: "compact"
         LiquidToolTip {
             visible: action.hovered && !action.pressed && mini.appWindow.menuNavigationAllowed
-            delay: 450
             preferAbove: true
             text: action.accessibilityLabel
         }
@@ -124,7 +123,6 @@ FloatingSurface {
             HoverHandler { id: titleHover }
             LiquidToolTip {
                 visible: caption.truncated && titleHover.hovered && !handle.pressed && mini.appWindow.menuNavigationAllowed
-                delay: 450
                 preferAbove: true
                 text: mini.title
             }

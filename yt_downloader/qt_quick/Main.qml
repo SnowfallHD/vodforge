@@ -1642,7 +1642,6 @@ Window {
         LiquidToolTip {
             objectName: "nativeSettingsToolTip"
             visible: window.nativeToolbarActive && window.nativeToolbar.hoveredUtility === "settings" && window.menuNavigationAllowed
-            delay: 420
             text: "Settings"
         }
     }
@@ -1657,7 +1656,6 @@ Window {
         LiquidToolTip {
             objectName: "nativeXToolTip"
             visible: window.nativeToolbarActive && window.nativeToolbar.hoveredUtility === "x" && window.menuNavigationAllowed
-            delay: 420
             text: "VODForge on X"
         }
     }
@@ -1940,7 +1938,6 @@ Window {
                     onActivated: bridge.openSocialAccount()
                     LiquidToolTip {
                         visible: headerXButton.hovered && window.menuNavigationAllowed
-                        delay: 420
                         text: "VODForge on X"
                     }
                 }
@@ -1952,7 +1949,6 @@ Window {
                     onActivated: settingsPopup.toggleFrom(this)
                     LiquidToolTip {
                         visible: parent.hovered && window.menuNavigationAllowed
-                        delay: 420
                         text: "Settings"
                     }
                 }
