@@ -94,8 +94,10 @@ from yt_downloader.cookie_inputs import (
     browser_cookie_value,
 )
 from yt_downloader.download_error_presentation import (
+    caption_retry_choices,
     download_error_message,
     retry_action_label,
+    saved_failure_message,
 )
 from yt_downloader.download_service import (
     ACTIVITY_LOG_RENDER_CHARS,
@@ -491,6 +493,21 @@ def _system_reduced_motion() -> bool:
     from yt_downloader.qt_quick.mac_preferences import system_reduced_motion
 
     return system_reduced_motion()
+
+
+def _caption_retries(job: DownloadJob) -> list[str]:
+    # A paused or partial selection must resume with its saved settings.
+    if (
+        job.terminal_status != "Failed"
+        or job.output_type is not OutputType.MP4
+        or not job.include_captions
+        or job.batch_mode
+        or job.playlist_selection is not None
+    ):
+        return []
+    return caption_retry_choices(
+        job.terminal_message, translated=bool(job.translated_subtitle_language)
+    )
 
 
 class Bridge(QObject):
@@ -2725,7 +2742,9 @@ class Bridge(QObject):
                     "exactItemRetry": exact_retry,
                     "retryUnavailable": exact_retry
                     and not self._issue_settings.get("source"),
-                    "issueMessage": str(row.get("vodforge_terminal_message") or "")
+                    "issueMessage": saved_failure_message(
+                        str(row.get("vodforge_terminal_message") or "")
+                    )
                     if job and job.terminal_status
                     else "",
                     "keepLabel": str(row.get("vodforge_optional_keep_label") or ""),
@@ -3445,7 +3464,9 @@ class Bridge(QObject):
                     "Resume checks saved files before downloading any remaining videos."
                     if selection.get("pausedSelection")
                     else friendly_saved_activity(
-                        status, lines, job.terminal_message if job is not None else ""
+                        status,
+                        lines,
+                        saved_failure_message(job.terminal_message) if job else "",
                     )
                 ),
                 "technical": technical or "No technical activity for this run yet.",
@@ -3628,7 +3649,7 @@ class Bridge(QObject):
                         "detail": str(
                             preview.get("uploader")
                             or preview.get("channel")
-                            or job.terminal_message
+                            or saved_failure_message(job.terminal_message)
                             or ""
                         ),
                         "status": job.terminal_status or "Queued",
@@ -3636,6 +3657,7 @@ class Bridge(QObject):
                         "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
+                        "captionRetries": _caption_retries(job),
                         "recoveryHint": hint,
                         "reviewLabel": retry_action_label(hint),
                         "progress": 100
@@ -4439,17 +4461,7 @@ class Bridge(QObject):
             "output_type": job.output_type.value,
             "translated_subtitle_language": job.translated_subtitle_language or "",
             "include_captions": job.include_captions,
-            "caption_failure": job.output_type is OutputType.MP4
-            and job.include_captions
-            and job.terminal_status in {"Failed", "Partial"}
-            and job.terminal_message.startswith(
-                (
-                    "The site rate-limited the selected subtitles",
-                    "Selected translated subtitles",
-                    "Original-language captions could not",
-                    "Selected subtitle language could not",
-                )
-            ),
+            "captionRetries": _caption_retries(job),
             "export_mode": job.export_mode.value,
             "quality": job.quality_label
             if job.quality_label in QUALITY_OPTIONS
@@ -4705,6 +4717,7 @@ class Bridge(QObject):
                     config.get("translated_subtitle_language") or None
                 )
                 if selected_type == OutputType.MP4
+                and config.get("include_captions", True)
                 else None,
                 cookie_file=self._cookie_file,
                 cookie_browser=self._cookie_browser,
@@ -7569,6 +7582,13 @@ class Bridge(QObject):
     def retryTerminal(self, run_id: str) -> bool:
         return self._admit_retry(run_id)
 
+    @Slot(str, str, result=bool)
+    def retryCaptions(self, run_id: str, choice: str) -> bool:
+        job = next((j for j in self._runtime.recovered if j.run_id == run_id), None)
+        if job is None or choice not in _caption_retries(job):
+            return False
+        return self._admit_retry(run_id, caption_choice=choice)
+
     @Slot()
     def dismissFileActionReview(self) -> None:
         if not self._files.busy and self._files.phase not in {"checking", "working"}:
@@ -7780,6 +7800,7 @@ class Bridge(QObject):
         current_job: Any = None,
         stay_in_issues: bool = False,
         quiet: bool = False,
+        caption_choice: str = "",
     ) -> bool:
         try:
             if self._closed:
@@ -7858,7 +7879,8 @@ class Bridge(QObject):
                         write_thumbnail=job.write_thumbnail,
                         embed_metadata=job.embed_metadata,
                         write_info_json=job.write_info_json,
-                        include_captions=job.include_captions,
+                        include_captions=job.include_captions
+                        and caption_choice != "none",
                     ),
                     job.manual_settings,
                     job.mp3_settings,
@@ -7871,7 +7893,9 @@ class Bridge(QObject):
                     cookie_file=self._cookie_file,
                     cookie_browser=self._cookie_browser,
                     tags=job.tags,
-                    translated_subtitle_language=job.translated_subtitle_language,
+                    translated_subtitle_language=None
+                    if caption_choice
+                    else job.translated_subtitle_language,
                     nvenc_applicable=self.nvencAvailable,
                 )
             retry = self._runtime.retry_terminal(run_id, current_job=current_job)

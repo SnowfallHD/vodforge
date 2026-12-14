@@ -4180,6 +4180,13 @@ Window {
         id: forgeRetryPopup
         objectName: "forgeRetryPopup"
         property string runId: ""
+        readonly property var captionRetries: runId === window.selectedForgeRun.runId
+            ? (window.selectedForgeRun.captionRetries || []) : []
+        function retryCaptions(choice) {
+            const run = runId
+            close()
+            bridge.retryCaptions(run, choice)
+        }
         parent: window.contentItem
         preferAbove: true
         width: 252
@@ -4204,6 +4211,22 @@ Window {
                 size: "compact"
                 label: "Same output settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.retryTerminal(run) }
+            }
+            StoneButton {
+                objectName: "forgeRetryOriginalCaptions"
+                visible: forgeRetryPopup.captionRetries.indexOf("original") >= 0
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Original captions only"
+                onActivated: forgeRetryPopup.retryCaptions("original")
+            }
+            StoneButton {
+                objectName: "forgeRetryWithoutCaptions"
+                visible: forgeRetryPopup.captionRetries.indexOf("none") >= 0
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Without captions"
+                onActivated: forgeRetryPopup.retryCaptions("none")
             }
             StoneButton {
                 objectName: "forgeRetryChangeSettings"

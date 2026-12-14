@@ -93,6 +93,82 @@ def test_same_settings_ignores_later_default_changes_and_restores_the_failed_req
     assert b.outputFormat == "MP3" and b.quality == "360p"
 
 
+@pytest.mark.parametrize("mode", ["same", "original", "none"])
+def test_forge_retry_uses_only_the_chosen_captions_for_a_saved_limit(
+    recovery, tmp_path, mode
+):
+    b, window, item = recovery
+    job = original(tmp_path)
+    job.audio_track = "es:original"
+    why = (
+        "The site rate-limited the selected subtitles. No output was committed. "
+        "Wait before retrying, or choose Retry without captions in Issues & Recovery."
+    )
+    fail(b, job, why)
+    b.setTranslatedSubtitleLanguage("ru")
+    b.setOutputFormat("MP3")
+    assert "No video was saved" in b.forgeActivity["friendly"]
+    assert b._runtime.recovered[0].terminal_message == why
+    item("forgeFailedRetry").activated.emit()
+    QTest.qWait(200)
+    assert item("forgeRetryPopup").property("visible")
+    buttons = {
+        "same": item("forgeRetrySameSettings"),
+        "original": item("forgeRetryOriginalCaptions"),
+        "none": item("forgeRetryWithoutCaptions"),
+    }
+    for action in buttons.values():
+        assert action.isVisible() and action.isEnabled()
+        center = action.mapToScene(action.boundingRect().center())
+        assert 0 < center.x() < window.width() and 0 < center.y() < window.height()
+    action = buttons[mode]
+    QTest.mouseClick(
+        window,
+        Qt.LeftButton,
+        Qt.NoModifier,
+        action.mapToScene(action.boundingRect().center()).toPoint(),
+    )
+    retry = b._runtime.active_job
+    assert retry is not None and retry.retry_of_run_id == job.run_id
+    assert retry.include_captions is (mode != "none")
+    expected = "es" if mode == "same" else None
+    assert retry.translated_subtitle_language == expected
+    stored = b._runtime.recovery.store.load()["job"]
+    assert stored["include_captions"] is retry.include_captions
+    assert stored["translated_subtitle_language"] == expected
+    assert retry.audio_track == job.audio_track and retry.tags == job.tags
+    assert retry.output_type is OutputType.MP4 and retry.output_dir == job.output_dir
+    assert retry.quality_label == job.quality_label
+    assert b.translatedSubtitleLanguage == "ru" and b.outputFormat == "MP3"
+    assert not b.retryCaptions(job.run_id, "none")
+    assert not b._runtime.queued
+
+
+@pytest.mark.parametrize(
+    ("description", "can_omit"),
+    [
+        ("The site is limiting requests for original captions.", True),
+        ("Network unavailable", False),
+    ],
+)
+def test_caption_retry_rejects_unrelated_and_unchanged_choices(
+    recovery, tmp_path, description, can_omit
+):
+    b, _, item = recovery
+    job = original(tmp_path)
+    fail(b, job, description)
+    item("forgeFailedRetry").activated.emit()
+    QTest.qWait(200)
+    assert not item("forgeRetryOriginalCaptions").isVisible()
+    assert item("forgeRetryWithoutCaptions").isVisible() is can_omit
+    assert not b.retryCaptions(job.run_id, "invented")
+    assert not b.retryCaptions(job.run_id, "original")
+    if not can_omit:
+        assert not b.retryCaptions(job.run_id, "none")
+    assert b._runtime.active_job is None and not b._runtime.queued
+    assert b._runtime.recovered[0].run_id == job.run_id
+
+
 def test_retry_of_an_active_identical_request_is_refused(recovery, tmp_path):
     b, _, _ = recovery
     job = original(tmp_path)

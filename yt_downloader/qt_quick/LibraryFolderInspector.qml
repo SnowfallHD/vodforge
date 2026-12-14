@@ -9,6 +9,8 @@ Column {
     required property var item
     required property var folders
     readonly property var issueSettings: item.settings || ({})
+    readonly property var captionRetries: !item.retryUnavailable && !item.sidecarsOnly
+        && issueSettings.output_type === "MP4" ? (issueSettings.captionRetries || []) : []
     required property var recoveryActions
     property string section: "Item"
     property bool compact: false
@@ -325,6 +327,27 @@ Column {
                 width: parent.width; wrapMode: Text.WordWrap
                 color: theme.muted; font.pixelSize: 12
             }
+            StoneButton {
+                objectName: "libraryIssueRetryOriginalCaptions"
+                visible: inspector.captionRetries.indexOf("original") >= 0
+                width: parent.width; height: 42
+                label: "Retry with original captions"
+                onActivated: {
+                    inspector.appBridge.setIssueRetryFlag("include_captions", true)
+                    inspector.appBridge.setIssueRetrySetting("translated_subtitle_language", "")
+                    inspector.appBridge.downloadSelectedIssue()
+                }
+            }
+            StoneButton {
+                objectName: "libraryIssueRetryWithoutCaptions"
+                visible: inspector.captionRetries.indexOf("none") >= 0
+                width: parent.width; height: 42
+                label: "Retry without captions"
+                onActivated: {
+                    inspector.appBridge.setIssueRetryFlag("include_captions", false)
+                    inspector.appBridge.downloadSelectedIssue()
+                }
+            }
             Text {
                 visible: !!inspector.item.missing
                 text: inspector.issueSettings.source_editable
@@ -613,17 +636,6 @@ Column {
                 color: theme.muted; font.pixelSize: 12
             }
             }
-            }
-            StoneButton {
-                objectName: "libraryIssueRetryWithoutCaptions"
-                visible: !!inspector.issueSettings.caption_failure && !inspector.item.retryUnavailable
-                         && inspector.issueSettings.output_type === "MP4"
-                width: parent.width; height: 42
-                label: "Retry without captions"
-                onActivated: {
-                    inspector.appBridge.setIssueRetryFlag("include_captions", false)
-                    inspector.appBridge.downloadSelectedIssue()
-                }
             }
             StoneButton {
                 objectName: "libraryIssueDismissOptional"
