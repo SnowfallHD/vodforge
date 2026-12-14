@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QObject, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
+from tests.test_qt_interaction_invariants import _close, _launch
+from tests.test_qt_shared_popup_motion import wait_until
 from yt_downloader.history import load_history, save_history
 from yt_downloader.qt_quick import main as qt_main
 
@@ -19,17 +22,7 @@ _APP = None
 def test_actual_qml_source_edit_retires_draft_without_reviving_or_saving_defaults(
     tmp_path, monkeypatch, replacement, input_delivery
 ):
-    global _APP
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    if _APP is None:
-        QQuickStyle.setStyle("Basic")
-        _APP = QGuiApplication.instance() or QGuiApplication([])
-    bridge = qt_main.Bridge(None)
-    engine = qt_main.create_engine(bridge)
-    window = engine.rootObjects()[0]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     field = window.findChild(QObject, "forgeUrlInput")
     assert field is not None
     default = bridge._output_path
@@ -52,7 +45,25 @@ def test_actual_qml_source_edit_retires_draft_without_reviving_or_saving_default
     )
     try:
         assert not bridge.openLibraryItem(0)
-        assert bridge.openMissingInForge(QUrl.fromLocalFile(str(tmp_path)))
+        # The QML acceptance handler owns dismissal. Calling the bridge directly
+        # would leave the missing-file dialog blocking input to Forge.
+        popup = window.findChild(QObject, "missingMediaPopup")
+        wait_until(lambda: popup.property("opened"), "missing-file dialog")
+        assert bridge.missingMedia["primaryAction"] == "open_forge"
+        primary = next(
+            obj
+            for obj in popup.findChildren(QObject)
+            if obj.property("label") == bridge.missingMedia["primaryLabel"]
+        )
+        assert primary.property("visible") and primary.property("enabled")
+        context = QQmlEngine.contextForObject(window)
+        dialog = context.objectForName("missingFolderDialog")
+        assert QMetaObject.invokeMethod(primary, "activated")
+        wait_until(lambda: dialog.property("visible"), "destination picker")
+        assert dialog.setProperty("selectedFolder", QUrl.fromLocalFile(str(tmp_path)))
+        assert QMetaObject.invokeMethod(dialog, "accept")
+        wait_until(lambda: not window.property("modalOpen"), "return to Forge")
+        assert field.isEnabled()
         source = field.property("text")
         assert source == "https://www.youtube.com/watch?v=abcdefghijk"
         assert bridge.exportMode == "Everyday" and bridge.outputPath == str(tmp_path)
@@ -67,29 +78,25 @@ def test_actual_qml_source_edit_retires_draft_without_reviving_or_saving_default
         if input_delivery == "text_change":
             field.setProperty("text", replacement)
         else:
-            for _ in range(3):
-                _APP.processEvents()
+            window.requestActivate()
+            assert QTest.qWaitForWindowFocused(window, 2000)
             field.forceActiveFocus()
             assert field.property("activeFocus")
             assert QMetaObject.invokeMethod(field, "selectAll", Qt.DirectConnection)
             QTest.keyClick(window, Qt.Key_Backspace if not replacement else Qt.Key_X)
-        _APP.processEvents()
+        app.processEvents()
         assert bridge.exportMode == "Auto CBR"
         assert bridge.outputPath == default
         assert bridge._recovery_source_url == ""
         assert not bridge._media_recovery.is_draft_for(source)
         field.setProperty("text", source)
-        _APP.processEvents()
+        app.processEvents()
         assert bridge.exportMode == "Auto CBR" and bridge.outputPath == default
         assert not bridge._media_recovery.is_draft_for(source)
         # Editing and retiring this draft does not save output defaults.
         assert not saves
     finally:
-        window.close()
-        engine.deleteLater()
-        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
-        _APP.processEvents()
-        bridge.close()
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize("accepted", [False, True])
