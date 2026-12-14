@@ -36,31 +36,39 @@ _REVIEWED_SCROLL_RENDERERS = {
 
 
 # A file check can now hand off to folder recovery, and the player, Library
-# and Forge navigate to the same playlist. Bind the changed producers as a
-# single revision, including shared popup and playback controls. Older
+# and Forge navigate to the same playlist. Bind shared controls, Settings,
+# playback and the foreground recovery action to one revision. Older
 # per-route checks still apply to unchanged files.
 # This does not admit a runtime or satisfy a signed observation.
 _COLLECTION_CONTROLS = (
     "yt_downloader/archive_relink.py",
     "yt_downloader/download_error_presentation.py",
     "yt_downloader/library_annotations.py",
+    "yt_downloader/library_scene_facts.py",
     "yt_downloader/library_verification.py",
     "yt_downloader/platforms/macos/header_items.m",
+    "yt_downloader/playback_progress.py",
     "yt_downloader/playlist_review.py",
     "yt_downloader/playlist_selection.py",
+    "yt_downloader/product_theme.py",
+    "yt_downloader/qt_quick/AccentDialog.qml",
     "yt_downloader/qt_quick/ActionItem.qml",
     "yt_downloader/qt_quick/AnchoredPopup.qml",
+    "yt_downloader/qt_quick/AppearanceSettings.qml",
     "yt_downloader/qt_quick/ApplicationMenuBar.qml",
     "yt_downloader/qt_quick/ArtworkImage.qml",
     "yt_downloader/qt_quick/CaptionTracks.qml",
     "yt_downloader/qt_quick/CardCaption.qml",
+    "yt_downloader/qt_quick/ChannelShortcut.qml",
     "yt_downloader/qt_quick/CollectionTargetDialog.qml",
+    "yt_downloader/qt_quick/CopyButton.qml",
     "yt_downloader/qt_quick/FileReviewDialog.qml",
     "yt_downloader/qt_quick/FloatingSurface.qml",
     "yt_downloader/qt_quick/LibraryDetail.qml",
     "yt_downloader/qt_quick/LibraryFolderInspector.qml",
     "yt_downloader/qt_quick/LibraryFolders.qml",
     "yt_downloader/qt_quick/LibraryScene.qml",
+    "yt_downloader/qt_quick/LiquidSurface.qml",
     "yt_downloader/qt_quick/LiquidToolTip.qml",
     "yt_downloader/qt_quick/Main.qml",
     "yt_downloader/qt_quick/MediaCard.qml",
@@ -76,10 +84,13 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/PlayerScene.qml",
     "yt_downloader/qt_quick/PlayerThumbnailCard.qml",
     "yt_downloader/qt_quick/PlaylistPicker.qml",
+    "yt_downloader/qt_quick/PreferenceSwitch.qml",
     "yt_downloader/qt_quick/RelinkDialog.qml",
+    "yt_downloader/qt_quick/RoundedViewport.qml",
     "yt_downloader/qt_quick/RunDeck.qml",
     "yt_downloader/qt_quick/RunDeckCard.qml",
     "yt_downloader/qt_quick/SceneIcon.qml",
+    "yt_downloader/qt_quick/SettingsPanel.qml",
     "yt_downloader/qt_quick/StoneButton.qml",
     "yt_downloader/qt_quick/StoneField.qml",
     "yt_downloader/qt_quick/StonePopup.qml",
@@ -97,12 +108,18 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/subtitle_session.py",
     "yt_downloader/run_identity.py",
     "yt_downloader/visual_chrome.py",
+    "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "d2462dd92cab60c60668795fb69a656f842b94b39ef1db259ed94010c1450e51"
+_COLLECTION_DIGEST = "eaa83452eae6ae7000c8a5d6f1a571eebbfc7dde95eed30f91c5ee7fb2c252da"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
+    # reviewed_playback_handoff, Bridge
+    "ec13fd0000a9634aef52c0584bd20181798f7e85d26472a080bc16af05d5eacb": (
+        ("_owned_playback_sink",),
+        "37bd03f33e439d0a0e6802c5a054b30be4940ba1930445fe25c9c36f81322463",
+    ),
     # reviewed_catalog, Bridge
     "49581676d1f2a512203787aaa6093323e8af6a75d1bfd08eea0949f26420d905": (
         (
@@ -124,8 +141,12 @@ _COLLECTION_METHODS = {
             "_retry_settings_for_job",
             "retryCaptions",
             "downloadSelectedIssue",
+            "forgeSelection",
+            "forgeSelectedFacts",
+            "redownloadMissingTo",
+            "_focus_admitted_run",
         ),
-        "ee321eef8c8ea4f6a6d668a9fc41d4579d7b560488d8ce85a99bdf1060ba18c1",
+        "ac9eecb8157aa32469b751ad6f20dd631d1fe6895fad19b1397995dca4e54b65",
     ),
     # reviewed_relink, Bridge
     "7d42273e27df89ba5898acfe3e478372413e86d91fcd51e609e5c37a8aca0b70": (
@@ -137,12 +158,17 @@ _COLLECTION_METHODS = {
             "rememberCheckedFiles",
             "_measurements_finished",
         ),
-        "7cc9973f4a42c2fb8fc869308cb4fbeb68ced9289c511c60ff55203d1826488f",
+        "b5b07e9840d7ad9ca6f8d6b978e3fb1a82c96329086928d5c5b64c269fe1d335",
     ),
     # reviewed_duplicate, Bridge
     "bd47fc5233ff50ce5649ce818ce3c5a649bc24d7b857b27188750bc70661f9ca": (
-        ("_forge_inputs", "submitThisVideo", "submitPlaylistChoices"),
-        "14cb0301068082ab43b3de5ce79d5d21299d0da1ba62980f58cda170155c4317",
+        (
+            "_forge_inputs",
+            "submitThisVideo",
+            "submitPlaylistChoices",
+            "_focus_admitted_run",
+        ),
+        "bc4316aabf468deda225b7b93be2b335582a054686611cbeb4558679cef28599",
     ),
     # reviewed_duplicate, DownloadRuntime
     "e993bc5d15d5172ad2e30665c51af8096f54c226ec6878ed55c0c863dc75c6f9": (
@@ -151,8 +177,8 @@ _COLLECTION_METHODS = {
     ),
     # reviewed_annotation, Bridge
     "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
-        ("openAnnotation", "saveAnnotation"),
-        "9d9114ce296cd506f6e218ec454c2edb3ce23e925f11fd2969785364a88c7ba1",
+        ("openAnnotation", "saveAnnotation", "_focus_admitted_run"),
+        "c82c650ef7aac26c3280bd12f9e74f9a6f104dca0b7f0c9e342223be51ef8173",
     ),
     # reviewed_visual_source, Bridge
     "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (

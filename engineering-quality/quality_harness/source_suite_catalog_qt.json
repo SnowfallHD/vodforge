@@ -93,7 +93,7 @@
       "tests/test_library_media_recovery.py::test_missing_identity_never_replays_original_playlist",
       "tests/test_qt_relink.py::test_qt_missing_media_redownload_keeps_card_until_replacement_commits"
     ],
-    "minimum": 16,
+    "minimum": 17,
     "required_nodeids": [],
     "executed_nodeids": [
       "tests/test_library_media_recovery.py::test_missing_identity_never_replays_original_playlist[../other]",
@@ -111,7 +111,8 @@
       "tests/test_library_media_recovery.py::test_missing_item_recovery_downloads_only_captured_video[watch_playlist-MP3]",
       "tests/test_library_media_recovery.py::test_missing_item_recovery_downloads_only_captured_video[watch_playlist-MP4]",
       "tests/test_library_media_recovery.py::test_missing_item_recovery_downloads_only_captured_video[watch_playlist-Original audio]",
-      "tests/test_qt_relink.py::test_qt_missing_media_redownload_keeps_card_until_replacement_commits"
+      "tests/test_qt_relink.py::test_qt_missing_media_redownload_keeps_card_until_replacement_commits[False]",
+      "tests/test_qt_relink.py::test_qt_missing_media_redownload_keeps_card_until_replacement_commits[True]"
     ]
   },
   "unit_static.recovery_retired_presets": {
@@ -649,7 +650,7 @@
       "tests/test_qt_player_frame_handoff.py",
       "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application"
     ],
-    "minimum": 20,
+    "minimum": 21,
     "required_nodeids": [
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart",
       "tests/test_qt_player_frame_handoff.py::test_late_native_show_is_retired_after_embedded_return",
@@ -666,6 +667,7 @@
     "executed_nodeids": [
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart[floating]",
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart[fullscreen]",
+      "tests/test_qt_player_frame_handoff.py::test_retiring_player_cannot_mask_the_live_sink",
       "tests/test_qt_player_frame_handoff.py::test_late_native_show_is_retired_after_embedded_return",
       "tests/test_qt_player_frame_handoff.py::test_pending_retirement_cannot_hide_new_floating_owner",
       "tests/test_qt_player_frame_handoff.py::test_same_owner_new_generation_cannot_restore_old_frame",
@@ -883,7 +885,7 @@
       "tests/test_watch_progress.py",
       "tests/test_qt_runtime_event_ownership.py"
     ],
-    "minimum": 47,
+    "minimum": 53,
     "required_nodeids": [
       "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants",
       "tests/test_watch_progress.py::test_resume_acknowledgement_prevents_startup_zero_overwriting_progress",
@@ -955,6 +957,12 @@
       "tests/test_watch_progress.py::test_nonplayback_states_do_not_invent_watched_time[Starting]",
       "tests/test_watch_progress.py::test_nonplayback_states_do_not_invent_watched_time[Stopped]",
       "tests/test_watch_progress.py::test_numeric_overflow_in_persisted_progress_is_rejected_without_crashing",
+      "tests/test_watch_progress.py::test_opening_a_video_never_resumes_into_its_last_frames[1-2-2-1]",
+      "tests/test_watch_progress.py::test_opening_a_video_never_resumes_into_its_last_frames[25.92-26-26-0]",
+      "tests/test_watch_progress.py::test_opening_a_video_never_resumes_into_its_last_frames[26-26-26-0]",
+      "tests/test_watch_progress.py::test_opening_a_video_never_resumes_into_its_last_frames[95-100-96-0]",
+      "tests/test_watch_progress.py::test_opening_a_video_never_resumes_into_its_last_frames[96-100-100-96]",
+      "tests/test_watch_progress.py::test_opening_a_video_never_resumes_into_its_last_frames[98-100-100-0]",
       "tests/test_watch_progress.py::test_resume_acknowledgement_prevents_startup_zero_overwriting_progress",
       "tests/test_watch_progress.py::test_watched_progress_survives_restart_and_shared_video_variants",
       "tests/test_qt_runtime_event_ownership.py::test_card_title_is_the_link_until_the_video_title_is_known",
@@ -1208,7 +1216,7 @@
       "tests/test_qt_player_presentation_return.py",
       "tests/test_qt_player_frame_handoff.py"
     ],
-    "minimum": 41,
+    "minimum": 42,
     "required_nodeids": [
       "tests/test_qt_player_presentation_return.py::test_origin_return_owns_one_surface_and_preserves_state",
       "tests/test_qt_player_presentation_return.py::test_initial_popout_uses_actual_rotated_frame_and_media_reset",
@@ -1252,6 +1260,7 @@
       "tests/test_qt_player_presentation_return.py::test_escape_on_origin_during_external_window_activation[fullscreen]",
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart[floating]",
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart[fullscreen]",
+      "tests/test_qt_player_frame_handoff.py::test_retiring_player_cannot_mask_the_live_sink",
       "tests/test_qt_player_frame_handoff.py::test_late_native_show_is_retired_after_embedded_return",
       "tests/test_qt_player_frame_handoff.py::test_pending_retirement_cannot_hide_new_floating_owner",
       "tests/test_qt_player_frame_handoff.py::test_same_owner_new_generation_cannot_restore_old_frame",
