@@ -9,7 +9,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast, get_args
 
@@ -259,7 +259,8 @@ def _parse_event(value: Any) -> ProductTelemetryEvent:
     if value.get("schema_version") not in (1, 2):
         raise ValueError("telemetry schema version is invalid")
     occurred_at = str(value.get("occurred_at") or "")
-    datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
+    if datetime.fromisoformat(occurred_at).tzinfo is None:
+        raise ValueError("telemetry timestamp must include a time zone")
     return ProductTelemetryEvent(
         event_id=_valid_uuid(value.get("event_id")),
         consent_epoch=_valid_uuid(value["consent_epoch"], version=4)
@@ -724,7 +725,7 @@ class ProductTelemetryOwner:
             ),
             install_id=install_id,
             event_name="app_opened",
-            occurred_at=datetime.now(timezone.utc).isoformat(),
+            occurred_at=datetime.now(UTC).isoformat(),
             app_version=self._app_version,
             platform=self._platform,
             release_channel=self._release_channel,
@@ -897,7 +898,7 @@ class ProductTelemetryOwner:
             posthog_epoch=self._posthog_epoch(),
             install_id=install_id,
             event_name=event_name,
-            occurred_at=datetime.now(timezone.utc).isoformat(),
+            occurred_at=datetime.now(UTC).isoformat(),
             app_version=self._app_version,
             platform=self._platform,
             release_channel=self._release_channel,
@@ -1330,10 +1331,7 @@ class ProductTelemetryOwner:
                     # Privacy retention matches server acceptance. Expiration is a
                     # local discard, never a fabricated delivery acknowledgement.
                     if (
-                        datetime.now(timezone.utc)
-                        - datetime.fromisoformat(
-                            event.occurred_at.replace("Z", "+00:00")
-                        )
+                        datetime.now(UTC) - datetime.fromisoformat(event.occurred_at)
                     ).total_seconds() > 30 * 86400:
                         pending[event.event_id] = None
                         self._diagnostic(

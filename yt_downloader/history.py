@@ -12,7 +12,7 @@ import threading
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
@@ -630,9 +630,7 @@ def sanitize_history_record(
         record["vodforge_output_path"] = str(exact_output)
     else:
         record.pop("vodforge_output_path", None)
-    record["vodforge_recorded_at"] = (
-        recorded_at or datetime.now(timezone.utc).isoformat()
-    )
+    record["vodforge_recorded_at"] = recorded_at or datetime.now(UTC).isoformat()
     return record
 
 
@@ -665,7 +663,7 @@ def file_baseline(record: Mapping[str, Any]) -> dict[str, Any] | None:
         moment = datetime.fromisoformat(date)
     except ValueError:
         return None
-    if moment.tzinfo != timezone.utc or moment.isoformat(timespec="seconds") != date:
+    if moment.tzinfo != UTC or moment.isoformat(timespec="seconds") != date:
         return None
     return {**digest, "checked_at": date}
 

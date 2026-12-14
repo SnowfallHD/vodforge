@@ -13,7 +13,7 @@ import time
 import uuid
 from collections import Counter
 from dataclasses import asdict, fields, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from subprocess import SubprocessError  # nosec B404 - exception type only
 from typing import Any, Literal, TypedDict, cast, overload
@@ -649,8 +649,7 @@ class Bridge(QObject):
         self._forge_run_id = ""
         self._forge_technical = ""
         self._append_activity_line(
-            "Session started "
-            + datetime.now(timezone.utc).isoformat(timespec="seconds")
+            "Session started " + datetime.now(UTC).isoformat(timespec="seconds")
         )
         self._analytics_allowed = self._analytics.allowed
         self._analytics_snapshot_sent = False
@@ -4089,13 +4088,12 @@ class Bridge(QObject):
             self.setLibrarySearch("")
             if self._library_scene_route != "home" or self._library_history:
                 self.navigateLibrary("home")
-        elif name == "Watch":
-            if (
-                self._watch_scene_route != "home"
-                or self._watch_search
-                or self._watch_history
-            ):
-                self.navigateWatch("home")
+        elif name == "Watch" and (
+            self._watch_scene_route != "home"
+            or self._watch_search
+            or self._watch_history
+        ):
+            self.navigateWatch("home")
         self.select(name)
 
     def _remember_library_route(self) -> None:
@@ -7415,12 +7413,13 @@ class Bridge(QObject):
             or window.findChild(QObject, "watchPlayerScene") is not scene
         ):
             return False
-        owner: QObject = window  # Not None here; the closure keeps this exact window.
 
         def allowed() -> bool:
+            owner = self._window
             return bool(
                 not self._closed
-                and owner is self._window
+                and owner is not None
+                and owner is window
                 and owner.findChild(QObject, "watchPresentationWindow") is presentation
                 and owner.findChild(QObject, "watchPlayerScene") is scene
                 and scene.property("presentationMode") == "embedded"

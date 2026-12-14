@@ -51,14 +51,14 @@ def saved_media_summary(row: Mapping[str, Any]) -> str:
 
 
 def readable_date(value: Any) -> str:
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
 
     text = str(value or "")
     for pattern in ("%Y%m%d", "%Y-%m-%d", "%Y-%m-%dT%H:%M:%S"):
         try:
             return (
                 datetime.strptime(text[:19] if "T" in pattern else text, pattern)
-                .replace(tzinfo=timezone.utc)
+                .replace(tzinfo=UTC)
                 .strftime("%b %d, %Y")
             )
         except ValueError:

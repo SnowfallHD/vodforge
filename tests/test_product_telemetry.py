@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -434,7 +434,7 @@ def test_upgrade_drains_retired_widget_reports_under_their_original_consent(
     consent = AnalyticsConsentOwner(tmp_path)
     common = {
         "install_id": install_id,
-        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "occurred_at": datetime.now(UTC).isoformat(),
         "app_version": "0.2.5",
         "platform": "macos",
         "release_channel": "production",

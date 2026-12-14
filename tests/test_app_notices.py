@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from yt_downloader import app_notices as notices
 from yt_downloader.distribution import SITE_HOST
 
-NOW = datetime(2026, 11, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, tzinfo=UTC)
 VALID = {
     "id": "discord-open",
     "title": "Join the VODForge Discord",

@@ -108,6 +108,18 @@ def test_projection_rejects_injected_performance_values(value):
     assert p and "processing_bucket" not in p["properties"]
 
 
+@pytest.mark.parametrize("zone", ["Z", "+00:00", "-06:00", ""])
+def test_event_time_is_unambiguous_for_retention_and_delivery(zone):
+    current = replace(event(), occurred_at="2026-10-14T10:00:00" + zone)
+    if zone:
+        assert _parse_event(current.public_payload()).occurred_at == current.occurred_at
+        assert capture_payload(current) is not None
+    else:
+        with pytest.raises(ValueError, match="time zone"):
+            _parse_event(current.public_payload())
+        assert capture_payload(current) is None
+
+
 def test_optional_corruption_does_not_break_primary_event():
     e = event()
     value = {**e.public_payload(), "posthog_epoch": "invalid"}
