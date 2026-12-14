@@ -2112,7 +2112,7 @@ class Bridge(QObject):
                 for video in videos
             ]
 
-        source, output = library_detail_facts(current)
+        source, output = library_detail_facts(current, language_name=language_label)
         return {
             "owner": history_archive_owner(current),
             "title": str(current.get("title") or "Saved media"),
@@ -2887,7 +2887,7 @@ class Bridge(QObject):
         )
         if row is None:
             return {}
-        source, output = library_detail_facts(row)
+        source, output = library_detail_facts(row, language_name=language_label)
         return {
             "owner": owner,
             "title": str(row.get("title") or "Saved media"),
@@ -3950,7 +3950,9 @@ class Bridge(QObject):
             owner = str(selected.get("owner") or "")
             item = self._saved_item_for_owner(owner)
             if item is not None:
-                _source, output = library_detail_facts(item)
+                _source, output = library_detail_facts(
+                    item, language_name=language_label
+                )
                 from .output_config_facts import (
                     chosen_config_facts,
                     job_config,
@@ -3980,6 +3982,13 @@ class Bridge(QObject):
                 )
                 return {
                     "heading": "Saved output — measured facts",
+                    "captionResult": next(
+                        (value for label, value, _ in output if label == "Captions"), ""
+                    )
+                    if (item.get("vodforge_output_config_display") or {}).get(
+                        "translated_subtitle_language"
+                    )
+                    else "",
                     "summary": saved_media_summary(item),
                     "playlistTitle": saved_playlist_context(item).get("title", ""),
                     "rows": [
@@ -6147,7 +6156,7 @@ class Bridge(QObject):
         row = self._saved_item_for_owner(owner)
         if row is None:
             return None
-        source, output = library_detail_facts(row)
+        source, output = library_detail_facts(row, language_name=language_label)
         fields = {"source": source, "output": output}.get(section)
         if fields is None:
             return None

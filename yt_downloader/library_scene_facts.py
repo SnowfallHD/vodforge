@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .encoding_summary import SUMMARY_COMPARISON_ROWS
 from .export_planning import export_mode_display_name
 from .models import ExportMode
+from .output_config_snapshot import (
+    OUTPUT_CONFIG_DISPLAY_KEY,
+    sanitize_output_config_display,
+)
+from .subtitle_cues import sanitize_subtitle_tracks
 
 
 def saved_file_path(row: Mapping[str, Any]) -> str:
@@ -66,8 +71,31 @@ def readable_date(value: Any) -> str:
     return text or "Not recorded"
 
 
+def saved_caption_result(
+    row: Mapping[str, Any], language_name: Callable[[str], str] = str.upper
+) -> str:
+    """Describe the saved tracks independently of today's download preferences."""
+    raw = row.get("vodforge_subtitle_tracks")
+    if raw == []:
+        return "No captions found"
+    tracks = sanitize_subtitle_tracks(raw)
+    if not tracks or tracks[0]["role"] != "original":
+        return ""
+    original = tracks[0]["language"]
+    source = language_name(original)
+    if len(tracks) == 2:
+        return f"{source} and {language_name(tracks[1]['language'])} captions"
+    chosen = sanitize_output_config_display(row.get(OUTPUT_CONFIG_DISPLAY_KEY)) or {}
+    target = chosen.get("translated_subtitle_language")
+    if target and target != original:
+        return f"{source} captions · {language_name(target)} unavailable"
+    return f"{source} captions"
+
+
 def library_detail_facts(
     row: Mapping[str, Any],
+    *,
+    language_name: Callable[[str], str] = str.upper,
 ) -> tuple[tuple[tuple[str, str, str], ...], tuple[tuple[str, str, str], ...]]:
     summary = row.get("vodforge_encoding_summary") or {}
     source, output = summary.get("source") or {}, summary.get("output") or {}
@@ -138,6 +166,8 @@ def library_detail_facts(
     )
     source_extra = []
     output_extra = []
+    if captions := saved_caption_result(row, language_name):
+        output_extra.append(("Captions", captions, "film"))
     # The same authoritative comparison schema as Forge and Activity. Output
     # measured rates never fall back to a requested target or provider bitrate.
     for label, source_key, output_key in SUMMARY_COMPARISON_ROWS:

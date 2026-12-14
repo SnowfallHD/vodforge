@@ -141,7 +141,7 @@ class SubtitleSession(QObject):
             elif self.catalog.get("readable"):
                 self.message = "Original track unknown. Choose a saved track in Sub."
             else:
-                self.message = "No supported text tracks in this file"
+                self.message = "No captions found"
         elif error:
             if role == "original":
                 self.enabled = False

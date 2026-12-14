@@ -306,6 +306,57 @@ def test_forge_avoids_repeating_the_title_or_playlist_as_a_folder(
         _close(bridge, engine, window)
 
 
+@pytest.mark.parametrize(
+    ("target", "count", "expected"),
+    [
+        (None, 0, "No captions found"),
+        ("ru", 0, "No captions found"),
+        ("ru", 1, "English captions · Russian unavailable"),
+        ("ru", 2, "English and Russian captions"),
+        ("en", 1, "English captions"),
+    ],
+)
+def test_completed_caption_facts_are_neutral_and_belong_to_the_file(
+    tmp_path, monkeypatch, target, count, expected
+):
+    record = saved(tmp_path, "First light", "MP4")
+    record.update(
+        id="abcdefghijk",
+        webpage_url=SINGLE,
+        vodforge_subtitle_tracks=[
+            {"language": "en", "role": "original", "source_kind": "automatic"},
+            {
+                "language": "ru",
+                "role": "translated",
+                "source_kind": "automatic_translation",
+            },
+        ][:count],
+        vodforge_output_config_display={
+            "access": "Public",
+            "translated_subtitle_language": target,
+        },
+    )
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        bridge.setTranslatedSubtitleLanguage("fr")
+        app.processEvents()
+        details = window.findChild(QObject, "forgeRunDescription")
+        status = window.findChild(QObject, "forgeSelectedStatus")
+        assert status.property("text") == "Completed  •  MP4"
+        assert not bridge.forgeSelection.get("optionalWarning")
+        assert bridge.forgeSelection["kind"] == "completed"
+        assert (expected in details.property("text")) == bool(target)
+        assert {"label": "Captions", "value": expected} in bridge.forgeSelectedFacts[
+            "rows"
+        ]
+        owner = bridge.forgeSelection["owner"]
+        library = bridge._library_detail_projection(owner, [], False)
+        assert {"label": "Captions", "value": expected} in library["output"]
+        assert not bridge._runtime.recovered
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_preview_keeps_artwork_and_controls_in_bounds_after_reflow(scene, monkeypatch):
     from tests.test_audio_tracks import multitrack
     from tests.test_qt_scene_port import wait_for_scene_frame

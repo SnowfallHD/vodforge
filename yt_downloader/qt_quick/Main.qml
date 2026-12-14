@@ -2398,13 +2398,16 @@ Window {
                             objectName: "forgeRunDescription"
                             text: window.previewFacts.transfer ?
                                 [bridge.forgePreview.creator, window.previewFacts.transfer].filter(Boolean).join("  ·  ") :
-                                [window.selectedForgeRun.detail,
+                                [window.savedSelection ? window.forgeSelectedFacts.captionResult : "",
+                                   window.selectedForgeRun.detail,
                                    window.forgeShowsActivity ? window.selectedForgeRun.outputLabel : ""].filter(Boolean).join("  ·  ")
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, Math.max(0, parent.width - (parent.withPlaylist ? savedPlaylist.width + 6 : 0)))
                             elide: Text.ElideRight
                             color: theme.muted
                             font.pixelSize: window.compactHeight ? 13 : 15
+                            HoverHandler { id: runDetailsHover }
+                            LiquidToolTip { visible: runDetailsHover.hovered && runDetails.truncated; text: runDetails.text }
                         }
                         StoneButton {
                             id: savedPlaylist
@@ -3652,7 +3655,7 @@ Window {
                     }
                     Text {
                         visible: window.outputFormat === "MP4"
-                        text: "For future downloads, save original captions and the selected provider translation when available."
+                        text: "MP4 downloads include original captions and your chosen translation when available. Your video still saves if captions are missing."
                         color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
