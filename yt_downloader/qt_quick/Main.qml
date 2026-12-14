@@ -2353,6 +2353,10 @@ Window {
                             anchors.fill: parent
                             source: window.selectedForgeRun.artwork || ""
                             asynchronous: true
+                            // Other surfaces use this URL without mipmaps. A
+                            // shared GPU texture can no longer change filtering
+                            // after the original pixels have been released.
+                            cache: false
                             mipmap: true
                             fillMode: Image.PreserveAspectCrop
                         }
@@ -2775,6 +2779,12 @@ Window {
             Item {
                 Layout.fillHeight: true
                 Layout.preferredHeight: forgeSelectedMedia.prominent ? 12 : 0
+                // In short windows the player extends above the deck.
+                // Keep the file actions clear by borrowing space from the
+                // flexible picture, leaving its aspect ratio unchanged.
+                Layout.minimumHeight: forgeRunDeck.dockInset > 0 && forgeSelectedActionRow.visible
+                    ? Math.max(0, miniPlayer.height + miniPlayer.edgeMargin + 12 - forgeRunDeck.implicitHeight
+                               - workspace.anchors.bottomMargin - 2 * forgeScene.spacing) : 0
                 visible: !forgeLivePane.visible
             }
 

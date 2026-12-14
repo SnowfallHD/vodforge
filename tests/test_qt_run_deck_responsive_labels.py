@@ -145,6 +145,34 @@ def action_buttons(window):
     return [item for item in [*inline, dropdown] if item.isVisible()]
 
 
+def test_saved_file_actions_stay_above_a_lower_dock(tmp_path, monkeypatch, capfd):
+    from PySide6.QtCore import QUrl
+
+    records = [saved(tmp_path, name, "MP4") for name in ("First", "Second")]
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+        bridge.playbackUrlChanged.emit()
+        mini = window.findChild(QObject, "miniPlayer")
+        details = window.findChild(QObject, "forgeDetailsButton")
+        play = window.findChild(QObject, "forgeCompletedPlay")
+        deck = window.findChild(QObject, "forgeRunDeck")
+        for width, height in ((820, 584), (1440, 650), (910, 690), (1100, 740)):
+            window.resize(width, height)
+            for corner in (2, 3):
+                mini.setProperty("corner", corner)
+                mini.snap(False)
+                wait_for_scene_frame(window)
+                assert mini.isVisible() and details.isVisible() and play.isVisible()
+                for button in (details, play):
+                    bounds = button.mapRectToScene(button.boundingRect())
+                    assert bounds.bottom() + 8 <= mini.y()
+                assert deck.mapRectToScene(deck.boundingRect()).bottom() <= height
+        assert "Binding loop detected" not in capfd.readouterr().err
+    finally:
+        _close(bridge, engine, window)
+
+
 @pytest.mark.parametrize("context", ["video", "playlist", "batch", "batch_playlist"])
 def test_active_actions_share_deck_header_and_button_metrics(run_scene, context):  # noqa: F811
     from dataclasses import replace

@@ -102,11 +102,14 @@ StoneField {
                     // Abbreviate only a completed file. Never collapse
                     // failure, recovery or pending states into success.
                     FontMetrics { id: metrics; font: status.font }
+                    // The label's own implicit width changes with its text.
+                    // Measure against the row's allocation from the first frame.
+                    readonly property real available: parent.width - (warning.visible ? warning.width + parent.spacing : 0)
                     text: {
                         const full = card.record.status || ""
-                        if (card.record.kind !== "completed" || metrics.advanceWidth(full) <= width) return full
+                        if (card.record.kind !== "completed" || metrics.advanceWidth(full) <= available) return full
                         const short = "Saved · " + card.record.type
-                        return card.record.type && metrics.advanceWidth(short) <= width ? short : "Saved"
+                        return card.record.type && metrics.advanceWidth(short) <= available ? short : "Saved"
                     }
                     textFormat: Text.PlainText
                     color: runStatusTone.colorFor(card.record.kind,
@@ -115,6 +118,7 @@ StoneField {
                     font.pixelSize: 12
                     elide: Text.ElideRight
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
                 }
                 Text {
                     id: warning
