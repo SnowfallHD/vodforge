@@ -649,7 +649,7 @@
       "tests/test_qt_player_frame_handoff.py",
       "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application"
     ],
-    "minimum": 19,
+    "minimum": 20,
     "required_nodeids": [
       "tests/test_qt_player_frame_handoff.py::test_terminal_frame_reaches_new_sink_without_playback_restart",
       "tests/test_qt_player_frame_handoff.py::test_late_native_show_is_retired_after_embedded_return",
@@ -660,6 +660,7 @@
       "tests/test_qt_windows_frame_resize.py::test_redraw_policy_precedes_first_gui_application",
       "tests/test_qt_player_frame_handoff.py::test_muted_volume_follows_one_player_across_windows",
       "tests/test_qt_player_frame_handoff.py::test_floating_player_keeps_its_surface_while_browsing",
+      "tests/test_qt_player_frame_handoff.py::test_mini_player_covers_library_hover_and_title_hint",
       "tests/test_qt_player_frame_handoff.py::test_mini_player_snap_modal_and_keyboard"
     ],
     "executed_nodeids": [
@@ -672,6 +673,7 @@
       "tests/test_qt_player_frame_handoff.py::test_muted_volume_follows_one_player_across_windows",
       "tests/test_qt_player_frame_handoff.py::test_floating_player_keeps_its_surface_while_browsing[True]",
       "tests/test_qt_player_frame_handoff.py::test_floating_player_keeps_its_surface_while_browsing[False]",
+      "tests/test_qt_player_frame_handoff.py::test_mini_player_covers_library_hover_and_title_hint",
       "tests/test_qt_player_frame_handoff.py::test_mini_player_snap_modal_and_keyboard[False]",
       "tests/test_qt_player_frame_handoff.py::test_mini_player_snap_modal_and_keyboard[True]",
       "tests/test_qt_player_frame_handoff.py::test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame",
@@ -1206,7 +1208,7 @@
       "tests/test_qt_player_presentation_return.py",
       "tests/test_qt_player_frame_handoff.py"
     ],
-    "minimum": 40,
+    "minimum": 41,
     "required_nodeids": [
       "tests/test_qt_player_presentation_return.py::test_origin_return_owns_one_surface_and_preserves_state",
       "tests/test_qt_player_presentation_return.py::test_initial_popout_uses_actual_rotated_frame_and_media_reset",
@@ -1220,6 +1222,7 @@
       "tests/test_qt_player_frame_handoff.py::test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame",
       "tests/test_qt_player_frame_handoff.py::test_muted_volume_follows_one_player_across_windows",
       "tests/test_qt_player_frame_handoff.py::test_floating_player_keeps_its_surface_while_browsing",
+      "tests/test_qt_player_frame_handoff.py::test_mini_player_covers_library_hover_and_title_hint",
       "tests/test_qt_player_frame_handoff.py::test_mini_player_snap_modal_and_keyboard"
     ],
     "executed_nodeids": [
@@ -1256,6 +1259,7 @@
       "tests/test_qt_player_frame_handoff.py::test_muted_volume_follows_one_player_across_windows",
       "tests/test_qt_player_frame_handoff.py::test_floating_player_keeps_its_surface_while_browsing[True]",
       "tests/test_qt_player_frame_handoff.py::test_floating_player_keeps_its_surface_while_browsing[False]",
+      "tests/test_qt_player_frame_handoff.py::test_mini_player_covers_library_hover_and_title_hint",
       "tests/test_qt_player_frame_handoff.py::test_mini_player_snap_modal_and_keyboard[False]",
       "tests/test_qt_player_frame_handoff.py::test_mini_player_snap_modal_and_keyboard[True]",
       "tests/test_qt_player_frame_handoff.py::test_mini_latest_frame_is_retained_for_return_not_pre_mini_frame",
