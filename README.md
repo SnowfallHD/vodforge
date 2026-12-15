@@ -140,10 +140,16 @@ locally and requires no speech recognition service.
 
 ### Settings
 
-Open **Settings → Help → What's new** for a tour of the latest features.
-Each demo plays silently on a loop. The Windows and Mac editions include
-recordings of their own controls and file pickers. Use the arrow keys to
-change slides or Escape to close. Reduced motion shows a still image.
+On first launch, **Get started** takes you to the link field in Forge.
+Choose **Take the tour** to see how to save a video, extract audio, review
+a playlist, use your YouTube sign-in, organize a collection and watch while
+you browse.
+
+Open **Settings → Help → Welcome tour** to replay the six lessons or
+**What's new** to see recent changes. Each demo loops silently until you
+move on. Use Back, Next, the dots or the arrow keys. Escape closes the tour.
+Windows and Mac include recordings of their own controls. With reduced
+motion enabled, each lesson shows a still image.
 
 Open the gear and choose **Downloads**, **Video & audio**, **Metadata & files**,
 **Appearance** or **Privacy & updates**. In **Appearance**, use the sun and moon
@@ -258,6 +264,10 @@ In **Forge → Options → Output mode**, choose the task you need:
 | **Source copy** | Preserving the supplied audio and video without another encode | Copy the selected streams into MP4 |
 | **CTV** | An upload master for a TV distribution workflow | Source-informed constrained CBR, two-second keyframes |
 | **Custom** | A known delivery specification | Your CBR target or explicit x264 CRF |
+
+Choosing **Custom** in **Settings → Video & audio** brings **Manual MP4**
+into view. In **Forge → Options**, the same controls open at the top of the
+manual settings column.
 
 **Source copy** keeps the delivered streams, including their existing compression.
 Preview the codecs and language first. Supported combinations include SDR H.264,
