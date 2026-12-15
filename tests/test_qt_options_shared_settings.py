@@ -27,6 +27,73 @@ def _subtitle_anchor_geometry(button, viewport):
     }
 
 
+@pytest.mark.parametrize("size", [(1440, 817), (820, 560)])
+@pytest.mark.parametrize("keyboard", [False, True])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_custom_choice_brings_manual_mp4_into_view(
+    tmp_path, monkeypatch, size, keyboard, reduced
+):
+    from yt_downloader.qt_quick import main
+
+    monkeypatch.setattr(main, "_system_reduced_motion", lambda: reduced)
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.resize(*size)
+        window.requestActivate()
+        bridge.setOutputFormat("MP4")
+        bridge.setExportMode("Everyday")
+        panel = window.findChild(QObject, "downloadSettingsPopup")
+        panel.open()
+        select_settings_section(window, "output")
+        view = window.findChild(QObject, "settingsBodyViewport").property("contentItem")
+        trigger = window.findChild(QObject, "settingsOutputModeButton")
+        menu = window.findChild(QObject, "settingsOutputModeMenu")
+        manual = window.findChild(QObject, "settingsManualMp4")
+
+        def click(item):
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            QTest.mouseClick(window, Qt.LeftButton, pos=center.toPoint())
+
+        for _ in range(2):  # The second visit explicitly reselects Custom.
+            assert view.property("contentY") == view.property("originY")
+            if keyboard:
+                trigger.forceActiveFocus(Qt.TabFocusReason)
+                QTest.keyClick(window, Qt.Key_Return)
+            else:
+                click(trigger)
+            QTest.qWait(200)
+            assert menu.property("visible")
+            if keyboard:
+                QTest.keyClick(window, Qt.Key_End)
+                QTest.keyClick(window, Qt.Key_Return)
+            else:
+                index = next(
+                    i
+                    for i, row in enumerate(bridge.exportModeOptions)
+                    if row["label"] == "Custom"
+                )
+                click(
+                    visual_item(
+                        menu.property("contentItem"),
+                        f"settingsOutputModeMenu_choice_{index}",
+                    )
+                )
+            QTest.qWait(90 if reduced else 380)
+            assert not menu.property("visible")
+            assert manual.isVisible() and bridge.exportMode == "Manual Override"
+            top = manual.mapToItem(view, QPointF()).y()
+            assert view.property("contentY") > view.property("originY")
+            assert 0 <= top <= view.height() / 3
+            assert top + manual.height() <= view.height() + 1
+            if size[0] == 1440:
+                assert trigger.mapToItem(view, QPointF()).y() >= 0
+            select_settings_section(window, "downloads")
+            select_settings_section(window, "output")
+        assert view.property("contentY") == view.property("originY")
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_settings_sidebar_keyboard_scroll_and_invalid_tags(tmp_path, monkeypatch):
     _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:

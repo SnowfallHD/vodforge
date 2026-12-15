@@ -4143,6 +4143,11 @@ Window {
                         selected: bridge.exportMode === modelData.value
                         onActivated: {
                             bridge.setExportMode(modelData.value)
+                            if (optionsMenu.customTarget) {
+                                const view = composerManualScroll.contentItem
+                                view.cancelFlick()
+                                view.contentY = view.originY
+                            }
                         }
                     }
                 }

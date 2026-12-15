@@ -48,8 +48,34 @@ StonePopup {
         closeSharedMenus()
     }
     function scrollToTop() {
+        modeMenu.revealRequested = false
+        manualScroll.stop()
         body.contentItem.cancelFlick()
         body.contentItem.contentY = body.contentItem.originY
+    }
+    // Only an explicit Custom selection should move this page. A restored
+    // preference, opening Settings or editing a manual field must not.
+    function revealManual() {
+        if (!modeMenu.revealRequested || modeMenu.visible) return
+        modeMenu.revealRequested = false
+        if (!opened || !manual.visible || section !== "output") return
+        const view = body.contentItem
+        const top = manual.mapToItem(view.contentItem, 0, 0).y
+        const end = view.originY + Math.max(0, view.contentHeight - view.height)
+        if (top >= view.contentY && top + manual.height <= view.contentY + view.height) return
+        view.cancelFlick()
+        // Keep the chosen mode in view when it fits with its controls.
+        const rowTop = outputRow.mapToItem(view.contentItem, 0, 0).y
+        const start = top + manual.height + 24 - rowTop <= view.height ? rowTop : top
+        manualScroll.to = Math.max(view.originY, Math.min(start - 12, end))
+        manualScroll.restart()
+    }
+    NumberAnimation {
+        id: manualScroll
+        target: body.contentItem
+        property: "contentY"
+        duration: motion.expand
+        easing.type: Easing.OutCubic
     }
     function selectSection(index, keyboard) {
         dismissMenus()
@@ -81,7 +107,7 @@ StonePopup {
             point.y + proButton.height <= panel.contentItem.height)
             bridge.recordCloudCtaSeen()
     })
-    onClosed: dismissMenus()
+    onClosed: { manualScroll.stop(); dismissMenus() }
 
     topMargin: modalTopMargin(20)
     bottomMargin: 18
@@ -276,6 +302,12 @@ StonePopup {
             PageScrollView {
                 id: body
                 objectName: "settingsBodyViewport"
+                onContentHeightChanged: if (modeMenu.revealRequested) Qt.callLater(panel.revealManual)
+                onWheelScrolled: manualScroll.stop()
+                Connections {
+                    target: body.contentItem
+                    function onMovementStarted() { manualScroll.stop() }
+                }
                 persistentScrollBar: true
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -385,6 +417,7 @@ StonePopup {
                         Rule {}
                         Heading { visible: panel.video; text: "MP4 VIDEO" }
                         RowLayout {
+                            id: outputRow
                             visible: panel.video
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -412,6 +445,16 @@ StonePopup {
                                 }
                             }
                         }
+                        ManualMp4Settings {
+                            id: manual
+                            objectName: "settingsManualMp4"
+                            Layout.topMargin: 6
+                            headingColor: theme.accent
+                            visible: panel.video && bridge.exportMode === "Manual Override"
+                            Layout.fillWidth: true
+                            backend: bridge
+                            colors: theme
+                        }
                         SwitchRow {
                             visible: panel.video && Qt.platform.os !== "osx" && bridge.exportMode !== "Source copy"
                             preference: "use_nvenc"
@@ -434,15 +477,6 @@ StonePopup {
                         Hint {
                             visible: panel.video
                             text: "MP4 downloads include original captions and your chosen translation when available. Your video still saves if captions are missing."
-                        }
-                        ManualMp4Settings {
-                            objectName: "settingsManualMp4"
-                            Layout.topMargin: 6
-                            headingColor: theme.accent
-                            visible: panel.video && bridge.exportMode === "Manual Override"
-                            Layout.fillWidth: true
-                            backend: bridge
-                            colors: theme
                         }
                         Heading { visible: panel.mp3; text: "MP3 AUDIO" }
                         Mp3Options {
@@ -633,10 +667,19 @@ StonePopup {
         parent: panel.parent
         scrollViewport: body
         width: fieldWidth(185)
-        onOpened: qualityMenu.close()
+        property bool revealRequested: false
+        onOpened: { revealRequested = false; qualityMenu.close() }
+        onClosed: if (revealRequested) Qt.callLater(panel.revealManual)
         choices: bridge.exportModeOptions
         selectedValue: bridge.exportMode
-        onChosen: function(value) { bridge.setExportMode(value) }
+        onChosen: function(value) {
+            // The popover may close immediately with reduced motion, before
+            // the layout has grown. Reselecting Custom needs no new layout.
+            const unchanged = value === bridge.exportMode
+            revealRequested = value === "Manual Override"
+            bridge.setExportMode(value)
+            if (unchanged && revealRequested) Qt.callLater(panel.revealManual)
+        }
     }
     OutputChoiceMenu {
         id: qualityMenu
