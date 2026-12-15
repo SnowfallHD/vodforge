@@ -704,9 +704,18 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
         from PySide6.QtCore import QUrl
 
         assert not bridge.previewPlaylistReport("wrong-source")
-        ui("playlistOpenReport").activated.emit()
+        button = ui("playlistOpenReport")
+        point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+        hint = ui("playlistReportHint")
+        hint.setProperty("delay", 0)
+        QTest.mouseMove(window, point.toPoint())
         QTest.qWait(200)
+        assert hint.property("visible")
+        QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        QTest.qWait(260)
         assert ui("fileReviewDialog").property("visible")
+        assert not hint.property("visible")
+        assert not button.isEnabled()
         assert ui("fileReviewDialog").property("playlist")
         report = bridge.fileReview
         assert (
@@ -755,6 +764,7 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
         QTest.qWait(260)
         assert not ui("fileReviewDialog").property("visible")
         assert ui("playlistPicker").property("visible")
+        assert button.isEnabled()
         assert not report.files and not recorded and calls == [saved_url]
         assert ui("playlistSearch").property("text") == "2-4"
         assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")

@@ -525,6 +525,7 @@ Window {
     RelinkDialog { id: relinkPopup }
     PlaylistPicker {
         id: playlistPicker
+        enabled: !fileReviewDialog.visible
         onReportRequested: function(source) { fileReviewDialog.reviewPlaylist(source) }
         sourceLink: urlInput.text
         outputFormat: window.outputFormat

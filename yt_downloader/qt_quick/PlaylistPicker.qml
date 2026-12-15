@@ -109,7 +109,11 @@ StonePopup {
                 label: "Playlist report…"
                 size: "compact"
                 onActivated: picker.reportRequested(picker.listing.source)
-                LiquidToolTip { visible: parent.hovered; text: "Review all positions or export verified files in playlist order." }
+                LiquidToolTip {
+                    objectName: "playlistReportHint"
+                    visible: picker.enabled && parent.hovered
+                    text: "Review all positions or export verified files in playlist order."
+                }
             }
         }
         Text {
@@ -263,7 +267,7 @@ StonePopup {
                 Accessible.name: picker.summary.destination || ""
                 HoverHandler { id: destinationHover }
                 LiquidToolTip {
-                    visible: destinationHover.hovered
+                    visible: picker.enabled && destinationHover.hovered
                     text: picker.summary.destination || ""
                 }
                 textFormat: Text.PlainText
