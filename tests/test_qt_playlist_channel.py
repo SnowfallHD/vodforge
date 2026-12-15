@@ -199,6 +199,38 @@ def channel_listing(url):
     }
 
 
+@pytest.mark.parametrize("route", ["channels", "playlists"])
+def test_group_grid_sits_below_visible_actions_after_a_wrap(
+    tmp_path, monkeypatch, route
+):
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, channel_history(tmp_path)
+    )
+
+    def item(name):
+        return window.findChild(QObject, name)
+
+    try:
+        window.resize(820, 584)
+        bridge.select("Library")
+        bridge.navigateLibrary("videos")
+        toolbar = item("libraryBrowseControls")
+        until(lambda: toolbar.isVisible() and toolbar.width() > 0)
+        # Make the visible actions wrap before the filter becomes hidden.
+        item("librarySortButton").setWidth(toolbar.width())
+        until(lambda: item("libraryFilterButton").y() > 0)
+        bridge.navigateLibrary(route)
+        window.resize(1280, 720)
+        grid = item("libraryGroupFlow")
+        until(lambda: grid.isVisible() and toolbar.width() > 700)
+        polish_scene(window.contentItem())
+        assert not item("libraryFilterButton").isVisible()
+        assert toolbar.height() == item("librarySelectButton").height()
+        assert grid.mapToItem(toolbar, 0, 0).y() == toolbar.height() + 13
+    finally:
+        _close(bridge, engine, window)
+
+
 @pytest.mark.parametrize("legacy", [True, False])
 def test_channel_checks_on_request_and_only_submits_chosen_videos(
     tmp_path, monkeypatch, legacy

@@ -316,7 +316,9 @@ StonePopup {
                 id: search
                 objectName: "playlistSearch"
                 Accessible.name: "Find videos by title, position, range or status"
-                placeholderText: picker.isChannel ? "Search loaded videos" : "Filter or enter 1–20"
+                placeholderText: width < 220 ? "Search" : picker.isChannel ?
+                    (picker.channel.videosMore ? "Search loaded videos" : "Search videos") :
+                    "Filter by title or range"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 110
                 Layout.preferredHeight: 38
@@ -324,24 +326,47 @@ StonePopup {
                 placeholderTextColor: theme.muted
                 selectionColor: theme.accent_surface
                 selectedTextColor: theme.text
-                leftPadding: 12
+                leftPadding: 36
+                rightPadding: clearFilter.visible ? 38 : 12
                 font.pixelSize: 14
                 selectByMouse: true
                 maximumLength: 200
                 background: StoneField { focused: search.activeFocus }
+                SceneIcon {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16
+                    name: "search"
+                    tone: search.activeFocus ? theme.action : theme.muted
+                }
+                StoneButton {
+                    id: clearFilter
+                    objectName: "playlistClearSearch"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: search.text.length > 0
+                    width: 30; height: 30
+                    size: "compact"
+                    sceneIcon: "close"
+                    flat: true
+                    accessibilityLabel: "Clear search"
+                    onActivated: { search.clear(); search.forceActiveFocus() }
+                }
             }
             StoneButton {
                 objectName: "playlistNewOnly"
                 label: "Select new"
                 size: "compact"
-                visible: picker.fromLibrary
+                visible: picker.fromLibrary && !picker.searching
                 emphasized: true
                 enabled: picker.newPositions.length > 0
                 onActivated: picker.selectedPositions = picker.newPositions
             }
             StoneButton {
                 objectName: "playlistOnlyNeeded"
-                visible: !picker.isChannel && (!picker.fromLibrary || !!picker.summary.missing)
+                visible: !picker.isChannel && !picker.searching && (!picker.fromLibrary || !!picker.summary.missing)
                 label: "New & missing"
                 size: "compact"
                 emphasized: !picker.fromLibrary
@@ -349,7 +374,7 @@ StonePopup {
                 onActivated: picker.selectedPositions = picker.suggested
             }
             StoneButton {
-                label: search.text.trim() ? "Add shown" : "Select all"
+                label: picker.searching ? "Add shown" : "Select all"
                 size: "compact"
                 objectName: "playlistSelectAll"
                 enabled: picker.filtered.some(row => !!row.id)
@@ -359,7 +384,7 @@ StonePopup {
                 }
             }
             StoneButton {
-                label: "Clear"
+                label: "Clear selection"
                 size: "compact"
                 objectName: "playlistClear"
                 enabled: picker.selectedPositions.length > 0
@@ -547,7 +572,7 @@ StonePopup {
                 picker.isChannel ? (picker.channel.videosMore ?
                     "Scroll for more videos. Selection applies to loaded videos only." : "Only checked videos will download.") :
                 picker.fromLibrary ? (picker.newPositions.length ?
-                    "New means you haven’t saved that video from this playlist. Only checked videos will download." :
+                    "New videos haven’t been saved from this playlist. Only checked videos will download." :
                     "No new videos found. You can still select individual videos to download again.") :
                 "Verified files match their original checksum. The settings below apply to new downloads.")
             visible: picker.browsingLists ? playlistList.count > 0 :
@@ -563,11 +588,20 @@ StonePopup {
         }
         RowLayout {
             visible: picker.hasVideos && !!picker.summary.profile
+            Layout.fillWidth: true
+            spacing: 7
             Text {
                 text: picker.summary.profile || ""
                 textFormat: Text.PlainText
                 color: theme.text
                 font.pixelSize: 14
+            }
+            SceneIcon {
+                Layout.leftMargin: 6
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+                name: "folder"
+                tone: theme.muted
             }
             Text {
                 objectName: "playlistDestination"
@@ -581,6 +615,7 @@ StonePopup {
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 color: theme.muted
                 font.pixelSize: 13
             }

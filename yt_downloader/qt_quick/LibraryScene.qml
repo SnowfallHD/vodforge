@@ -498,7 +498,7 @@ Item {
                     readonly property bool compact: hasDiscovery && width < 660
                     visible: scene.media.length > 0 || scene.groups.length > 0 || scene.filtering || scene.selectionMode
                     width: parent.width
-                    height: childrenRect.height
+                    // Flow's implicit height excludes actions hidden on this route.
                     spacing: compact ? 5 : 12
                     StoneButton {
                         objectName: "librarySortButton"

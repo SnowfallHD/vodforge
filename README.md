@@ -66,8 +66,10 @@ videos only** in **Settings → Downloads** or **Forge → Options** to make
 always opens for review.
 
 **Review playlist** preselects new and missing videos, skipping repeats.
-**Choose videos** starts with an empty selection. Search titles or enter ranges,
-then confirm the count on **Download** or **Queue**. A Mix is a snapshot and its contents can
+**Choose videos** starts with an empty selection. Search titles or enter a range
+such as `2-4`. **Add shown** adds the matching videos to your selection. Clearing
+the search keeps your choices. Confirm the count on **Download** or **Queue**.
+A Mix is a snapshot and its contents can
 change. Unidentified entries stay visible and cannot be selected. The run keeps
 the selected IDs and positions.
 

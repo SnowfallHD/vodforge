@@ -776,6 +776,16 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         assert not report.files and not recorded and calls == [saved_url]
         assert ui("playlistSearch").property("text") == "2-4"
         assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert not ui("playlistOnlyNeeded").isVisible()
+        assert not ui("playlistNewOnly").isVisible()
+        assert ui("playlistSelectAll").property("label") == "Add shown"
+        clear = ui("playlistClearSearch")
+        point = clear.mapToScene(QPointF(clear.width() / 2, clear.height() / 2))
+        QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        QTest.qWait(60)
+        assert ui("playlistSearch").property("text") == ""
+        assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert ui("playlistOnlyNeeded").isVisible() and not clear.isVisible()
         ui("playlistOnlyNeeded").activated.emit()
         app.processEvents()
         ui("submitPlaylistChoices").activated.emit()
