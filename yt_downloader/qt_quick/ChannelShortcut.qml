@@ -8,7 +8,8 @@ ActionItem {
     implicitWidth: 44
     implicitHeight: 44
     visible: !!channel.key
-    accessibilityLabel: "Open channel " + (channel.title || "")
+    accessibilityLabel: interactive ? "Open channel " + (channel.title || "") : ""
+    Accessible.ignored: !interactive
     Rectangle {
         anchors.fill: parent
         radius: width / 2
@@ -37,6 +38,7 @@ ActionItem {
     }
     MouseArea {
         id: pointer
+        enabled: shortcut.interactive
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
@@ -44,6 +46,6 @@ ActionItem {
     }
     LiquidToolTip {
         visible: shortcut.visible && shortcut.hintsEnabled && pointer.containsMouse && !pointer.pressed
-        text: shortcut.channel.title || ""
+        text: shortcut.accessibilityLabel
     }
 }

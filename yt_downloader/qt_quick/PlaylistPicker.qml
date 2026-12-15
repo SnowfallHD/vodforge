@@ -10,13 +10,16 @@ StonePopup {
     signal reportRequested(string source)
     property var selectedPositions: []
     property bool initiallySelectSuggested: false
+    property bool fromLibrary: false
     readonly property var listing: bridge.playlistChoices
     readonly property var summary: listing.summary
     readonly property var available: listing.rows.filter(row => row.id)
-    function suggestedPositions(rows) {
-        return rows.filter(row => row.id && row.suggested).map(row => row.position)
+    function suggestedPositions(rows, newOnly = false) {
+        return rows.filter(row => row.id && row.suggested && (!newOnly || row.state === "new"))
+                   .map(row => row.position)
     }
     readonly property var suggested: suggestedPositions(listing.rows)
+    readonly property var newPositions: suggestedPositions(listing.rows, true)
     readonly property int gaps: listing.rows.length - available.length
     readonly property var selected: {
         const items = {}
@@ -38,6 +41,7 @@ StonePopup {
 
     function review(preselect, source) {
         if (!bridge.openPlaylistChoices(source || sourceLink, !!source)) return
+        fromLibrary = !!source
         initiallySelectSuggested = preselect
         search.text = ""
         selectedPositions = []
@@ -84,7 +88,7 @@ StonePopup {
         else if (visible && initiallySelectSuggested && listing.rows.length) {
             initiallySelectSuggested = false
             // The dependent suggested binding can still refer to the previous list.
-            selectedPositions = suggestedPositions(listing.rows)
+            selectedPositions = suggestedPositions(listing.rows, fromLibrary)
         }
     }
 
@@ -148,10 +152,19 @@ StonePopup {
                 background: StoneField { focused: search.activeFocus }
             }
             StoneButton {
+                objectName: "playlistNewOnly"
+                label: "New only"
+                size: "compact"
+                visible: picker.fromLibrary
+                emphasized: true
+                enabled: picker.newPositions.length > 0
+                onActivated: picker.selectedPositions = picker.newPositions
+            }
+            StoneButton {
                 objectName: "playlistOnlyNeeded"
                 label: "New & missing"
                 size: "compact"
-                emphasized: true
+                emphasized: !picker.fromLibrary
                 enabled: picker.suggested.length > 0
                 onActivated: picker.selectedPositions = picker.suggested
             }
@@ -242,8 +255,11 @@ StonePopup {
                 picker.summary.isMix ? "This Mix may change. Only the positions shown here will be used." :
                 picker.summary.remaining < picker.selectedPositions.length ?
                     picker.summary.remaining + " free Library slots. Existing entries may be reused." :
+                picker.fromLibrary ? (picker.newPositions.length ?
+                    "New videos haven’t been saved from this playlist. Only checked videos will download." :
+                    "No new videos found. You can still select individual videos to download again.") :
                 "Verified files match their original checksum. The settings below apply to new downloads.")
-            visible: picker.listing.rows.length > 0 && !!(picker.listing.message || picker.summary.verified ||
+            visible: picker.listing.rows.length > 0 && !!(picker.fromLibrary || picker.listing.message || picker.summary.verified ||
                      picker.summary.changed || picker.summary.offline || picker.summary.isMix ||
                      picker.summary.remaining < picker.selectedPositions.length)
             textFormat: Text.PlainText

@@ -8,6 +8,7 @@ from tests.test_qt_click_reliability import center
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved
 from tests.test_qt_transcript import until
+from yt_downloader.history import history_archive_owner
 from yt_downloader.qt_quick.scene_projection import library_scene, watch_scene
 
 
@@ -44,6 +45,52 @@ def test_playlist_avatar_requires_one_known_channel_even_when_filtered(tmp_path)
     assert not library_scene(records[:1], "group", key, "playlist")["playlistChannel"]
 
 
+def test_older_playlist_links_to_identified_copy_even_when_it_is_not_first(tmp_path):
+    old, duplicate = playlist(tmp_path)
+    for row in (old, duplicate):
+        row.pop("channel_id")
+        row["id"] = row["webpage_url"][-11:]
+    recent = dict(
+        duplicate,
+        title="New copy",
+        channel_id="UC" + "a" * 22,
+        vodforge_output_path=str(tmp_path / "recent.mp4"),
+    )
+    records = [old, duplicate, recent]
+    [playlist_group] = library_scene(records, "playlists")["groups"]
+    [channel] = library_scene(records, "channels")["groups"]
+    owner = history_archive_owner(recent)
+    assert channel["owner"] == owner and channel["count"] == 3
+    for query in ("", "Snow"):
+        view = library_scene(
+            records, "group", playlist_group["key"], "playlist", query=query
+        )
+        assert view["playlistChannel"]["key"] == channel["key"]
+        assert view["playlistChannel"]["owner"] == owner
+        channel_view = library_scene(
+            records, "group", channel["key"], "channel", query=query
+        )
+        assert channel_view["channelProfile"] == view["playlistChannel"]
+    watch = watch_scene(
+        records, "group", group_kind="channel", group_key=channel["key"]
+    )
+    assert watch["groupFirstOwner"] == watch["channels"][0]["owner"] == owner
+    assert "channel_id" not in old and "channel_id" not in duplicate
+
+    # A name alone, an overlap in another playlist, or conflicting IDs do
+    # not establish one creator for all the saved copies in this playlist.
+    for ambiguous in (
+        [old, recent],
+        [old, recent, dict(duplicate, playlist_id="other")],
+        [*records, dict(recent, channel_id="UC" + "b" * 22)],
+        [old, duplicate, dict(recent, webpage_url=old["webpage_url"])],
+    ):
+        view = library_scene(ambiguous, "group", playlist_group["key"], "playlist")
+        assert not view["playlistChannel"]
+    other_site = dict(recent, webpage_url="https://example.com/watch")
+    assert len(library_scene([old, duplicate, other_site], "channels")["groups"]) == 2
+
+
 @pytest.mark.parametrize("page", ["Library", "Watch"])
 def test_round_playlist_shortcut_opens_channel_and_back(tmp_path, monkeypatch, page):
     records = playlist(tmp_path)
@@ -77,6 +124,14 @@ def test_round_playlist_shortcut_opens_channel_and_back(tmp_path, monkeypatch, p
             QTest.keyClick(window, Qt.Key_Space)
         until(lambda: view()["groupTitle"] == "Trails")
         assert not shortcut.isVisible()
+        if library:
+            portrait = window.findChild(QObject, "libraryChannelPortrait")
+            until(lambda: portrait.isVisible() and title.width() > 80)
+            assert portrait.width() == portrait.height() >= 40
+            assert (
+                center(portrait).x() + portrait.width() / 2
+                < center(title).x() - title.width() / 2
+            )
         back()
         until(shortcut.isVisible)
         assert view()["groupTitle"] == "One playlist"

@@ -400,6 +400,14 @@ Item {
                         Layout.rightMargin: 3
                         onActivated: scene.appBridge.navigateLibraryGroup("channel", channel.key)
                     }
+                    ChannelShortcut {
+                        objectName: "libraryChannelPortrait"
+                        appBridge: scene.appBridge
+                        channel: scene.projection.channelProfile || ({})
+                        interactive: false
+                        hintsEnabled: false
+                        Layout.rightMargin: 3
+                    }
                     LibraryCaption {
                         objectName: "librarySectionTitle"
                         text: scene.route === "home" ? (scene.showRecent ? "Recently saved" : "Library") :
@@ -425,10 +433,16 @@ Item {
                     StoneButton {
                         objectName: "checkSavedPlaylist"
                         visible: !!scene.projection.playlistSource
-                        label: "Check playlist"
+                        label: "Find new videos"
+                        sceneIcon: "search"
                         size: "compact"
-                        emphasized: true
+                        primary: true
+                        accessibilityLabel: "Find new videos in this YouTube playlist and choose which to download"
                         onActivated: scene.playlistRequested(scene.projection.playlistSource)
+                        LiquidToolTip {
+                            visible: scene.hintsEnabled && parent.hovered && !viewport.contentItem.moving
+                            text: "See what you haven’t saved from this YouTube playlist and choose what to download."
+                        }
                     }
                     StoneButton {
                         objectName: "librarySeeAllMedia"

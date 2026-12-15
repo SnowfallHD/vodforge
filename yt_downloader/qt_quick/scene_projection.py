@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from yt_downloader.channel_artwork import channel_request
 from yt_downloader.history import history_annotation_owner, history_archive_owner
 from yt_downloader.library_state import format_duration
 from yt_downloader.playback_progress import WatchedProgress
@@ -146,11 +147,39 @@ def _group(
     }
 
 
+def _channel_record(
+    records: Sequence[dict[str, Any]], channel: WatchChannel
+) -> dict[str, Any]:
+    """Prefer a saved copy that can resolve the actual channel artwork."""
+    return next(
+        (
+            records[i]
+            for video in channel.videos
+            for i in video.indices
+            if records[i].get("channel_avatar_path") or channel_request(records[i])
+        ),
+        records[channel.videos[0].indices[0]],
+    )
+
+
+def _channel_profile(
+    records: Sequence[dict[str, Any]], channel: WatchChannel
+) -> dict[str, str]:
+    return {
+        "key": channel.key,
+        "title": channel.name,
+        "owner": history_archive_owner(_channel_record(records, channel)),
+        "initial": channel.name[:1].upper(),
+    }
+
+
 def _library_group(
     group: Any, kind: str, records: Sequence[dict[str, Any]], artwork: Artwork
 ) -> dict[str, Any]:
     indices = tuple(index for video in group.videos for index in video.indices)
-    first = records[indices[0]]
+    first = (
+        _channel_record(records, group) if kind == "channel" else records[indices[0]]
+    )
     audio = sum(watch_media_kind(records[index]) == "audio" for index in indices)
     result = _group(
         first,
@@ -177,28 +206,14 @@ def _playlist_channel(
     records: Sequence[dict[str, Any]],
     group: WatchRail | WatchChannel | None,
     channels: Sequence[WatchChannel],
-    query: str = "",
 ) -> dict[str, str]:
     if not isinstance(group, WatchRail):
         return {}
-    if query.strip():
-        # One search match cannot turn a mixed playlist into a channel.
-        rails = watch_rails(records, playlist_mode=True)
-        full = next((rail for rail in rails if rail.key == group.key), None)
-        if full is None:
-            return {}
-        group = full
     key = shared_channel_key(records, group)
     channel = next((item for item in channels if item.key == key), None)
     if not channel or not channel.videos:
         return {}
-    record = records[channel.videos[0].indices[0]]
-    return {
-        "key": key,
-        "title": channel.name,
-        "owner": history_archive_owner(record),
-        "initial": channel.name[:1].upper(),
-    }
+    return _channel_profile(records, channel)
 
 
 def library_scene(
@@ -228,8 +243,11 @@ def library_scene(
         in {"mp3", "m4a", "original audio"}
     ]
     audio_indices = {index for index, _ in audio}
-    channels = watch_channels(records, query=query)
-    playlists = watch_rails(records, query=query, playlist_mode=True)
+    # A title filter applies to the list below the header. It cannot change
+    # a group's source or turn a mixed playlist into a single creator.
+    group_query = "" if route == "group" else query
+    channels = watch_channels(records, query=group_query)
+    playlists = watch_rails(records, query=group_query, playlist_mode=True)
     named_playlists = tuple(rail for rail in playlists if rail.key.rsplit("\0", 1)[-1])
     collections = watch_rails(records, collection_mode=True, query=query)
     counts = {
@@ -264,6 +282,7 @@ def library_scene(
     group_title = ""
     playlist_source = ""
     playlist_channel = {}
+    channel_profile = {}
     if route == "audio":
         media = audio
     elif route == "videos":
@@ -288,7 +307,9 @@ def library_scene(
         media = [(index, record) for index, record in saved if index in indices]
         if group_kind == "playlist":
             playlist_source = saved_playlist_source([record for _, record in media])
-            playlist_channel = _playlist_channel(records, selected, channels, query)
+            playlist_channel = _playlist_channel(records, selected, channels)
+        elif isinstance(selected, WatchChannel):
+            channel_profile = _channel_profile(records, selected)
     elif route in {"channels", "playlists", "collections"}:
         media = []
     else:
@@ -357,6 +378,7 @@ def library_scene(
         "groupTitle": group_title,
         "playlistSource": playlist_source,
         "playlistChannel": playlist_channel,
+        "channelProfile": channel_profile,
         "isPlaylist": route == "group" and group_kind == "playlist",
     }
 
@@ -469,7 +491,9 @@ def watch_scene(
         else {}
     )
     group_record = (
-        records[selected.videos[0].indices[0]]
+        _channel_record(records, selected)
+        if isinstance(selected, WatchChannel)
+        else records[selected.videos[0].indices[0]]
         if selected is not None and selected.videos
         else None
     )
@@ -547,7 +571,7 @@ def watch_scene(
         "hero": hero,
         "channels": [
             _group(
-                records[channel.videos[0].indices[0]],
+                _channel_record(records, channel),
                 channel.key,
                 channel.name,
                 len(channel.videos),

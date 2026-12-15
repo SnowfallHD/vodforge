@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from .archive_browser import media_source_identity
+from .playlist_selection import youtube_link
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,15 +148,58 @@ def channel_label(record: Mapping[str, Any]) -> str:
     ).strip()
 
 
+def _channel_keys(records: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Link a legacy playlist label only through another copy of the same video.
+
+    Older exports kept the channel name but no ID. Never join on a display
+    name across playlists, or resolve a label with conflicting identities.
+    The original history and the identities of individual exports stay intact.
+    """
+    keys = [channel_identity(row) for row in records]
+    legacy: dict[tuple[str, str], dict[int, str]] = defaultdict(dict)
+    identified: dict[tuple[str, str], dict[str, set[str]]] = defaultdict(dict)
+    for index, row in enumerate(records):
+        playlist = str(row.get("playlist_id") or "")
+        name = str(row.get("channel") or row.get("uploader") or "").strip()
+        if not playlist or not name or not row.get("vodforge_output_dir"):
+            continue
+        video = str(row.get("id") or "")
+        if (
+            len(video) != 11
+            or youtube_link(
+                str(row.get("webpage_url") or row.get("original_url") or "")
+            ).video
+            != video
+        ):
+            continue
+        group = (playlist, name.casefold())
+        if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", str(row.get("channel_id") or "")):
+            identified[group].setdefault(keys[index], set()).add(video)
+        elif not any(
+            row.get(field)
+            for field in ("channel_id", "uploader_id", "channel_url", "uploader_url")
+        ):
+            legacy[group][index] = video
+    for group, older in legacy.items():
+        candidates = identified.get(group)
+        if candidates and len(candidates) == 1:
+            key, videos = next(iter(candidates.items()))
+            if videos.intersection(older.values()):
+                for index in older:
+                    keys[index] = key
+    return keys
+
+
 def shared_channel_key(records: Sequence[Mapping[str, Any]], rail: WatchRail) -> str:
     """Only offer a local channel if every saved variant belongs to it."""
     key = ""
+    keys = _channel_keys(records)
     for video in rail.videos:
         for index in video.indices:
             record = records[index]
             if not str(record.get("channel") or record.get("uploader") or "").strip():
                 return ""
-            candidate = channel_identity(record)
+            candidate = keys[index]
             if key and candidate != key:
                 return ""
             key = candidate
@@ -178,11 +223,20 @@ def watch_rails(
     labels: dict[tuple[str, str], str] = {}
     creators: dict[str, str] = {}
     terms = query.casefold().split()
+    channel_keys = (
+        _channel_keys(records)
+        if channel or not (collection_mode or playlist_mode)
+        else None
+    )
     for index, record in enumerate(records):
         if not record.get("vodforge_output_dir"):
             continue
         creator = channel_label(record)
-        creator_key = channel_identity(record)
+        creator_key = (
+            channel_keys[index]
+            if channel_keys is not None
+            else channel_identity(record)
+        )
         creators.setdefault(creator_key, creator)
         if channel and channel not in {creator_key, creator}:
             continue

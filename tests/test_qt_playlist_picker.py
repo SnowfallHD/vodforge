@@ -616,7 +616,7 @@ def test_queued_retry_keeps_exact_selection_after_cold_start(
         runtime.close()
 
 
-def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_items(
+def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
     tmp_path, monkeypatch
 ):
     from pathlib import Path
@@ -675,6 +675,7 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
         bridge.navigateLibraryGroup("playlist", group["key"])
         QTest.qWait(100)
         assert ui("checkSavedPlaylist").property("visible")
+        assert ui("checkSavedPlaylist").property("label") == "Find new videos"
         assert not calls
         ui("checkSavedPlaylist").activated.emit()
         for _ in range(100):
@@ -684,7 +685,14 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
                 break
         QTest.qWait(100)
         assert calls == [saved_url]
+        assert "1 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert ui("playlistPicker").property("selectedPositions").toVariant() == [2]
+        ui("playlistOnlyNeeded").activated.emit()
+        app.processEvents()
         assert "2 of 5 selected" in ui("playlistSelectionCount").property("text")
+        ui("playlistNewOnly").activated.emit()
+        app.processEvents()
+        assert ui("playlistPicker").property("selectedPositions").toVariant() == [2]
         assert "1 verified" in ui("playlistReviewSummary").property("text")
         assert "1 saved but absent here" in ui("playlistReviewSummary").property("text")
         assert [row["state"] for row in bridge.playlistChoices["rows"]] == [
