@@ -538,8 +538,10 @@ Window {
         finishLabel: bridge.editorialFinishLabel
         releaseShowcase: bridge.releaseShowcase
         compactWelcome: bridge.compactWelcome
+        welcomeTour: bridge.welcomeTour
+        onTourRequested: bridge.startWelcomeTour()
         onAcknowledged: function(tryIt) {
-            const readyToPaste = bridge.compactWelcome && editorialPopup.completed
+            const readyToPaste = editorialPopup.startedAtWelcome && editorialPopup.completed
             bridge.dismissEditorial(tryIt)
             if (tryIt) settingsPopup.open()
             if (readyToPaste) Qt.callLater(function() {
@@ -651,6 +653,7 @@ Window {
             StoneButton {
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
+                objectName: "helpWelcomeTour"
                 label: "Welcome tour"
                 onActivated: { bridge.prepareHelpAction("welcome"); helpMenu.close(); window.closeDownloadSettings(); bridge.openWelcomeTour() }
             }

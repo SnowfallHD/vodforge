@@ -13,6 +13,7 @@ from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 from PySide6.QtTest import QSignalSpy
 
 from tests.test_qt_scene_port import qt_app
+from yt_downloader.engagement_state import WELCOME_SLIDES
 from yt_downloader.qt_quick import main
 from yt_downloader.whats_new import HIGHLIGHTS
 
@@ -28,7 +29,15 @@ def wait_until(predicate, timeout=3):
 
 @pytest.mark.parametrize(
     "asset",
-    [None, *(Path(slide.recording).stem for slide in HIGHLIGHTS if slide.recording)],
+    [
+        None,
+        *dict.fromkeys(
+            Path(slide.media_folder) / slide.recording
+            for slide in (*HIGHLIGHTS, *WELCOME_SLIDES)
+            if slide.recording
+        ),
+    ],
+    ids=lambda asset: asset.stem if asset else "fixture",
 )
 def test_recorded_preview_decodes_silently_and_releases_hidden_media(
     tmp_path, monkeypatch, asset
@@ -39,12 +48,16 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    media = Path(__file__).parents[1] / "assets/whats-new"
-    if sys.platform == "win32":
-        media /= "windows"
+
+    def packaged(path):
+        folder = Path(__file__).parents[1] / "assets" / path.parent
+        if sys.platform == "win32":
+            folder /= "windows"
+        return folder / path.name
+
     movie = tmp_path / "decoder-fixture.mp4"
     if asset:
-        movie = media / f"{asset}.mp4"
+        movie = packaged(asset)
     else:
         subprocess.run(
             [
@@ -123,15 +136,17 @@ def test_recorded_preview_decodes_silently_and_releases_hidden_media(
         )
         check_loop(player)
         # Paging must retire the old decoder/output owner, including rapid reversals.
-        for key in (
-            "appearance",
-            "playlist-review",
-            "collections",
-            "caption-search",
-            "appearance",
+        for path in (
+            Path("whats-new/appearance.mp4"),
+            Path("onboarding/first-download.mp4"),
+            Path("whats-new/playlist-review.mp4"),
+            Path("onboarding/youtube-access.mp4"),
+            Path("whats-new/collections.mp4"),
+            Path("whats-new/caption-search.mp4"),
+            Path("whats-new/appearance.mp4"),
         ):
             old_player = player
-            target = media / f"{key}.mp4"
+            target = packaged(path)
             if player.source() == QUrl.fromLocalFile(str(target)):
                 continue
             preview.setProperty("recordingSource", QUrl.fromLocalFile(str(target)))

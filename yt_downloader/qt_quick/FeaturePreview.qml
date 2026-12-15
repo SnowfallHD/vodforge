@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// Interactive templates for native tips. The recorded tours never instantiate them.
 Item {
     id: preview
     objectName: "featurePreview"
@@ -14,11 +15,10 @@ Item {
     property string demoLocalProfile: localVideoProfiles.length ? localVideoProfiles[0] : "720p"
     property int activityStep: 0
     readonly property int preferredWidth: previewKey === "ui-activity" ? 280 :
-                                          previewKey === "welcome-activity" ? 300 :
                                           previewKey === "activity-mode" ? 470 :
                                           previewKey === "playlists" ? 310 :
                                           previewKey === "youtube-access" || previewKey === "youtube-access-expanded" ? 340 : 430
-    readonly property int preferredHeight: previewKey === "ui-activity" || previewKey === "welcome-activity" ? 180 :
+    readonly property int preferredHeight: previewKey === "ui-activity" ? 180 :
                                            previewKey === "activity-mode" ? 180 :
                                            previewKey === "playlists" ? 110 :
                                            previewKey === "youtube-access" ? 110 :
@@ -26,9 +26,9 @@ Item {
                                            ["library", "local-video", "player"].indexOf(previewKey) >= 0 ? 210 : 190
 
     Timer {
-        interval: preview.previewKey === "welcome-activity" ? 200 : 500
+        interval: 500
         repeat: true
-        running: ["activity-mode", "welcome-activity"].indexOf(preview.previewKey) >= 0
+        running: preview.visible && preview.previewKey === "activity-mode"
         onTriggered: {
             preview.activityStep = (preview.activityStep + 1) % 15
             if (preview.activityStep === 0 || preview.activityStep === 12)
@@ -52,7 +52,7 @@ Item {
             smooth: true
         }
         RowLayout {
-            visible: ["ui-activity", "activity-mode", "welcome-activity"].indexOf(preview.previewKey) >= 0
+            visible: ["ui-activity", "activity-mode"].indexOf(preview.previewKey) >= 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 8

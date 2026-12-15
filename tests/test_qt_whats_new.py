@@ -276,10 +276,17 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         settle()
 
 
+@pytest.mark.parametrize("tour", [False, True], ids=["release", "welcome"])
 @pytest.mark.parametrize("width,height", [(1440, 817), (820, 560), (370, 550)])
 def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
-    bridge, width, height
+    bridge, width, height, tour, monkeypatch
 ):
+    if tour and width == 370:
+        touch = SimpleNamespace(
+            type=lambda: qt_main.QInputDevice.DeviceType.TouchScreen
+        )
+        monkeypatch.setattr(qt_main.QInputDevice, "devices", lambda: [touch])
+
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
@@ -287,7 +294,7 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
         # Exercise the compact popup independently of the main window minimum.
         window.setMinimumSize(QSize(330, 400))
         window.resize(width, height)
-        assert bridge.openWhatsNew()
+        assert bridge.openWelcomeTour() if tour else bridge.openWhatsNew()
         popup = window.findChild(QObject, "editorialPopup")
         popup.setProperty("reducedMotion", False)
         wait_for_scene_frame(window)
@@ -304,11 +311,38 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
             popup.setProperty("index", index)
             settle(45)
             assert item("releaseSlideTitle").property("text") == slide["title"]
-            assert body.property("contentHeight") <= body.height() + 1
+            if not (tour and width == 370):
+                assert body.property("contentHeight") <= body.height() + 1
+            if tour:
+                assert item("showcaseContext").property("text") == f"· {index + 1} of 6"
+                assert item("showcaseDot0").width() == (
+                    44 if bridge.touchScreenAvailable else 25
+                )
+                dots = item("showcasePagination")
+                for action in ("showcaseNext", "showcasePrevious"):
+                    button = item(action)
+                    pos = button.mapToItem(dots, 0, 0)
+                    assert (
+                        pos.x() >= dots.width()
+                        or pos.x() + button.width() <= 0
+                        or pos.y() >= dots.height()
+                    )
             assert footer.mapToItem(None, 0, 0) == origin
             assert item("showcaseDot0").mapToItem(None, 0, 0) == mark
             art = item("showcaseArt")
             picture = item("recordedFeaturePreview")
+            if tour:
+                for role in ("recording", "poster", "still"):
+                    folder = Path(__file__).parents[1] / "assets" / slide["mediaFolder"]
+                    if sys.platform == "win32":
+                        folder /= "windows"
+                    url = picture.property(f"{role}Source")
+                    assert (
+                        url.isLocalFile()
+                        and Path(url.toLocalFile()) == folder / slide[role]
+                    )
+                    assert (folder / slide[role]).is_file()
+                assert item("featurePreview") is None
             inset = picture.mapToItem(art, 0, 0)
             assert 0 <= inset.x() and 0 <= inset.y()
             assert inset.y() + picture.height() <= art.height() + 1
@@ -513,3 +547,105 @@ def test_social_link_is_only_opened_and_counted_by_explicit_action(bridge, monke
     )
     # In-window and native toolbar share a single action.
     assert qml.count("bridge.openSocialAccount()") == 2
+
+
+@pytest.mark.parametrize("keyboard", [False, True])
+def test_optional_tour_stays_in_the_one_welcome_and_finishes_in_forge(bridge, keyboard):
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    requested = QSignalSpy(bridge.editorialRequested)
+    popup = window.findChild(QObject, "editorialPopup")
+    acknowledged = QSignalSpy(popup.acknowledged)
+    try:
+        window.resize(820, 584)
+        window.requestActivate()
+        assert bridge.openWelcome()
+        wait_for_scene_frame(window)
+        settle_popups(window)
+        assert window.findChild(QObject, "recordedFeaturePreview") is None
+        tour = window.findChild(QObject, "welcomeTakeTour")
+        assert tour.isVisible()
+        if keyboard:
+            QTest.keyClick(window, Qt.Key_Left)
+            assert tour.hasActiveFocus()
+            QTest.keyClick(window, Qt.Key_Return)
+        else:
+            point = tour.mapToItem(None, tour.width() / 2, tour.height() / 2)
+            QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        settle(80)
+        assert requested.count() == 1 and acknowledged.count() == 0
+        assert popup.property("visible") and popup.property("startedAtWelcome")
+        assert bridge.welcomeTour and not bridge.compactWelcome
+        assert not bridge.openWhatsNew() and not bridge.openWelcomeTour()
+        assert popup.property("index") == 0
+        assert visual_item(window.contentItem(), "showcaseNext").hasActiveFocus()
+        for index in range(1, 6):
+            QTest.keyClick(window, Qt.Key_Right)
+            assert popup.property("index") == index
+        QTest.keyClick(window, Qt.Key_Left)
+        assert popup.property("index") == 4
+        QTest.keyClick(window, Qt.Key_Return)
+        assert popup.property("index") == 5
+        assert (
+            visual_item(window.contentItem(), "showcaseNext").property("label")
+            == "Done"
+        )
+        QTest.keyClick(window, Qt.Key_Return)
+        settle(100)
+        assert acknowledged.count() == requested.count() == 1
+        assert not popup.property("visible") and not bridge.editorialSlides
+        assert bridge.selection == "Forge"
+        assert window.findChild(QObject, "forgeUrlInput").hasActiveFocus()
+        assert bridge._settings["whats_new_seen"] == qt_main.SHOWCASE_ID
+    finally:
+        window.close()
+        engine.deleteLater()
+        settle()
+
+
+def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_tabs(
+    bridge,
+):
+    bridge.select("Library")
+    pending = bridge._settings["whats_new_seen"]
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    popup = window.findChild(QObject, "editorialPopup")
+    try:
+        wait_for_scene_frame(window)
+        menu = window.findChild(QObject, "helpMenu")
+        assert QMetaObject.invokeMethod(menu, "open")
+        settle_popups(window)
+        button = window.findChild(QObject, "helpWelcomeTour")
+        point = button.mapToItem(None, button.width() / 2, button.height() / 2)
+        QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        settle_popups(window)
+        assert bridge.welcomeTour and not popup.property("startedAtWelcome")
+        popup.setProperty("reducedMotion", True)
+        popup.setProperty("index", 4)
+        settle()
+        film = visual_item(window.contentItem(), "recordedFeaturePreview")
+        assert film.property("mediaPlayer") is None
+        poster = visual_item(window.contentItem(), "recordedPreviewPoster")
+        assert poster.property("source").fileName() == "collections-still.jpg"
+        QTest.keyClick(window, Qt.Key_Escape)
+        settle(70)
+        assert not popup.property("visible")
+        assert bridge._settings["whats_new_seen"] == pending
+        assert bridge.openWelcomeTour()
+        settle_popups(window)
+        assert popup.property("index") == 0
+        assert not popup.property("startedAtWelcome")
+        popup.setProperty("index", 5)
+        visual_item(window.contentItem(), "showcaseNext").activated.emit()
+        settle(70)
+        assert bridge.selection == "Library"
+        assert bridge._settings["whats_new_seen"] == pending
+        bridge.checkEditorial(True)
+        assert bridge.releaseShowcase
+        bridge.startWelcomeTour()
+        assert bridge.releaseShowcase and not bridge.welcomeTour
+    finally:
+        window.close()
+        engine.deleteLater()
+        settle()

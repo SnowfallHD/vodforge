@@ -4,6 +4,9 @@ import QtQuick.Layouts
 
 FocusScope {
     id: panel
+    required property string heading
+    required property bool welcomeTour
+    required property bool releaseShowcase
     required property var slides
     required property int page
     required property bool reducedMotion
@@ -13,21 +16,32 @@ FocusScope {
     signal finish(bool tryIt)
     readonly property var slide: slides[page] || ({})
     // Keep the movie, opening poster and reduced-motion image on the same platform.
-    readonly property string mediaRoot: assetUrl + (Qt.platform.os === "windows" ? "whats-new/windows/" : "whats-new/")
+    function mediaUrl(name) {
+        if (!name) return ""
+        return assetUrl + slide.mediaFolder + (Qt.platform.os === "windows" ? "/windows/" : "/") + name
+    }
     readonly property bool compact: width <= 410
     readonly property real captureRatio: 16 / 9
     readonly property real desktopInset: 19
     readonly property real inset: compact ? 11 : desktopInset
     readonly property real textScale: Math.max(1, Qt.application.font.pointSize / 13)
     readonly property bool lastPage: page === slides.length - 1
-    readonly property bool narrow: footer.width < pagination.width + 170
+    readonly property bool stacked: footer.width < pagination.width + 124
+    readonly property bool narrow: !stacked && footer.width < pagination.width + 170
     readonly property real typeSize: Math.round((compact ? 13 : 14) * textScale)
     // Reserve the same space on every slide. Fit a full window into the
     // remaining height, leaving the footer fixed if larger text needs to scroll.
-    readonly property real reservedHeight: header.height + footer.height + 7 + 135
-    implicitWidth: Math.max(354, Math.min(704, Math.floor((heightLimit - reservedHeight) * captureRatio)) + 2 * desktopInset)
-    implicitHeight: Math.round((width - 2 * inset) / captureRatio) + reservedHeight
-    onPageChanged: content.contentY = 0
+    // Width must not depend on whether pagination has wrapped at that width.
+    readonly property real reservedHeight: header.height + 62 + 7 + (welcomeTour ? 147 : 135)
+    implicitWidth: releaseShowcase || welcomeTour
+                   ? Math.max(354, Math.min(704, Math.floor((heightLimit - reservedHeight) * captureRatio)) + 2 * desktopInset)
+                   : 490
+    implicitHeight: (slide.recording ? Math.round((width - 2 * inset) / captureRatio) : 242) + reservedHeight + (stacked ? pagination.height : 0)
+    onPageChanged: {
+        content.cancelFlick()
+        content.contentY = 0
+        if (!page && previous.activeFocus) next.forceActiveFocus()
+    }
     Keys.onLeftPressed: event => { if (page > 0) navigate(page - 1); event.accepted = true }
     Keys.onRightPressed: event => { if (page + 1 < slides.length) navigate(page + 1); event.accepted = true }
 
@@ -44,21 +58,29 @@ FocusScope {
         id: header
         objectName: "showcaseHeader"
         anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: panel.inset; rightMargin: panel.inset }
-        height: Math.max(53, heading.implicitHeight + 18)
+        height: Math.max(53, headingText.implicitHeight + 18)
         spacing: 6
         Image { id: logo; source: assetUrl + "brand/vf-mark.png"; Layout.preferredWidth: 27; Layout.preferredHeight: 27; fillMode: Image.PreserveAspectFit }
         Text {
             text: "VODForge"; font.pixelSize: 14 * panel.textScale; font.bold: true; color: theme.text
-            visible: logo.Layout.preferredWidth + implicitWidth + heading.implicitWidth + versionLabel.implicitWidth
+            visible: logo.Layout.preferredWidth + implicitWidth + headingText.implicitWidth + versionLabel.implicitWidth
                      + closeButton.Layout.preferredWidth + 5 * header.spacing <= header.width
         }
         Item { Layout.fillWidth: true }
-        Text { id: heading; text: "What’s new"; font.pixelSize: 13 * panel.textScale; font.weight: Font.DemiBold; color: theme.text }
-        Text { id: versionLabel; text: "· " + bridge.showcaseVersion; font.pixelSize: 12 * panel.textScale; color: theme.muted }
+        Text {
+            id: headingText; objectName: "showcaseHeading"
+            text: panel.heading; font.pixelSize: 13 * panel.textScale; font.weight: Font.DemiBold; color: theme.text
+        }
+        Text {
+            id: versionLabel; objectName: "showcaseContext"
+            text: panel.welcomeTour ? "· " + (panel.page + 1) + " of " + panel.slides.length :
+                  panel.releaseShowcase ? "· " + bridge.showcaseVersion : ""
+            visible: !!text; font.pixelSize: 12 * panel.textScale; color: theme.muted
+        }
         ShowcaseButton {
             id: closeButton
             objectName: "showcaseClose"
-            sceneIcon: "close"; accessibilityLabel: "Close What’s New"; quiet: true
+            sceneIcon: "close"; accessibilityLabel: "Close " + panel.heading; quiet: true
             Layout.preferredWidth: bridge.touchScreenAvailable ? 44 : 32
             reducedMotion: panel.reducedMotion
             onActivated: panel.finish(false)
@@ -107,9 +129,9 @@ FocusScope {
                             anchors.fill: parent
                             active: panel.visible && content.contentY < body.y + art.height
                             reducedMotion: panel.reducedMotion
-                            recordingSource: panel.slide.recording ? panel.mediaRoot + panel.slide.recording : ""
-                            posterSource: panel.slide.poster ? panel.mediaRoot + panel.slide.poster : ""
-                            stillSource: panel.slide.still ? panel.mediaRoot + panel.slide.still : ""
+                            recordingSource: panel.mediaUrl(panel.slide.recording)
+                            posterSource: panel.mediaUrl(panel.slide.poster)
+                            stillSource: panel.mediaUrl(panel.slide.still)
                             description: panel.slide.description || ""
                         }
                         Rectangle {
@@ -132,21 +154,21 @@ FocusScope {
                 objectName: "releaseSlideTitle"; width: parent.width; text: panel.slide.title || ""
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
-                font.pixelSize: (panel.compact ? 20 : 25) * panel.textScale; font.weight: Font.DemiBold; color: theme.text
+                font.pixelSize: (panel.compact ? 20 : panel.welcomeTour && panel.width < 500 ? 22 : 25) * panel.textScale; font.weight: Font.DemiBold; color: theme.text
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             }
             Item { width: 1; height: 6 }
             Text {
                 objectName: "releaseSlideDescription"; anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(420, parent.width); text: panel.slide.description || ""
+                width: Math.min(panel.welcomeTour ? 474 : 420, parent.width); text: panel.slide.description || ""
                 font.pixelSize: panel.typeSize; lineHeight: 1.22; color: theme.muted
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             }
             Item { visible: note.visible; width: 1; height: 8 }
             Text {
-                id: note; anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(370, parent.width); text: panel.slide.note || ""; visible: text.length > 0
-                font.pixelSize: 11 * panel.textScale; color: theme.muted
+                id: note; objectName: "showcaseNote"; anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(panel.welcomeTour ? 510 : 370, parent.width); text: panel.slide.note || ""; visible: text.length > 0
+                font.pixelSize: (panel.welcomeTour ? 12 : 11) * panel.textScale; color: theme.muted
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             }
         }
@@ -155,21 +177,24 @@ FocusScope {
         id: footer
         objectName: "showcaseFooter"
         anchors { bottom: parent.bottom; left: header.left; right: header.right }
-        height: 62
+        height: panel.stacked ? 62 + pagination.height : 62
         Rectangle { width: parent.width; height: 1; color: theme.border }
         ShowcaseButton {
-            objectName: "showcasePrevious"; anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+            id: previous
+            objectName: "showcasePrevious"; anchors { left: parent.left; bottom: parent.bottom; bottomMargin: 9 }
             label: panel.narrow ? "" : "Back"
             width: panel.narrow ? 44 : 80
             sceneIcon: "chevron"; reverseIcon: true
-            accessibilityLabel: "Previous highlight"
+            accessibilityLabel: panel.welcomeTour ? "Previous step" : "Previous highlight"
             visible: panel.page > 0; reducedMotion: panel.reducedMotion
             onActivated: panel.navigate(panel.page - 1)
         }
         Row {
             id: pagination
             objectName: "showcasePagination"
-            anchors.centerIn: parent
+            visible: panel.slides.length > 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: panel.stacked ? 5 : (parent.height - height) / 2
             Repeater {
                 model: panel.slides
                 delegate: StoneButton {
@@ -199,13 +224,15 @@ FocusScope {
             }
         }
         ShowcaseButton {
-            objectName: "showcaseNext"; anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            id: next
+            objectName: "showcaseNext"; anchors { right: parent.right; bottom: parent.bottom; bottomMargin: 9 }
+            focus: true
             primary: true; reducedMotion: panel.reducedMotion
             width: panel.narrow ? (panel.lastPage ? 58 : 44) : 80
             sceneIcon: panel.lastPage ? "" : "chevron"
             trailingIcon: true
             label: panel.lastPage ? panel.finishLabel : panel.narrow ? "" : "Next"
-            accessibilityLabel: panel.lastPage ? panel.finishLabel : "Next highlight"
+            accessibilityLabel: panel.lastPage ? panel.finishLabel : panel.welcomeTour ? "Next step" : "Next highlight"
             onActivated: {
                 if (panel.page + 1 < panel.slides.length) panel.navigate(panel.page + 1)
                 else panel.finish(panel.finishLabel === "Try it")

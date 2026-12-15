@@ -114,7 +114,11 @@ from yt_downloader.download_service import (
     retry_url_for_item,
     runtime_smoke,
 )
-from yt_downloader.engagement_state import WELCOME_SLIDES, EngagementState
+from yt_downloader.engagement_state import (
+    WELCOME_INTRO,
+    WELCOME_SLIDES,
+    EngagementState,
+)
 from yt_downloader.export_inputs import (
     MP3_CHANNEL_OPTIONS,
     MP3_COVER_ART_OPTIONS,
@@ -2660,7 +2664,7 @@ class Bridge(QObject):
     def editorialHeading(self) -> str:
         return {
             "welcome": "Welcome to VODForge",
-            "welcome-tour": "Welcome to VODForge",
+            "welcome-tour": "Welcome tour",
             "whats-new": "What’s new",
             "did-you-know": "Did you know?",
         }.get(self._editorial_kind, "")
@@ -2684,12 +2688,14 @@ class Bridge(QObject):
     def compactWelcome(self) -> bool:
         return self._editorial_kind == "welcome"
 
+    @Property(bool, notify=editorialChanged)
+    def welcomeTour(self) -> bool:
+        return self._editorial_kind == "welcome-tour"
+
     @Property(str, notify=editorialChanged)
     def editorialFinishLabel(self) -> str:
         if self._editorial_kind == "welcome":
             return "Get started"
-        if self._editorial_kind == "welcome-tour":
-            return "Start using VODForge"
         if self._editorial_kind == "did-you-know" or (
             len(self._editorial_slides) == 1
             and self._editorial_slides[0].key == "output-settings"
@@ -2705,6 +2711,7 @@ class Bridge(QObject):
                 "title": slide.title,
                 "description": slide.description,
                 "preview": slide.preview.value,
+                "mediaFolder": slide.media_folder,
                 "recording": slide.recording,
                 "poster": slide.poster,
                 "still": slide.still,
@@ -5691,6 +5698,15 @@ class Bridge(QObject):
     def openWelcomeTour(self) -> bool:
         return self._open_welcome(compact=False)
 
+    @Slot()
+    def startWelcomeTour(self) -> None:
+        """Continue inside the first-run dialog without opening another modal."""
+        if not self.compactWelcome:
+            return
+        self._editorial_kind = "welcome-tour"
+        self._editorial_slides = WELCOME_SLIDES
+        self.editorialChanged.emit()
+
     @Slot(result=bool)
     def openWelcome(self) -> bool:
         return self._open_welcome(compact=True)
@@ -5702,26 +5718,15 @@ class Bridge(QObject):
             return False
         self._help_observations.ready(bound, "welcome")
         self._editorial_kind = "welcome" if compact else "welcome-tour"
-        self._editorial_slides = (
-            (
-                replace(
-                    WELCOME_SLIDES[0],
-                    title="Your media, ready offline",
-                    description=(
-                        "Paste a link in Forge or import files from your computer. "
-                        "Organize them in Library and play them in Watch."
-                    ),
-                ),
-            )
-            if compact
-            else WELCOME_SLIDES
-        )
-        try:
-            self._engagement.presented_welcome()
-        except (OSError, ValueError):
-            pass
-        self._settings["whats_new_seen"] = SHOWCASE_ID
-        self._schedule_preferences_save()
+        self._editorial_slides = (WELCOME_INTRO,) if compact else WELCOME_SLIDES
+        # A replay from Help must not consume a pending release announcement.
+        if compact:
+            try:
+                self._engagement.presented_welcome()
+            except (OSError, ValueError):
+                pass
+            self._settings["whats_new_seen"] = SHOWCASE_ID
+            self._schedule_preferences_save()
         self.editorialChanged.emit()
         self.editorialRequested.emit()
         return True

@@ -4088,22 +4088,25 @@ def test_qt_editorial_projects_all_shared_feature_previews_and_acknowledges(
     showcase = (qml / "ReleaseShowcase.qml").read_text(encoding="utf-8")
     recorded = {
         slide.preview
-        for slide in qt_main.HIGHLIGHTS
+        for slide in (*qt_main.HIGHLIGHTS, *qt_main.WELCOME_SLIDES)
         if slide.recording and slide.poster
     }
     # Recorded slides use a shared video surface. Every other preview needs a native renderer.
     assert all(
         f'"{preview.value}"' in previews
         or f'panel.slide.preview === "{preview.value}"' in showcase
-        for preview in set(NativePreview) - recorded
+        for preview in set(NativePreview) - recorded - {qt_main.WELCOME_INTRO.preview}
     )
     bridge = qt_main.Bridge(None)
     try:
         assert bridge.openWelcomeTour()
-        assert bridge.editorialHeading == "Welcome to VODForge"
-        assert bridge.editorialFinishLabel == "Start using VODForge"
+        assert bridge.editorialHeading == "Welcome tour"
+        assert bridge.editorialFinishLabel == "Done"
         assert len(bridge.editorialSlides) == 6
-        assert bridge.editorialSlides[0]["preview"] == NativePreview.ACTIVITY.value
+        assert (
+            bridge.editorialSlides[0]["preview"] == NativePreview.FIRST_DOWNLOAD.value
+        )
+        assert all(slide["recording"] for slide in bridge.editorialSlides)
         bridge.dismissEditorial(False)
         assert bridge.editorialSlides == []
 
@@ -4139,44 +4142,37 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
-        assert bridge.openWelcomeTour()
+        # Exercise the optional native templates independently of the recorded
+        # welcome tour. No live template should be running behind a recording.
+        bridge._engagement.presented_welcome()
+        bridge._settings["whats_new_seen"] = ""
+        monkeypatch.setattr(qt_main, "SHOWCASE_MODE", "did-you-know")
+        monkeypatch.setattr(
+            qt_main,
+            "DID_YOU_KNOW_HIGHLIGHTS",
+            tuple(
+                qt_main.FeatureHighlight(kind.value, "Tip", "Try this control.", kind)
+                for kind in (
+                    NativePreview.ACTIVITY,
+                    NativePreview.ORIGINAL_AUDIO,
+                    NativePreview.ACTIVITY_MODE,
+                    NativePreview.LIBRARY,
+                )
+            ),
+        )
+        bridge.checkEditorial(True)
         popup = window.findChild(QObject, "editorialPopup")
-        popup.open()
-        app.processEvents()
-        assert popup.property("width") == 490
-        assert popup.property("height") == 470
-        navigation = popup.findChild(QObject, "editorialSlideNavigation")
-        previous = popup.findChild(QObject, "editorialPrevious")
-        following = popup.findChild(QObject, "editorialNext")
-        assert navigation is not None and previous is not None and following is not None
-        assert previous.property("label") == "‹"
-        assert following.property("label") == "›"
-        assert (
-            abs(
-                navigation.mapToScene(QPointF()).x()
-                + navigation.property("width") / 2
-                - window.width() / 2
-            )
-            < 3
-        )
-        heading = popup.findChild(QObject, "editorialHeadingRegion")
-        assert (
-            abs(
-                heading.mapToScene(QPointF()).x()
-                + heading.property("width") / 2
-                - window.width() / 2
-            )
-            < 3
-        )
+        wait_for_scene_frame(window)
+        settle_popups(window)
+        assert popup.property("visible")
+        navigation = window.findChild(QObject, "showcaseFooter")
         popup.setProperty("index", 1)
         app.processEvents()
-        exhibit = popup.findChild(QObject, "editorialPreviewRegion")
-        title = popup.findChild(QObject, "editorialSlideTitle")
-        description = popup.findChild(QObject, "editorialSlideDescription")
-        assert exhibit.property("y") + exhibit.property("height") <= title.property("y")
-        assert title.property("y") + title.property("height") <= description.property(
-            "y"
-        )
+        exhibit = window.findChild(QObject, "showcaseArt")
+        title = window.findChild(QObject, "releaseSlideTitle")
+        description = window.findChild(QObject, "releaseSlideDescription")
+        assert exhibit.y() + exhibit.height() <= title.y()
+        assert title.y() + title.height() <= description.y()
         preview = window.findChild(QObject, "featurePreview")
         assert preview.property("previewKey") == "original-audio"
         options = next(
@@ -4263,7 +4259,7 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
         preview.setProperty("activityStep", 6)
         preview.setProperty("technical", True)
         app.processEvents()
-        assert preview.property("previewKey") == "welcome-activity"
+        assert preview.property("previewKey") == "activity-mode"
         assert "selected format 270+251" in activity.property("activityText")
         toggles = preview.findChildren(QObject, "activityDetailsToggle")
         assert len(toggles) == 1 and toggles[0].property("technical") is True

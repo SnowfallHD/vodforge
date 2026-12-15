@@ -1,13 +1,18 @@
-"""Curated feature announcements, independent of release notes and telemetry."""
+"""Curated product demonstrations, independent of release notes and telemetry."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal
 
 
 class NativePreview(str, Enum):
+    WELCOME = "welcome"
+    FIRST_DOWNLOAD = "first-download"
+    AUDIO_FORMAT = "audio-format"
+    MINI_PLAYER = "mini-player"
     CAPTION_SEARCH = "caption-search"
     PLAYLIST_REVIEW = "playlist-review"
     COLLECTIONS = "collections"
@@ -15,7 +20,6 @@ class NativePreview(str, Enum):
     YOUTUBE_ACCESS_EXPANDED = "youtube-access-expanded"
     PLAYLISTS = "playlists"
     YOUTUBE_ACCESS = "youtube-access"
-    WELCOME_ACTIVITY = "welcome-activity"
     ACTIVITY = "ui-activity"
     SETTINGS = "ui-settings"
     OUTPUT_SETTINGS = "output-settings"
@@ -37,10 +41,13 @@ class FeatureHighlight:
     poster: str = ""
     still: str = ""
     note: str = ""
+    media_folder: Literal["whats-new", "onboarding"] = "whats-new"
 
     def __post_init__(self) -> None:
         if not isinstance(self.preview, NativePreview):
             raise TypeError("What's New requires a supported native preview")
+        if self.media_folder not in {"whats-new", "onboarding"}:
+            raise ValueError("Unknown demonstration folder")
         if bool(self.recording) != bool(self.poster) or (
             self.still and not self.recording
         ):
@@ -53,6 +60,27 @@ class FeatureHighlight:
             if name and not re.fullmatch(r"[a-z0-9][a-z0-9-]*\." + extension, name):
                 raise ValueError("Recorded previews require a packaged asset basename")
 
+
+# These recordings teach the same controls in both the welcome tour and 0.4.0.
+PLAYLIST_REVIEW = FeatureHighlight(
+    "playlist-review",
+    "Choose what to download",
+    "Review playlist selects new and missing videos. Uncheck any you want to skip.",
+    NativePreview.PLAYLIST_REVIEW,
+    recording="playlist-review.mp4",
+    poster="playlist-review.jpg",
+    still="playlist-review-still.jpg",
+)
+COLLECTIONS = FeatureHighlight(
+    "collections",
+    "Save to a collection",
+    "Open a title in Library and choose Organize. "
+    "Find a collection or name a new one, then save.",
+    NativePreview.COLLECTIONS,
+    recording="collections.mp4",
+    poster="collections.jpg",
+    still="collections-still.jpg",
+)
 
 # Editorial opt-in: change this ID ONLY when intentionally shipping a new
 # showcase. A new app version, patch release, or release-note edit is not enough.
@@ -70,25 +98,8 @@ HIGHLIGHTS = (
         poster="caption-search.jpg",
         still="caption-search-still.jpg",
     ),
-    FeatureHighlight(
-        "playlist-review",
-        "Choose what to download",
-        "Review playlist selects new and missing videos. Uncheck any you want to skip.",
-        NativePreview.PLAYLIST_REVIEW,
-        recording="playlist-review.mp4",
-        poster="playlist-review.jpg",
-        still="playlist-review-still.jpg",
-    ),
-    FeatureHighlight(
-        "collections",
-        "Save to a collection",
-        "Open a title in Library and choose Organize. "
-        "Find a collection or name a new one, then save.",
-        NativePreview.COLLECTIONS,
-        recording="collections.mp4",
-        poster="collections.jpg",
-        still="collections-still.jpg",
-    ),
+    PLAYLIST_REVIEW,
+    COLLECTIONS,
     FeatureHighlight(
         "appearance",
         "Use your own background",
