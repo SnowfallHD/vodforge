@@ -57,9 +57,16 @@ output choices and Custom component. Expanded choices stay directly under their
 trigger. Retry remains in recovery with live preparing/downloading/conversion
 state and clears only on success. Removing queued work is removal, not a stop.
 Library opens with recent files and collections. Its sidebar owns category
-navigation. **Check playlist** compares a fresh listing and preserves the existing
-files. **Check files** works locally. A measured file has no prior proof. A verified
-file has matching prior proof. File reports are disposable views of history.
+navigation. **Check playlist** compares a fresh listing with Library records for
+the same provider, playlist and video. It checks saved paths in Library order,
+newest first. The first copy matching its export size and SHA-256 supplies the
+file for every occurrence of that video in the report and M3U8. **New & missing**
+suggests the first occurrence of a new video or one whose saved paths are all
+missing. Download settings govern new transfers and resume eligibility.
+
+**Check files** works locally and reports each copy separately. A first
+measurement or a match against a remembered checksum cannot establish an
+export checksum. File reports are disposable views of history.
 
 Watch gives the first local video room for its artwork. Empty rails stay hidden.
 A new profile offers a direct route to Forge and local import. Text caption search

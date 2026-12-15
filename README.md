@@ -99,12 +99,17 @@ When all the saved entries in a playlist share a channel, its round picture
 opens that channel in the same view.
 
 Open a saved playlist and choose **Check playlist** to compare the current
-listing with local files. Open **Playlist report** to export all positions as JSON,
-including gaps and repeats, or an M3U8 containing verified files in playlist order.
-The report covers the whole listing even when you filter the view or select a
-subset. Review **New & missing** before you start. A different
-version, changed file or unavailable drive deserves a separate decision. A new
-listing never edits an interrupted selection or deletes local files.
+listing with local files. VODForge checks saved copies against their original
+export checksums, starting with the newest. The result is independent of
+the format, quality, captions and folder you choose for new downloads.
+
+**Playlist report** covers the whole listing even when you filter the view
+or select a subset. JSON includes every position, gap and repeat. M3U8 uses
+the newest verified copy of each video in playlist order, including repeats.
+Review **New & missing** before you start. It suggests a saved video only
+when all its copies are missing. You can still select a verified video to
+download another version. Checking a playlist preserves interrupted selections
+and local files.
 
 Use **Check files** to compare saved media with its recorded size and SHA-256.
 An older file without an export checksum gets a first measurement for this
