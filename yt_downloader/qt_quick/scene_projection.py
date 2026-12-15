@@ -10,6 +10,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from yt_downloader.channel_artwork import channel_request
+from yt_downloader.channel_review import saved_channel_source
 from yt_downloader.history import history_annotation_owner, history_archive_owner
 from yt_downloader.library_state import format_duration
 from yt_downloader.playback_progress import WatchedProgress
@@ -283,6 +284,7 @@ def library_scene(
     playlist_source = ""
     playlist_channel = {}
     channel_profile = {}
+    channel_owner = ""
     if route == "audio":
         media = audio
     elif route == "videos":
@@ -310,6 +312,20 @@ def library_scene(
             playlist_channel = _playlist_channel(records, selected, channels)
         elif isinstance(selected, WatchChannel):
             channel_profile = _channel_profile(records, selected)
+            # Pass just a local owner to QML. Re-resolve it against current
+            # history before starting a provider request.
+            profile_record = _channel_record(records, selected)
+            if saved_channel_source(profile_record):
+                channel_owner = channel_profile["owner"]
+            else:
+                channel_owner = next(
+                    (
+                        history_archive_owner(row)
+                        for _, row in media
+                        if saved_channel_source(row)
+                    ),
+                    "",
+                )
     elif route in {"channels", "playlists", "collections"}:
         media = []
     else:
@@ -379,6 +395,7 @@ def library_scene(
         "playlistSource": playlist_source,
         "playlistChannel": playlist_channel,
         "channelProfile": channel_profile,
+        "channelOwner": channel_owner,
         "isPlaylist": route == "group" and group_kind == "playlist",
     }
 

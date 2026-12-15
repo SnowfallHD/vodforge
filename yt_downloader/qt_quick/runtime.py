@@ -55,7 +55,11 @@ from yt_downloader.models import (
     Mp3ExportSettings,
     OutputType,
 )
-from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
+from yt_downloader.playlist_selection import (
+    PlaylistSelection,
+    picker_playlist_id,
+    youtube_link,
+)
 from yt_downloader.product_telemetry import product_output_kind
 from yt_downloader.run_identity import matching_attempt
 from yt_downloader.run_state import (
@@ -428,12 +432,16 @@ class DownloadRuntime:
         nvenc_applicable: bool | None = None,
         translated_subtitle_language: str | None = None,
         for_playlist_review: bool = False,
+        for_channel_review: bool = False,
         existing_folder: bool = False,
     ) -> DownloadJob:
         """Validate current Forge inputs without admitting a run."""
         preferences = preferences or DownloadPreferences()
-        if for_playlist_review:
-            if batch_mode or not picker_playlist_id(url):
+        if for_playlist_review or for_channel_review:
+            # Older Library records can identify their channel only through
+            # a saved watch link. This seed is never a submit-ready selection.
+            legacy = for_channel_review and len(youtube_link(url).video) == 11
+            if batch_mode or not (picker_playlist_id(url) or legacy):
                 raise ValueError("Paste a YouTube playlist link first.")
             preferences = replace(preferences, single_video_only=False)
         selected_urls = [item.strip() for item in (urls or [url]) if item.strip()]
@@ -477,7 +485,7 @@ class DownloadRuntime:
             warning = windows_chromium_cookie_warning(selected_browser)
             if warning:
                 raise ValueError(warning)
-        if not for_playlist_review:
+        if not (for_playlist_review or for_channel_review):
             validate_output_directory_access(output_dir, create=not existing_folder)
         job = DownloadJob(
             url=url,

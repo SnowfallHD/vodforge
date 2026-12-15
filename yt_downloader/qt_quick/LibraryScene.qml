@@ -53,6 +53,7 @@ Item {
     signal actionsRequested(string owner, var anchor, var scrollViewport, var point)
     signal collectionRequested()
     signal playlistRequested(string source)
+    signal channelRequested(string owner)
     signal importRequested()
     signal selectionActionRequested(string action, var owners)
 
@@ -390,7 +391,7 @@ Item {
                 RowLayout {
                     objectName: "librarySectionHeader"
                     width: parent.width
-                    height: 46
+                    height: browseControls.hasDiscovery ? 54 : 46
                     spacing: 8
                     ChannelShortcut {
                         objectName: "libraryPlaylistChannel"
@@ -408,27 +409,43 @@ Item {
                         hintsEnabled: false
                         Layout.rightMargin: 3
                     }
-                    LibraryCaption {
-                        objectName: "librarySectionTitle"
-                        text: scene.route === "home" ? (scene.showRecent ? "Recently saved" : "Library") :
-                              scene.route === "group" ? scene.projection.groupTitle :
-                              scene.route === "all" ? "All media" :
-                              scene.route.charAt(0).toUpperCase() + scene.route.slice(1)
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: theme.text
-                        font.pixelSize: scene.width >= 960 ? 31 : 25
-                        font.bold: true
+                    ColumnLayout {
                         Layout.minimumWidth: 0
                         Layout.fillWidth: true
+                        spacing: 1
+                        LibraryCaption {
+                            objectName: "librarySectionTitle"
+                            text: scene.route === "home" ? (scene.showRecent ? "Recently saved" : "Library") :
+                                  scene.route === "group" ? scene.projection.groupTitle :
+                                  scene.route === "all" ? "All media" :
+                                  scene.route.charAt(0).toUpperCase() + scene.route.slice(1)
+                            color: theme.text
+                            font.pixelSize: browseControls.hasDiscovery ? (scene.width >= 960 ? 27 : 22) :
+                                            scene.width >= 960 ? 31 : 25
+                            font.bold: true
+                            Layout.minimumWidth: 0
+                            Layout.fillWidth: true
+                        }
+                        LibraryCaption {
+                            objectName: "librarySourceCaption"
+                            visible: browseControls.hasDiscovery
+                            Layout.minimumWidth: 0
+                            Layout.fillWidth: true
+                            text: {
+                                const creator = (scene.projection.playlistChannel || {}).title
+                                if (scene.projection.playlistSource)
+                                    return "YouTube playlist" + (creator ? "  ·  " + creator : "")
+                                return "YouTube channel" + (scene.filtering ? "" : "  ·  " + scene.media.length + " saved")
+                            }
+                            color: theme.muted
+                            font.pixelSize: 13
+                        }
                     }
-                    StoneButton {
-                        objectName: "libraryVerifyFiles"
-                        visible: !scene.selectionMode && !scene.groupRoute && scene.media.length > 0
-                        label: scene.showRecent && scene.media.length > mediaFlow.columns ? "Check all files" : "Check files"
-                        accessibilityLabel: "Check " + scene.media.length + " files"
-                        size: "compact"
-                        onActivated: scene.selectionActionRequested("check", scene.media.map(item => item.owner))
+                    Item {
+                        id: checkSlot
+                        visible: !browseControls.hasDiscovery && checkFiles.available
+                        Layout.preferredWidth: checkFiles.implicitWidth
+                        Layout.preferredHeight: checkFiles.implicitHeight
                     }
                     StoneButton {
                         objectName: "checkSavedPlaylist"
@@ -442,6 +459,20 @@ Item {
                         LiquidToolTip {
                             visible: scene.hintsEnabled && parent.hovered && !viewport.contentItem.moving
                             text: "See what you haven’t saved from this YouTube playlist and choose what to download."
+                        }
+                    }
+                    StoneButton {
+                        objectName: "findChannelUpdates"
+                        visible: !!scene.projection.channelOwner
+                        label: "Find new videos & playlists"
+                        sceneIcon: "search"
+                        size: "compact"
+                        primary: true
+                        accessibilityLabel: "Find new videos and playlists on this YouTube channel"
+                        onActivated: scene.channelRequested(scene.projection.channelOwner)
+                        LiquidToolTip {
+                            visible: scene.hintsEnabled && parent.hovered && !viewport.contentItem.moving
+                            text: "See recent uploads and playlists from this channel and choose what to download."
                         }
                     }
                     StoneButton {
@@ -461,17 +492,20 @@ Item {
                     }
                 }
                 Flow {
+                    id: browseControls
                     objectName: "libraryBrowseControls"
+                    readonly property bool hasDiscovery: !!scene.projection.channelOwner || !!scene.projection.playlistSource
+                    readonly property bool compact: hasDiscovery && width < 660
                     visible: scene.media.length > 0 || scene.groups.length > 0 || scene.filtering || scene.selectionMode
                     width: parent.width
                     height: childrenRect.height
-                    spacing: 12
+                    spacing: compact ? 5 : 12
                     StoneButton {
                         objectName: "librarySortButton"
                         visible: !scene.groupRoute
                         label: (scene.appBridge.librarySort === "playlist" ? "Playlist order" :
                                 scene.appBridge.librarySort === "recent" ? "Newest first" : "Title A–Z") + "  ▾"
-                        width: 172
+                        width: browseControls.compact ? 137 : 172
                         height: 40
                         onActivated: { sortPopup.anchorItem = this; sortPopup.toggleFrom(this) }
                     }
@@ -486,7 +520,7 @@ Item {
                             visible: filterButton.selected && filterButton.hovered && !filterPopup.visible
                             text: scene.mediaFilters.join("  ·  ")
                         }
-                        width: 96
+                        width: browseControls.compact && !selected ? 74 : 96
                         height: 40
                         onActivated: {
                             filterPopup.anchorItem = this
@@ -497,7 +531,7 @@ Item {
                         objectName: "librarySelectButton"
                         visible: scene.selectionMode || (scene.groupRoute ? scene.groups.length > 0 : scene.media.length > 0)
                         label: scene.selectionMode && scene.selectionSection === (scene.groupRoute ? "groups" : "media") ? "Done" : "Select"
-                        width: 88
+                        width: browseControls.compact ? 76 : 88
                         height: 40
                         onActivated: {
                             if (scene.selectionMode && scene.selectionSection === (scene.groupRoute ? "groups" : "media")) scene.finishSelection()
@@ -507,9 +541,22 @@ Item {
                     StoneButton {
                         label: "Import media"
                         enabled: !scene.appBridge.importBusy
-                        width: 135
+                        width: browseControls.compact ? 127 : 135
                         height: 40
                         onActivated: scene.importRequested()
+                    }
+                    StoneButton {
+                        id: checkFiles
+                        objectName: "libraryVerifyFiles"
+                        // Keep file health with local actions when a creator
+                        // or playlist has an online discovery action.
+                        parent: browseControls.hasDiscovery ? browseControls : checkSlot
+                        readonly property bool available: !scene.selectionMode && !scene.groupRoute && scene.media.length > 0
+                        visible: available
+                        label: scene.showRecent && scene.media.length > mediaFlow.columns ? "Check all files" : "Check files"
+                        accessibilityLabel: "Check " + scene.media.length + " files"
+                        size: "compact"
+                        onActivated: scene.selectionActionRequested("check", scene.media.map(item => item.owner))
                     }
                 }
                 LibrarySelectionBar {

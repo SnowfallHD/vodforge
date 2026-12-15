@@ -11,7 +11,21 @@ StonePopup {
     property var selectedPositions: []
     property bool initiallySelectSuggested: false
     property bool fromLibrary: false
+    property bool showPlaylists: false
+    property var channelProfile: ({})
+    readonly property bool channelHeader: !!channelProfile.key && !listing.insideChannel
+    property var channelSelection: []
+    property string channelSearch: ""
+    property real channelScroll: 0
+    property string loadingPage: ""
+    property string pendingPlaylist: ""
     readonly property var listing: bridge.playlistChoices
+    readonly property var channel: listing.channel || ({})
+    readonly property bool isChannel: !!channel.playlists
+    readonly property bool browsingLists: isChannel && showPlaylists
+    readonly property bool hasVideos: !browsingLists && listing.rows.length > 0
+    readonly property bool overLimit: selectedPositions.length > listing.selectionLimit
+    readonly property bool searching: !!search.text.trim()
     readonly property var summary: listing.summary
     readonly property var available: listing.rows.filter(row => row.id)
     function suggestedPositions(rows, newOnly = false) {
@@ -39,13 +53,77 @@ StonePopup {
                                      stateName(row).toLowerCase().includes(query))
     }
 
+    // Append only new positions. Replacing a large JS array model would
+    // recreate the visible delegates and move the scrollbar back to the top.
+    ListModel { id: uploads }
+    ListModel { id: playlists }
+    function appendRows(model, rows) {
+        for (let i = model.count; i < rows.length; ++i)
+            model.append({modelData: rows[i]})
+    }
+    function loadPage(kind) {
+        if (!visible || !enabled || loadingPage || !channel[kind + "More"]) return
+        if (bridge.loadMoreChannelItems(kind)) loadingPage = kind
+    }
+    function nearEnd(view, kind) {
+        if (!isChannel || !view.visible || (kind === "videos" && searching)) return
+        const top = view.contentY - view.originY
+        if (top > 0 && view.contentHeight - top - view.height < 280) loadPage(kind)
+    }
     function review(preselect, source) {
         if (!bridge.openPlaylistChoices(source || sourceLink, !!source)) return
         fromLibrary = !!source
         initiallySelectSuggested = preselect
+        if (!listing.insideChannel) showPlaylists = false
+        search.text = ""
+        selectedPositions = []
+        if (!visible) open()
+    }
+    function reviewChannel(owner, profile) {
+        if (!bridge.openChannelChoices(owner)) return
+        channelProfile = profile || ({})
+        fromLibrary = true
+        initiallySelectSuggested = false
+        showPlaylists = false
         search.text = ""
         selectedPositions = []
         open()
+    }
+    function reviewChild(url) {
+        if (loadingPage) {
+            pendingPlaylist = url
+            return
+        }
+        channelSelection = selectedPositions
+        channelSearch = search.text
+        channelScroll = playlistList.contentY
+        // An unseen playlist may have thousands of videos. Start with no
+        // selection there. A saved playlist still suggests only its new entries.
+        review(channel.playlists.some(row => row.source === url && row.saved), url)
+    }
+    function backToChannel(restoreFocus) {
+        initiallySelectSuggested = false
+        if (!bridge.backToChannelChoices()) return
+        showPlaylists = true
+        search.text = channelSearch
+        selectedPositions = channelSelection
+        Qt.callLater(function() {
+            if (!picker.visible || !picker.browsingLists) return
+            playlistList.contentY = channelScroll
+            if (restoreFocus) channelTabs.focusPlaylists()
+        })
+    }
+    function channelSummary() {
+        if (browsingLists) {
+            if (!channel.playlists.length) return ""
+            const count = channel.playlists.length + (channel.playlists.length === 1 ? " playlist" : " playlists") +
+                          (channel.playlistsMore ? " loaded" : "")
+            return count + "  ·  Open a playlist to choose videos to download."
+        }
+        if (!hasVideos) return ""
+        const count = listing.rows.length + (listing.rows.length === 1 ? " upload" : " uploads") +
+                      (channel.videosMore ? " loaded" : "")
+        return count + "  ·  New videos aren’t in your Library."
     }
     function describe() {
         const s = summary
@@ -63,6 +141,7 @@ StonePopup {
     }
     function stateName(item) {
         switch (item.state) {
+        case "saved": return "In Library"
         case "verified": return item.otherFormat ? "Verified  ·  " + item.otherFormat : "Verified"
         case "missing": return "Missing"
         case "offline": return "Inaccessible"
@@ -81,14 +160,83 @@ StonePopup {
     height: Math.min(640, parent.height - topMargin - bottomMargin)
     padding: 22
     modal: true
-    closePolicy: Popup.CloseOnEscape
-    onClosed: bridge.dismissPlaylistChoices()
+    closePolicy: listing.insideChannel ? Popup.NoAutoClose : Popup.CloseOnEscape
+    Shortcut {
+        sequence: "Escape"
+        enabled: picker.visible && picker.enabled && !!picker.listing.insideChannel
+        onActivated: picker.backToChannel(true)
+    }
+    onClosed: {
+        channelProfile = ({})
+        channelSelection = []
+        channelSearch = ""
+        pendingPlaylist = loadingPage = ""
+        uploads.clear()
+        playlists.clear()
+        bridge.dismissPlaylistChoices()
+    }
     onListingChanged: {
+        if (listing.channel && listing.channel.playlists) {
+            appendRows(uploads, listing.rows)
+            appendRows(playlists, listing.channel.playlists)
+            if (!listing.loadingMore) loadingPage = ""
+            if (pendingPlaylist && !loadingPage) {
+                const target = pendingPlaylist
+                pendingPlaylist = ""
+                Qt.callLater(function() {
+                    if (picker.visible && picker.browsingLists) picker.reviewChild(target)
+                })
+            }
+        }
         if (visible && !listing.source) close()
-        else if (visible && initiallySelectSuggested && listing.rows.length) {
+        else if (visible && initiallySelectSuggested && listing.rows.length && !listing.channel.playlists) {
             initiallySelectSuggested = false
             // The dependent suggested binding can still refer to the previous list.
             selectedPositions = suggestedPositions(listing.rows, fromLibrary)
+        }
+    }
+
+    component PageEnd: Item {
+        required property string kind
+        readonly property string problem: picker.channel[kind + "Error"] || ""
+        width: ListView.view.width
+        height: picker.channel[kind + "More"] || (problem && ListView.view.count) ? 48 : 0
+        visible: height > 0
+        StoneButton {
+            objectName: "loadMore_" + kind
+            anchors.centerIn: parent
+            visible: !parent.problem
+            label: picker.loadingPage === kind ? "Loading…" : "Load more " + kind
+            enabled: !picker.loadingPage
+            size: "compact"
+            onActivated: picker.loadPage(kind)
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: !!parent.problem
+            text: parent.problem
+            color: theme.muted
+            font.pixelSize: 13
+        }
+    }
+
+    component StatusMark: Rectangle {
+        id: mark
+        required property string caption
+        required property bool fresh
+        property color ink: fresh ? theme.action : theme.muted
+        color: fresh ? theme.accent_surface : "transparent"
+        implicitWidth: statusText.implicitWidth + (fresh ? 18 : 0)
+        implicitHeight: 22
+        radius: height / 2
+        Text {
+            id: statusText
+            anchors.centerIn: parent
+            text: mark.caption
+            textFormat: Text.PlainText
+            color: mark.ink
+            font.weight: mark.fresh ? Font.DemiBold : Font.Medium
+            font.pixelSize: mark.fresh ? 12 : 13
         }
     }
 
@@ -97,8 +245,25 @@ StonePopup {
         spacing: 10
         RowLayout {
             Layout.fillWidth: true
-            Text {
-                text: picker.listing.title || "Review playlist"
+            StoneButton {
+                objectName: "backToChannel"
+                visible: !!picker.listing.insideChannel
+                label: "← Channel"
+                size: "compact"
+                onActivated: picker.backToChannel(activeFocus)
+            }
+            ChannelShortcut {
+                visible: picker.channelHeader
+                appBridge: bridge
+                channel: picker.channelProfile
+                interactive: false
+                hintsEnabled: false
+                Layout.rightMargin: 6
+            }
+            CardCaption {
+                hintsEnabled: picker.enabled && picker.visible
+                text: picker.channelHeader ? (picker.channel.name || picker.channelProfile.title || "Channel") :
+                      picker.listing.title || "Review playlist"
                 textFormat: Text.PlainText
                 color: theme.text
                 font.pixelSize: 23
@@ -109,7 +274,7 @@ StonePopup {
             }
             StoneButton {
                 objectName: "playlistOpenReport"
-                visible: picker.listing.rows.length > 0
+                visible: picker.hasVideos && !picker.isChannel
                 label: "Playlist report…"
                 size: "compact"
                 onActivated: picker.reportRequested(picker.listing.source)
@@ -120,10 +285,24 @@ StonePopup {
                 }
             }
         }
+        ChannelTabs {
+            id: channelTabs
+            visible: picker.isChannel
+            Layout.fillWidth: true
+            playlists: picker.showPlaylists
+            reducedMotion: bridge.reducedMotion
+            newVideos: picker.channel.videosError ? -1 : picker.newPositions.length
+            newPlaylists: picker.channel.playlistsError ? -1 :
+                          (picker.channel.playlists || []).filter(row => !row.saved).length
+            onSwitched: function(toPlaylists) {
+                if (!toPlaylists) picker.pendingPlaylist = ""
+                picker.showPlaylists = toPlaylists
+            }
+        }
         Text {
             objectName: "playlistReviewSummary"
-            visible: picker.listing.rows.length > 0
-            text: picker.describe()
+            visible: picker.isChannel ? !!text : picker.hasVideos
+            text: picker.isChannel ? picker.channelSummary() : picker.describe()
             color: theme.muted
             font.pixelSize: 14
             wrapMode: Text.WordWrap
@@ -132,12 +311,12 @@ StonePopup {
         RowLayout {
             Layout.fillWidth: true
             spacing: 7
-            visible: picker.listing.rows.length > 0
+            visible: picker.hasVideos
             TextField {
                 id: search
                 objectName: "playlistSearch"
                 Accessible.name: "Find videos by title, position, range or status"
-                placeholderText: "Filter or enter 1–20"
+                placeholderText: picker.isChannel ? "Search loaded videos" : "Filter or enter 1–20"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 110
                 Layout.preferredHeight: 38
@@ -153,7 +332,7 @@ StonePopup {
             }
             StoneButton {
                 objectName: "playlistNewOnly"
-                label: "New only"
+                label: "Select new"
                 size: "compact"
                 visible: picker.fromLibrary
                 emphasized: true
@@ -162,6 +341,7 @@ StonePopup {
             }
             StoneButton {
                 objectName: "playlistOnlyNeeded"
+                visible: !picker.isChannel && (!picker.fromLibrary || !!picker.summary.missing)
                 label: "New & missing"
                 size: "compact"
                 emphasized: !picker.fromLibrary
@@ -188,55 +368,87 @@ StonePopup {
         }
         ListView {
             id: videoList
+            visible: !picker.browsingLists
             VerticalScrollChain { scrolledItem: videoList }
             objectName: "playlistChoicesList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: picker.filtered
+            model: picker.isChannel && !picker.searching ? uploads : picker.filtered
+            onContentYChanged: picker.nearEnd(videoList, "videos")
+            footer: PageEnd { kind: "videos" }
             ScrollBar.vertical: ScrollBar {}
-            delegate: RowLayout {
+            delegate: Item {
                 id: entry
                 required property var modelData
-                width: videoList.width - 14
-                height: 42
-                spacing: 12
+                width: videoList.width - (videoList.contentHeight > videoList.height ? 14 : 0)
+                height: picker.fromLibrary ? 46 : 42
                 StoneCheckBox {
                     id: choice
                     objectName: "playlistChoice" + entry.modelData.position
                     singleLine: true
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 40
-                    Layout.preferredHeight: 40
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    hoverEnabled: true
+                    leftPadding: picker.fromLibrary ? 10 : 0
+                    indicator.x: leftPadding
+                    rightPadding: facts.width + 24
+                    background: Rectangle {
+                        radius: 7
+                        color: choice.down ? theme.accent_surface :
+                               choice.hovered ? theme.surface_2 :
+                               choice.checked && picker.fromLibrary ? theme.focus_surface : "transparent"
+                        border.width: choice.activeFocus ? 2 : 0
+                        border.color: theme.focus
+                    }
                     text: entry.modelData.position + ".   " + entry.modelData.title
                     enabled: !!entry.modelData.id
                     checked: enabled && !!picker.selected[entry.modelData.position]
                     Accessible.name: text + ", " + picker.stateName(entry.modelData)
+                    LiquidToolTip {
+                        visible: picker.enabled && choice.hovered && !videoList.moving && choice.contentItem.truncated
+                        text: entry.modelData.title
+                    }
                     onToggled: {
                         if (checked) picker.selectedPositions = picker.selectedPositions.concat([entry.modelData.position])
                         else picker.selectedPositions = picker.selectedPositions.filter(value => value !== entry.modelData.position)
                     }
                 }
-                Text {
-                    text: entry.modelData.duration > 0 ? mediaTime.stamp(entry.modelData.duration) : ""
-                    color: theme.muted
-                    font.pixelSize: 13
-                }
-                Text {
-                    text: (entry.modelData.repeated ? "Repeat  ·  " :
-                           entry.modelData.previous ? "Was " + entry.modelData.previous + "  ·  " : "") +
-                          picker.stateName(entry.modelData)
-                    color: entry.modelData.state === "verified" ? theme.success :
-                           entry.modelData.state === "new" ? theme.action :
-                           entry.modelData.suggested || entry.modelData.state === "changed" ? theme.warning : theme.muted
-                    font.pixelSize: 14
-                    font.weight: Font.Medium
+                Row {
+                    id: facts
+                    anchors.right: parent.right
+                    anchors.rightMargin: picker.fromLibrary ? 12 : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 14
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: entry.modelData.duration > 0 ? mediaTime.stamp(entry.modelData.duration) : ""
+                        color: theme.muted
+                        font.pixelSize: 13
+                    }
+                    Item {
+                        width: Math.max(picker.fromLibrary ? 74 : 0, stateMark.implicitWidth)
+                        height: stateMark.implicitHeight
+                        StatusMark {
+                            id: stateMark
+                            anchors.right: parent.right
+                            fresh: picker.fromLibrary && entry.modelData.state === "new" && !entry.modelData.repeated
+                            caption: (entry.modelData.repeated ? "Repeat  ·  " :
+                                      entry.modelData.previous ? "Was " + entry.modelData.previous + "  ·  " : "") +
+                                     picker.stateName(entry.modelData)
+                            ink: entry.modelData.state === "verified" ? theme.success :
+                                 entry.modelData.state === "new" ? theme.action :
+                                 entry.modelData.suggested || entry.modelData.state === "changed" ? theme.warning : theme.muted
+                        }
+                    }
                 }
             }
             Text {
                 anchors.centerIn: parent
                 width: parent.width - 32
-                text: picker.listing.message || "No matching positions"
+                text: picker.listing.message || picker.channel.videosError ||
+                      (picker.isChannel && !picker.listing.rows.length ? "No uploads were listed for this channel." :
+                       "No matching positions")
                 visible: !videoList.count
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
@@ -245,32 +457,112 @@ StonePopup {
                 elide: Text.ElideRight
                 color: theme.muted
                 font.pixelSize: 16
+                BusyIndicator {
+                    width: 32; height: 32
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.top
+                    anchors.bottomMargin: 12
+                    running: parent.visible && picker.listing.busy && !bridge.reducedMotion
+                    visible: running
+                }
+            }
+        }
+        ListView {
+            id: playlistList
+            objectName: "channelPlaylistsList"
+            visible: picker.browsingLists
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 4
+            model: playlists
+            onContentYChanged: picker.nearEnd(playlistList, "playlists")
+            footer: PageEnd { kind: "playlists" }
+            ScrollBar.vertical: ScrollBar {}
+            VerticalScrollChain { scrolledItem: playlistList }
+            delegate: MediaCard {
+                id: playlist
+                required property int index
+                required property var modelData
+                objectName: "channelPlaylist_" + index
+                width: playlistList.width - (playlistList.contentHeight > playlistList.height ? 14 : 0)
+                height: 58
+                flat: true
+                readonly property string statusLabel: modelData.saved ? "In Library" : "New"
+                accessibilityLabel: modelData.title + ", " + statusLabel + ", review videos"
+                onActivated: picker.reviewChild(modelData.source)
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    spacing: 14
+                    Rectangle {
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        radius: 8
+                        color: theme.surface_2
+                        SceneIcon { anchors.centerIn: parent; width: 19; height: 19; name: "list" }
+                    }
+                    CardCaption {
+                        hintsEnabled: picker.enabled && !playlistList.moving && !playlist.pressed
+                        text: playlist.modelData.title
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        Layout.minimumWidth: 0
+                        Layout.fillWidth: true
+                        color: theme.text
+                        font.pixelSize: 15
+                        font.weight: Font.Medium
+                    }
+                    StatusMark { caption: playlist.statusLabel; fresh: !playlist.modelData.saved }
+                    SceneIcon {
+                        name: "chevron"
+                        width: 15; height: 15
+                        tone: playlist.hovered || playlist.activeFocus ? theme.action : theme.muted
+                    }
+                }
+            }
+            Text {
+                anchors.centerIn: parent
+                width: parent.width - 32
+                visible: !playlistList.count
+                text: picker.channel.playlistsError || "No playlists were listed for this channel."
+                color: theme.muted
+                font.pixelSize: 16
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.muted; opacity: 0.22 }
         Text {
             Layout.fillWidth: true
-            text: picker.listing.message || (picker.summary.changed || picker.summary.offline ?
-                "Changed or inaccessible copies are left out of New & missing. Review them in the Library." :
+            text: picker.pendingPlaylist ? "Opening playlist…" :
+                picker.browsingLists ? "New means you haven’t saved a video from that playlist yet." :
+                picker.overLimit ? "Select up to " + picker.listing.selectionLimit + " videos at a time." :
+                picker.listing.message || (picker.summary.changed || picker.summary.offline ?
+                "Changed or inaccessible files are left unchecked. You can review them in Library." :
                 picker.summary.isMix ? "This Mix may change. Only the positions shown here will be used." :
                 picker.summary.remaining < picker.selectedPositions.length ?
                     picker.summary.remaining + " free Library slots. Existing entries may be reused." :
+                picker.isChannel ? (picker.channel.videosMore ?
+                    "Scroll for more videos. Selection applies to loaded videos only." : "Only checked videos will download.") :
                 picker.fromLibrary ? (picker.newPositions.length ?
-                    "New videos haven’t been saved from this playlist. Only checked videos will download." :
+                    "New means you haven’t saved that video from this playlist. Only checked videos will download." :
                     "No new videos found. You can still select individual videos to download again.") :
                 "Verified files match their original checksum. The settings below apply to new downloads.")
-            visible: picker.listing.rows.length > 0 && !!(picker.fromLibrary || picker.listing.message || picker.summary.verified ||
+            visible: picker.browsingLists ? playlistList.count > 0 :
+                     picker.hasVideos && !!(picker.fromLibrary || picker.listing.message || picker.summary.verified ||
                      picker.summary.changed || picker.summary.offline || picker.summary.isMix ||
                      picker.summary.remaining < picker.selectedPositions.length)
             textFormat: Text.PlainText
             maximumLineCount: 2
             elide: Text.ElideRight
             wrapMode: Text.Wrap
-            color: picker.listing.message ? theme.warning : theme.muted
+            color: !picker.browsingLists && (picker.overLimit || picker.listing.message) ? theme.warning : theme.muted
             font.pixelSize: 13
         }
         RowLayout {
-            visible: !!picker.summary.profile
+            visible: picker.hasVideos && !!picker.summary.profile
             Text {
                 text: picker.summary.profile || ""
                 textFormat: Text.PlainText
@@ -297,7 +589,7 @@ StonePopup {
         RowLayout {
             Text {
                 objectName: "playlistSelectionCount"
-                visible: picker.listing.rows.length > 0
+                visible: picker.hasVideos
                 text: picker.selectedPositions.length + " of " + picker.available.length + " selected" +
                       (picker.gaps ? "  ·  " + picker.gaps + " unavailable" : "")
                 wrapMode: Text.WordWrap
@@ -305,14 +597,16 @@ StonePopup {
                 font.pixelSize: 14
                 Layout.fillWidth: true
             }
-            Item { Layout.fillWidth: true; visible: !picker.listing.rows.length }
-            StoneButton { label: "Cancel"; onActivated: picker.close() }
+            Item { Layout.fillWidth: true; visible: !picker.hasVideos }
+            StoneButton { label: picker.browsingLists ? "Done" : "Cancel"; onActivated: picker.close() }
             StoneButton {
                 objectName: "submitPlaylistChoices"
+                visible: !picker.browsingLists && (!picker.isChannel || picker.hasVideos)
+                sceneIcon: picker.fromLibrary ? "download" : ""
                 label: (bridge.running ? "Queue" : "Download") + (picker.selectedPositions.length ? " " + picker.selectedPositions.length : " selected")
                 primary: true
                 emphasized: true
-                enabled: picker.selectedPositions.length > 0
+                enabled: picker.selectedPositions.length > 0 && !picker.overLimit
                 onActivated: {
                     if (bridge.submitPlaylistChoices(picker.listing.source, picker.outputFormat, picker.selectedPositions))
                         picker.close()

@@ -57,12 +57,23 @@ output choices and Custom component. Expanded choices stay directly under their
 trigger. Retry remains in recovery with live preparing/downloading/conversion
 state and clears only on success. Removing queued work is removal, not a stop.
 Library opens with recent files and collections. Its sidebar owns category
-navigation. **Check playlist** compares a fresh listing with Library records for
-the same provider, playlist and video. It checks saved paths in Library order,
+navigation. **Find new videos** in a saved playlist compares a fresh listing
+with Library records for the same provider, playlist and video. Only the first
+occurrence of each new video starts selected. It checks saved paths in Library order,
 newest first. The first copy matching its export size and SHA-256 supplies the
 file for every occurrence of that video in the report and M3U8. **New & missing**
 suggests the first occurrence of a new video or one whose saved paths are all
 missing. Download settings govern new transfers and resume eligibility.
+
+**Find new videos & playlists** checks a saved YouTube channel on demand.
+The channel ID identifies the uploads playlist and the channel’s Playlists
+tab. A legacy title can supply a matching YouTube video ID for an explicit
+owner lookup. A shared display name alone cannot identify a remote channel.
+Uploads match saved YouTube video IDs across playlists. Playlists match saved
+playlist IDs. Neither match asserts file health or a publication date.
+Both lists load in batches of 100. Only confirmed positions enter the normal
+selection and queue path. Returning from a playlist preserves the loaded
+channel results and selections.
 
 **Check files** works locally and reports each copy separately. A first
 measurement or a match against a remembered checksum cannot establish an

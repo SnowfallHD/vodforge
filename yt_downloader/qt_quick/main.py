@@ -80,6 +80,7 @@ from yt_downloader.caption_languages import (
     PROVIDER_SUBTITLE_LANGUAGES,
     translated_subtitle_language,
 )
+from yt_downloader.channel_review import saved_channel_source
 from yt_downloader.cloud_funnel import (
     InstallationIdentityError,
     cloud_page_url,
@@ -231,6 +232,7 @@ from yt_downloader.playback_progress_binding import PlaybackProgressBinding
 from yt_downloader.player_related import player_related_plan
 from yt_downloader.playlist_review import paused_playlist_progress
 from yt_downloader.playlist_selection import (
+    MAX_PICKER_ITEMS,
     PlaylistSelection,
     picker_playlist_id,
     youtube_link,
@@ -8901,6 +8903,11 @@ class Bridge(QObject):
             "rows": picker.rows,
             "message": picker.message,
             "summary": picker.summary,
+            "channel": picker.channel,
+            "insideChannel": picker.inside_channel,
+            "loadingMore": picker.loading_more,
+            "selectionLimit": MAX_PICKER_ITEMS,
+            "busy": bool(picker.work and picker.work.busy),
         }
 
     def _forge_inputs(
@@ -8955,6 +8962,31 @@ class Bridge(QObject):
 
     @Slot(str, bool, result=bool)
     def openPlaylistChoices(self, source: str, from_library: bool = False) -> bool:
+        return self._open_choices(source, from_library)
+
+    @Slot(str, result=bool)
+    def openChannelChoices(self, owner: str) -> bool:
+        item = self._saved_item_for_owner(owner)
+        source = saved_channel_source(item) if item else ""
+        if not source:
+            self._set_status("The saved channel changed. Select it again in Library.")
+            return False
+        return self._open_choices(source, True, channel=True)
+
+    @Slot(result=bool)
+    def backToChannelChoices(self) -> bool:
+        if not self._playlist_picker.back_to_channel():
+            return False
+        self.playlistChoicesChanged.emit()
+        return True
+
+    @Slot(str, result=bool)
+    def loadMoreChannelItems(self, kind: str) -> bool:
+        return not self._closed and self._playlist_picker.load_more(kind)
+
+    def _open_choices(
+        self, source: str, from_library: bool, *, channel: bool = False
+    ) -> bool:
         if self.batchLoaded or self.composerResume or self._closed:
             self._set_status("Finish the current list or resume draft in Forge first.")
             return False
@@ -8963,7 +8995,12 @@ class Bridge(QObject):
             return False
         try:
             args, options = self._forge_inputs(source, self.outputFormat)
-            job = self._runtime.prepare_job(*args, **options, for_playlist_review=True)
+            job = self._runtime.prepare_job(
+                *args,
+                **options,
+                for_playlist_review=not channel,
+                for_channel_review=channel,
+            )
             self._playlist_picker.begin(
                 source,
                 (job.use_cookies, job.cookie_file, job.cookie_browser),
@@ -8971,6 +9008,7 @@ class Bridge(QObject):
                 job=job,
                 history=tuple(self._runtime.history),
                 from_library=from_library,
+                channel=channel,
             )
         except (ValueError, OSError, RuntimeError) as exc:
             self._set_status(str(exc))
@@ -8989,14 +9027,14 @@ class Bridge(QObject):
         self, source: str, output_format: str, positions: list[Any]
     ) -> bool:
         try:
+            if self.batchLoaded or self.composerResume:
+                raise ValueError("The active draft changed. Review the playlist again.")
             selection = self._playlist_picker.selection(source, positions)
         except ValueError as exc:
             self._set_status(str(exc))
-            return False
-        if self.batchLoaded or self.composerResume:
-            self._set_status("The active draft changed. Review the playlist again.")
-            return False
-        accepted = self._submit(source, output_format, playlist_selection=selection)
+            accepted = False
+        else:
+            accepted = self._submit(source, output_format, playlist_selection=selection)
         if not accepted:
             self._playlist_picker.message = self._status
             self.playlistChoicesChanged.emit()

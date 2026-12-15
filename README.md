@@ -15,9 +15,9 @@ Paste a YouTube link. Save **MP4 video**, **MP3 audio** or the **original audio 
 Choose a few recordings from a playlist or bring in files you already have.
 Browse them together in Library and play them offline in Watch.
 
-**Development preview** · The current source can check a playlist against your
-files, resume an interrupted selection, verify a collection and search embedded
-captions. See the [latest release notes](https://github.com/SnowfallHD/vodforge/releases/latest)
+**Development preview** · Find new videos in saved playlists, browse a channel’s
+latest uploads and playlists, resume an interrupted selection, verify saved
+files and search embedded captions. See the [latest release notes](https://github.com/SnowfallHD/vodforge/releases/latest)
 for features available in packaged downloads.
 Only save material you have permission to download.
 
@@ -95,21 +95,36 @@ Local description edits retain the original provider information.
 
 To organize a title, type in **Collection** to narrow the list or enter a new
 name. Use the arrow keys and Return to choose, then **Save** to keep your edits.
-When all the saved entries in a playlist share a channel, its round picture
-opens that channel in the same view.
+When the saved videos in a playlist share a channel, click its round picture
+beside the title to open that channel.
 
-Open a saved playlist and choose **Check playlist** to compare the current
-listing with local files. VODForge checks saved copies against their original
-export checksums, starting with the newest. The result is independent of
-the format, quality, captions and folder you choose for new downloads.
+### Catch up on playlists and channels
+
+In **Library → Playlists**, open a saved YouTube playlist and choose
+**Find new videos**. VODForge checks the current listing and selects videos
+you haven’t saved from that playlist. Repeats are selected once. Uncheck
+anything you want to skip, then choose **Download** or **Queue**. To replace
+files as well, choose **New & missing**. A saved video qualifies as missing
+only when all its saved copies in that playlist are missing.
+
+In **Library → Channels**, choose a YouTube channel and select **Find new
+videos & playlists**. **Videos** compares uploads with your whole Library.
+**Playlists** marks a playlist as new if you haven’t saved any videos from it.
+Open a playlist to review its videos. Scroll to load more results in batches
+of 100. **Select new** applies to the videos already loaded.
+
+New means new to your Library, so older videos you skipped can appear too.
+VODForge checks YouTube when you ask and waits for you to confirm a download.
+
+### Check saved files and export a playlist
 
 **Playlist report** covers the whole listing even when you filter the view
 or select a subset. JSON includes every position, gap and repeat. M3U8 uses
 the newest verified copy of each video in playlist order, including repeats.
-Review **New & missing** before you start. It suggests a saved video only
-when all its copies are missing. You can still select a verified video to
-download another version. Checking a playlist preserves interrupted selections
-and local files.
+Verification compares each file with its original export checksum, independent
+of the format, quality, captions and folder you choose for new downloads.
+You can still select a verified video to download another version. Reviewing a
+playlist preserves interrupted selections and local files.
 
 Use **Check files** to compare saved media with its recorded size and SHA-256.
 An older file without an export checksum gets a first measurement for this

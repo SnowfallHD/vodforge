@@ -975,6 +975,7 @@ def fetch_metadata_preview(
     coordinator: ProviderNetworkCoordinator,
     should_abort: Callable[[], bool],
     flat_playlist: bool = False,
+    channel_page: Callable[[str, Any, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Fetch one metadata-only preview through the shared provider gate.
 
@@ -995,6 +996,9 @@ def fetch_metadata_preview(
     apply_ytdlp_network_retry_policy(opts, source_analysis=True)
     if flat_playlist:
         opts["playlistend"] = MAX_PICKER_ITEMS + 1
+        if ignore_playlists:
+            # A legacy channel lookup needs the video owner, not a playable format.
+            opts["ignore_no_formats_error"] = True
     use_cookies, cookie_file, cookie_browser = cookie_inputs
     apply_ytdlp_cookie_options(
         opts,
@@ -1012,6 +1016,8 @@ def fetch_metadata_preview(
 
     def extract_metadata() -> Any:
         def extract() -> Any:
+            if channel_page is not None and flat_playlist:
+                return channel_page(url, ytdlp_module.YoutubeDL, opts)
             with ytdlp_module.YoutubeDL(opts) as ydl:
                 return ydl.extract_info(url, download=False)
 

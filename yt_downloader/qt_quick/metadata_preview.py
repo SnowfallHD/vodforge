@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,7 @@ from PySide6.QtCore import QLocale
 
 from yt_downloader.archive_work import ArchiveWorkOwner
 from yt_downloader.audio_tracks import audio_track_key, has_audio, track_role_label
+from yt_downloader.channel_review import ChannelPages, review_channel
 from yt_downloader.cookie_inputs import cookie_inputs_for_source
 from yt_downloader.download_service import (
     ProviderNetworkCoordinator,
@@ -321,8 +324,12 @@ class QtPlaylistPicker:
         self._variant = ""
         self._destination: Path | None = None
         self.from_library = False
+        self._channel_result: dict[str, Any] = {}
+        self._pages: ChannelPages | None = None
+        self._load_page: Callable[..., dict[str, Any]] | None = None
+        self.loading_more = ""
 
-    def reset(self) -> None:
+    def reset(self, *, keep_channel: bool = False) -> None:
         if self.work is not None:
             self.work.cancel()
         self.source = self.title = self.message = ""
@@ -333,6 +340,43 @@ class QtPlaylistPicker:
         self._variant = ""
         self._destination = None
         self.from_library = False
+        self.loading_more = ""
+        if not keep_channel:
+            if self._pages:
+                self._pages.close()
+            self._pages = self._load_page = None
+            self._channel_result = {}
+
+    @property
+    def channel(self) -> dict[str, Any]:
+        return (
+            self._channel_result.get("channel", {})
+            if self._channel_result.get("source") == self.source
+            else {}
+        )
+
+    @property
+    def inside_channel(self) -> bool:
+        return bool(self._channel_result and not self.channel)
+
+    def back_to_channel(self) -> bool:
+        if not self.inside_channel:
+            return False
+        if self.work is not None:
+            self.work.cancel()
+        self._publish(self._channel_result)
+        return True
+
+    def load_more(self, kind: str) -> bool:
+        if kind not in {"videos", "playlists"} or not self.channel.get(kind + "More"):
+            return False
+        if not self.work or self.work.busy or not self._load_page:
+            return False
+        load = partial(self._load_page, previous=self._channel_result, more=kind)
+        if self.work.submit("channel_more", load) is None:
+            return False
+        self.loading_more = kind
+        return True
 
     def begin(
         self,
@@ -343,15 +387,26 @@ class QtPlaylistPicker:
         job: DownloadJob | None = None,
         history: tuple[dict[str, Any], ...] = (),
         from_library: bool = False,
+        channel: bool = False,
     ) -> None:
         playlist_id = picker_playlist_id(url)
-        canonical = playlist_lookup_url(url)
+        canonical = url if channel else playlist_lookup_url(url)
+        child = bool(self.channel and from_library and not channel)
+        if child and not any(
+            row["source"] == canonical for row in self.channel["playlists"]
+        ):
+            raise ValueError("Choose a playlist from this channel.")
         if self.work is None:
             self.work = ArchiveWorkOwner()
-        self.reset()
+        if self.work.busy:
+            raise ValueError("The previous lookup is finishing. Try again in a moment.")
+        self.reset(keep_channel=child)
+        pages = ChannelPages() if channel else None
         progress = self._progress
 
-        def fetch(cancelled: Any) -> dict[str, Any]:
+        def fetch(
+            cancelled: Any, *, previous: dict[str, Any] | None = None, more: str = ""
+        ) -> dict[str, Any]:
             def check() -> None:
                 if cancelled.is_set():
                     raise InterruptedError
@@ -359,12 +414,22 @@ class QtPlaylistPicker:
             def report(index: int, count: int) -> None:
                 progress[0] = f"Checking saved files · {index + 1:,} of {count:,}"
 
-            try:
-                info = (
-                    fetch_metadata_preview(
-                        canonical,
+            def lookup(target: str) -> dict[str, Any]:
+                check()
+                legacy = channel and bool(youtube_link(target).video)
+                if channel and not more:
+                    progress[0] = (
+                        "Finding channel…"
+                        if legacy
+                        else "Reading playlists…"
+                        if target.endswith("/playlists")
+                        else "Reading recent uploads…"
+                    )
+                try:
+                    info = fetch_metadata_preview(
+                        target,
                         OutputType.MP4,
-                        ignore_playlists=False,
+                        ignore_playlists=legacy,
                         cookie_inputs=cookies,
                         ffmpeg=None,
                         deno=deno,
@@ -372,18 +437,45 @@ class QtPlaylistPicker:
                         coordinator=self.coordinator,
                         should_abort=cancelled.is_set,
                         flat_playlist=True,
+                        channel_page=partial(pages.read, more=bool(more))
+                        if pages
+                        else None,
                     )
-                    or {}
-                )
+                except Exception as exc:
+                    check()
+                    raise RuntimeError(format_ytdlp_user_error(exc)) from exc
                 check()
-                rows, counts, file_report = review_playlist_rows(
-                    playlist_choice_rows(info, canonical),
-                    playlist_id,
-                    history,
-                    job,
-                    check=check,
-                    progress=report,
-                )
+                return info or {}
+
+            try:
+                counts: dict[str, int] = {}
+                if channel:
+                    listing = review_channel(
+                        previous["source"] if previous else canonical,
+                        history,
+                        lookup,
+                        previous=previous,
+                        more=more,
+                    )
+                    if previous:
+                        return {**previous, **listing}
+                else:
+                    info = lookup(canonical)
+                    rows, counts, file_report = review_playlist_rows(
+                        playlist_choice_rows(info, canonical),
+                        playlist_id,
+                        history,
+                        job,
+                        check=check,
+                        progress=report,
+                    )
+                    listing = {
+                        "rows": rows,
+                        "report": file_report,
+                        "title": sanitize_durable_text(
+                            info.get("title") or playlist_id
+                        )[:500],
+                    }
                 free = ""
                 if job:
                     try:
@@ -393,8 +485,7 @@ class QtPlaylistPicker:
                         pass
                 check()
                 return {
-                    "rows": rows,
-                    "report": file_report,
+                    **listing,
                     "summary": {
                         **counts,
                         "isMix": playlist_id.startswith("RD"),
@@ -407,19 +498,21 @@ class QtPlaylistPicker:
                         "free": free,
                     },
                     "variant": job_output_variant(job) if job else "",
-                    "title": sanitize_durable_text(info.get("title") or playlist_id)[
-                        :500
-                    ],
+                    "destination": job.output_dir if job else None,
                 }
             except (ValueError, RuntimeError, OSError) as exc:
                 return {"error": format_ytdlp_user_error(exc)}
 
         if self.work.submit("playlist_choices", fetch) is None:
+            if pages:
+                pages.close()
             raise ValueError("The previous lookup is finishing. Try again in a moment.")
+        if pages:
+            self._pages = pages
+            self._load_page = fetch
         self.source = url.strip()
-        self.message = "Reading playlist…"
+        self.message = "Reading channel…" if channel else "Reading playlist…"
         self.from_library = from_library
-        self._destination = job.output_dir if job else None
 
     def poll(self) -> bool:
         result = self.work.poll() if self.work is not None else None
@@ -429,8 +522,24 @@ class QtPlaylistPicker:
                 self.message = message
                 return True
             return False
-        self._progress = [""]
         value = result.value if isinstance(result.value, dict) else {}
+        if self.loading_more:
+            kind, self.loading_more = self.loading_more, ""
+            if not value.get("channel"):
+                self.channel[kind + "More"] = False
+                self.channel[kind + "Error"] = (
+                    f"Couldn’t load more {kind}. Reopen the channel to try again."
+                )
+                return True
+        self._publish(value)
+        return True
+
+    def _publish(self, value: dict[str, Any]) -> None:
+        self._progress = [""]
+        if value.get("channel"):
+            self._channel_result = value
+        self.source = value.get("source", self.source)
+        self._destination = value.get("destination")
         self.rows = value.get("rows", [])
         self.summary = value.get("summary", {})
         self.report = value.get("report")
@@ -438,11 +547,10 @@ class QtPlaylistPicker:
         self.title = value.get("title", "")
         self.message = (
             ""
-            if self.rows
+            if self.rows or self.channel
             else value.get("error")
             or "Could not read the playlist. Check access and try again."
         )
-        return True
 
     def check_output(self, job: DownloadJob) -> None:
         if self._destination != job.output_dir or self._variant != job_output_variant(
@@ -476,5 +584,6 @@ class QtPlaylistPicker:
         )
 
     def close(self) -> None:
+        self.reset()
         if self.work is not None:
             self.work.close()
