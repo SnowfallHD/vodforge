@@ -49,8 +49,6 @@ _LABELS = {
     "missing": "Missing",
     "offline": "Inaccessible",
     "unverified": "Unverified",
-    "variant": "Other version",
-    "elsewhere": "Other folder",
     "unavailable": "Unavailable",
     "new": "New",
     "changed": "Changed",
@@ -272,8 +270,6 @@ class FileReport:
                     "unverified",
                     "unverified" if self.not_listed is not None else "without a path",
                 ),
-                ("variant", "other versions"),
-                ("elsewhere", "in other folders"),
                 ("new", "new"),
                 ("unavailable", "unavailable"),
             )

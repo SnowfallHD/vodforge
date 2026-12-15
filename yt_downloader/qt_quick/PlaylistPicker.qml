@@ -52,8 +52,6 @@ StonePopup {
         if (s.changed) parts.push(s.changed + " changed")
         if (s.offline) parts.push(s.offline + " inaccessible")
         if (s.unverified) parts.push(s.unverified + " unverified")
-        if (s.variant) parts.push(s.variant + " other versions")
-        if (s.elsewhere) parts.push(s.elsewhere + " in another folder")
         if (gaps) parts.push(gaps + " unavailable")
         if (s.reordered) parts.push(s.reordered + " moved")
         if (s.notListed) parts.push(s.notListed + " saved but absent here")
@@ -61,12 +59,10 @@ StonePopup {
     }
     function stateName(item) {
         switch (item.state) {
-        case "verified": return "Verified"
+        case "verified": return item.otherFormat ? "Verified  ·  " + item.otherFormat : "Verified"
         case "missing": return "Missing"
         case "offline": return "Inaccessible"
         case "unverified": return "Unverified"
-        case "variant": return "Other version"
-        case "elsewhere": return "Other folder"
         case "changed": return "Changed"
         case "new": return "New"
         default: return "Unavailable"
@@ -242,7 +238,7 @@ StonePopup {
                 picker.summary.isMix ? "This Mix may change. Only the positions shown here will be used." :
                 picker.summary.remaining < picker.selectedPositions.length ?
                     picker.summary.remaining + " free Library slots. Existing entries may be reused." :
-                "Verified files match their original checksum. This review never removes saved files.")
+                "Verified files match their original checksum. The settings below apply to new downloads.")
             visible: picker.listing.rows.length > 0 && !!(picker.listing.message || picker.summary.verified ||
                      picker.summary.changed || picker.summary.offline || picker.summary.isMix ||
                      picker.summary.remaining < picker.selectedPositions.length)

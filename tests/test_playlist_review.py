@@ -10,6 +10,7 @@ from tests.test_run_identity import make_job
 from yt_downloader import library_verification as verification
 from yt_downloader import playlist_review as review
 from yt_downloader.history import sanitize_history_record, upsert_history_records
+from yt_downloader.models import OutputType
 from yt_downloader.playlist_selection import YouTubeLink
 from yt_downloader.run_identity import annotate_job_metadata
 
@@ -113,16 +114,88 @@ def test_different_edits_locations_providers_variants_and_uncertainty(tmp_path):
         "changed",
         "changed",
         "unverified",
-        "variant",
+        "verified",
         "new",
         "new",
-        "elsewhere",
+        "verified",
         "unverified",
         "unverified",
     ]
     assert [r["position"] for r in checked if r["suggested"]] == [5, 6]
     assert counts["changed"] == 2
+    assert counts["verified"] == 2
     assert Path(rows[0]["vodforge_output_path"]).read_bytes() == b"RECORDING 1"
+
+
+def test_saved_copies_are_checked_independently_of_the_download_draft(tmp_path):
+    import json
+
+    job = fixture_job(tmp_path / "current")
+    original = replace(job, single_video_only=True)
+    verified = save_file(original, 1, position=7)
+    legacy = save_file(fixture_job(tmp_path / "old"), 1, body=b"other copy")
+    missing = save_file(job, 2)
+    Path(missing["vodforge_output_path"]).unlink()
+    for record in (legacy, missing):
+        record.pop("vodforge_output_variant")
+        record.pop("vodforge_output_integrity")
+    for draft in (
+        job,
+        replace(job, quality_label="720p HD", translated_subtitle_language="ru"),
+        replace(job, output_type=OutputType.MP3, output_dir=tmp_path / "music"),
+        None,
+    ):
+        for copies in ([legacy, verified], [verified, legacy]):
+            rows, counts, report = review.review_playlist_rows(
+                listing([3, 1, 2, 1]), "PLreview", [*copies, missing], draft
+            )
+            assert [r["state"] for r in rows] == [
+                "new",
+                "verified",
+                "missing",
+                "verified",
+            ]
+            assert [r["position"] for r in rows if r["suggested"]] == [1, 3]
+            assert rows[1]["otherFormat"] == (
+                "MP4" if draft and draft.output_type == OutputType.MP3 else ""
+            )
+            assert counts["verified"] == 2
+            files = json.loads(report.manifest())["files"]
+            assert files[1]["previousPosition"] == 7
+            assert files[1]["sha256"] == verified["vodforge_output_integrity"]["sha256"]
+            assert files[3]["repeatedFrom"] == 2
+            assert report.playlist(tmp_path, lambda: None).splitlines() == [
+                "#EXTM3U",
+                f"./current/Series/{video(1)}.mp4",
+                f"./current/Series/{video(1)}.mp4",
+            ]
+    assert not (tmp_path / "music").exists()
+
+
+def test_newest_verified_copy_wins_and_a_missing_copy_cannot_mask_a_local_edit(
+    tmp_path,
+):
+    old_job = fixture_job(tmp_path / "old")
+    old = save_file(old_job, 1)
+    newer = save_file(fixture_job(tmp_path / "new"), 1, body=b"new version")
+    newer.pop("vodforge_output_variant")
+    history = [newer, old]
+
+    def check():
+        rows, _, report = review.review_playlist_rows(
+            listing([1]), "PLreview", history, old_job
+        )
+        assert not rows[0]["suggested"]
+        return report.files[0]
+
+    assert check().path == Path(newer["vodforge_output_path"])
+    Path(newer["vodforge_output_path"]).write_bytes(b"local edit")
+    assert check().path == Path(old["vodforge_output_path"])
+    Path(old["vodforge_output_path"]).unlink()
+    assert check().state == "changed"
+    newer.pop("vodforge_output_integrity")
+    assert check().state == "unverified"
+    assert check().path is None
 
 
 def test_absent_volume_and_symlink_are_protected(tmp_path, monkeypatch):

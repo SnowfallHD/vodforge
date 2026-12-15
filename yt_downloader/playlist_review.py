@@ -8,7 +8,6 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from .archive_browser import media_source_identity
-from .history import history_output_path
 from .library_verification import CheckedFile, FileReport, inspect_file
 from .models import DownloadJob, DownloadOutcome
 from .output_validation import saved_output_integrity
@@ -46,37 +45,24 @@ def saved_playlist_source(records: Sequence[Row]) -> str:
     return YouTubeLink(seed, playlist).public_url()
 
 
-def _matching_copy(
+def _checked_copy(
     matches: Sequence[Row],
-    job: DownloadJob,
-    variant: str,
     check: Callable[[], None] | None,
 ) -> tuple[str, CheckedFile | None]:
+    """Check newest first in Library order, against each copy's own export."""
     if not matches:
         return "new", None
     states: set[str] = set()
     for record in matches:
         if check:
             check()
-        path = history_output_path(record)
-        saved_variant = metadata_output_variant(record)
-        if not saved_variant or path is None:
-            states.add("unverified")
-        elif saved_variant != variant:
-            states.add("variant")
-        elif not path.is_relative_to(job.output_dir):
-            states.add("elsewhere")
-        else:
-            checked = inspect_file(record, check, measure_unknown=False)
-            if checked.state == "verified":
-                return checked.state, checked
-            states.add(checked.state)
-    # If any matching version might be an edit or reside on an offline disk,
-    # leave it to the user. A different output variant cannot satisfy this one.
+        checked = inspect_file(record, check, measure_unknown=False)
+        if checked.state == "verified":
+            return checked.state, checked
+        states.add(checked.state)
+    # Suggest a replacement only when every saved path is known to be missing.
     return next(
-        s
-        for s in ("changed", "offline", "unverified", "missing", "elsewhere", "variant")
-        if s in states
+        s for s in ("changed", "offline", "unverified", "missing") if s in states
     ), None
 
 
@@ -87,7 +73,7 @@ def _playlist_position(
     repeated_from: int,
     previous: int,
 ) -> CheckedFile:
-    """Keep public order and status. Only an exact match can lend its file and facts."""
+    """Keep public order and status. Only a verified copy lends its file and facts."""
     details = dict(verified.details) if verified else {}
     details["position"] = row["position"]
     if repeated_from:
@@ -108,12 +94,12 @@ def review_playlist_rows(
     rows: list[Row],
     playlist: str,
     history: Sequence[Row],
-    job: DownloadJob | None,
+    job: DownloadJob | None = None,
     *,
     check: Callable[[], None] | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> tuple[list[Row], dict[str, int], FileReport]:
-    """Preserve every position. Recommend at most one transfer per source ID."""
+    """Preserve every position. The draft only informs the saved format hint."""
     saved: dict[str, list[Row]] = defaultdict(list)
     for record in history:
         if record.get("playlist_id") != playlist or not record.get(
@@ -123,7 +109,6 @@ def review_playlist_rows(
         provider, identifier = media_source_identity(record)
         if provider == "youtube" and re.fullmatch(r"[A-Za-z0-9_-]{11}", identifier):
             saved[identifier].append(record)
-    variant = job_output_variant(job) if job else ""
     counts: Counter[str] = Counter()
     copies: dict[str, tuple[str, CheckedFile | None]] = {}
     first: dict[str, int] = {}
@@ -139,9 +124,7 @@ def review_playlist_rows(
         matches = saved.get(identifier, [])
         if identifier and not repeated_from:
             first[identifier] = row["position"]
-            copies[identifier] = (
-                _matching_copy(matches, job, variant, check) if job else ("new", None)
-            )
+            copies[identifier] = _checked_copy(matches, check)
         state, verified = copies.get(identifier, ("unavailable", None))
         counts[state] += 1
         previous = (
@@ -162,10 +145,14 @@ def review_playlist_rows(
             _playlist_position(row, state, verified, repeated_from, moved_from)
         )
         suggested = not repeated_from and state in {"new", "missing"}
+        saved_format = verified.details["format"] if verified else ""
         result.append(
             {
                 **row,
                 "state": state,
+                "otherFormat": saved_format
+                if job and saved_format != job.output_type.value
+                else "",
                 "previous": moved_from,
                 "suggested": suggested,
                 "repeated": bool(repeated_from),

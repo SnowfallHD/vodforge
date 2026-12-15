@@ -632,9 +632,12 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
     bridge = qt_main.Bridge(None)
     args, options = bridge._forge_inputs(saved_url, bridge.outputFormat)
     job = bridge._runtime.prepare_job(*args, **options, for_playlist_review=True)
-    history = [dict(save_file(job, i), channel=f"Band {i}") for i in (1, 2, 3, 5)]
+    original = replace(job, output_dir=tmp_path / "archive", single_video_only=True)
+    history = [dict(save_file(original, i), channel=f"Band {i}") for i in (1, 2, 3, 5)]
     Path(history[1]["vodforge_output_path"]).unlink()
     Path(history[2]["vodforge_output_path"]).write_bytes(b"a local edit")
+    history[1].pop("vodforge_output_variant")
+    history[1].pop("vodforge_output_integrity")
     bridge._runtime.history = history
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
@@ -727,12 +730,27 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
         document = json.loads(target.read_text(encoding="utf-8"))
         assert len(document["files"]) == 6
         assert document["notListed"] == 1
+        assert (
+            document["files"][0]["sha256"]
+            == history[0]["vodforge_output_integrity"]["sha256"]
+        )
         assert document["files"][-1] == {
             "order": 6,
             "position": 6,
             "status": "unavailable",
         }
         assert report.phase == "ready"
+        playlist = original.output_dir / "Verified.m3u8"
+        report.save(QUrl.fromLocalFile(str(playlist)), "m3u8")
+        deadline = time.monotonic() + 4
+        while report.phase == "saving" and time.monotonic() < deadline:
+            bridge._pump()
+            QTest.qWait(10)
+        assert report.phase == "ready"
+        assert playlist.read_text(encoding="utf-8").splitlines() == [
+            "#EXTM3U",
+            f"./Series/{video(1)}.mp4",
+        ]
         QTest.keyClick(window, Qt.Key.Key_Escape)
         QTest.qWait(260)
         assert not ui("fileReviewDialog").property("visible")
@@ -749,6 +767,7 @@ def test_library_refresh_preserves_the_draft_and_offers_only_new_or_missing_item
             (2, video(4)),
             (4, video(2)),
         )
+        assert recorded[0].output_dir == job.output_dir
         assert Path(history[2]["vodforge_output_path"]).read_bytes() == b"a local edit"
     finally:
         _close(bridge, engine, window)

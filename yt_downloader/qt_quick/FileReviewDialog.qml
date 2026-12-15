@@ -252,8 +252,8 @@ StonePopup {
             Layout.fillWidth: true
             text: dialog.confirming ?
                   "VODForge saves these checksums and today’s date in your Library. The files stay untouched." : dialog.playlist ?
-                  "The JSON report includes every position and status, plus file names and checksums for verified files. " +
-                  "M3U8 includes verified files only, in playlist order with repeats." :
+                  "JSON lists every position and status, with file names and checksums for verified files. " +
+                  "M3U8 uses the newest verified copy of each title in playlist order, including repeats." :
                   "The report includes file names, order, format, status and checksums. M3U8 uses relative paths." +
                   (dialog.report.playlistCount && !dialog.issuesOnly
                     ? " Click Copy to paste the checked files elsewhere, or drag the button to your editor." : "")
