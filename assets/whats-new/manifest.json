@@ -9,21 +9,21 @@
       "height": 720,
       "duration_seconds": 14.566667,
       "still_frame": 264,
-      "sha256": "7a497c798e303f63d02085186c6c63605a5188098b18f2e1a4a66e80e45c9647",
+      "sha256": "05444caf9c6ac4cfd18ab23149c8e5f9e8283b5763abe51839f95f60c00ccf98",
       "poster_sha256": "a2e3cfef3582e6fb997815a3554fcf5c08e1a9d5cc36a1913e1350aba3304e73",
       "still_sha256": "d722447edd81163a4df5a8816f25c136839d6b4af6ce1c11f12082becd7918e6"
     },
     {
-      "recording": "playlist-review.mp4",
-      "poster": "playlist-review.jpg",
-      "still": "playlist-review-still.jpg",
+      "recording": "playlist-updates.mp4",
+      "poster": "playlist-updates.jpg",
+      "still": "playlist-updates-still.jpg",
       "width": 1280,
       "height": 720,
-      "duration_seconds": 18.066667,
-      "still_frame": 213,
-      "sha256": "37933f49647f1b36da740675f676f7b9490610e2ab962c98ab696ec0ab91ac3b",
-      "poster_sha256": "9e76350b4a46f0b3cb18e3e86cb0bec14ebbfbaaa9f1a56886b4d69605a2f571",
-      "still_sha256": "c05d405c564353885d8e7ec5b5cbef670e2e0a720de27da3fbe57ec1bdad6cb4"
+      "duration_seconds": 21.3,
+      "still_frame": 142,
+      "sha256": "5596d428853988342bc48eb824bee79bfa62f718d338d7785c582e76c78fbfbe",
+      "poster_sha256": "d4d31435d1c22afdeafd359602ddeaae3c8af56781430e74b47c6f206af50f39",
+      "still_sha256": "e9d80b825fc229b30b449157b5b5d8a8a2243cbdaeb603abd0d44d273a01f11f"
     },
     {
       "recording": "collections.mp4",
@@ -38,6 +38,18 @@
       "still_sha256": "c0947533011b5aa5d6efe93dc8a7f22fc4e0483d65170de1370ed51e89f9db44"
     },
     {
+      "recording": "playlist-review.mp4",
+      "poster": "playlist-review.jpg",
+      "still": "playlist-review-still.jpg",
+      "width": 1280,
+      "height": 720,
+      "duration_seconds": 18.066667,
+      "still_frame": 213,
+      "sha256": "37933f49647f1b36da740675f676f7b9490610e2ab962c98ab696ec0ab91ac3b",
+      "poster_sha256": "9e76350b4a46f0b3cb18e3e86cb0bec14ebbfbaaa9f1a56886b4d69605a2f571",
+      "still_sha256": "c05d405c564353885d8e7ec5b5cbef670e2e0a720de27da3fbe57ec1bdad6cb4"
+    },
+    {
       "recording": "appearance.mp4",
       "poster": "appearance.jpg",
       "still": "appearance-still.jpg",
@@ -45,7 +57,7 @@
       "height": 720,
       "duration_seconds": 23.366667,
       "still_frame": 525,
-      "sha256": "2ac4d4590d041cb871288402ec2d5b57993824dd6f79a9ec6c30a617dd48ed39",
+      "sha256": "6b4df140c19098f57979e3b49e7636ff83840824458a53ecc0425faf1aa1767c",
       "poster_sha256": "49d0af371f1f011bfaa0838d0b62566f4e21f9971717d91228c474be670f6bf3",
       "still_sha256": "140ffdd24923ec3c1916e40b6313571f1cf2886cf6588f0f0a55c99dca91ac80"
     }

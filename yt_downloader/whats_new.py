@@ -14,6 +14,7 @@ class NativePreview(str, Enum):
     AUDIO_FORMAT = "audio-format"
     MINI_PLAYER = "mini-player"
     CAPTION_SEARCH = "caption-search"
+    PLAYLIST_UPDATES = "playlist-updates"
     PLAYLIST_REVIEW = "playlist-review"
     COLLECTIONS = "collections"
     APPEARANCE = "appearance"
@@ -98,8 +99,18 @@ HIGHLIGHTS = (
         poster="caption-search.jpg",
         still="caption-search-still.jpg",
     ),
-    PLAYLIST_REVIEW,
+    FeatureHighlight(
+        "playlist-updates",
+        "Catch up on a playlist",
+        "Open a saved playlist in Library → Playlists.\n"
+        "Click Find new videos to pick what to download.",
+        NativePreview.PLAYLIST_UPDATES,
+        recording="playlist-updates.mp4",
+        poster="playlist-updates.jpg",
+        still="playlist-updates-still.jpg",
+    ),
     COLLECTIONS,
+    PLAYLIST_REVIEW,
     FeatureHighlight(
         "appearance",
         "Use your own background",

@@ -21,8 +21,11 @@ Reduced motion shows a still of the key action. See the
 [recording and verification guide](../engineering-quality/WELCOME_TOUR.md).
 
 A release can select one announcement in `yt_downloader/whats_new.py`.
-The 0.4.0 showcase uses `whats-new`. Existing users see it once per
-`SHOWCASE_ID`. Showing the first-run welcome marks that release as seen.
+The 0.4.0 showcase uses `whats-new`. Its second lesson shows how to open a
+saved playlist in Library, find new videos and choose which to download.
+Users can revisit it from **Settings → Help → What’s new**. Existing users
+see it automatically once per `SHOWCASE_ID`. Showing the first-run welcome
+marks that release as seen.
 Replacing a recording does not reopen a dismissed announcement. The
 `did-you-know` mode offers a tip with **Try it** to open Settings.
 The `none` mode omits release announcements.

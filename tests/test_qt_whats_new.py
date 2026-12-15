@@ -244,14 +244,16 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         assert popup.property("index") == 0
         click("showcaseDot1")
         assert film.property("mediaPlayer") is not first
-        assert film.property("mediaPlayer").source().fileName() == "playlist-review.mp4"
+        assert (
+            film.property("mediaPlayer").source().fileName() == "playlist-updates.mp4"
+        )
         popup.setProperty("reducedMotion", True)
         click("showcaseDot0")
         click("showcaseDot1")
         click("recordedFeaturePreview")
         assert film.property("mediaPlayer") is None
         poster = visible_item("recordedPreviewPoster")
-        assert poster.property("source").fileName() == "playlist-review-still.jpg"
+        assert poster.property("source").fileName() == "playlist-updates-still.jpg"
         assert visible_item("showcaseMark1").width() == 16
         assert visible_item("showcaseMark0").width() == 6
         click("showcaseNext")
@@ -263,9 +265,9 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         visible_item("showcaseDot0").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Space)
         assert popup.property("index") == 0
-        visible_item("showcaseDot3").forceActiveFocus()
+        visible_item("showcaseDot4").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
-        assert popup.property("index") == 3
+        assert popup.property("index") == 4
         visible_item("showcaseNext").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
         settle()
@@ -470,12 +472,17 @@ def test_release_catalog_reaches_upgraders_and_keeps_the_reviewed_demos(
     slides = bridge.editorialSlides
     assert [s["key"] for s in slides] == [
         "caption-search",
-        "playlist-review",
+        "playlist-updates",
         "collections",
+        "playlist-review",
         "appearance",
     ]
+    assert "Library → Playlists" in slides[1]["description"]
+    assert "Find new videos" in slides[1]["description"]
+    assert "pick what to download" in slides[1]["description"]
     assert {s["recording"] for s in slides if s.get("recording")} == {
         "caption-search.mp4",
+        "playlist-updates.mp4",
         "playlist-review.mp4",
         "collections.mp4",
         "appearance.mp4",

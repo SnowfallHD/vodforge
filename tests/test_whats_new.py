@@ -122,7 +122,7 @@ def test_recorded_showcase_manifest_integrity_and_explicit_packaging(assets):
     folder_name = (assets.parent if windows else assets).name
     highlights = FOLDERS[folder_name]
     entries = manifest["clips"]
-    assert len(entries) == len(highlights) == 4
+    assert len(entries) == len(highlights) == (5 if folder_name == "whats-new" else 4)
     assert {(entry["width"], entry["height"]) for entry in entries} == {(1280, 720)}
     assert {(h.recording, h.poster, h.still) for h in highlights if h.recording} == {
         (entry["recording"], entry["poster"], entry["still"]) for entry in entries

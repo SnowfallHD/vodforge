@@ -1,7 +1,12 @@
 # What’s New assets
 
-The 0.4.0 showcase covers transcript search, playlist review, collections
-and appearance. Each silent recording starts with the full desktop window,
+The 0.4.0 showcase covers transcript search, saved playlist updates,
+collections, choosing videos from a link and appearance. The second
+recording starts in **Library → Playlists** and shows how **Find new videos**
+selects additions to a saved playlist. Keep the separate **Review playlist**
+recording for links in Forge and the welcome tour.
+
+Each silent recording starts with the full desktop window,
 zooms in on the controls and shows the result before returning to the opening
 view. Record the actual Qt interface with fictional Library items, bundled
 sample imagery and local caption or playlist data. The Appearance recording
@@ -20,7 +25,7 @@ The catalog and release switch live in `yt_downloader/whats_new.py`. Choose a fr
 Record each workflow on both systems. Window controls, layout, file actions
 and native dialogs can differ even when the steps are the same. The Mac
 captures live in this folder and the Windows captures in `windows/`. Use
-the same filenames in both sets. Each build includes only its own four
+the same filenames in both sets. Each build includes only its own five
 silent 1280 × 720 H.264 clips, opening posters, separate stills and manifest.
 Keep each set under 12 MB.
 
