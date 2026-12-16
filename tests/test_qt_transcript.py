@@ -281,6 +281,57 @@ def test_result_pages_are_bounded_and_retired_with_their_request():
     assert not session.transcript["rows"]
 
 
+def test_rolling_phrase_keeps_both_seeks_and_copies_each_line_once(
+    tmp_path, monkeypatch
+):
+    from tests.test_qt_scene_port import qt_app
+
+    qt_app()
+    source = tmp_path / "captions.mp4"
+    source.touch()
+    cues = tuple(
+        cue
+        for start in (3960, 23960)
+        for cue in (
+            Cue(start, start + 2630, "Into the light,"),
+            Cue(start + 2630, start + 2640, "Into the light,"),
+            Cue(start + 2640, start + 5000, "Into the light,\nwe go"),
+        )
+    )
+    copied = []
+    monkeypatch.setattr(
+        subtitle_session,
+        "QGuiApplication",
+        SimpleNamespace(clipboard=lambda: SimpleNamespace(setText=copied.append)),
+    )
+    monkeypatch.setattr(subtitle_session, "extract_saved_cues", lambda *_: cues)
+    session = subtitle_session.SubtitleSession("local-decoder")
+    session.path = source
+    session.identity = file_identity(source)
+    session.catalog["readable"] = [{"index": 2, "language": "en"}]
+    session.page_size = 1
+    session.searchTranscript(session.generation, 2, "into the light we go")
+    until(lambda: session.transcript["count"] == 2)
+    first = session.transcript["revision"]
+    assert session.transcriptTime(first, 0) == 3960
+    assert session.copyTranscriptLine(first, 0)
+    session.turnTranscriptPage(first, 1)
+    second = session.transcript["revision"]
+    assert session.transcriptTime(second, 1) == 23960
+    assert session.copyTranscriptLine(second, 1)
+    assert copied == [
+        "00:00:03  Into the light, we go",
+        "00:00:23  Into the light, we go",
+    ]
+    session.searchTranscript(session.generation, 2, "we go")
+    until(lambda: session.transcript["count"] == 2)
+    assert session.transcript["rows"][0]["startMs"] == 6600
+    assert session.transcriptTime(second, 1) == -1
+    session.searchTranscript(session.generation, 2, "")
+    until(lambda: session.transcript["count"] == len(cues))
+    session.load(None)
+
+
 def test_search_cancel_or_file_change_retires_every_result(tmp_path, monkeypatch):
     from tests.test_qt_scene_port import qt_app
 

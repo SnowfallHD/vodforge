@@ -298,9 +298,38 @@ def extract_saved_cues(
     return parse_srt(raw.decode("utf-8", errors="replace"))
 
 
+def _new_caption_text(cues: tuple[Cue, ...], index: int) -> str:
+    """Return the lines introduced by this display update, for search only."""
+    cue = cues[index]
+    if not index or cues[index - 1].end_ms != cue.start_ms:
+        return cue.text
+
+    previous = cues[index - 1].text
+    if cue.text == previous:
+        # A roll can briefly redraw the first line alone (typically 10 ms)
+        # before adding a second line. Keep independently timed repetitions.
+        if (
+            cue.end_ms - cue.start_ms <= 50
+            and index + 1 < len(cues)
+            and cues[index + 1].start_ms == cue.end_ms
+            and cues[index + 1].text.startswith(cue.text + "\n")
+        ):
+            return ""
+        return cue.text
+
+    # A line can move up, stay alone, then acquire a new line below it.
+    # Only complete lines carried across the boundary have an earlier clock.
+    old = previous.splitlines()
+    new = cue.text.splitlines()
+    for count in range(min(len(old), len(new)), 0, -1):
+        if old[-count:] == new[:count]:
+            return "\n".join(new[count:])
+    return cue.text
+
+
 @dataclass(frozen=True)
 class Transcript:
-    """One local text stream and ranges of cues matching a literal phrase."""
+    """One local text stream and ranges of original cues matching a phrase."""
 
     cues: tuple[Cue, ...]
     matches: tuple[tuple[int, int], ...]
@@ -312,10 +341,14 @@ class Transcript:
             self.matches[first : first + limit], first
         ):
             cue = self.cues[start]
-            # Show the complete context for phrases that straddle a caption cut.
-            text = " ".join(
-                " ".join(c.text.split()) for c in self.cues[start : end + 1]
-            )
+            # Show all keeps the original display cues. Search and copy use
+            # the same sequence of lines that supplied the match.
+            text = cue.text
+            if self.phrase:
+                text = " ".join(
+                    _new_caption_text(self.cues, i) for i in range(start, end + 1)
+                )
+            text = " ".join(text.split())
             rows.append({"number": position, "startMs": cue.start_ms, "text": text})
         return rows
 
@@ -326,7 +359,8 @@ class Transcript:
         """Match across consecutive cues but never bridge an unrelated long pause."""
 
         def folded(value: str) -> str:
-            return unicodedata.normalize("NFC", " ".join(value.split())).casefold()
+            text = unicodedata.normalize("NFC", " ".join(value.split()))
+            return text.casefold().replace("’", "'")
 
         clean = " ".join(phrase.split())
         if len(clean) > 160:
@@ -335,16 +369,26 @@ class Transcript:
         if not key:
             return cls(cues, tuple((i, i) for i in range(len(cues))), "")
         offsets: list[int] = []
+        owners: list[int] = []
         words: list[str] = []
         length = 0
         for i, cue in enumerate(cues):
             if cancel.is_set():
                 raise InterruptedError("Caption search cancelled")
-            if i:
+            value = folded(_new_caption_text(cues, i))
+            if not value:
+                continue
+            # Let a typed phrase omit contractions' apostrophes and commas
+            # at word boundaries. Keep punctuation the user explicitly typed.
+            if " " in key and "'" not in key:
+                value = re.sub(r"(?<=[^\W\d_])'(?=[^\W\d_])", "", value)
+            if " " in key and "," not in key:
+                value = re.sub(r"(?<=[^\W\d_]),(?=\s|$)", "", value)
+            if words:
                 words.append("\n" if cue.start_ms - cues[i - 1].end_ms > 1500 else " ")
                 length += 1
             offsets.append(length)
-            value = folded(cue.text)
+            owners.append(i)
             words.append(value)
             length += len(value)
         haystack = "".join(words)
@@ -355,7 +399,7 @@ class Transcript:
                 raise InterruptedError("Caption search cancelled")
             start = bisect.bisect_right(offsets, position) - 1
             end = bisect.bisect_right(offsets, position + len(key) - 1) - 1
-            matches.append((start, end))
+            matches.append((owners[start], owners[end]))
             # One jump per starting cue, even for a repeated word.
             if start + 1 >= len(offsets):
                 break
