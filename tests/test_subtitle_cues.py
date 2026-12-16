@@ -115,6 +115,40 @@ def test_plaintext_parser_overlap_seek_pause_and_end_exclusive():
     assert timeline.text_at(0) == ""
 
 
+def test_blank_first_caption_line_keeps_its_own_clock():
+    cues = parse_srt(
+        "\ufeff1\r\n00:00:03,960 --> 00:00:06,590\r\n\r\n<i>First light</i>\r\n\r\n"
+        "2\r\n00:00:06,590 --> 00:00:06,600\r\nFirst light\r\n\r\n"
+        "3\r\n00:00:06,600 --> 00:00:08,000\r\nFirst light\r\nOn the bay\r\n\r\n"
+        "4\r\n00:00:09,000 --> 00:00:12,000\r\n \t\r\n2026\r\n\r\n"
+        "5\r\n00:00:15,000 --> 00:00:18,000\r\n\r\nOnly appearance"
+    )
+    assert cues == (
+        Cue(3960, 6590, "First light"),
+        Cue(6590, 6600, "First light"),
+        Cue(6600, 8000, "First light\nOn the bay"),
+        Cue(9000, 12000, "2026"),
+        Cue(15000, 18000, "Only appearance"),
+    )
+    timeline = CueTimeline(cues)
+    assert timeline.text_at(3959) == ""
+    assert timeline.text_at(3960) == "First light"
+    assert timeline.text_at(6600) == "First light\nOn the bay"
+    assert timeline.text_at(18000) == ""
+
+
+@pytest.mark.parametrize("index", ["2\n", ""])
+def test_empty_caption_cannot_borrow_the_next_header_or_its_text(index):
+    cues = parse_srt(
+        "1\n00:00:01,000 --> 00:00:02,000\n\n\n"
+        f"{index}00:00:02,000 --> 00:00:03,000\n\nSecond\n\n"
+        "3\n00:00:03,000 --> 00:00:04,000\n\n\n"
+        "4\n00:00:04,000 --> 00:00:05,000\nFourth\n\n"
+        "5\n00:00:05,000 --> 00:00:06,000\n\n"
+    )
+    assert cues == (Cue(2000, 3000, "Second"), Cue(4000, 5000, "Fourth"))
+
+
 def test_read_limits_and_invalid_timing():
     with pytest.raises(ValueError, match="read limit"):
         parse_srt("x" * (MAX_BYTES + 1))

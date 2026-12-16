@@ -138,7 +138,8 @@ def parse_srt(data: str) -> tuple[Cue, ...]:
         raise ValueError("Subtitle text exceeds the read limit")
     cues = []
     pattern = re.compile(r"(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})")
-    for block in re.split(r"\n\s*\n", data.replace("\r\n", "\n").lstrip("\ufeff")):
+    blocks = re.split(r"\n\s*\n", data.replace("\r\n", "\n").lstrip("\ufeff"))
+    for index, block in enumerate(blocks):
         lines = block.splitlines()
         timing = next((i for i, line in enumerate(lines[:2]) if "-->" in line), -1)
         if timing < 0:
@@ -154,9 +155,14 @@ def parse_srt(data: str) -> tuple[Cue, ...]:
             int(p[1]) >= 60 or int(p[2]) >= 60 for p in parts
         ):
             continue
-        text = html.unescape(
-            re.sub(r"<[^>]*>|\{\\[^}]*\}", "", "\n".join(lines[timing + 1 :]))
-        )
+        body = lines[timing + 1 :]
+        if not body and index + 1 < len(blocks):
+            # A rolling caption can start on the second display line. FFmpeg
+            # then emits a blank line between the timestamp and its text.
+            following = blocks[index + 1].splitlines()
+            if not any("-->" in line for line in following[:2]):
+                body = following
+        text = html.unescape(re.sub(r"<[^>]*>|\{\\[^}]*\}", "", "\n".join(body)))
         text = "".join(c for c in text if c in "\n\t" or ord(c) >= 32)[:4000].strip()
         if text:
             cues.append(Cue(times[0], times[1], text))
