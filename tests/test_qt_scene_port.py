@@ -3521,24 +3521,44 @@ def test_qt_popup_and_navigation_materials_use_shared_renderer():
     assert qml_sources
 
     def assert_shared_surfaces(filename, source):
-        # Only bounded text tooltips have the approved flat theme surface.
+        # Approved flat theme surfaces: bounded text tooltips, and the quiet
+        # hover and selection highlight behind each playlist video row.
         allowed = []
-        if filename in {"OutputPathField.qml", "PlayerOverlay.qml"}:
-            for match in re.finditer(r"\bToolTip\s*\{", source):
+        approved = {
+            "OutputPathField.qml": (r"\bToolTip\s*\{", "tooltip"),
+            "PlayerOverlay.qml": (r"\bToolTip\s*\{", "tooltip"),
+            "PlaylistPicker.qml": (r"\bStoneCheckBox\s*\{", "row"),
+        }
+        if filename in approved:
+            pattern, kind = approved[filename]
+            for match in re.finditer(pattern, source):
                 depth = 1
                 end = match.end()
                 while depth and end < len(source):
                     depth += (source[end] == "{") - (source[end] == "}")
                     end += 1
                 body = source[match.start() : end]
-                if "width: Math.min(" in body and "Text.WrapAnywhere" in body:
+                if kind == "tooltip":
+                    matches = "width: Math.min(" in body and "Text.WrapAnywhere" in body
+                else:
+                    matches = 'objectName: "playlistChoice" +' in body
+                if matches:
                     allowed.append((match.start(), end))
         for match in re.finditer(r"background:\s*Rectangle\s*\{", source):
             assert any(start <= match.start() < end for start, end in allowed), filename
 
     for path in qml_root.glob("*.qml"):
         assert_shared_surfaces(path.name, path.read_text(encoding="utf-8"))
-    for filename in ("OutputPathField.qml", "PlayerOverlay.qml"):
+    picker = (qml_root / "PlaylistPicker.qml").read_text(encoding="utf-8")
+    # The row exception covers neither another checkbox nor another file.
+    with pytest.raises(AssertionError):
+        assert_shared_surfaces(
+            "PlaylistPicker.qml",
+            picker + "\nStoneCheckBox { background: Rectangle {} }",
+        )
+    with pytest.raises(AssertionError):
+        assert_shared_surfaces("Main.qml", picker)
+    for filename in ("OutputPathField.qml", "PlayerOverlay.qml", "PlaylistPicker.qml"):
         source = (qml_root / filename).read_text(encoding="utf-8")
         with pytest.raises(AssertionError):
             assert_shared_surfaces(
