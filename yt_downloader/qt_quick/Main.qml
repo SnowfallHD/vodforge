@@ -2819,7 +2819,7 @@ Window {
         LibraryScene {
             id: libraryBrowseScene
             hintsEnabled: window.menuNavigationAllowed
-            onPlaylistRequested: function(source) { playlistPicker.review(true, source) }
+            onPlaylistRequested: function(source) { playlistPicker.review(true, source, libraryBrowseScene.projection.playlistChannel) }
             onChannelRequested: function(owner) { playlistPicker.reviewChannel(owner, bridge.libraryScene.channelProfile) }
             visible: bridge.selection === "Library"
             Layout.fillWidth: true

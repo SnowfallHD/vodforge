@@ -65,6 +65,12 @@ file for every occurrence of that video in the report and M3U8. **New & missing*
 suggests the first occurrence of a new video or one whose saved paths are all
 missing. Download settings govern new transfers and resume eligibility.
 
+A channel appears once in Library and Watch. Older exports saved a channel name
+without an ID. Another copy of the same video settles their channel. Otherwise the
+name must match exactly one identified channel in the Library. When identified
+channels share a name, the unresolved older copies stay separate. A channel page
+leads with the named playlists saved entirely from that channel, then all its media.
+
 **Find new videos & playlists** checks a saved YouTube channel on demand.
 The channel ID identifies the uploads playlist and the channel’s Playlists
 tab. A legacy title can supply a matching YouTube video ID for an explicit

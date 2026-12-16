@@ -203,6 +203,19 @@ def _library_group(
     return result
 
 
+def _channel_playlists(
+    channel: WatchChannel, playlists: Sequence[WatchRail]
+) -> tuple[WatchRail, ...]:
+    """Named playlists saved entirely from this channel, like the header link."""
+    owned = {index for video in channel.videos for index in video.indices}
+    return tuple(
+        rail
+        for rail in playlists
+        if rail.videos
+        and all(index in owned for video in rail.videos for index in video.indices)
+    )
+
+
 def _playlist_channel(
     records: Sequence[dict[str, Any]],
     group: WatchRail | WatchChannel | None,
@@ -285,6 +298,7 @@ def library_scene(
     playlist_channel = {}
     channel_profile = {}
     channel_owner = ""
+    media_heading = ""
     if route == "audio":
         media = audio
     elif route == "videos":
@@ -312,6 +326,15 @@ def library_scene(
             playlist_channel = _playlist_channel(records, selected, channels)
         elif isinstance(selected, WatchChannel):
             channel_profile = _channel_profile(records, selected)
+            media_heading = watch_media_summary(records, selected.videos).heading
+            # Type and collection filters describe individual saved files.
+            if media_type == "All" and not category:
+                words = query.casefold().split()
+                groups = [
+                    _library_group(rail, "playlist", records, group_image)
+                    for rail in _channel_playlists(selected, named_playlists)
+                    if all(word in rail.title.casefold() for word in words)
+                ]
             # Pass just a local owner to QML. Re-resolve it against current
             # history before starting a provider request.
             profile_record = _channel_record(records, selected)
@@ -392,6 +415,8 @@ def library_scene(
         "groups": groups,
         "media": [_media(record, index, media_image) for index, record in media],
         "groupTitle": group_title,
+        "groupKey": group_key,
+        "mediaHeading": media_heading,
         "playlistSource": playlist_source,
         "playlistChannel": playlist_channel,
         "channelProfile": channel_profile,
@@ -514,11 +539,12 @@ def watch_scene(
         if selected is not None and selected.videos
         else None
     )
-    group_playlist_count = (
-        len(watch_rails(records, channel=selected.key))
-        if selected is not None and group_kind == "channel"
-        else 0
+    group_playlists = (
+        _channel_playlists(selected, named_playlists)
+        if isinstance(selected, WatchChannel)
+        else ()
     )
+    group_playlist_count = len(group_playlists)
     group_summary = (
         watch_media_summary(records, selected.videos).label
         if selected is not None
@@ -560,7 +586,17 @@ def watch_scene(
             else ""
         ),
         "groupCount": len(videos),
-        "groupPlaylistCount": group_playlist_count,
+        "groupPlaylists": [
+            _group(
+                records[rail.videos[0].indices[0]],
+                rail.key,
+                rail.title,
+                len(rail.videos),
+                "playlist",
+                group_image,
+            )
+            for rail in group_playlists
+        ],
         "groupSubtitle": (
             (next(iter(group_creators)) + "  ·  " if len(group_creators) == 1 else "")
             + group_summary
@@ -570,9 +606,12 @@ def watch_scene(
         ),
         "groupCountLabel": (
             group_summary
-            + "  ·  "
-            + f"{group_playlist_count} playlist"
-            + ("s" if group_playlist_count != 1 else "")
+            + (
+                f"  ·  {group_playlist_count} playlist"
+                + ("s" if group_playlist_count != 1 else "")
+                if group_playlist_count
+                else ""
+            )
             if selected is not None and group_kind == "channel"
             else ""
         ),

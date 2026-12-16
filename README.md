@@ -98,7 +98,8 @@ Local description edits retain the original provider information.
 To organize a title, type in **Collection** to narrow the list or enter a new
 name. Use the arrow keys and Return to choose, then **Save** to keep your edits.
 When the saved videos in a playlist share a channel, click its round picture
-beside the title to open that channel.
+beside the title to open that channel. A channel page lists its saved
+playlists above all of its media. Open one to see just that playlist.
 
 ### Catch up on playlists and channels
 

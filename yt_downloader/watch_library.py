@@ -149,44 +149,42 @@ def channel_label(record: Mapping[str, Any]) -> str:
 
 
 def _channel_keys(records: Sequence[Mapping[str, Any]]) -> list[str]:
-    """Link a legacy playlist label only through another copy of the same video.
+    """Give every saved copy from one YouTube channel the same key.
 
-    Older exports kept the channel name but no ID. Never join on a display
-    name across playlists, or resolve a label with conflicting identities.
-    The original history and the identities of individual exports stay intact.
+    Older exports kept the channel name but no ID. Another copy of the same
+    video settles whose it is. Otherwise the name must belong to exactly one
+    identified channel in this library; a name shared by several identified
+    channels stays separate. The saved records are not changed.
     """
     keys = [channel_identity(row) for row in records]
-    legacy: dict[tuple[str, str], dict[int, str]] = defaultdict(dict)
-    identified: dict[tuple[str, str], dict[str, set[str]]] = defaultdict(dict)
+    by_video: dict[str, set[str]] = defaultdict(set)
+    by_name: dict[str, set[str]] = defaultdict(set)
+    legacy: list[tuple[int, str, str]] = []
     for index, row in enumerate(records):
-        playlist = str(row.get("playlist_id") or "")
-        name = str(row.get("channel") or row.get("uploader") or "").strip()
-        if not playlist or not name or not row.get("vodforge_output_dir"):
-            continue
+        name = str(row.get("channel") or row.get("uploader") or "").strip().casefold()
         video = str(row.get("id") or "")
         if (
-            len(video) != 11
+            not name
+            or not row.get("vodforge_output_dir")
+            or len(video) != 11
             or youtube_link(
                 str(row.get("webpage_url") or row.get("original_url") or "")
             ).video
             != video
         ):
             continue
-        group = (playlist, name.casefold())
         if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", str(row.get("channel_id") or "")):
-            identified[group].setdefault(keys[index], set()).add(video)
+            by_video[video].add(keys[index])
+            by_name[name].add(keys[index])
         elif not any(
             row.get(field)
             for field in ("channel_id", "uploader_id", "channel_url", "uploader_url")
         ):
-            legacy[group][index] = video
-    for group, older in legacy.items():
-        candidates = identified.get(group)
-        if candidates and len(candidates) == 1:
-            key, videos = next(iter(candidates.items()))
-            if videos.intersection(older.values()):
-                for index in older:
-                    keys[index] = key
+            legacy.append((index, video, name))
+    for index, video, name in legacy:
+        owners = by_video.get(video) or by_name.get(name) or set()
+        if len(owners) == 1:
+            keys[index] = next(iter(owners))
     return keys
 
 

@@ -402,6 +402,51 @@ Item {
                 }
             }
 
+            Column {
+                id: channelPlaylists
+                readonly property var items: scene.projection.groupPlaylists || []
+                readonly property int columns: Math.max(1, Math.min(4, Math.floor((width + 12) / 200)))
+                property bool expanded: false
+                visible: scene.route === "group" && items.length > 0
+                width: parent.width
+                spacing: 9
+                Connections {
+                    target: scene
+                    function onViewKeyChanged() { channelPlaylists.expanded = false }
+                }
+                RowLayout {
+                    width: parent.width
+                    height: 39
+                    Text { text: "Playlists"; color: theme.text; font.pixelSize: 23; font.bold: true; Layout.fillWidth: true }
+                    StoneButton {
+                        objectName: "watchChannelPlaylistsToggle"
+                        visible: channelPlaylists.items.length > channelPlaylists.columns
+                        label: channelPlaylists.expanded ? "Show fewer" : "See all " + channelPlaylists.items.length
+                        size: "compact"
+                        onActivated: channelPlaylists.expanded = !channelPlaylists.expanded
+                    }
+                }
+                Flow {
+                    objectName: "watchChannelPlaylists"
+                    width: parent.width
+                    spacing: 12
+                    Repeater {
+                        model: channelPlaylists.expanded ? channelPlaylists.items :
+                               channelPlaylists.items.slice(0, channelPlaylists.columns)
+                        WatchGroupCard {
+                            objectName: "watchChannelPlaylist"
+                            hintsEnabled: scene.cardHintsEnabled
+                            required property var modelData
+                            width: Math.floor((channelPlaylists.width - 12 * (channelPlaylists.columns - 1)) / channelPlaylists.columns)
+                            group: modelData
+                            appBridge: scene.appBridge
+                            projection: scene.projection
+                            onChosen: scene.appBridge.navigateWatchGroup(modelData.kind, modelData.key)
+                        }
+                    }
+                }
+            }
+
             RowLayout {
                 opacity: scene.foregroundReveal
                 visible: (scene.route === "home" && !scene.emptyHome) || scene.route === "group"

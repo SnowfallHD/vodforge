@@ -78,11 +78,9 @@ def test_older_playlist_links_to_identified_copy_even_when_it_is_not_first(tmp_p
     assert watch["groupFirstOwner"] == watch["channels"][0]["owner"] == owner
     assert "channel_id" not in old and "channel_id" not in duplicate
 
-    # A name alone, an overlap in another playlist, or conflicting IDs do
-    # not establish one creator for all the saved copies in this playlist.
+    # A name or video that points to two identified channels, or an ID on a
+    # record whose link is a different video, cannot settle the older copies.
     for ambiguous in (
-        [old, recent],
-        [old, recent, dict(duplicate, playlist_id="other")],
         [*records, dict(recent, channel_id="UC" + "b" * 22)],
         [old, duplicate, dict(recent, webpage_url=old["webpage_url"])],
     ):
@@ -90,6 +88,148 @@ def test_older_playlist_links_to_identified_copy_even_when_it_is_not_first(tmp_p
         assert not view["playlistChannel"]
     other_site = dict(recent, webpage_url="https://example.com/watch")
     assert len(library_scene([old, duplicate, other_site], "channels")["groups"]) == 2
+
+
+def test_channel_appears_once_when_only_newer_copies_have_an_id(tmp_path):
+    def row(video, name="Depry january", **extra):
+        return dict(
+            saved(tmp_path, f"{video} {len(extra)}", "MP4"),
+            id=video,
+            webpage_url="https://www.youtube.com/watch?v=" + video,
+            channel=name,
+            playlist_id="",
+            **extra,
+        )
+
+    first, second = "UC" + "a" * 22, "UC" + "b" * 22
+    # The same video saved twice, outside any playlist.
+    records = [row("abcdefghijk", channel_id=first), row("abcdefghijk")]
+    [channel] = library_scene(records, "channels")["groups"]
+    assert channel["count"] == 2
+    assert library_scene(records, "home")["counts"]["channels"] == 1
+    assert len(watch_scene(records, "channels")["channels"]) == 1
+
+    # An older, different video from the only identified channel of that name.
+    records.append(row("lmnopqrstuv"))
+    assert len(library_scene(records, "channels")["groups"]) == 1
+    # The same video still settles it after the channel was renamed.
+    assert (
+        len(
+            library_scene([*records, row("abcdefghijk", "Old name")], "channels")[
+                "groups"
+            ]
+        )
+        == 1
+    )
+    # Two identified creators can share a name. Keep both, and leave the
+    # older copy that could belong to either on its own.
+    records.append(row("wxyzabcdefg", channel_id=second))
+    counts = [g["count"] for g in library_scene(records, "channels")["groups"]]
+    assert sorted(counts) == [1, 1, 2]
+
+
+def test_channel_lists_only_its_own_named_playlists(tmp_path):
+    records = playlist(tmp_path)
+    loose = dict(saved(tmp_path, "Loose", "MP4"), playlist_id="", playlist_title="")
+    loose.update(
+        channel="Trails",
+        channel_id="creator-A",
+        webpage_url="https://www.youtube.com/watch?v=loosevid001",
+    )
+    mixed = [
+        dict(
+            row,
+            title="Mix " + creator,
+            playlist_id="mix",
+            playlist_title="Mixed",
+            channel_id=creator,
+            channel=creator,
+        )
+        for row, creator in zip(records, ("creator-A", "creator-B"), strict=True)
+    ]
+    records += [loose, *mixed]
+    key = next(
+        g["key"]
+        for g in library_scene(records, "channels")["groups"]
+        if g["title"] == "Trails"
+    )
+    view = library_scene(records, "group", key, "channel")
+    assert [g["title"] for g in view["groups"]] == ["One playlist"]
+    assert len(view["media"]) == 4 and view["mediaHeading"] == "All Videos"
+    assert not library_scene(records, "group", key, "channel", query="Loose")["groups"]
+    assert library_scene(records, "group", key, "channel", query="one play")["groups"]
+    assert not library_scene(records, "group", key, "channel", media_type="Audio")[
+        "groups"
+    ]
+    opened = library_scene(records, "group", view["groups"][0]["key"], "playlist")
+    assert opened["groupTitle"] == "One playlist" and not opened["groups"]
+    watch = watch_scene(records, "group", group_kind="channel", group_key=key)
+    assert [g["title"] for g in watch["groupPlaylists"]] == ["One playlist"]
+    assert watch["groupCountLabel"].endswith("1 playlist")
+
+
+@pytest.mark.parametrize("page", ["Library", "Watch"])
+@pytest.mark.parametrize("width", [820, 1280])
+def test_channel_page_opens_a_playlist_and_returns(tmp_path, monkeypatch, page, width):
+    records = [
+        dict(
+            row,
+            title=f"{row['title']} {n}",
+            playlist_id=f"list{n}",
+            playlist_title=f"Walks {n}",
+            vodforge_output_path=str(tmp_path / f"{row['title']} {n}.mp4"),
+        )
+        for n in range(6)
+        for row in playlist(tmp_path)
+    ]
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(width, 700)
+        bridge.select(page)
+        library = page == "Library"
+        navigate = bridge.navigateLibraryGroup if library else bridge.navigateWatchGroup
+        key = library_scene(records, "channels")["groups"][0]["key"]
+        navigate("channel", key)
+        name = "libraryGroupFlow" if library else "watchChannelPlaylists"
+        media = "libraryMediaFlow" if library else "watchMediaFlow"
+        root = window.contentItem()
+        flow, below = visual_item(root, name), visual_item(root, media)
+        toggle = visual_item(
+            root, ("library" if library else "watch") + "ChannelPlaylistsToggle"
+        )
+
+        def top(item, y=0.0):
+            return item.mapToItem(root, 0, y).y()
+
+        def settled():
+            polish_scene(root)
+            return (
+                flow.isVisible()
+                and flow.width() > 500
+                and flow.height() > 150
+                and toggle.isVisible()
+                and top(flow, flow.height()) < top(below)
+            )
+
+        until(settled)
+        collapsed = flow.height()
+        assert toggle.property("label") == "See all 6"
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(toggle))
+        until(lambda: settled() and flow.height() > collapsed)
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(toggle))
+        until(lambda: settled() and flow.height() == collapsed)
+        until(lambda: any(i.width() > 100 for i in flow.childItems()))
+        card = next(i for i in flow.childItems() if i.isVisible() and i.width() > 100)
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(card))
+
+        def view():
+            return bridge.libraryScene if library else bridge.watchScene
+
+        until(lambda: view()["groupTitle"].startswith("Walks"))
+        (bridge.backLibrary if library else bridge.backWatch)()
+        until(lambda: view()["groupTitle"] == "Trails" and flow.isVisible())
+    finally:
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize("page", ["Library", "Watch"])
@@ -655,3 +795,48 @@ def test_closing_a_channel_releases_the_idle_tab_and_retires_the_active_page():
     assert closed == [PLAYLISTS_URL, UPLOADS_URL]
     with pytest.raises(InterruptedError):
         pages.read(PLAYLISTS_URL, Client, {}, more=True)
+
+
+def test_playlist_review_shows_its_channel_picture(tmp_path, monkeypatch):
+    records = channel_history(tmp_path)
+
+    def fetch(url, *args, **kwargs):
+        return {
+            "id": "one-playlist",
+            "title": "One playlist",
+            "entries": [{"id": row["id"], "title": row["title"]} for row in records],
+        }
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+
+    def ui(name):
+        return window.findChild(QObject, name)
+
+    try:
+        bridge.select("Library")
+        key = library_scene(records, "playlists")["groups"][0]["key"]
+        bridge.navigateLibraryGroup("playlist", key)
+        find = ui("checkSavedPlaylist")
+
+        def ready():
+            polish_scene(window.contentItem())
+            return find.width() > 80 and 0 < center(find).x() < window.width()
+
+        until(ready)
+        expected = bridge.libraryScene["playlistChannel"]
+        assert expected["owner"]
+        QTest.mouseClick(window, Qt.LeftButton, pos=center(find))
+        picker, portrait = ui("playlistPicker"), ui("playlistPickerPortrait")
+        until(lambda: picker.property("visible") and portrait.isVisible())
+        profile = picker.property("channelProfile")
+        profile = profile.toVariant() if hasattr(profile, "toVariant") else profile
+        assert profile["owner"] == expected["owner"]
+        assert portrait.implicitWidth() == portrait.implicitHeight() >= 40
+        # The dialog is still about the playlist, not its channel.
+        assert not picker.property("channelHeader")
+        picker.close()
+        until(lambda: not picker.property("visible") and not portrait.isVisible())
+        bridge.select("Forge")
+    finally:
+        _close(bridge, engine, window)

@@ -160,6 +160,16 @@ Item {
     readonly property var counts: projection.counts || ({})
     readonly property var categories: appBridge.libraryCategories
     readonly property var groups: projection.groups || []
+    readonly property string groupKey: projection.groupKey || ""
+    // A channel page leads with its saved playlists, then all of its media.
+    readonly property bool channelPlaylists: route === "group" && groups.length > 0 && !selectionMode
+    property bool allChannelPlaylists: false
+    onGroupKeyChanged: {
+        allChannelPlaylists = false
+        if (!groupKey) return
+        finishSelection()
+        resetViewport()
+    }
     readonly property var media: projection.media || []
     readonly property var mediaFilters: [
         appBridge.libraryType !== "All" ? appBridge.libraryType : "",
@@ -491,6 +501,42 @@ Item {
                         onActivated: scene.appBridge.backLibrary()
                     }
                 }
+                RowLayout {
+                    visible: scene.channelPlaylists
+                    width: parent.width
+                    height: 34
+                    Text {
+                        objectName: "libraryChannelPlaylistsHeading"
+                        text: "Playlists"
+                        color: theme.text
+                        font.pixelSize: 19
+                        font.bold: true
+                        Layout.fillWidth: true
+                    }
+                    StoneButton {
+                        objectName: "libraryChannelPlaylistsToggle"
+                        visible: scene.groups.length > groupFlow.columns
+                        label: scene.allChannelPlaylists ? "Show fewer" : "See all " + scene.groups.length
+                        size: "compact"
+                        onActivated: scene.allChannelPlaylists = !scene.allChannelPlaylists
+                    }
+                }
+                Item {
+                    id: channelPlaylistsSlot
+                    objectName: "libraryChannelPlaylistsSlot"
+                    width: parent.width
+                    visible: scene.channelPlaylists
+                    height: visible ? groupFlow.height : 0
+                }
+                Text {
+                    objectName: "libraryChannelMediaHeading"
+                    visible: scene.channelPlaylists
+                    topPadding: 8
+                    text: scene.projection.mediaHeading || ""
+                    color: theme.text
+                    font.pixelSize: 19
+                    font.bold: true
+                }
                 Flow {
                     id: browseControls
                     objectName: "libraryBrowseControls"
@@ -569,7 +615,7 @@ Item {
                     id: routeGroupsSlot
                     objectName: "libraryRouteGroupsSlot"
                     width: parent.width
-                    visible: scene.route !== "home" && scene.groups.length > 0
+                    visible: scene.groupRoute && scene.groups.length > 0
                     height: visible ? groupFlow.height : 0
                 }
                 LibraryEmptyPanel {
@@ -784,8 +830,9 @@ Item {
                 Flow {
                     id: groupFlow
                     objectName: "libraryGroupFlow"
-                    parent: scene.route === "home" ? homeGroupsSlot : routeGroupsSlot
-                    visible: scene.showCollections || scene.route === "channels" ||
+                    parent: scene.route === "home" ? homeGroupsSlot :
+                            scene.route === "group" ? channelPlaylistsSlot : routeGroupsSlot
+                    visible: scene.showCollections || scene.channelPlaylists || scene.route === "channels" ||
                              scene.route === "playlists" || scene.route === "collections"
                     width: parent.width
                     height: !visible ? 0 : Math.max(0,
@@ -794,7 +841,8 @@ Item {
                     readonly property int columns: scene.route === "channels" ? Math.max(1, Math.ceil((width + spacing) / 294)) :
                         Math.max(1, Math.min(5, Math.floor((width + spacing) / 200)))
                     readonly property int cardWidth: Math.floor((width - spacing * (columns - 1)) / columns)
-                    readonly property var items: scene.route === "home" ? scene.groups.slice(0, columns) : scene.groups
+                    readonly property var items: scene.route === "home" || (scene.route === "group" && !scene.allChannelPlaylists) ?
+                        scene.groups.slice(0, columns) : scene.groups
                     onItemsChanged: Qt.callLater(scene.reconcileSelection)
                     readonly property real cardHeight: scene.route === "channels" ? 178 : Math.max(178, cardWidth * 9 / 16 + 53)
                     readonly property real rowStride: cardHeight + spacing

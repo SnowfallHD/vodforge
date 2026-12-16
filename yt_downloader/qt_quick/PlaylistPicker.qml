@@ -13,7 +13,8 @@ StonePopup {
     property bool fromLibrary: false
     property bool showPlaylists: false
     property var channelProfile: ({})
-    readonly property bool channelHeader: !!channelProfile.key && !listing.insideChannel
+    property bool reviewingChannel: false
+    readonly property bool channelHeader: reviewingChannel && !!channelProfile.key && !listing.insideChannel
     property var channelSelection: []
     property string channelSearch: ""
     property real channelScroll: 0
@@ -70,8 +71,13 @@ StonePopup {
         const top = view.contentY - view.originY
         if (top > 0 && view.contentHeight - top - view.height < 280) loadPage(kind)
     }
-    function review(preselect, source) {
+    function review(preselect, source, profile) {
         if (!bridge.openPlaylistChoices(source || sourceLink, !!source)) return
+        // A playlist opened from a channel review keeps that channel's picture.
+        if (!listing.insideChannel) {
+            channelProfile = profile || ({})
+            reviewingChannel = false
+        }
         fromLibrary = !!source
         initiallySelectSuggested = preselect
         if (!listing.insideChannel) showPlaylists = false
@@ -82,6 +88,7 @@ StonePopup {
     function reviewChannel(owner, profile) {
         if (!bridge.openChannelChoices(owner)) return
         channelProfile = profile || ({})
+        reviewingChannel = true
         fromLibrary = true
         initiallySelectSuggested = false
         showPlaylists = false
@@ -168,6 +175,7 @@ StonePopup {
     }
     onClosed: {
         channelProfile = ({})
+        reviewingChannel = false
         channelSelection = []
         channelSearch = ""
         pendingPlaylist = loadingPage = ""
@@ -253,7 +261,7 @@ StonePopup {
                 onActivated: picker.backToChannel(activeFocus)
             }
             ChannelShortcut {
-                visible: picker.channelHeader
+                objectName: "playlistPickerPortrait"
                 appBridge: bridge
                 channel: picker.channelProfile
                 interactive: false
