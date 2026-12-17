@@ -58,4 +58,5 @@ def test_settle_liquid_waits_for_an_exit_that_has_not_moved_yet(monkeypatch):
     monkeypatch.setattr(owner, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(owner, "QTest", SimpleNamespace(qWait=dispatch))
     owner.settle_liquid(window)
-    assert len(waits) == 3 and not state["visible"]
+    # Three polls until the exit ends, then one wait for the final drawn layout.
+    assert waits == [10, 10, 10, 40] and not state["visible"]

@@ -57,6 +57,7 @@ def test_reselecting_custom_shows_the_top_of_its_own_column(run_scene):  # noqa:
     column = window.findChild(QObject, "composerManualMp4")
     column.findChild(QObject, "manualPresetButton").activated.emit()
     wait_for_reveal(column.findChild(QObject, "manualPresetSelector"), 1)
+    QTest.qWait(40)
     manual = window.findChild(QObject, "composerManualScroll").property("contentItem")
     manual.setProperty("contentY", manual.property("contentHeight") - manual.height())
     assert manual.property("contentY") > 0

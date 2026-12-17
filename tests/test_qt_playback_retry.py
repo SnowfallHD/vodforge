@@ -190,6 +190,7 @@ def test_volume_slider_mute_and_restore_reach_the_playing_audio_output(
         mute = overlay.findChild(QObject, "playerOverlayMute")
         hover_pointer(window, point(stage))
         assert until(lambda: slider.isVisible() and slider.width() > 5)
+        QTest.qWait(40)  # The slider is visible before its row is laid out.
         initial = output.volume()
         click(slider, 0.31)
         assert until(lambda: 0 < output.volume() < initial - 0.01)

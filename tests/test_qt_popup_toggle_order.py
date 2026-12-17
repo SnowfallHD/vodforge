@@ -36,6 +36,8 @@ def settle_liquid(window):
     deadline = time.monotonic() + LIQUID_SETTLE_BUDGET_S
     while time.monotonic() < deadline:
         if not _moving_popups(window):
+            # Motion can end before the final row positions have been drawn.
+            QTest.qWait(40)
             return
         QTest.qWait(10)
     # A single offscreen event dispatch can cross the wall-clock deadline.

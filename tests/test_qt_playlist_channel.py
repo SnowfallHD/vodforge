@@ -438,6 +438,7 @@ def test_channel_checks_on_request_and_only_submits_chosen_videos(
         assert ui("submitPlaylistChoices").isEnabled()
         click("channelPlaylistsTab")
         assert not ui("submitPlaylistChoices").isVisible()
+        until(lambda: visual_item(window.contentItem(), "channelPlaylist_0"))
         first = visual_item(window.contentItem(), "channelPlaylist_0")
         assert "Coastal walks" in first.property("accessibilityLabel")
         QTest.mouseClick(window, Qt.LeftButton, pos=center(first))

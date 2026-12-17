@@ -159,6 +159,7 @@ def _open_from(app, window, trigger_name, popup_name):
             break
         QTest.qWait(10)
     assert popup.property("visible"), popup_name
+    QTest.qWait(40)
     return trigger, popup
 
 
