@@ -2,7 +2,10 @@
 
 import pytest
 
-from yt_downloader.qt_quick.windows_windowing import frame_hit_test
+from yt_downloader.qt_quick.windows_windowing import (
+    frame_hit_test,
+    maximize_hover_change,
+)
 
 
 @pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
@@ -99,7 +102,9 @@ def test_native_maximize_gesture_queues_one_window_action():
     )
     code = next(value for value in compiled.co_consts if isinstance(value, CodeType))
     queued = []
+    hover = []
     namespace = {
+        "maximize_hover_change": windows_windowing.maximize_hover_change,
         "w": wintypes,
         "Any": object,
         "QWindow": SimpleNamespace(
@@ -115,7 +120,12 @@ def test_native_maximize_gesture_queues_one_window_action():
         showNormal=lambda: states.append(2),
         showMaximized=lambda: states.append(4),
     )
-    owner = SimpleNamespace(handles={123: target}, max_pressed=None)
+    target.winId = lambda: 123
+    owner = SimpleNamespace(
+        handles={123: target},
+        max_pressed=None,
+        hover_maximize=lambda _hwnd, _window, value: hover.append(value),
+    )
     msg = wintypes.MSG()
     msg.hWnd = 123
     msg.wParam = 9
@@ -140,3 +150,18 @@ def test_native_maximize_gesture_queues_one_window_action():
     send(0x00A2)
     queued.pop()()
     assert states == [2, 4, 2]
+
+
+@pytest.mark.parametrize(
+    "message,hit,expected",
+    [
+        (0x00A0, 9, True),  # over the maximize button
+        (0x00A0, 2, False),  # over the title bar
+        (0x0200, 0, False),  # back in the page or on another button
+        (0x02A2, 0, False),  # left the window from the title bar
+        (0x02A3, 0, None),  # a late page leave must not clear the button
+        (0x0084, 9, None),  # a hit test alone is not movement
+    ],
+)
+def test_maximize_hover_follows_native_messages(message, hit, expected):
+    assert maximize_hover_change(message, hit) is expected

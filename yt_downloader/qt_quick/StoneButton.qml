@@ -35,7 +35,10 @@ ActionItem {
     readonly property bool overflowGlyph: !icon.length && !sceneIcon.length &&
             ["⋯", "⋮", "…"].indexOf(label) >= 0
     // A composite button can track the entire surface, including child controls.
-    property bool hovered: mouse.containsMouse
+    // Windows owns pointer tracking over its maximize area. When the frame
+    // reports hover there, use only that; undefined means ordinary tracking.
+    property var nativeHover: undefined
+    property bool hovered: nativeHover === undefined ? mouse.containsMouse : nativeHover
     readonly property bool labelTruncated: caption.truncated
     readonly property bool pressed: mouse.pressed || keyPressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
