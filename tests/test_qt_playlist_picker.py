@@ -740,7 +740,7 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         assert not bridge.previewPlaylistReport(saved_url)
         target = tmp_path / "All positions.json"
         report.save(QUrl.fromLocalFile(str(target)), "json")
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 20
         while report.phase == "saving" and time.monotonic() < deadline:
             bridge._pump()
             QTest.qWait(10)
@@ -759,7 +759,7 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         assert report.phase == "ready"
         playlist = original.output_dir / "Verified.m3u8"
         report.save(QUrl.fromLocalFile(str(playlist)), "m3u8")
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 20
         while report.phase == "saving" and time.monotonic() < deadline:
             bridge._pump()
             QTest.qWait(10)

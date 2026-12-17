@@ -9,6 +9,7 @@ there only.
 """
 
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import Property, QMetaObject, QObject, QRectF, Qt, Signal, Slot
@@ -319,6 +320,10 @@ def test_folder_dialog_waits_for_menu_bar_to_settle(tmp_path, monkeypatch):
     retreats stalls AppKit's slide (header overlaps the window buttons)."""
     _app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
     phases = _picker(window)
+    opened_at = []
+    window.pickerTimelinePhase.connect(
+        lambda phase: opened_at.append(time.monotonic()) if phase == 3 else None
+    )
     try:
         toolbar.chrome = {
             "fullscreen": True,
@@ -329,25 +334,28 @@ def test_folder_dialog_waits_for_menu_bar_to_settle(tmp_path, monkeypatch):
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")  # repeat coalesces
         for revealed, x in ((18.0, 60.0), (9.0, 30.0), (2.0, 10.0)):
-            QTest.qWait(40)
+            QTest.qWait(30)
             toolbar.chrome = {
                 "fullscreen": True,
                 "transition": 0,
                 "revealed": revealed,
                 "x": x,
             }
-        QTest.qWait(40)
+        QTest.qWait(30)
         assert 3 not in phases, "native open began while the menu bar was moving"
+        # A busy machine stretches any wait, so time the stillness itself.
+        stopped = time.monotonic()
         toolbar.chrome = {
             "fullscreen": True,
             "transition": 0,
             "revealed": 0.0,
             "x": 6.0,
         }
-        QTest.qWait(40)
-        assert 3 not in phases, "opened before the chrome stayed still"
-        QTest.qWait(160)
+        while not opened_at and time.monotonic() < stopped + 3:
+            QTest.qWait(10)
         assert phases.count(3) == 1
+        assert opened_at[0] - stopped >= 0.078, "opened before the chrome stayed still"
+        assert 9 not in phases, "the bounded deadline opened it, not the settled chrome"
     finally:
         _close_picker(window)
         _close(bridge, engine, window)
