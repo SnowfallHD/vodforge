@@ -500,6 +500,11 @@ A cropped scene screenshot or a single polished button cannot establish parity.
 The header includes a quiet, accessible X link to `https://x.com/VODForge`, beside
 Settings. External social links open in the system browser without sending media
 or installation context. Keep utility width in the shared responsive budget.
+AppKit can move the toolbar's search field into overflow using its old width and
+leave it hidden after the field shrinks to fit. The header checks again after each
+resize and whenever search appears. Test the first narrowing of a new window,
+because later resizes can hide this failure.
+
 The Mac toolbar reserves a 40-point square for Settings and centers the X mark
 inside its hover target. Delay the two labels until the pointer settles. A
 modal must clear the hint and block the control underneath. Holding an

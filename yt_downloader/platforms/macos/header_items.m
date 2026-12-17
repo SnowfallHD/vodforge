@@ -41,7 +41,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     NSWindowToolbarStyle _oldStyle;
     NSTitlebarSeparatorStyle _oldSeparator;
     int _pipe[2];
-    BOOL _closed, _searchVisible, _compact, _layoutQueued;
+    BOOL _closed, _searchVisible, _compact, _layoutQueued, _recoveryQueued;
     int _transition;  // 1 entering, 2 exiting fullscreen, 0 otherwise
     NSWindow *_presentation;
     BOOL _presentationMoving;
@@ -677,10 +677,31 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     if ([note.name isEqual:NSWindowDidEnterFullScreenNotification] ||
         [note.name isEqual:NSWindowWillEnterFullScreenNotification])
         [self installBackdrop];
+    [self queueSearchRecovery];
     // Coalesce resize storms into one layout event per run-loop turn.
     if (_layoutQueued) return;
     _layoutQueued = YES;
     [self performSelector:@selector(flushLayout) withObject:nil afterDelay:0];
+}
+
+// AppKit can overflow the search item using its previous width and then keep it
+// hidden after sizeSearch makes it fit. Run during a live resize as well.
+- (void)queueSearchRecovery {
+    if (_recoveryQueued || _closed) return;
+    _recoveryQueued = YES;
+    [self performSelector:@selector(recoverSearch) withObject:nil afterDelay:0
+                  inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)recoverSearch {
+    _recoveryQueued = NO;
+    // Leaving or entering fullscreen queues another check when it finishes.
+    if (_closed || _transition || !_searchVisible || !_searchItem) return;
+    [_window.contentView.superview layoutSubtreeIfNeeded];
+    if ([_toolbar.visibleItems containsObject:_searchItem]) return;
+    // Toggling the item makes AppKit decide its overflow again.
+    _searchItem.hidden = YES;
+    _searchItem.hidden = NO;
 }
 
 - (void)flushLayout {
@@ -776,6 +797,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     _searchVisible = visible;
     if (!visible && _searchField.currentEditor) [_window makeFirstResponder:_window.contentView];
     if (_searchItem) _searchItem.hidden = !visible;
+    if (visible) [self queueSearchRecovery];
 }
 
 #pragma mark Toolbar delegate

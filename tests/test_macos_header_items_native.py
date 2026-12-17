@@ -11,6 +11,7 @@ import io
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -97,8 +98,14 @@ def test_button_material_draws_upright_in_flipped_view(library, state):
         assert upright_error < flipped_error, (column, upright_error, flipped_error)
 
 
-def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(library):
-    """Exercise AppKit's actual overflow decisions without ordering a window on screen."""
+def header_rect(width):
+    import AppKit
+
+    return AppKit.NSMakeRect(12, 68, width, 610)
+
+
+@contextmanager
+def header_window(library):
     import AppKit
     import objc
 
@@ -111,11 +118,8 @@ def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(librar
         | AppKit.NSWindowStyleMaskFullSizeContentView
     )
 
-    def rect(width):
-        return AppKit.NSMakeRect(12, 68, width, 610)
-
     window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-        rect(1100), style, AppKit.NSBackingStoreBuffered, False
+        header_rect(1100), style, AppKit.NSBackingStoreBuffered, False
     )
     window.setReleasedWhenClosed_(False)
     window.setTitleVisibility_(AppKit.NSWindowTitleHidden)
@@ -130,21 +134,48 @@ def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(librar
     handle = library.vf_toolbar_create(objc.pyobjc_id(window), bytes(ROOT / "assets"))
     assert handle
     try:
+        yield window, handle
+    finally:
+        library.vf_toolbar_destroy(handle)
+        window.close()
+
+
+def resized_controls(window, width):
+    """Resize without ordering the window on screen, then read what AppKit shows."""
+    import AppKit
+
+    window.setFrame_display_(header_rect(width), False)
+    AppKit.NSRunLoop.currentRunLoop().runUntilDate_(
+        AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.04)
+    )
+    window.contentView().superview().layoutSubtreeIfNeeded()
+    return {
+        item.itemIdentifier().split(".")[-1]: item.view()
+        for item in window.toolbar().visibleItems()
+        if item.view() is not None
+    }
+
+
+@pytest.mark.parametrize("width", [1000, 961, 960, 959, 900, 820])
+def test_search_survives_the_first_time_a_window_narrows(library, width):
+    """AppKit overflowed search at its old width and left it hidden until the next resize."""
+    with header_window(library) as (window, handle):
+        assert library.vf_toolbar_set_search(
+            handle, 1, b"Search your library...", b"", b"Search library"
+        )
+        assert "search" in resized_controls(window, 1100)
+        assert "search" in resized_controls(window, width)
+
+
+def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(library):
+    """Exercise AppKit's actual overflow decisions without ordering a window on screen."""
+    with header_window(library) as (window, handle):
         for text in ("", "A long search with spaces • " * 8):
             assert library.vf_toolbar_set_search(
                 handle, 1, b"Search your library...", text.encode(), b"Search library"
             )
             for width in (1100, 820, 846, 940, 959, 960, 1024, 980, 959, 820, 1100):
-                window.setFrame_display_(rect(width), False)
-                AppKit.NSRunLoop.currentRunLoop().runUntilDate_(
-                    AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.04)
-                )
-                window.contentView().superview().layoutSubtreeIfNeeded()
-                controls = {
-                    item.itemIdentifier().split(".")[-1]: item.view()
-                    for item in window.toolbar().visibleItems()
-                    if item.view() is not None
-                }
+                controls = resized_controls(window, width)
                 assert {
                     "Forge",
                     "Library",
@@ -167,6 +198,3 @@ def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(librar
                 if width == 1100:
                     assert hint.string() == "Search your library..."
                     assert box.frame().size.width == 285
-    finally:
-        library.vf_toolbar_destroy(handle)
-        window.close()
