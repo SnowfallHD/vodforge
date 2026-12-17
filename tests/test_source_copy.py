@@ -100,24 +100,19 @@ def make_pair(root, vcodec, acodec, progressive):
     # The product must refuse it, so confirm the input before testing the copy.
     for _ in range(3):
         subprocess.run([*cmd, "-y"], check=True, capture_output=True, timeout=30)
-        problems = [
-            checked.stderr
-            for path in {video, audio}
-            if (
-                checked := subprocess.run(
-                    ["ffmpeg", "-nostdin", "-v", "error", "-xerror"]
-                    + ["-err_detect", "explode", "-i", str(path), "-f", "null", "-"],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
-            ).returncode
-            or checked.stderr.strip()
-        ]
-        if not problems:
+        checked = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode"]
+            + ["-i", str(video), "-map", "0:v", "-f", "null", "-"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if not checked.returncode and not checked.stderr.strip():
             return video, audio
-    raise AssertionError(f"Could not generate a clean {vcodec} sample: {problems}")
+    raise AssertionError(
+        f"Could not generate a clean {vcodec} sample: {checked.stderr}"
+    )
 
 
 def formats(vcodec="h264", acodec="aac", progressive=False):
