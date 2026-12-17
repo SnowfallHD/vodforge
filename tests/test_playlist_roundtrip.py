@@ -400,8 +400,10 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
         assert all(file.state == "verified" for file in report.files)
         report.save(output / "List.m3u8", "m3u8", lambda: None)
         report.save(output / "Report.json", "json", lambda: None)
-        manifest = json.loads((output / "Report.json").read_text())["files"]
-        linked = (output / "List.m3u8").read_text().splitlines()[1:]
+        manifest = json.loads((output / "Report.json").read_text(encoding="utf-8"))[
+            "files"
+        ]
+        linked = (output / "List.m3u8").read_text(encoding="utf-8").splitlines()[1:]
         assert len(linked) == len(manifest) == count
         for i, (row, entry, detail) in enumerate(
             zip(history, linked, manifest, strict=True), 1
@@ -415,17 +417,18 @@ def test_transfer_interruption_frozen_restart_and_new_listing(tmp_path, monkeypa
             verify_tone(ffmpeg, path, i)
 
         snapshot.save(output / "All positions.json", "json", lambda: None)
-        all_entries = json.loads((output / "All positions.json").read_text())
+        all_entries = json.loads(
+            (output / "All positions.json").read_text(encoding="utf-8")
+        )
         assert all_entries["schema"] == "vodforge.playlist-check.v1"
         assert len(all_entries["files"]) == count + 4
         assert all_entries["files"][:count] == manifest
         assert [f["status"] for f in all_entries["files"][count:]] == [
             "unavailable"
         ] * 4
-        assert (
-            snapshot.playlist(output, lambda: None)
-            == (output / "List.m3u8").read_text()
-        )
+        assert snapshot.playlist(output, lambda: None) == (
+            output / "List.m3u8"
+        ).read_text(encoding="utf-8")
         # The newer listing is still a proposal after both interruptions.
         job = runtime.prepare_job(
             SOURCE, output, "MP3", "Everyday", for_playlist_review=True

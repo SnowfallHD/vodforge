@@ -140,20 +140,42 @@ def header_window(library):
         window.close()
 
 
-def resized_controls(window, width):
-    """Resize without ordering the window on screen, then read what AppKit shows."""
+def resized_controls(window, width, expect="search"):
+    """Resize without ordering the window on screen, then read what AppKit shows.
+
+    AppKit may settle overflow over several run-loop turns on a busy machine.
+    """
     import AppKit
 
     window.setFrame_display_(header_rect(width), False)
-    AppKit.NSRunLoop.currentRunLoop().runUntilDate_(
-        AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.04)
-    )
-    window.contentView().superview().layoutSubtreeIfNeeded()
-    return {
-        item.itemIdentifier().split(".")[-1]: item.view()
-        for item in window.toolbar().visibleItems()
-        if item.view() is not None
-    }
+    toolbar = window.toolbar()
+    for _ in range(50):
+        AppKit.NSRunLoop.currentRunLoop().runUntilDate_(
+            AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.04)
+        )
+        window.contentView().superview().layoutSubtreeIfNeeded()
+        controls = {
+            item.itemIdentifier().split(".")[-1]: item.view()
+            for item in toolbar.visibleItems()
+            if item.view() is not None
+        }
+        if expect in controls:
+            break
+    else:
+        state = {
+            item.itemIdentifier().split(".")[-1]: (
+                bool(item.isHidden()),
+                item.view() is not None and item.view().window() is not None,
+                item.view() and tuple(item.view().frame().size),
+            )
+            for item in toolbar.items()
+        }
+        pytest.fail(
+            f"{expect} stayed out of the toolbar at {width}: (hidden, in window, size)"
+            f" {state}; frame {tuple(window.frame().size)};"
+            f" macOS {AppKit.NSProcessInfo.processInfo().operatingSystemVersionString()}"
+        )
+    return controls
 
 
 @pytest.mark.parametrize("width", [1000, 961, 960, 959, 900, 820])
