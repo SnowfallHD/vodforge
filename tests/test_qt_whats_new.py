@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,6 +30,14 @@ def settle(milliseconds=20):
     loop = QEventLoop()
     QTimer.singleShot(milliseconds, loop.quit)
     loop.exec()
+
+
+def until_closed(popup):
+    """A slow machine can still be drawing the fade; a stuck dialog must fail."""
+    deadline = time.monotonic() + 3
+    while popup.property("visible") and time.monotonic() < deadline:
+        settle()
+    assert not popup.property("visible")
 
 
 @pytest.fixture
@@ -275,8 +284,7 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         assert popup.property("index") == 4
         visible_item("showcaseNext").forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
-        settle()
-        assert not popup.property("visible")
+        until_closed(popup)
     finally:
         window.close()
         engine.deleteLater()
@@ -376,8 +384,7 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
         assert body.property("contentY") == 0
         assert item("recordedFeaturePreview").property("mediaPlayer") is not None
         QTest.keyClick(window, Qt.Key_Escape)
-        settle(80)
-        assert not popup.property("visible")
+        until_closed(popup)
     finally:
         window.close()
         engine.deleteLater()
@@ -421,8 +428,7 @@ def test_welcome_leads_to_a_focused_source_without_an_invitation(
                 qt_main.QPointF(button.width() / 2, button.height() / 2)
             )
             QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
-        settle(100)
-        assert not popup.property("visible")
+        until_closed(popup)
         assert bridge.selection == "Forge"
         assert window.findChild(QObject, "forgeUrlInput").hasActiveFocus()
         assert not bridge._engagement.welcome_pending
@@ -643,8 +649,7 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         poster = visual_item(window.contentItem(), "recordedPreviewPoster")
         assert poster.property("source").fileName() == "collections-still.jpg"
         QTest.keyClick(window, Qt.Key_Escape)
-        settle(70)
-        assert not popup.property("visible")
+        until_closed(popup)
         assert bridge._settings["whats_new_seen"] == pending
         assert bridge.openWelcomeTour()
         settle_popups(window)
