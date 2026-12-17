@@ -96,8 +96,28 @@ def make_pair(root, vcodec, acodec, progressive):
         cmd += [*vopts, *aopts, str(video)]
     else:
         cmd += ["-map", "0:v", *vopts, str(video), "-map", "1:a", *aopts, str(audio)]
-    subprocess.run(cmd, check=True, capture_output=True, timeout=30)
-    return video, audio
+    # A software encoder can emit a damaged sample on some hosted processors.
+    # The product must refuse it, so confirm the input before testing the copy.
+    for _ in range(3):
+        subprocess.run([*cmd, "-y"], check=True, capture_output=True, timeout=30)
+        problems = [
+            checked.stderr
+            for path in {video, audio}
+            if (
+                checked := subprocess.run(
+                    ["ffmpeg", "-nostdin", "-v", "error", "-xerror"]
+                    + ["-err_detect", "explode", "-i", str(path), "-f", "null", "-"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+            ).returncode
+            or checked.stderr.strip()
+        ]
+        if not problems:
+            return video, audio
+    raise AssertionError(f"Could not generate a clean {vcodec} sample: {problems}")
 
 
 def formats(vcodec="h264", acodec="aac", progressive=False):

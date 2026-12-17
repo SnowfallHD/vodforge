@@ -151,6 +151,17 @@ def _media_seconds(value: Any, *, default: float = 0.0) -> float:
     return seconds
 
 
+def _decode_failure_reason(result: Any, progress: dict[str, str], path: Path) -> str:
+    """Say which check failed, without the user's file path."""
+    said = " ".join(result.stderr.replace(str(path), "the file").split())[:240]
+    return (
+        f" (exit {result.returncode}, progress {progress.get('progress', 'missing')},"
+        f" time {progress.get('out_time_us', 'missing')[:20]}"
+        + (f", FFmpeg: {said}" if said else "")
+        + ")"
+    )
+
+
 def decode_output_streams(
     ffmpeg: str,
     path: Path,
@@ -214,6 +225,7 @@ def decode_output_streams(
         ):
             raise RuntimeError(
                 f"The saved {kind} stream could not be decoded through its end."
+                + _decode_failure_reason(result, progress, path)
             )
         end = int(elapsed) / 1_000_000
         declared = _media_seconds(stream.get("duration"))
