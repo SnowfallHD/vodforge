@@ -118,7 +118,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "c91c37ac0c7ea0d779d1df077c45faf6be634745e6a5d394031943b00959fa1c"
+_COLLECTION_DIGEST = "0672759e3ff31a2af7ceebc86c1867c27ac3a706c9e2ecd1d4de826e13d6d91f"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {

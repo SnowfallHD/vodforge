@@ -20,6 +20,13 @@ static NSString *const VFTBSettingsID = @"org.vodforge.header.settings";
 static NSString *const VFTBNavPrefix = @"org.vodforge.header.nav.";
 // Clearance between AppKit's window buttons and the mark, matching the Qt header.
 static const CGFloat VFTBBrandLeading = 4;
+// The short hint still fits at the narrowest search width.
+static const CGFloat VFTBSearchMinimum = 88, VFTBSearchMaximum = 285;
+// Starting estimate of window buttons and toolbar spacing. Tests lower it to
+// act as a macOS version that needs more room than expected.
+#ifndef VFTB_TOOLBAR_RESERVE
+#define VFTB_TOOLBAR_RESERVE 116
+#endif
 static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"Activity"]; }
 
 @interface VFTBHeader : NSObject <NSToolbarDelegate, NSTextFieldDelegate> {
@@ -37,6 +44,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     NSTextField *_searchField;
     NSToolbarItem *_searchItem;
     NSLayoutConstraint *_searchWidth;
+    CGFloat _toolbarReserve;      // window controls and spacing this macOS needs
     NSString *_selection, *_searchHint;
     NSWindowToolbarStyle _oldStyle;
     NSTitlebarSeparatorStyle _oldSeparator;
@@ -411,10 +419,10 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 // low-priority width. Reserve room for window controls and toolbar spacing,
 // then offer a width that fits the current brand and navigation buttons.
 - (void)sizeSearch {
-    CGFloat reserved = 116 + _brand.intrinsicContentSize.width;
+    CGFloat reserved = _toolbarReserve + _brand.intrinsicContentSize.width;
     for (VFTBButton *button in _buttons.allValues)
         reserved += button.intrinsicContentSize.width;
-    CGFloat width = MAX(124, MIN(285, floor(NSWidth(_window.frame) - reserved)));
+    CGFloat width = MAX(VFTBSearchMinimum, MIN(VFTBSearchMaximum, floor(NSWidth(_window.frame) - reserved)));
     if (_searchWidth.constant != width) {
         _searchWidth.constant = width;
         [self refreshSearchHint];
@@ -439,6 +447,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     _buttons = [NSMutableDictionary new];
     _selection = [@"Forge" copy];
     _compact = NSWidth(window.frame) < 960;
+    _toolbarReserve = VFTB_TOOLBAR_RESERVE;
 
     VFTBBrand *brand = [[VFTBBrand alloc] initWithFrame:NSMakeRect(0, 0, 147, 44)];
     brand->_header = self;
@@ -696,15 +705,35 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
                   inModes:@[NSRunLoopCommonModes]];
 }
 
+- (BOOL)searchFits {
+    [_window.contentView.superview layoutSubtreeIfNeeded];
+    return [_toolbar.visibleItems containsObject:_searchItem];
+}
+
 - (void)recoverSearch {
     _recoveryQueued = NO;
     // Leaving or entering fullscreen queues another check when it finishes.
     if (_closed || _transition || !_searchVisible || !_searchItem) return;
-    [_window.contentView.superview layoutSubtreeIfNeeded];
-    if ([_toolbar.visibleItems containsObject:_searchItem]) return;
+    if ([self searchFits]) return;
     // Toggling the item makes AppKit decide its overflow again.
     _searchItem.hidden = YES;
     _searchItem.hidden = NO;
+    if ([self searchFits]) return;
+    // macOS versions space toolbar items differently. Narrow search until this
+    // one accepts it, and remember the room it needed for later resizes.
+    CGFloat original = _searchWidth.constant;
+    for (CGFloat width = original - 8; width >= VFTBSearchMinimum; width -= 8) {
+        _searchWidth.constant = width;
+        _searchItem.hidden = YES;
+        _searchItem.hidden = NO;
+        if (![self searchFits]) continue;
+        CGFloat used = _brand.intrinsicContentSize.width;
+        for (VFTBButton *button in _buttons.allValues) used += button.intrinsicContentSize.width;
+        _toolbarReserve = MAX(_toolbarReserve, NSWidth(_window.frame) - used - width);
+        [self refreshSearchHint];
+        return;
+    }
+    _searchWidth.constant = original;
 }
 
 - (void)flushLayout {

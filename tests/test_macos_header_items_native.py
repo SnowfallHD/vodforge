@@ -24,9 +24,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(scope="module")
-def library(tmp_path_factory):
-    out = tmp_path_factory.mktemp("header-items") / "libheaderitems.dylib"
+def build_library(folder, *defines):
+    out = folder / "libheaderitems.dylib"
     subprocess.run(
         [
             "/usr/bin/xcrun",
@@ -40,6 +39,7 @@ def library(tmp_path_factory):
             "AppKit",
             "-framework",
             "Foundation",
+            *defines,
             str(ROOT / "yt_downloader/platforms/macos/header_items.m"),
             "-o",
             str(out),
@@ -60,6 +60,11 @@ def library(tmp_path_factory):
         ctypes.c_char_p,
     ]
     return lib
+
+
+@pytest.fixture(scope="module")
+def library(tmp_path_factory):
+    return build_library(tmp_path_factory.mktemp("header-items"))
 
 
 @pytest.mark.parametrize("state", ["normal", "pressed"])
@@ -166,12 +171,18 @@ def resized_controls(window, width, expect="search"):
             item.itemIdentifier().split(".")[-1]: (
                 bool(item.isHidden()),
                 item.view() is not None and item.view().window() is not None,
-                item.view() and tuple(item.view().frame().size),
+                item.view()
+                and tuple(
+                    tuple(part)
+                    for part in item.view().convertRect_toView_(
+                        item.view().bounds(), None
+                    )
+                ),
             )
             for item in toolbar.items()
         }
         pytest.fail(
-            f"{expect} stayed out of the toolbar at {width}: (hidden, in window, size)"
+            f"{expect} stayed out of the toolbar at {width}: (hidden, in window, frame)"
             f" {state}; frame {tuple(window.frame().size)};"
             f" macOS {AppKit.NSProcessInfo.processInfo().operatingSystemVersionString()}"
         )
@@ -208,7 +219,7 @@ def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(librar
                     "x",
                 } <= controls.keys(), (width, controls.keys())
                 box = controls["search"]
-                assert 124 <= box.frame().size.width <= 285
+                assert 88 <= box.frame().size.width <= 285
                 field = box.subviews()[0]
                 assert field.stringValue() == text
                 assert field.accessibilityLabel() == "Search library"
@@ -218,5 +229,23 @@ def test_search_stays_in_the_toolbar_across_compact_and_full_brand_widths(librar
                 if width == 820:
                     assert hint.string() == "Search…"
                 if width == 1100:
+                    # macOS versions leave different room; the full hint must fit.
                     assert hint.string() == "Search your library..."
-                    assert box.frame().size.width == 285
+
+
+def test_search_adapts_when_macos_needs_more_room_than_expected(tmp_path):
+    """macOS 26 overflowed search at a width that fits on macOS 27."""
+    library = build_library(tmp_path, "-DVFTB_TOOLBAR_RESERVE=40")
+    with header_window(library) as (window, handle):
+        assert library.vf_toolbar_set_search(
+            handle, 1, b"Search your library...", b"", b"Search library"
+        )
+        for width in (1024, 960, 959, 820, 1100, 900):
+            controls = resized_controls(window, width)
+            search = controls["search"]
+            assert 88 <= search.frame().size.width <= 285
+            settings = controls["settings"]
+            edge = settings.convertRect_toView_(settings.bounds(), None)
+            assert edge.origin.x + edge.size.width <= width
+            hint = search.subviews()[0].placeholderAttributedString()
+            assert hint.size().width <= search.subviews()[0].frame().size.width
