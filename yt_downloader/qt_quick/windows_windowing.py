@@ -43,13 +43,26 @@ def maximize_hover_change(message: int, hit: int) -> bool | None:
     return None
 
 
+def show_maximize_hover(window: Any, hovered: bool) -> bool:
+    """Light the maximize button in this window's own title bar."""
+    from PySide6.QtCore import QObject
+
+    # The player window is a child of the main one, so match the owner. The
+    # button itself is a repeated delegate, which findChildren cannot reach.
+    for frame in window.findChildren(QObject, "windowsFrame"):
+        if frame.property("appWindow") == window:
+            frame.setProperty("maximizeHover", hovered)
+            return True
+    return False
+
+
 def integrate_windows_frames(engine: Any) -> Any:
     if sys.platform != "win32":
         return None
     import ctypes
     from ctypes import wintypes as w
 
-    from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QTimer
+    from PySide6.QtCore import QAbstractNativeEventFilter, QTimer
     from PySide6.QtGui import QGuiApplication, QWindow
 
     if QGuiApplication.platformName() != "windows":
@@ -119,7 +132,7 @@ def integrate_windows_frames(engine: Any) -> Any:
             self.max_pressed = None
             self.max_hovered: dict[int, bool] = {}
             for window in self.windows:
-                self.show_hover(window, False)
+                show_maximize_hover(window, False)
             for window in self.windows:
                 window.visibilityChanged.connect(
                     lambda _state, owner=window: QTimer.singleShot(
@@ -142,12 +155,6 @@ def integrate_windows_frames(engine: Any) -> Any:
                 hwnd, None, 0, 0, 0, 0, 0x0037
             )  # frame changed, no move/size/activate/z-order
 
-        def show_hover(self, window: Any, hovered: bool) -> None:
-            # The player window is a child of the main one, so match the owner.
-            for button in window.findChildren(QObject, "windowMaximize"):
-                if button.window() is window:
-                    button.setProperty("nativeHover", hovered)
-
         def hover_maximize(self, hwnd: int, window: Any, hovered: bool) -> None:
             if hovered:
                 # Windows reports leaving only once per request.
@@ -156,7 +163,7 @@ def integrate_windows_frames(engine: Any) -> Any:
             if self.max_hovered.get(hwnd, False) == hovered:
                 return
             self.max_hovered[hwnd] = hovered
-            self.show_hover(window, hovered)
+            show_maximize_hover(window, hovered)
 
         def nativeEventFilter(self, _event_type: Any, message: int) -> tuple[bool, int]:
             msg = w.MSG.from_address(int(message))
