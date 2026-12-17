@@ -247,6 +247,9 @@ def test_qt_watch_home_rails_show_groups_across_full_width_and_load_on_scroll(
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    # A new profile's welcome opens after about a second and would cover the rows.
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
     bridge._runtime.history = []
     for index in range(14):
         item = saved(tmp_path, f"Video {index}", "MP4")
@@ -1107,6 +1110,7 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         while mode_selector.property("reveal") < 1 and time.monotonic() < deadline:
             QTest.qWait(20)
         assert mode_selector.property("reveal") == 1
+        QTest.qWait(40)
         assert mode_selector.property("height") > closed_height
         assert bridge.libraryFolderInspector["settings"]["export_mode"] == saved_mode
         mode_option = visual_item(
@@ -4510,6 +4514,7 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         while preset.property("reveal") < 1 and time.monotonic() < deadline:
             QTest.qWait(20)
         assert preset.property("reveal") == 1
+        QTest.qWait(40)  # Draw the final height after the motion ends.
         assert preset.property("height") > initial_height
         assert bridge.manualValues["manual_preset"] == "medium"
         slow = visual_item(preset, "manualPresetSelector_option_slow")
