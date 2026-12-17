@@ -370,6 +370,14 @@ def test_changed_renderer_cannot_be_mixed_into_a_reviewed_collection():
         files[name] = {"kind": "file", "sha256": "0" * 64}
         assert not reviewed_storage_source(source), name
         files[name] = entry
+    track = "yt_downloader/qt_quick/ChapterSeekTrack.qml"
+    assert reviewed_timeline_source(source)
+    for changed in (None, {"kind": "file", "sha256": "0" * 64}):
+        entry = files.pop(track)
+        if changed:
+            files[track] = changed
+        assert not reviewed_timeline_source(source)
+        files[track] = entry
     assert routes.reviewed_catalog(source)
     files["yt_downloader/qt_quick/library_window_model.py"]["sha256"] = "1" * 64
     assert not routes.reviewed_catalog(source)
@@ -388,6 +396,9 @@ def test_changed_renderer_cannot_be_mixed_into_a_reviewed_collection():
         (routes.reviewed_relink, "main", "_relink_started"),
         (routes.reviewed_relink, "main", "_follow_relocated_owners"),
         (routes.reviewed_duplicate, "main", "_forge_inputs"),
+        (routes.reviewed_duplicate, "main", "submitPlaylistChoices"),
+        (routes.reviewed_duplicate, "main", "openChannelChoices"),
+        (routes.reviewed_duplicate, "main", "_open_choices"),
         (routes.reviewed_duplicate, "runtime", "prepare_job"),
         (routes.reviewed_annotation, "main", "_download_missing_issue"),
         (routes.reviewed_annotation, "main", "openAnnotation"),

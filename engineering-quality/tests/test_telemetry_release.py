@@ -766,7 +766,7 @@ def test_qt_shared_and_supported_actions_remain_required(platform, pair):
     assert any(repr(pair) in error for error in validate_journey(data))
 
 
-def editorial_candidate(tmp_path, monkeypatch, mode, keys):
+def editorial_candidate(tmp_path, monkeypatch, mode, keys, *, named="", catalog=None):
     """Synthetic candidate source, never a packaged/native evidence fixture."""
     import shutil
 
@@ -780,16 +780,66 @@ def editorial_candidate(tmp_path, monkeypatch, mode, keys):
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(module.SOURCE_ROOT / name, target)
-    catalog = ",".join(f"FeatureHighlight({key!r})" for key in keys)
-    if catalog:
-        catalog += ","
+    if catalog is None:
+        catalog = "".join(f"FeatureHighlight({key!r})," for key in keys)
     (tmp_path / module.ANNOUNCEMENT_SOURCE_FILES[0]).write_text(
-        f"SHOWCASE_MODE={mode!r}\nSHOWCASE_ID='synthetic'\n"
+        f"{named}\nSHOWCASE_MODE={mode!r}\nSHOWCASE_ID='synthetic'\n"
         f"HIGHLIGHTS=({catalog})\nDID_YOU_KNOW_HIGHLIGHTS=({catalog})\n"
     )
     monkeypatch.setattr(module, "SOURCE_ROOT", tmp_path)
     monkeypatch.setattr(module, "SHOWCASE_MODE", mode)
     return candidate()
+
+
+SHARED = "SHARED=FeatureHighlight('output-settings')"
+
+
+@pytest.mark.parametrize(
+    "named,catalog,actions",
+    [
+        (SHARED, "SHARED,", {"shown", "try_it"}),
+        (SHARED, "SHARED,FeatureHighlight('design')", {"shown"}),
+        (SHARED + "\nclass Kind:\n    SHARED='kind'", "SHARED,", {"shown", "try_it"}),
+        ("", "SHARED,", None),
+        (SHARED + "\nfrom elsewhere import SHARED", "SHARED,", None),
+        (SHARED + "\ndef SHARED(): pass", "SHARED,", None),
+        (SHARED + "\ndef swap():\n    global SHARED", "SHARED,", None),
+        (SHARED + "\nSHARED=FeatureHighlight('design')", "SHARED,", None),
+        ("if True:\n    " + SHARED, "SHARED,", None),
+        ("SHARED=build('output-settings')", "SHARED,", None),
+        ("OTHER=FeatureHighlight('design')\nSHARED=OTHER", "SHARED,", None),
+        (SHARED, "*SHARED,", None),
+    ],
+    ids=[
+        "single",
+        "with-literal",
+        "separate-class-scope",
+        "undefined",
+        "imported",
+        "redefined",
+        "global",
+        "reassigned",
+        "conditional",
+        "computed",
+        "chained",
+        "unpacked",
+    ],
+)
+def test_shared_announcement_slides_need_one_literal_assignment(
+    tmp_path, monkeypatch, named, catalog, actions
+):
+    from quality_harness.telemetry_release import candidate_announcement_actions
+
+    bound = editorial_candidate(
+        tmp_path, monkeypatch, "whats-new", [], named=named, catalog=catalog
+    )
+    data = telemetry_fixture(bound)
+    if actions is None:
+        with pytest.raises(ValueError, match="Unsupported candidate announcement"):
+            candidate_announcement_actions(bound, data)
+        assert any("Announcement applicability" in e for e in validate_journey(data))
+    else:
+        assert candidate_announcement_actions(bound, data) == actions
 
 
 @pytest.mark.parametrize(

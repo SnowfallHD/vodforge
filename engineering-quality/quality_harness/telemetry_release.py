@@ -435,6 +435,26 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
     return False
 
 
+def _module_bindings(tree: ast.Module) -> Counter[str]:
+    """Count what binds each module name. Class and function bodies have their own."""
+    bound: Counter[str] = Counter()
+    pending: list[ast.AST] = list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            bound[node.name] += 1
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.Global):
+                    bound.update(inner.names)
+            continue
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            bound[node.id] += 1
+        elif isinstance(node, ast.alias):
+            bound[node.asname or node.name] += 1
+        pending.extend(ast.iter_child_nodes(node))
+    return bound
+
+
 def candidate_announcement_actions(candidate, data) -> set[str]:
     """Read editorial applicability only from manifest-bound producer source."""
     from .source_identity import validate_manifest
@@ -482,8 +502,12 @@ def candidate_announcement_actions(candidate, data) -> set[str]:
     ]
     if not isinstance(catalog, ast.Tuple) or not catalog.elts:
         raise ValueError("Unsupported or empty candidate announcement catalog")
+    assigned = _module_bindings(tree)
     keys = []
     for slide in catalog.elts:
+        # A slide shared with the welcome tour is named once in the same module.
+        if isinstance(slide, ast.Name) and assigned[slide.id] == 1:
+            slide = values.get(slide.id)
         if (
             not isinstance(slide, ast.Call)
             or not isinstance(slide.func, ast.Name)

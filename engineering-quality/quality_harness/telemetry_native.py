@@ -36,12 +36,14 @@ _REVIEWED_SCROLL_RENDERERS = {
 
 
 # A file check can now hand off to folder recovery, and the player, Library
-# and Forge navigate to the same playlist. Bind shared controls, Settings,
+# and Forge navigate to the same playlist. A saved channel opens the same
+# picker, and its videos use the same admission. Bind shared controls, Settings,
 # playback and the foreground recovery action to one revision. Older
 # per-route checks still apply to unchanged files.
 # This does not admit a runtime or satisfy a signed observation.
 _COLLECTION_CONTROLS = (
     "yt_downloader/archive_relink.py",
+    "yt_downloader/channel_review.py",
     "yt_downloader/download_error_presentation.py",
     "yt_downloader/library_annotations.py",
     "yt_downloader/library_media_recovery.py",
@@ -61,7 +63,10 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/CaptionTracks.qml",
     "yt_downloader/qt_quick/CardCaption.qml",
     "yt_downloader/qt_quick/ChannelShortcut.qml",
+    "yt_downloader/qt_quick/ChannelTabs.qml",
+    "yt_downloader/qt_quick/ChapterSeekTrack.qml",
     "yt_downloader/qt_quick/CollectionTargetDialog.qml",
+    "yt_downloader/qt_quick/ColorModeSwitch.qml",
     "yt_downloader/qt_quick/CopyButton.qml",
     "yt_downloader/qt_quick/FileReviewDialog.qml",
     "yt_downloader/qt_quick/FloatingSurface.qml",
@@ -84,6 +89,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/qt_quick/PlayerOverlay.qml",
     "yt_downloader/qt_quick/PlayerScene.qml",
     "yt_downloader/qt_quick/PlayerThumbnailCard.qml",
+    "yt_downloader/qt_quick/PlayerTrack.qml",
     "yt_downloader/qt_quick/PlaylistPicker.qml",
     "yt_downloader/qt_quick/PreferenceSwitch.qml",
     "yt_downloader/qt_quick/RelinkDialog.qml",
@@ -112,7 +118,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "3f347a2218fc44cd48a83e80af1ba949deac30b265a057c49b2b9d06054eef04"
+_COLLECTION_DIGEST = "210abd58796516ed46194dcb85837cb67aaa19cac9d44680cbc0073b5121aa80"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -167,14 +173,17 @@ _COLLECTION_METHODS = {
             "_forge_inputs",
             "submitThisVideo",
             "submitPlaylistChoices",
+            "openPlaylistChoices",
+            "openChannelChoices",
+            "_open_choices",
             "_focus_admitted_run",
         ),
-        "bc4316aabf468deda225b7b93be2b335582a054686611cbeb4558679cef28599",
+        "2650b6485d97b5f493450788ae81cefb46a206ab7a480f53cbf77fc4c91061c2",
     ),
     # reviewed_duplicate, DownloadRuntime
     "e993bc5d15d5172ad2e30665c51af8096f54c226ec6878ed55c0c863dc75c6f9": (
         ("prepare_job", "retry_terminal", "terminal_retry_source"),
-        "1e65f7769c05080ffdee49d1cd73a008d55e8b3164fa8126d45224a315237b68",
+        "9faecfd52f19f5986254b0243cb50f9687abbdbd51294c4393e180eb0b987925",
     ),
     # reviewed_annotation, Bridge
     "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
