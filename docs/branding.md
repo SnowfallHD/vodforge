@@ -25,6 +25,10 @@ assets/brand/manifest.json records input/crop provenance and output hashes.
 The source tile is 588x588 pixels; the 1024 platform export is an upscale, not new
 detail. Original reference and extracted master pixels remain available.
 assets/VODForge.icns includes Retina sizes; VODForge.ico includes 16 through 256.
+The exporter traces the mark's outline, including its dark shadow, so its edges
+stay smooth and no light background shows through. On light pages in the app, use
+`vf-mark-light.png`, which adds a thin dark violet edge to the same mark.
+
 The desktop header pairs vf-mark.png with typeset text: "VOD" in the theme accent and
 "Forge" in white (in QML, and in the native macOS toolbar). It keeps its compact
 mark-only behavior. vf-name.png is exported but not used by the app. The site uses
