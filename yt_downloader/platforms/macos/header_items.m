@@ -49,7 +49,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     NSWindowToolbarStyle _oldStyle;
     NSTitlebarSeparatorStyle _oldSeparator;
     int _pipe[2];
-    BOOL _closed, _searchVisible, _compact, _layoutQueued, _recoveryQueued;
+    BOOL _closed, _searchVisible, _compact, _layoutQueued, _recoveryQueued, _itemsSpaced;
     int _transition;  // 1 entering, 2 exiting fullscreen, 0 otherwise
     NSWindow *_presentation;
     BOOL _presentationMoving;
@@ -148,6 +148,11 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     }
 }
 
+// Smallest gap that counts as AppKit separating toolbar items by itself.
+#ifndef VFTB_SPACED_GAP
+#define VFTB_SPACED_GAP 6
+#endif
+
 #pragma mark - Button
 
 @interface VFTBButton : NSView {
@@ -155,16 +160,18 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     VFTBHeader *_header;  // owner, not retained
     NSString *_identifier, *_label, *_icon;
     BOOL _selected, _quiet, _hovered, _pressed, _imageIcon;
-    // AppKit places toolbar items edge to edge; the Qt header's Row spacing
-    // lives here as transparent padding around the button face.
+    // macOS 27 places toolbar items edge to edge, so the Qt header's Row spacing
+    // lives here as transparent padding. It is dropped where AppKit adds its own.
     CGFloat _leading, _trailing;
 }
 @end
 
 @implementation VFTBButton
+- (CGFloat)leading { return _header->_itemsSpaced ? 0 : _leading; }
 - (NSRect)face {
     NSRect b = self.bounds;
-    return NSMakeRect(_leading, 0, MAX(0, NSWidth(b) - _leading - _trailing), NSHeight(b));
+    CGFloat leading = self.leading;
+    return NSMakeRect(leading, 0, MAX(0, NSWidth(b) - leading - _trailing), NSHeight(b));
 }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
@@ -178,10 +185,10 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
              NSForegroundColorAttributeName: [_header color:accent ? @"accent" : @"text"]};
 }
 - (NSSize)intrinsicContentSize {
-    if (!_label.length) return NSMakeSize(_leading + (_quiet ? 34 : 40) + _trailing, 40);
+    if (!_label.length) return NSMakeSize(self.leading + (_quiet ? 34 : 40) + _trailing, 40);
     CGFloat text = ceil([_label sizeWithAttributes:[self labelAttributes]].width);
     // StoneButton: max(86, 2 * padding + caption + icon + spacing), default height.
-    return NSMakeSize(_leading + MAX(86, 2 * 16 + text + 18 + 8) + _trailing, 44);
+    return NSMakeSize(self.leading + MAX(86, 2 * 16 + text + 18 + 8) + _trailing, 44);
 }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -526,6 +533,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     [self setSearchVisible:NO];
+    [self queueSearchRecovery];
 
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidEnterFullScreenNotification,
@@ -705,6 +713,27 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
                   inModes:@[NSRunLoopCommonModes]];
 }
 
+// Some macOS versions already separate every toolbar item. Adding our own gaps
+// there leaves no room for search in the smallest window, so measure AppKit's.
+- (void)matchItemSpacing {
+    VFTBButton *first = _buttons[[VFTBNavPrefix stringByAppendingString:@"Forge"]];
+    VFTBButton *second = _buttons[[VFTBNavPrefix stringByAppendingString:@"Library"]];
+    if (!first.window || first.window != second.window) return;
+    [_window.contentView.superview layoutSubtreeIfNeeded];
+    CGFloat gap = NSMinX([second convertRect:second.bounds toView:nil]) -
+        NSMaxX([first convertRect:first.bounds toView:nil]);
+    // A negative or very large gap is a layout still in progress.
+    if (gap < -1 || gap > 40) return;
+    BOOL spaced = gap >= VFTB_SPACED_GAP;
+    if (spaced == _itemsSpaced) return;
+    _itemsSpaced = spaced;
+    for (VFTBButton *button in _buttons.allValues) {
+        [button invalidateIntrinsicContentSize];
+        button.needsDisplay = YES;
+    }
+    [self sizeSearch];
+}
+
 - (BOOL)searchFits {
     [_window.contentView.superview layoutSubtreeIfNeeded];
     return [_toolbar.visibleItems containsObject:_searchItem];
@@ -712,6 +741,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 
 - (void)recoverSearch {
     _recoveryQueued = NO;
+    if (!_closed && !_transition) [self matchItemSpacing];
     // Leaving or entering fullscreen queues another check when it finishes.
     if (_closed || _transition || !_searchVisible || !_searchItem) return;
     if ([self searchFits]) return;

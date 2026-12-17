@@ -38,7 +38,8 @@ def test_custom_choice_brings_manual_mp4_into_view(
     monkeypatch.setattr(main, "_system_reduced_motion", lambda: reduced)
     _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
-        window.resize(*size)
+        # Windows adds its title strip to the smallest size a user can reach.
+        window.resize(size[0], max(size[1], window.minimumHeight()))
         window.requestActivate()
         bridge.setOutputFormat("MP4")
         bridge.setExportMode("Everyday")

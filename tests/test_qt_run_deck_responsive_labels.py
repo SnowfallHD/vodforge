@@ -158,6 +158,7 @@ def test_saved_file_actions_stay_above_a_lower_dock(tmp_path, monkeypatch, capfd
         play = window.findChild(QObject, "forgeCompletedPlay")
         deck = window.findChild(QObject, "forgeRunDeck")
         for width, height in ((820, 584), (1440, 650), (910, 690), (1100, 740)):
+            height = max(height, window.minimumHeight())
             window.resize(width, height)
             for corner in (2, 3):
                 mini.setProperty("corner", corner)

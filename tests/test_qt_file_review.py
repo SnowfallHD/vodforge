@@ -274,7 +274,7 @@ def test_drag_advertises_copy_only_and_does_not_start_after_release(
             assert window is app
 
         def setMimeData(self, data):
-            calls.append(data.urls()[0].toLocalFile())
+            calls.append(Path(data.urls()[0].toLocalFile()))
 
         def exec(self, mode):
             calls.append(mode)
@@ -289,7 +289,7 @@ def test_drag_advertises_copy_only_and_does_not_start_after_release(
     assert not calls
     fake.mouseButtons = lambda: Qt.MouseButton.LeftButton
     file_review._offer_files(data, True)
-    assert calls == [str(path), Qt.DropAction.CopyAction, "cleaned"]
+    assert calls == [path, Qt.DropAction.CopyAction, "cleaned"]
 
 
 def test_local_file_clipboard_round_trip_offscreen_only(tmp_path):

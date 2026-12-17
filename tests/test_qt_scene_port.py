@@ -4551,6 +4551,8 @@ def test_qt_settings_fit_minimum_window_and_access_returns_to_settings(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    # The testing PC may have a real NVIDIA card; this checks the page without one.
+    monkeypatch.setattr(qt_main.Bridge, "_start_nvenc_probe", lambda _self: None)
     app = qt_app()
     bridge = qt_main.Bridge(None)
     engine = qt_main.create_engine(bridge)

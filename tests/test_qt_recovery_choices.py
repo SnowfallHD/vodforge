@@ -29,7 +29,7 @@ from yt_downloader.run_identity import job_attempt_signature
 def recovery(tmp_path, monkeypatch):
     (tmp_path / "Downloads").mkdir()
     _app, b, engine, window = _launch(tmp_path, monkeypatch, [])
-    window.resize(820, 584)
+    window.resize(820, window.minimumHeight())
     monkeypatch.setattr(
         b._runtime, "_make_worker", lambda job: setattr(b._runtime, "active_job", job)
     )

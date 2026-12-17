@@ -36,7 +36,10 @@ StonePopup {
     height: Math.min(page.implicitHeight, heightLimit)
     // A maximized 1080p window needs the extra room to show recordings unscaled.
     readonly property real edge: parent.height > 960 ? 8 : 20
-    topMargin: modalTopMargin(edge)
+    // The dimmed Qt header can sit behind this modal. Only AppKit's toolbar and
+    // the Windows minimize and close strip stay above it.
+    readonly property var hostWindow: parent ? parent.Window.window : null
+    topMargin: hostWindow && !hostWindow.nativeToolbarActive ? (hostWindow.windowStripHeight || 0) + edge : modalTopMargin(edge)
     bottomMargin: edge
     x: Math.max(0, Math.round((parent.width - width) / 2))
     y: Math.max(topMargin, Math.round((parent.height - height) / 2))

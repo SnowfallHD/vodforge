@@ -249,3 +249,18 @@ def test_search_adapts_when_macos_needs_more_room_than_expected(tmp_path):
             assert edge.origin.x + edge.size.width <= width
             hint = search.subviews()[0].placeholderAttributedString()
             assert hint.size().width <= search.subviews()[0].frame().size.width
+
+
+def test_our_button_gaps_give_way_when_macos_adds_its_own(tmp_path):
+    """Doubled gaps pushed search out of the smallest window on macOS 26."""
+    # Treat this Mac's layout as separated, whatever its real gap is.
+    library = build_library(tmp_path, "-DVFTB_SPACED_GAP=-1")
+    with header_window(library) as (window, handle):
+        assert library.vf_toolbar_set_search(
+            handle, 1, b"Search your library...", b"", b"Search library"
+        )
+        for width in (1100, 820, 960):
+            controls = resized_controls(window, width)
+            # Library keeps only its caption, icon and padding: no leading gap.
+            assert controls["Library"].frame().size.width == pytest.approx(105, abs=3)
+            assert {"Forge", "Watch", "Activity", "x", "settings"} <= controls.keys()

@@ -138,6 +138,7 @@ Window {
         onActivated: window.setApplicationFullscreen(false)
     }
     WindowsFrame { id: mainFrame; appWindow: window }
+    readonly property int windowStripHeight: mainFrame.headerHeight
     // AppKit slides the toolbar down when the hidden system menu appears.
     // Reserve its travel for floating surfaces without moving the dashboard.
     readonly property real integratedHeaderHeight: nativeToolbarActive
