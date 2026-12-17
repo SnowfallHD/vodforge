@@ -112,16 +112,27 @@ def original_listing(count):
 
 def finished(runtime, wait_for=None):
     deadline = time.monotonic() + 240
-    errors = []
+    errors, details = [], []
+
+    def collect():
+        for kind, payload in runtime.poll():
+            if kind in {"error", "partial"}:
+                errors.append(payload)
+            elif kind in {"log", "run_technical"}:
+                details.append(str(payload))
+
     while runtime.worker.is_alive():
         assert time.monotonic() < deadline
         if wait_for is not None and wait_for.is_set():
             runtime.poll()
             return
         runtime.worker.join(0.03)
-        errors.extend(p for k, p in runtime.poll() if k in {"error", "partial"})
-    errors.extend(p for k, p in runtime.poll() if k in {"error", "partial"})
-    assert not errors and not runtime.active_job, errors
+        collect()
+    collect()
+    if errors:
+        # The friendly message names no cause, so show what the app recorded.
+        pytest.fail("\n".join([*map(str, errors), *details[-25:]]), pytrace=False)
+    assert not runtime.active_job
     assert wait_for is None
 
 
