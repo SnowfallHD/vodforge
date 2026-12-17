@@ -311,23 +311,43 @@ Item {
                     visible: source.toString().length > 0
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
-                    opacity: 0.88
+                    opacity: hero.lightPage ? 1 : 0.88
+                }
+                // A pale wash hides far more of a picture than a dark one. On light
+                // pages keep it to the text and clear it soon after.
+                readonly property bool lightPage: scene.appBridge.lightMode
+                readonly property real artworkStart: 1 - heroArtwork.width / Math.max(1, width)
+                readonly property real textEnd: Math.min(0.9, (heroTitle.x + heroTitle.width) / Math.max(1, width))
+                function wash(strength) { return Qt.rgba(canvas.r, canvas.g, canvas.b, strength) }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: !hero.lightPage
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: hero.artworkStart; color: hero.canvas }
+                        GradientStop { position: 0.47; color: hero.wash(0.87) }
+                        GradientStop { position: 0.61; color: hero.wash(0.64) }
+                        GradientStop { position: 1; color: hero.wash(0.04) }
+                    }
                 }
                 Rectangle {
                     anchors.fill: parent
+                    id: lightWash
+                    visible: hero.lightPage
+                    readonly property real solidEnd: Math.max(hero.artworkStart, hero.textEnd * 0.86)
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 1 - heroArtwork.width / Math.max(1, hero.width); color: hero.canvas }
-                        GradientStop { position: 0.47; color: Qt.rgba(hero.canvas.r, hero.canvas.g, hero.canvas.b, 0.87) }
-                        GradientStop { position: 0.61; color: Qt.rgba(hero.canvas.r, hero.canvas.g, hero.canvas.b, 0.64) }
-                        GradientStop { position: 1; color: Qt.rgba(hero.canvas.r, hero.canvas.g, hero.canvas.b, 0.04) }
+                        GradientStop { position: hero.artworkStart; color: hero.canvas }
+                        GradientStop { position: lightWash.solidEnd + 0.001; color: hero.wash(hero.textEnd > hero.artworkStart ? 0.90 : 1) }
+                        GradientStop { position: Math.min(1, lightWash.solidEnd + 0.10); color: hero.wash(0.42) }
+                        GradientStop { position: Math.min(1, lightWash.solidEnd + 0.22); color: hero.wash(0) }
                     }
                 }
                 Rectangle {
                     anchors.fill: parent
                     gradient: Gradient {
-                        GradientStop { position: 0.48; color: Qt.rgba(hero.canvas.r, hero.canvas.g, hero.canvas.b, 0) }
-                        GradientStop { position: 1.0; color: Qt.rgba(hero.canvas.r, hero.canvas.g, hero.canvas.b, 0.70) }
+                        GradientStop { position: 0.48; color: hero.wash(0) }
+                        GradientStop { position: 1.0; color: hero.wash(hero.lightPage ? 0.12 : 0.70) }
                     }
                 }
                 Item {

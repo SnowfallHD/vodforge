@@ -34,10 +34,12 @@ StonePopup {
     readonly property real heightLimit: parent.height - topMargin - bottomMargin
     width: Math.min(page.implicitWidth, parent.width - 16)
     height: Math.min(page.implicitHeight, heightLimit)
-    topMargin: modalTopMargin(20)
-    bottomMargin: 20
-    x: Math.max(0, (parent.width - width) / 2)
-    y: Math.max(topMargin, (parent.height - height) / 2)
+    // A maximized 1080p window needs the extra room to show recordings unscaled.
+    readonly property real edge: parent.height > 960 ? 8 : 20
+    topMargin: modalTopMargin(edge)
+    bottomMargin: edge
+    x: Math.max(0, Math.round((parent.width - width) / 2))
+    y: Math.max(topMargin, Math.round((parent.height - height) / 2))
     surfaceOpacity: 0
     padding: 0
     modal: true
@@ -113,7 +115,8 @@ StonePopup {
                 width: 78
                 height: width
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: message.top; bottomMargin: 6 }
-                source: assetUrl + "brand/vf-mark.png"
+                source: assetUrl + (bridge.lightMode ? "brand/vf-mark-light.png" : "brand/vf-mark.png")
+                mipmap: true
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 Accessible.ignored: true

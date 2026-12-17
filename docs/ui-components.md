@@ -500,6 +500,23 @@ A cropped scene screenshot or a single polished button cannot establish parity.
 The header includes a quiet, accessible X link to `https://x.com/VODForge`, beside
 Settings. External social links open in the system browser without sending media
 or installation context. Keep utility width in the shared responsive budget.
+Forge fills the window like the other tabs. On wide or tall windows its artwork
+grows and the recent row shows up to eight items. Opening the log keeps the
+artwork's size when both fit, and shrinks it only in shorter windows.
+
+In light mode, cards and controls are near-white on a deeper page. Keep that step
+in tone, with firmer edges and shadows than dark mode, rather than relying on an
+outline. A pale wash over a picture hides far more than a dark one, so keep it to
+the text it protects.
+
+Windows owns pointer tracking over the maximize button so its snap menu works.
+Its highlight follows the native nonclient messages, not Qt hover.
+
+Center dialogs on whole pixels with `Math.round`. Half-pixel positions blur icons
+and video on standard-density displays. What's New and the welcome tour show their
+1280 by 720 recordings unscaled when the window has room. Check these screens at
+100% display scaling, because high-density displays hide the blur.
+
 AppKit can move the toolbar's search field into overflow using its old width and
 leave it hidden after the field shrinks to fit. The header checks again after each
 resize and whenever search appears. Test the first narrowing of a new window,

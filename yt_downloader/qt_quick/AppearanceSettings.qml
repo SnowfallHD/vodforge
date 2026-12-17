@@ -121,6 +121,7 @@ ColumnLayout {
             Image {
                 width: 48; height: 48
                 source: assetUrl + "brand/icon-180.png"
+                mipmap: true
                 fillMode: Image.PreserveAspectFit
                 smooth: true
             }

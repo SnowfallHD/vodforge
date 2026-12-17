@@ -266,7 +266,9 @@ def test_quick_custom_surface_morphs_without_opening_settings(motion_scene):
         assert any(0 < value < 1 for value in values)
         if final_height > initial_height:
             assert any(initial_height < height < final_height for height in heights)
-    assert len(set(map(str, shadow_sources))) <= 2, shadow_sources
+    # One size per settled layout, never one per frame. Wider fonts can wrap a
+    # line once the panel has its final width, which adds a third size.
+    assert len(set(map(str, shadow_sources))) <= 3, shadow_sources
     bridge.setExportMode("Everyday")
     wait_for_reveal(popup, 0, "customReveal")
     assert popup.property("width") == pytest.approx(initial_width)

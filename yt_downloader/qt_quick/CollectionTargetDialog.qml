@@ -11,8 +11,8 @@ StonePopup {
     property string destination: ""
     property string editError: ""
     signal createRequested(var owners)
-    x: (parent.width - width) / 2
-    y: Math.max(topMargin, (parent.height - height) / 2)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.max(topMargin, Math.round((parent.height - height) / 2))
     width: Math.min(460, parent.width - 40)
     topMargin: modalTopMargin(20)
     bottomMargin: 20

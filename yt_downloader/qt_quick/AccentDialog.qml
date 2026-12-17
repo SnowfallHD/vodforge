@@ -11,8 +11,8 @@ StonePopup {
     bottomMargin: 16
     width: Math.min(472, parent.width - 32)
     height: Math.min(468, parent.height - topMargin - bottomMargin)
-    x: (parent.width - width) / 2
-    y: Math.max(topMargin, (parent.height - height) / 2)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.max(topMargin, Math.round((parent.height - height) / 2))
     padding: 22
 
     // The draft never reaches preferences until Apply. Keep hue even at

@@ -23,6 +23,9 @@ FocusScope {
     readonly property bool compact: width <= 410
     readonly property real captureRatio: 16 / 9
     readonly property real desktopInset: 19
+    // Recordings are 1280 by 720. Show every recorded pixel when the window has
+    // room, so a standard-density display does not shrink their text.
+    readonly property real captureWidth: Math.max(704, Math.floor(1280 / Screen.devicePixelRatio))
     readonly property real inset: compact ? 11 : desktopInset
     readonly property real textScale: Math.max(1, Qt.application.font.pointSize / 13)
     readonly property bool lastPage: page === slides.length - 1
@@ -32,9 +35,14 @@ FocusScope {
     // Reserve the same space on every slide. Fit a full window into the
     // remaining height, leaving the footer fixed if larger text needs to scroll.
     // Width must not depend on whether pagination has wrapped at that width.
-    readonly property real reservedHeight: header.height + 62 + 7 + (welcomeTour ? 147 : 135)
+    readonly property real reservedHeight: Math.ceil(header.height) + 62 + 7 + (welcomeTour ? 147 : 135)
+    readonly property real availableRecordingWidth: Math.floor((heightLimit - reservedHeight) * captureRatio)
+    // Borrow a little spare room from the copy rather than scale a recording
+    // by a few pixels, which softens every letter in it.
+    readonly property real recordingWidth: availableRecordingWidth + 14 * captureRatio >= captureWidth ?
+        captureWidth : availableRecordingWidth
     implicitWidth: releaseShowcase || welcomeTour
-                   ? Math.max(354, Math.min(704, Math.floor((heightLimit - reservedHeight) * captureRatio)) + 2 * desktopInset)
+                   ? Math.max(354, recordingWidth + 2 * desktopInset)
                    : 490
     implicitHeight: (slide.recording ? Math.round((width - 2 * inset) / captureRatio) : 242) + reservedHeight + (stacked ? pagination.height : 0)
     onPageChanged: {
@@ -60,7 +68,7 @@ FocusScope {
         anchors { top: parent.top; left: parent.left; right: parent.right; leftMargin: panel.inset; rightMargin: panel.inset }
         height: Math.max(53, headingText.implicitHeight + 18)
         spacing: 6
-        Image { id: logo; source: assetUrl + "brand/vf-mark.png"; Layout.preferredWidth: 27; Layout.preferredHeight: 27; fillMode: Image.PreserveAspectFit }
+        Image { id: logo; source: assetUrl + (bridge.lightMode ? "brand/vf-mark-light.png" : "brand/vf-mark.png"); Layout.preferredWidth: 27; Layout.preferredHeight: 27; fillMode: Image.PreserveAspectFit; mipmap: true }
         Text {
             text: "VODForge"; font.pixelSize: 14 * panel.textScale; font.bold: true; color: theme.text
             visible: logo.Layout.preferredWidth + implicitWidth + headingText.implicitWidth + versionLabel.implicitWidth
@@ -80,7 +88,7 @@ FocusScope {
         ShowcaseButton {
             id: closeButton
             objectName: "showcaseClose"
-            sceneIcon: "close"; accessibilityLabel: "Close " + panel.heading; quiet: true
+            sceneIcon: "close"; iconSize: 18; accessibilityLabel: "Close " + panel.heading; quiet: true
             Layout.preferredWidth: bridge.touchScreenAvailable ? 44 : 32
             reducedMotion: panel.reducedMotion
             onActivated: panel.finish(false)

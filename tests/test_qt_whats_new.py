@@ -20,6 +20,11 @@ from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.settings_store import load_settings
 
 
+def page_reserved(item):
+    """Height the showcase keeps for its header, copy and footer."""
+    return item("showcaseContent").parentItem().property("reservedHeight")
+
+
 def settle(milliseconds=20):
     loop = QEventLoop()
     QTimer.singleShot(milliseconds, loop.quit)
@@ -352,7 +357,9 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
             assert picture.width() >= art.width() - 12
             assert abs(picture.width() / picture.height() - 16 / 9) < 0.01
             if width == 1440:
-                assert picture.width() == 704
+                room = (popup.property("heightLimit") - page_reserved(item)) * 16 / 9
+                native = max(704, int(1280 / window.devicePixelRatio()))
+                assert picture.width() in (native, int(room))
 
         slides = bridge.editorialSlides
         slides[-1]["description"] *= 30
@@ -656,3 +663,36 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         window.close()
         engine.deleteLater()
         settle()
+
+
+@pytest.mark.parametrize("size", [(1920, 1032), (3440, 1392), (3441, 1393)])
+def test_large_windows_show_recordings_at_full_size_on_whole_pixels(bridge, size):
+    """Scaled video and half-pixel dialogs looked blurry at standard density."""
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    try:
+        window.resize(*size)
+        window.show()
+        settle(80)
+        assert bridge.openWhatsNew()
+        settle(400)
+
+        def item(name):
+            return window.findChild(QObject, name)
+
+        scale = window.devicePixelRatio()
+        picture = item("recordedFeaturePreview")
+        assert picture.width() == max(704, int(1280 / scale))
+        if scale == 1:
+            assert (picture.width(), picture.height()) == (1280, 720)
+        for index in range(len(bridge.editorialSlides)):
+            item("editorialPopup").setProperty("index", index)
+            settle(40)
+            body = item("showcaseContent")
+            assert body.property("contentHeight") <= body.height() + 1, index
+        for name in ("showcaseArt", "showcaseClose", "recordedFeaturePreview"):
+            origin = item(name).mapToItem(None, 0, 0)
+            assert origin.x() == round(origin.x()), (name, origin)
+            assert origin.y() == round(origin.y()), (name, origin)
+    finally:
+        window.close()

@@ -199,7 +199,11 @@ def test_light_palette_contrast_on_photos_and_rendered_controls(name, seed):
         apply_theme_selection(name, seed, light=True)
         assert dark.keys() == THEME.keys()
         assert theme_motif() == motif
-        assert luminance(THEME["bg"]) > 0.8
+        assert luminance(THEME["bg"]) > 0.7
+        # Cards and buttons must stand apart from the page, not only outline it.
+        assert contrast(THEME["surface_2"], THEME["bg"]) >= 1.13
+        assert contrast(THEME["surface"], THEME["bg"]) >= 1.14
+        assert contrast(THEME["border"], THEME["surface_2"]) >= 1.8
         assert THEME["media_accent"] == dark["media_accent"]
         assert THEME["media_track"] == dark["media_track"]
         assert contrast(THEME["media_track"], THEME["media_accent"]) >= 4.5

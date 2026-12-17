@@ -28,7 +28,12 @@ Item {
     }).map(entry => entry.record)
     // Leave at least 172 px per card, including the space for its menu.
     // Keep active work first and the selected details represented on resize.
-    readonly property int cardCapacity: Math.max(1, Math.min(4, Math.floor((width - 10) / 180)))
+    // Four cards fit ordinary windows. Wider ones show more items instead of
+    // stretching each card.
+    readonly property int maximumCards: 8
+    readonly property int cardCapacity: Math.max(1,
+        Math.min(4, Math.floor((width - 10) / 180)),
+        Math.min(maximumCards, Math.floor((width - 10) / 400)))
     readonly property var visibleRecords: {
         const rows = allRunsRecords.slice(0, cardCapacity)
         if (cardCapacity > 1 && currentKey && rows.length < allRunsRecords.length &&
@@ -286,10 +291,10 @@ Item {
                 anchors.margins: 9
                 spacing: 8
                 Repeater {
-                    // Keep the four visual slots alive while progress changes. A
+                    // Keep the visual slots alive while progress changes. A
                     // variant-list model replaces its delegates on every update,
                     // which also destroys an open menu's anchor.
-                    model: Math.min(4, deck.workRecords.length)
+                    model: Math.min(deck.maximumCards, deck.workRecords.length)
                     RunDeckCard {
                         required property int index
                         record: deck.visibleRecords[index] || ({})

@@ -41,7 +41,7 @@ Item {
         id: stills
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(parent.width * 0.36, 414, parent.height * 1.9)
+        width: Math.min(parent.width * 0.36, Math.max(414, Math.round(parent.width * 0.2)), parent.height * 1.9)
         height: width * 0.53
         Repeater {
             model: [

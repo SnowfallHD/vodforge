@@ -6,6 +6,7 @@ StoneButton {
     property real fontPixels: 13
     property bool trailingIcon: false
     property bool reverseIcon: false
+    property real iconSize: 14
     customFace: true
     implicitWidth: Math.max(44, contents.implicitWidth + 22)
     implicitHeight: 44
@@ -38,7 +39,7 @@ StoneButton {
             tone: caption.color
             anchors.verticalCenter: parent.verticalCenter
             rotation: control.reverseIcon ? 180 : 0
-            width: 14; height: 14
+            width: control.iconSize; height: control.iconSize
         }
         Text {
             id: caption

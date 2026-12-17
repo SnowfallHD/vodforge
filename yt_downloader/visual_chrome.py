@@ -13,7 +13,7 @@ from PIL import (
     ImageOps,
 )
 
-from .product_theme import THEME
+from .product_theme import THEME, light_palette_active
 
 
 def _blend_color(base: str, light: str, amount: float) -> str:
@@ -354,6 +354,7 @@ def action_button_image(
 ) -> Image.Image:
     """Shared low-relief faces with a filled primary action and a subtle rim."""
     lighting = _theme_button_lighting() if primary else ("#000000", "#ffffff")
+    light = light_palette_active()
     fill = (
         THEME["accent"]
         if primary
@@ -376,7 +377,9 @@ def action_button_image(
     edge = (
         THEME["focus"]
         if focused or state == "focus"
-        else _blend_color(fill, THEME["accent"], 0.28 if accent else 0.14)
+        else _blend_color(
+            fill, THEME["accent"], (0.28 if accent else 0.14) + (0.14 if light else 0)
+        )
     )
     return control_surface_image(
         width,
@@ -384,7 +387,8 @@ def action_button_image(
         fill=fill,
         edge=edge,
         recessed=state in {"hover", "pressed"},
-        depth=0.10 if state == "disabled" else 0.20 if state == "hover" else 0.22,
+        depth=(0.10 if state == "disabled" else 0.20 if state == "hover" else 0.22)
+        * (1.7 if light else 1),
         density=density,
         stretch=False,
         inset_face=True,
@@ -392,7 +396,7 @@ def action_button_image(
         lighting_colors=lighting,
         lip_color=THEME["accent"]
         if outlined
-        else _blend_color(fill, THEME["text"], 0.08),
+        else _blend_color(fill, THEME["text"], 0.20 if light else 0.08),
     )
 
 

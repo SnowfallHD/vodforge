@@ -62,6 +62,7 @@ StoneField {
                 height: width
                 visible: !card.artworkSource
                 source: assetUrl + "brand/icon-180.png"
+                mipmap: true
                 fillMode: Image.PreserveAspectFit
                 smooth: true
             }

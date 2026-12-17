@@ -470,3 +470,57 @@ def test_open_the_exact_playlist_from_a_save_and_a_captioned_player(
         current_group()
     finally:
         _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("width,cards", [(1100, 4), (1920, 4), (2560, 6), (3440, 8)])
+def test_forge_fills_wide_windows_like_the_other_tabs(
+    tmp_path, monkeypatch, width, cards
+):
+    """Forge kept a centered 1320-point column while every other tab filled the window."""
+    rows = [saved(tmp_path, f"Video {index}", "MP4") for index in range(10)]
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
+    try:
+        window.resize(width, 1040)
+        QTest.qWait(150)
+
+        def span(name):
+            item = window.findChild(QObject, name)
+            left = item.mapToItem(None, QPointF(0, 0)).x()
+            return left, left + item.width()
+
+        for name in ("forgeCommandRow", "forgeRunDeck"):
+            left, right = span(name)
+            assert left <= 64 and right >= width - 64, (name, left, right)
+        deck = window.findChild(QObject, "forgeRunDeck")
+        assert deck.property("cardCapacity") == cards
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("size,kept", [((3440, 1392), True), ((1100, 740), False)])
+def test_log_opens_below_the_artwork_when_both_fit(tmp_path, monkeypatch, size, kept):
+    """The log shrank the artwork even when a large window had room for both."""
+    rows = [saved(tmp_path, f"Video {index}", "MP4") for index in range(5)]
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
+    try:
+        window.resize(*size)
+        QTest.qWait(150)
+
+        def bounds(name):
+            item = window.findChild(QObject, name)
+            origin = item.mapToItem(None, QPointF(0, 0))
+            return origin.x(), origin.y(), item.width(), item.height()
+
+        closed = bounds("forgeHeroArtwork")
+        pane = window.findChild(QObject, "forgeActivityViewport")
+        pane.setProperty("technical", True)
+        QTest.qWait(150)
+        opened = bounds("forgeHeroArtwork")
+        log = bounds("forgeActivityViewport")
+        assert pane.isVisible()
+        assert (opened == closed) is kept
+        assert log[1] >= opened[1] + opened[3]
+        assert log[3] >= (160 if kept else 80)
+        assert log[1] + log[3] <= bounds("forgeRunDeck")[1]
+    finally:
+        _close(bridge, engine, window)

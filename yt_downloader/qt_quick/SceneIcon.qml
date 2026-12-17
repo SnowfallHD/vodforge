@@ -44,8 +44,11 @@ Canvas {
         } else if (name === "check") {
             line([[.12,.53],[.39,.79],[.89,.21]])
         } else if (name === "close") {
-            line([[.23,.23],[.77,.77]])
-            line([[.77,.23],[.23,.77]])
+            // Diagonals through pixel centers stay crisp at standard density.
+            const inset = (Math.round(s * .2) + .5) / s
+            c.lineWidth = Math.max(1.5, s * .085)
+            line([[inset,inset],[1-inset,1-inset]])
+            line([[1-inset,inset],[inset,1-inset]])
         } else if (name === "x") {
             c.beginPath()
             for (const [i, p] of [[.08,.08],[.31,.08],[.92,.92],[.69,.92],[.08,.08]].entries()) {

@@ -22,7 +22,7 @@ def _light_ink(hue: float, saturation: float) -> str:
             weight * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
             for weight, c in zip((0.2126, 0.7152, 0.0722), rgb, strict=True)
         )
-        if luminance > 0.08:
+        if luminance > 0.068:
             high = lightness
         else:
             low = lightness
@@ -47,28 +47,30 @@ def _matte_palette(seed: str, *, light: bool = False) -> dict[str, str]:
         ink = _light_ink(hue, saturation * 1.52)
         return {
             **media,
-            "bg": tone(0.957, 0.48),
-            "panel": tone(0.975, 0.40),
+            # Cards and controls are near-white on a deeper page, so each one
+            # reads as a separate surface without relying on its outline.
+            "bg": tone(0.905, 0.50),
+            "panel": tone(0.950, 0.45),
             "surface": tone(0.993, 0.34),
-            "surface_2": tone(0.93, 0.45),
+            "surface_2": tone(0.982, 0.40),
             "focus_surface": tone(0.978, 0.7),
             "text": tone(0.135, 0.45),
             "wordmark": tone(0.135, 0.45),
-            "muted": tone(0.296, 0.31),
-            "subtle": tone(0.43, 0.32),
+            "muted": tone(0.262, 0.31),
+            "subtle": tone(0.38, 0.32),
             "accent": ink,
             "control_tint": tone(0.545, 0.80),
-            "accent_dark": tone(0.90, 0.84),
-            "accent_surface": tone(0.894, 0.85),
+            "accent_dark": tone(0.86, 0.84),
+            "accent_surface": tone(0.865, 0.85),
             "action": ink,
             "icon": ink,
             "primary_text": "#ffffff",
             "selection": "#5936a1",
             "progress": "#5936a1",
-            "success": "#126144",
-            "warning": "#844303",
-            "danger": "#a3223b",
-            "border": tone(0.796, 0.36),
+            "success": "#0c5238",
+            "warning": "#733800",
+            "danger": "#941a33",
+            "border": tone(0.68, 0.36),
             "focus": tone(0.38, 0.72),
             "on_accent": tone(0.13, 0.48),
         }
@@ -164,6 +166,11 @@ ARTWORK_CHOICES: Final = MappingProxyType(
 DEFAULT_CUSTOM_ACCENT: Final = "#7170ff"
 
 _active_theme_name = "Violet"
+
+
+def light_palette_active() -> bool:
+    """Light pages need firmer edges and shadows than dark ones."""
+    return int(THEME["bg"][1:3], 16) > 127
 
 
 def theme_motif() -> str:

@@ -30,8 +30,8 @@ StonePopup {
     topMargin: modalTopMargin(20)
     bottomMargin: 20
     height: Math.min(560, parent.height - topMargin - bottomMargin)
-    x: (parent.width - width) / 2
-    y: Math.max(topMargin, (parent.height - height) / 2)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.max(topMargin, Math.round((parent.height - height) / 2))
     padding: 18
 
     ColumnLayout {

@@ -288,7 +288,10 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    NSImage *mark = [_header icon:@"brand/vf-mark.png"];
+    // Dark lettering means a light page, which needs the deeper mark.
+    NSColor *ink = [[_header color:@"wordmark"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    BOOL lightPage = ink && ink.redComponent + ink.greenComponent + ink.blueComponent < 1.5;
+    NSImage *mark = [_header icon:lightPage ? @"brand/vf-mark-light.png" : @"brand/vf-mark.png"];
     // Canonical lockup from Main.qml: 36pt mark, 13/191 gap less export padding.
     CGFloat w = 36 * 468.0 / 410, gap = (36 * 400.0 / 410) * 13 / 191 - 36 * 8.0 / 410;
     [mark drawInRect:NSMakeRect(VFTBBrandLeading, 4, w, 36) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver

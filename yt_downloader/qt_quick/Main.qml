@@ -560,8 +560,8 @@ Window {
         topMargin: modalTopMargin(32)
         bottomMargin: 32
         height: Math.min(window.height - topMargin - bottomMargin, 530, Math.max(280, selectedDetails.implicitHeight + 124))
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         padding: 24
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -682,8 +682,8 @@ Window {
         property bool linkChosen: false
         width: Math.min(430, window.width - 36)
         height: noticeLayout.implicitHeight + 2 * padding
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         padding: 22
         modal: true
         closePolicy: Popup.CloseOnEscape
@@ -801,8 +801,8 @@ Window {
         property bool includeDiagnostics: false
         property bool includeVideoUrl: false
         property bool includeOutputFolder: false
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(580, window.width - 18)
         height: Math.min(supportLayout.implicitHeight + 2 * padding, window.height - topMargin - bottomMargin)
         padding: 18
@@ -1027,8 +1027,8 @@ Window {
     }
     StonePopup {
         id: supportDiagnostics
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(580, window.width - 24)
         height: Math.min(430, window.height - 24)
         padding: 16; modal: true
@@ -1053,8 +1053,8 @@ Window {
     StonePopup {
         id: analyticsPopup
         objectName: "analyticsConsentPopup"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(840, window.width - 40)
         height: analyticsContent.implicitHeight + topPadding + bottomPadding
         padding: 20
@@ -1115,8 +1115,8 @@ Window {
         id: outputFolderRecoveryPopup
         objectName: "outputFolderRecoveryPopup"
         property string message: ""
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(520, window.width - 30)
         height: 220
         padding: 18
@@ -1159,8 +1159,8 @@ Window {
         property var details: ({})
         // Opaque enough that the Forge details behind it don't show through.
         readonly property var steps: details.steps || []
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(500, window.width - 30)
         height: Math.min(window.height - topMargin - bottomMargin, accessRecoveryContent.implicitHeight + topPadding + bottomPadding)
         padding: 22
@@ -1454,8 +1454,8 @@ Window {
     // Insets follow the frame continuously. Density may change which controls
     // fit, but must never remove working width when the frame grows taller.
     // Keep the accepted 1100x740 insets and bounded narrow-window spacing.
-    readonly property real forgeHorizontalPad: Math.max((width - 1320) / 2,
-        20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180)))
+    readonly property real forgeHorizontalPad:
+        20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180))
     readonly property real forgeTopPad: 18 + 8 * Math.max(0, Math.min(1, (height - 640) / 100))
     readonly property var formats: ["MP4", "MP3", "Original audio"]
     property string outputFormat: bridge.outputFormat
@@ -1885,7 +1885,8 @@ Window {
                 spacing: (36 * 400 / 410) * 13 / 191 - 36 * 8 / 410
                 Image {
                     objectName: "brandMark"
-                    source: assetUrl + "brand/vf-mark.png"
+                    source: assetUrl + (bridge.lightMode ? "brand/vf-mark-light.png" : "brand/vf-mark.png")
+                    mipmap: true
                     width: 36 * 468 / 410; height: 36
                     fillMode: Image.PreserveAspectFit
                     smooth: true
@@ -2091,7 +2092,7 @@ Window {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: window.compactHeight ? 124 : 164
-                Layout.maximumHeight: window.compactHeight ? 180 : 290
+                Layout.maximumHeight: window.compactHeight ? 180 : Math.max(290, Math.round(forgeScene.height * 0.3))
                 compact: window.compactHeight
                 headline: bridge.composerResume ? "Resume your download" :
                         bridge.batchLoaded ? "Save a list of links" :
@@ -2207,7 +2208,9 @@ Window {
                         font.pixelSize: 14
                         Layout.preferredWidth: Math.ceil(implicitWidth) + 3
                         Layout.maximumWidth: Layout.preferredWidth
-                        Layout.minimumWidth: 0
+                        // The folder field gives up its spare width first.
+                        Layout.minimumWidth: Math.max(0, Math.min(Layout.preferredWidth,
+                            forgeComposerAuxRow.width - forgeDestination.Layout.minimumWidth - 1 - 3 * forgeComposerAuxRow.spacing))
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                     }
@@ -2220,6 +2223,8 @@ Window {
                         id: forgeDestination
                         objectName: "forgeDestinationField"
                         Layout.preferredWidth: window.forgeDensity === "compact" ? 152 : 186
+                        Layout.maximumWidth: Layout.preferredWidth
+                        Layout.fillWidth: true
                         Layout.minimumWidth: 110
                         Layout.preferredHeight: 34
                         path: bridge.composerResume ? (bridge.pausedOutput.folder || "") : bridge.outputPath
@@ -2331,20 +2336,24 @@ Window {
                 // Size the artwork from the space the page assigns. Feeding its
                 // aspect ratio back into that allocation creates a layout loop.
                 readonly property int gap: window.compactHeight ? 16 : 28
-                readonly property bool prominent: (window.savedSelection && !forgeLivePane.technical) || window.showingForgePreview
+                // Opening the log shrinks the artwork only when both cannot fit.
+                readonly property bool logFitsBelow: forgeScene.height >= 900
+                readonly property real largestHeight: Math.max(332, Math.round(forgeScene.height * 0.4))
+                readonly property bool prominent: (window.savedSelection && (!forgeLivePane.technical || logFitsBelow)) || window.showingForgePreview
                 visible: !window.forgeIdle
                 Layout.fillWidth: true
                 Layout.fillHeight: prominent
                 Layout.minimumHeight: prominent ? (window.compactHeight ? 124 : 164) : (window.compactHeight ? 70 : 96)
-                Layout.preferredHeight: prominent ? 244 : (window.compactHeight ? 70 : 128)
-                Layout.maximumHeight: prominent ? 332 : Number.POSITIVE_INFINITY
+                Layout.preferredHeight: prominent ? (logFitsBelow ? largestHeight : 244) : (window.compactHeight ? 70 : 128)
+                // Large windows give the artwork a larger share instead of empty space.
+                Layout.maximumHeight: prominent ? largestHeight : Number.POSITIVE_INFINITY
                 Layout.topMargin: window.compactHeight ? 6 : 18
                 Item {
                     objectName: "forgeHeroArtwork"
                     id: forgeArtwork
                     anchors.verticalCenter: parent.verticalCenter
                     width: forgeSelectedMedia.prominent ?
-                        Math.min(forgeScene.width * 0.44, 508, Math.max(192, (forgeSelectedMedia.height - 12) * 16 / 9)) :
+                        Math.min(forgeScene.width * 0.44, Math.max(508, Math.round(forgeScene.width * 0.28)), Math.max(192, (forgeSelectedMedia.height - 12) * 16 / 9)) :
                         (window.compactHeight ? 120 : 170)
                     height: width * 9 / 16
                     // A single image samples the saved thumbnail at its final
@@ -2379,6 +2388,7 @@ Window {
                         height: width
                         visible: !window.selectedForgeRun.artwork
                         source: assetUrl + "brand/icon-180.png"
+                        mipmap: true
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                     }
@@ -2930,8 +2940,8 @@ Window {
     StonePopup {
         id: missingMediaPopup
         objectName: "missingMediaPopup"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(620, window.width - 30)
         height: 280
         padding: 18
@@ -3107,8 +3117,8 @@ Window {
         id: fileActionPopup
         objectName: "libraryFileActionPopup"
         onAboutToHide: bridge.dismissFileActionReview()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(490, window.width - 40)
         topMargin: modalTopMargin(20)
         bottomMargin: 20
@@ -3259,8 +3269,8 @@ Window {
         id: closeConfirmPopup
         objectName: "closeConfirmation"
         property string message: ""
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(420, window.width - 32)
         height: closeConfirmColumn.implicitHeight + 32
         padding: 16
@@ -3310,8 +3320,8 @@ Window {
     StonePopup {
         id: libraryRemovalPopup
         objectName: "libraryRemovalConfirmation"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: 380
         height: 174
         padding: 16
@@ -3377,8 +3387,8 @@ Window {
             collectionName.text = ""
         }
         onOpened: collectionName.forceActiveFocus()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(680, window.width - 40)
         topMargin: modalTopMargin(20)
         bottomMargin: 20
@@ -3614,8 +3624,8 @@ Window {
             target: bridge
             function onUpdateChanged() { if (updatePopup.visible) bridge.updateOfferShown() }
         }
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(500, window.width - 40)
         height: updateContent.implicitHeight + topPadding + bottomPadding
         padding: 22
@@ -3631,6 +3641,7 @@ Window {
                 Image {
                     objectName: "updateAppIcon"
                     source: assetUrl + "brand/icon-180.png"
+                    mipmap: true
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
                     Layout.alignment: Qt.AlignTop
@@ -3753,8 +3764,8 @@ Window {
                 Qt.callLater(function() { if (window.visible) { if (reopenOptions) optionsMenu.open(); else settingsPopup.open() } })
             }
         }
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(560, window.width - 40)
         height: 410
         padding: 18
@@ -3821,8 +3832,8 @@ Window {
         id: localConversionPopup
         objectName: "localConversionPopup"
         onClosed: localProfilePopup.close()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(500, window.width - 40)
         height: Math.min(window.height - topMargin - bottomMargin, localConversionContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
@@ -4024,8 +4035,8 @@ Window {
     StonePopup {
         id: optionsMenu
         objectName: "optionsMenu"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         readonly property bool customTarget: window.outputFormat === "MP4" && bridge.exportMode === "Manual Override"
         property real customReveal: customTarget ? 1 : 0
         Behavior on customReveal {
@@ -4444,7 +4455,7 @@ Window {
         objectName: "mp3ChoiceMenu"
         parent: window.contentItem
         property var option: ({key:"", choices:[]})
-        width: fieldWidth(272)
+        width: Math.max(fieldWidth(272), Math.min(longestChoice, window.width - 40))
         choices: option.choices
         selectedValue: bridge.mp3Values[option.key] || ""
         function showChoices(option, anchor, viewport) {
