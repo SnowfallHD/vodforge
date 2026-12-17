@@ -22,6 +22,10 @@ def player_scene(tmp_path, monkeypatch):
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    # A new profile opens the welcome after about a second. The floating player
+    # rightly yields to it, which took the keyboard from slower test runs.
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     scene = window.findChild(QObject, "watchPlayerScene")

@@ -1,7 +1,7 @@
 """The app-owned dropdown owner reuses liquid motion without resizing hit bounds."""
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QEventLoop, QObject, QTimer
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
@@ -21,6 +21,25 @@ def wait_until(condition, what, timeout_ms=2000):
 
 def midway(popup):
     return popup.property("visible") and 0 < popup.property("reveal") < 1
+
+
+def wait_until_midway(popup, what):
+    """Stop on the animation frame itself; polling can step over a short motion."""
+    if midway(popup):
+        return
+    loop = QEventLoop()
+
+    def check():
+        if midway(popup):
+            loop.quit()
+
+    popup.revealChanged.connect(check)
+    QTimer.singleShot(2000, loop, loop.quit)
+    try:
+        loop.exec()
+    finally:
+        popup.revealChanged.disconnect(check)
+    assert midway(popup), f"Timed out waiting for {what}"
 
 
 @pytest.mark.parametrize("reduced", [False, True])
@@ -104,7 +123,7 @@ def test_composer_dropdown_liquid_open_close(tmp_path, monkeypatch, reduced):
             assert popup.property("reveal") == 1
         else:
             assert popup.property("reveal") == 0
-            wait_until(lambda: midway(popup), "the open animation part-way")
+            wait_until_midway(popup, "the open animation part-way")
         width, height = popup.property("width"), popup.property("height")
         wait_until(
             lambda: popup.property("reveal") == 1, "the open animation to finish"
@@ -115,7 +134,7 @@ def test_composer_dropdown_liquid_open_close(tmp_path, monkeypatch, reduced):
             QTest.qWait(5)
             assert not popup.property("visible")
         else:
-            wait_until(lambda: midway(popup), "the close animation part-way")
+            wait_until_midway(popup, "the close animation part-way")
             partway = popup.property("reveal")
             popup.open()
             assert popup.property("reveal") == partway, "Reopening cannot snap to zero"
@@ -155,7 +174,7 @@ def test_trigger_reopens_during_liquid_exit_without_extra_click(
             QTest.keyClick(window, Qt.Key_Escape)
         else:
             press_trigger()
-        wait_until(lambda: midway(popup), "the exit animation part-way")
+        wait_until_midway(popup, "the exit animation part-way")
         press_trigger()
         # A new click during the exit must reopen without the popup ever
         # disappearing in between.
