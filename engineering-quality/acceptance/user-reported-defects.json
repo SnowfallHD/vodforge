@@ -29,8 +29,8 @@
     },
     {
       "id": "mac-header-disappears-on-resize",
-      "status": "open",
-      "scope": "Reported on private 3c60d6b: the Qt-drawn header row disappeared on resize while the traffic lights and body remained. Since 2026-10-30 the macOS header is native AppKit toolbar items (header_items.m) and the Qt-drawn row has been deleted. Close after a packaged build is checked through resize and full-screen cycles. History: docs/history/macos-header.md."
+      "status": "verified_closed",
+      "scope": "Reported on private 3c60d6b: the Qt-drawn header row disappeared on resize while the traffic lights and body remained. Since 2026-10-30 the macOS header is native AppKit toolbar items (header_items.m) and the Qt-drawn row has been deleted. Closed 2026-12-18: the packaged 0.4.0 preview build (00a45ae) kept Forge, Library, Watch, Activity, Settings and search in the toolbar through three cycles of six window sizes from 820 to 1440 points wide, each followed by entering and leaving full screen. History: docs/history/macos-header.md."
     },
     {
       "id": "mac-header-motion-regression",
