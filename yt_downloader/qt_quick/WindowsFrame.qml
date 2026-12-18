@@ -4,6 +4,9 @@ import QtQuick.Controls
 // One application-owned frame for both Windows main and floating windows.
 Item {
     id: frame
+    objectName: "windowsFrame"
+    // Set by the native frame owner; undefined leaves ordinary hover tracking.
+    property var maximizeHover: undefined
     required property var appWindow
     property color surfaceColor: theme.bg
     readonly property bool active: Qt.platform.os === "windows" && appWindow.visibility !== Window.FullScreen
@@ -60,6 +63,7 @@ Item {
                     width: 46
                     height: frame.headerHeight
                     size: "inline"
+                    nativeHover: modelData === "Maximize" ? frame.maximizeHover : undefined
                     accessibilityLabel: modelData === "Maximize" && frame.appWindow.visibility === Window.Maximized ? "Restore" : modelData
                     label: modelData === "Minimize" ? "−" : modelData === "Maximize" ? (frame.appWindow.visibility === Window.Maximized ? "❐" : "□") : "×"
                     onActivated: {

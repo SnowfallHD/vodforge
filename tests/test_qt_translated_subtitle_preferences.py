@@ -120,10 +120,14 @@ def test_runtime_admission_preserves_explicit_language(profile, monkeypatch):
         runtime.close()
 
 
-@pytest.mark.parametrize("without_captions", [False, True])
+@pytest.mark.parametrize(
+    ("original_language", "choice"),
+    [("qu", "edit"), (None, "none"), ("ru", "original"), ("ru", "none")],
+)
 def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_choices(
     profile,
-    without_captions,
+    original_language,
+    choice,
 ):
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtTest import QTest
@@ -133,7 +137,7 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
 
     bridge = Bridge(None)
     job = make_job(profile)
-    job.translated_subtitle_language = None if without_captions else "qu"
+    job.translated_subtitle_language = original_language
     job.preview_info = {"title": "Failed video"}
     bridge._runtime.recovery.terminal_attempt(
         job,
@@ -152,8 +156,14 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
         assert bridge.openRunRetrySettings(job.run_id)
         QTest.qWait(100)
         button = window.findChild(QObject, "libraryIssueSubtitleButton")
-        if without_captions:
-            quick = window.findChild(QObject, "libraryIssueRetryWithoutCaptions")
+        original = window.findChild(QObject, "libraryIssueRetryOriginalCaptions")
+        assert original.isVisible() is bool(original_language)
+        if choice != "edit":
+            quick = (
+                original
+                if choice == "original"
+                else window.findChild(QObject, "libraryIssueRetryWithoutCaptions")
+            )
             assert quick is not None and quick.isVisible()
             quick.activated.emit()
             _APP.processEvents()
@@ -174,10 +184,9 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
             _APP.processEvents()
             assert button.property("label") == "Translated subtitles: Off"
             assert bridge.downloadSelectedIssue()
-        assert bridge._runtime.active_job.include_captions is not without_captions
-        assert (
-            bridge._runtime.recovery.store.load()["job"]["include_captions"]
-            is not without_captions
+        assert bridge._runtime.active_job.include_captions is (choice != "none")
+        assert bridge._runtime.recovery.store.load()["job"]["include_captions"] is (
+            choice != "none"
         )
         assert bridge._runtime.active_job.translated_subtitle_language is None
         assert (

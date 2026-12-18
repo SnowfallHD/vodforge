@@ -22,6 +22,10 @@ from .platform_services import file_change_time_ns
 from .safe_output import is_symlink_or_reparse
 
 
+class OutputIntegrityError(RuntimeError):
+    """The file or its identity changed while its bytes were being read."""
+
+
 def saved_output_integrity(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
@@ -40,7 +44,7 @@ def saved_output_integrity(value: Any) -> dict[str, Any] | None:
 def _stable_output(path: Path) -> Iterator[BinaryIO]:
     before = path.lstat()
     if is_symlink_or_reparse(before) or not stat.S_ISREG(before.st_mode):
-        raise RuntimeError("The output is not a regular media file.")
+        raise OutputIntegrityError("The output is not a regular media file.")
     descriptor = os.open(
         path,
         os.O_RDONLY
@@ -51,7 +55,7 @@ def _stable_output(path: Path) -> Iterator[BinaryIO]:
     with os.fdopen(descriptor, "rb") as source:
         opened = os.fstat(descriptor)
         if not os.path.samestat(before, opened) or not stat.S_ISREG(opened.st_mode):
-            raise RuntimeError("The output changed before validation.")
+            raise OutputIntegrityError("The output changed before validation.")
         change_time = file_change_time_ns(descriptor, opened)
         yield source
         after = os.fstat(descriptor)
@@ -66,7 +70,7 @@ def _stable_output(path: Path) -> Iterator[BinaryIO]:
                 file_change_time_ns(descriptor, after),
             )
         ):
-            raise RuntimeError("The output changed during validation.")
+            raise OutputIntegrityError("The output changed during validation.")
 
 
 def _read_output_digest(
@@ -83,8 +87,27 @@ def _read_output_digest(
         digest.update(block)
         count += len(block)
     if count <= 0 or count != os.fstat(source.fileno()).st_size:
-        raise RuntimeError("The complete output could not be read.")
+        raise OutputIntegrityError("The complete output could not be read.")
     return {"bytes": count, "sha256": digest.hexdigest()}
+
+
+def current_output_digest(
+    path: Path, *, check: Callable[[], None] | None = None
+) -> dict[str, Any]:
+    """Measure a regular file for an explicit local report, without trusting it."""
+    with _stable_output(path) as source:
+        return _read_output_digest(source, check)
+
+
+def matches_saved_output(
+    path: Path, expected: dict[str, Any], *, check: Callable[[], None] | None = None
+) -> bool:
+    """Recheck a Library receipt without decoding or rewriting the user's file."""
+    with _stable_output(path) as source:
+        return (
+            os.fstat(source.fileno()).st_size == expected["bytes"]
+            and _read_output_digest(source, check) == expected
+        )
 
 
 def verify_published_output(path: Path, expected: dict[str, Any]) -> None:
@@ -126,6 +149,17 @@ def _media_seconds(value: Any, *, default: float = 0.0) -> float:
     if not math.isfinite(seconds):
         raise RuntimeError("The saved media has an invalid timestamp.")
     return seconds
+
+
+def _decode_failure_reason(result: Any, progress: dict[str, str], path: Path) -> str:
+    """Say which check failed, without the user's file path."""
+    said = " ".join(result.stderr.replace(str(path), "the file").split())[:240]
+    return (
+        f" (exit {result.returncode}, progress {progress.get('progress', 'missing')},"
+        f" time {progress.get('out_time_us', 'missing')[:20]}"
+        + (f", FFmpeg: {said}" if said else "")
+        + ")"
+    )
 
 
 def decode_output_streams(
@@ -191,6 +225,7 @@ def decode_output_streams(
         ):
             raise RuntimeError(
                 f"The saved {kind} stream could not be decoded through its end."
+                + _decode_failure_reason(result, progress, path)
             )
         end = int(elapsed) / 1_000_000
         declared = _media_seconds(stream.get("duration"))
@@ -620,6 +655,36 @@ def _video_rate_and_audio_shape_mismatches(
     return mismatches
 
 
+def _copied_stream_mismatches(view: _ProbeView, plan: ExportPlan) -> list[str]:
+    problems = _video_geometry_mismatches(view, plan)
+    videos = [
+        stream
+        for stream in view.video_streams
+        if not int((stream.get("disposition") or {}).get("attached_pic") or 0)
+    ]
+    if not ({"mp4", "mov"} & view.container_tokens):
+        problems.append("the copied streams are not in an MP4 container")
+    if (
+        len(videos) != 1
+        or plan.video_codec not in {"h264", "vp9", "av1"}
+        or view.video.get("codec_name") != plan.video_codec
+    ):
+        problems.append("the selected video stream changed")
+    if (
+        len(view.audio_streams) != 1
+        or plan.audio_codec not in {"aac", "opus"}
+        or view.audio.get("codec_name") != plan.audio_codec
+    ):
+        problems.append("the selected audio stream changed")
+    for key, expected in (
+        ("sample_rate", plan.audio_sample_rate),
+        ("channels", plan.audio_channels),
+    ):
+        if expected and not _exact_numeric(view.audio.get(key), expected):
+            problems.append(f"the copied audio {key} changed")
+    return problems
+
+
 def _video_plan_mismatches(
     view: _ProbeView,
     plan: ExportPlan,
@@ -627,6 +692,14 @@ def _video_plan_mismatches(
     *,
     require_sidecar: bool,
 ) -> list[str]:
+    if plan.mode is ExportMode.SOURCE_COPY:
+        problems = _copied_stream_mismatches(view, plan)
+        if (
+            require_sidecar
+            and summary.get("Output rate-control mode") != plan.mode.value
+        ):
+            problems.append("the saved file was not made with Source copy")
+        return problems
     return [
         *_video_sidecar_target_mismatches(
             plan,
@@ -781,6 +854,10 @@ def _validate_mp4_structure(
     if not ({"mp4", "mov"} & view.container_tokens):
         container = ",".join(sorted(view.container_tokens)) or "unknown"
         raise RuntimeError(f"the output container is not MP4 ({container})")
+    if plan is not None and plan.mode is ExportMode.SOURCE_COPY:
+        # The required source codecs and stream counts are checked together
+        # with geometry by _copied_stream_mismatches.
+        return
     if not any(
         str(stream.get("codec_name") or "").lower() == "h264"
         and not int((stream.get("disposition") or {}).get("attached_pic") or 0)

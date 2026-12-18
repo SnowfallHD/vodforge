@@ -124,6 +124,24 @@ def test_shared_field_hover_replaces_the_prior_bright_face_with_an_inset_contour
 
 
 @pytest.mark.parametrize("density", [1, 2])
+def test_inline_button_face_gives_symbols_room_without_changing_hit_bounds(density):
+    from yt_downloader.visual_chrome import action_button_image
+
+    for height in (28, 32, 36):
+        for state in ("normal", "hover", "pressed"):
+            face = action_button_image(
+                86, height, state=state, density=density, accent=False
+            )
+            alpha = face.getchannel("A")
+            assert alpha.size == (86 * density, height * density)
+            full = sum(
+                alpha.getpixel((43 * density, row)) == 255
+                for row in range(height * density)
+            )
+            assert full >= min(height - 6, height // 2 + 10) * density
+
+
+@pytest.mark.parametrize("density", [1, 2])
 def test_full_action_keeps_rounded_corner_outside_ttk_stretch_zone(density):
     from yt_downloader.visual_chrome import action_button_image
 
@@ -136,3 +154,81 @@ def test_full_action_keeps_rounded_corner_outside_ttk_stretch_zone(density):
     assert alpha.getpixel((5 * density, 9 * density)) < 200
     assert alpha.getpixel((12 * density, 5 * density)) == 255
     assert alpha.getpixel((5 * density, 12 * density)) == 255
+
+
+@pytest.mark.parametrize("name", THEME_NAMES)
+@pytest.mark.parametrize("seed", ["#ff0070", "#2135ff", "#555555", "#88ff22"])
+def test_every_primary_fill_has_dark_legible_text(name, seed):
+    from yt_downloader.visual_chrome import action_button_image
+
+    try:
+        apply_theme_selection(name, seed)
+        for state in ("normal", "pressed", "hover"):
+            surface = action_button_image(
+                140, 44, state=state, accent=False, primary=True
+            )
+            fill = "#" + "".join(f"{c:02x}" for c in surface.getpixel((70, 22))[:3])
+            assert contrast(THEME["primary_text"], fill) >= 4.5
+    finally:
+        apply_theme_selection("Violet")
+
+
+@pytest.mark.parametrize(
+    "name,seed",
+    [(name, "#7170ff") for name in THEME_NAMES]
+    + [
+        ("Custom accent", color)
+        for color in (
+            "#000000",
+            "#ffffff",
+            "#888888",
+            "#ff000d",
+            "#ffff00",
+            "#00ff00",
+            "#0400ff",
+        )
+    ],
+)
+def test_light_palette_contrast_on_photos_and_rendered_controls(name, seed):
+    from yt_downloader.visual_chrome import action_button_image
+
+    try:
+        apply_theme_selection(name, seed)
+        dark = dict(THEME)
+        motif = theme_motif()
+        apply_theme_selection(name, seed, light=True)
+        assert dark.keys() == THEME.keys()
+        assert theme_motif() == motif
+        assert luminance(THEME["bg"]) > 0.7
+        # Cards and buttons must stand apart from the page, not only outline it.
+        assert contrast(THEME["surface_2"], THEME["bg"]) >= 1.13
+        assert contrast(THEME["surface"], THEME["bg"]) >= 1.14
+        assert contrast(THEME["border"], THEME["surface_2"]) >= 1.8
+        assert THEME["media_accent"] == dark["media_accent"]
+        assert THEME["media_track"] == dark["media_track"]
+        assert contrast(THEME["media_track"], THEME["media_accent"]) >= 4.5
+        assert contrast(THEME["focus"], THEME["surface_2"]) >= 3
+        assert contrast(THEME["primary_text"], THEME["selection"]) >= 4.5
+        # Black is the worst case for dark ink over a photo in light mode.
+        bg = THEME["bg"]
+        photo = "#" + "".join(
+            f"{round(int(bg[i : i + 2], 16) * 0.85):02x}" for i in (1, 3, 5)
+        )
+        surfaces = [photo] + [
+            THEME[r] for r in ("bg", "surface", "panel", "surface_2", "accent_surface")
+        ]
+        for state in ("normal", "hover", "pressed"):
+            for primary in (True, False):
+                image = action_button_image(
+                    96, 40, state=state, accent=not primary, primary=primary
+                )
+                fill = "#" + "".join(f"{c:02x}" for c in image.getpixel((48, 20))[:3])
+                if primary:
+                    assert contrast(THEME["primary_text"], fill) >= 4.5
+                else:
+                    surfaces.append(fill)
+        for role in ("text", "wordmark", "muted", "accent", *FOREGROUND_ROLES):
+            for surface in surfaces:
+                assert contrast(THEME[role], surface) >= 4.5, (role, surface)
+    finally:
+        apply_theme_selection("Violet")

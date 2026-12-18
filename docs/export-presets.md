@@ -7,11 +7,17 @@
 > presets, defaults and saved identities below are unchanged.
 
 
-The output selector (**Output mode**) offers Everyday, Streaming, Editing, Sharing, CTV, Custom. Everyday is the default for a fresh profile. Existing Auto CBR preferences continue as CTV; existing manual preferences continue as Custom. These settings are included in VODForge 0.2.1.
+**Output mode** offers Everyday, Streaming, Editing, Sharing, Source copy, CTV and Custom. Everyday is the default for a fresh profile. Existing Auto CBR preferences continue as CTV and manual preferences continue as Custom.
 
-## Final policy
+## Source copy (development preview)
 
-All automatic MP4 presets select the best suitable available SDR source within the explicit quality ceiling, preserve its dimensions/aspect ratio and encode H.264 High, 8-bit yuv420p, MP4 faststart and AAC stereo at 48 kHz. No upscaling, invented detail or HDR-to-SDR conversion is claimed. An HDR-only source now fails with an actionable SDR explanation instead of risking incorrect colors. These presets transcode; automatic stream copying and mezzanine codecs are not part of this implementation.
+Select this mode to preserve the supplied video and audio streams in MP4. It uses the quality ceiling and chosen track, requires an exact format selection, and accepts SDR H.264, VP9 or AV1 with AAC or Opus. A player must support both codecs in MP4. The source may itself have been compressed by the provider. This mode cannot recover the camera original.
+
+VODForge validates the MP4 container, duration, geometry, stream counts, codecs, available audio properties and requested extras, decodes the media and records the completed file's SHA-256. Reuse requires the matching Library receipt. The [loopback tests](../tests/test_source_copy.py) separately compare compressed packet hashes before and after packaging. Enabled captions, tags or cover art can change the container. No fallback to an encoder is permitted.
+
+## Encoding presets
+
+The automatic encoding presets select a suitable SDR source within the explicit quality ceiling, preserve its dimensions and aspect ratio and encode H.264 High, 8-bit yuv420p, MP4 faststart and AAC stereo at 48 kHz. They never upscale. An HDR-only source fails with an explanation to avoid incorrect colors.
 
 | Preset | Video | Keyframes / timing | AAC target |
 | --- | --- | --- | --- |

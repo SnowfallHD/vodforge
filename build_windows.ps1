@@ -86,14 +86,37 @@ $addData += @("--add-data", "assets/brand;assets/brand")
 $addData += @("--add-data", "assets/materials;assets/materials")
 $addData += @("--add-data", "assets/watch-welcome-scenic.png;assets")
 $addData += @("--add-data", "assets/preview_thumbnails/alpine-lake.jpg;assets/preview_thumbnails")
-$addData += @("--add-data", "assets/whats-new/playlist-selection.mp4;assets/whats-new")
-$addData += @("--add-data", "assets/whats-new/playlist-selection.jpg;assets/whats-new")
-$addData += @("--add-data", "assets/whats-new/subtitle-retry.mp4;assets/whats-new")
-$addData += @("--add-data", "assets/whats-new/subtitle-retry.jpg;assets/whats-new")
-$addData += @("--add-data", "assets/whats-new/manifest.json;assets/whats-new")
-$addData += @("--add-data", "assets/onboarding/library.png;assets/onboarding")
-$addData += @("--add-data", "assets/onboarding/watch.png;assets/onboarding")
-$addData += @("--add-data", "assets/onboarding/forge.png;assets/onboarding")
+$addData += @("--add-data", "assets/preview_thumbnails/desert-sunset.jpg;assets/preview_thumbnails")
+$addData += @("--add-data", "assets/preview_thumbnails/forest-river.jpg;assets/preview_thumbnails")
+$addData += @("--add-data", "assets/whats-new/windows/caption-search.mp4;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/caption-search.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/caption-search-still.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/playlist-updates.mp4;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/playlist-updates.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/playlist-updates-still.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/playlist-review.mp4;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/playlist-review.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/playlist-review-still.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/collections.mp4;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/collections.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/collections-still.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/appearance.mp4;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/appearance.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/appearance-still.jpg;assets/whats-new/windows")
+$addData += @("--add-data", "assets/whats-new/windows/manifest.json;assets/whats-new/windows")
+$addData += @("--add-data", "assets/onboarding/windows/first-download.mp4;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/first-download.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/first-download-still.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/audio-format.mp4;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/audio-format.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/audio-format-still.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/youtube-access.mp4;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/youtube-access.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/youtube-access-still.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/mini-player.mp4;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/mini-player.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/mini-player-still.jpg;assets/onboarding/windows")
+$addData += @("--add-data", "assets/onboarding/windows/manifest.json;assets/onboarding/windows")
 $addData += @("--add-data", "THIRD_PARTY_NOTICES.md;.")
 
 $uiMode = if ($env:VODFORGE_UI) { $env:VODFORGE_UI } else { "qt" }
@@ -141,6 +164,7 @@ python -m PyInstaller `
   --clean `
   --windowed `
   --name "VODForge" `
+  --additional-hooks-dir "scripts/pyinstaller_hooks" `
   --collect-all yt_dlp `
   --collect-all curl_cffi `
   @iconArgs `

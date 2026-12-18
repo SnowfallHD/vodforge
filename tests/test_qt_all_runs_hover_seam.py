@@ -369,6 +369,98 @@ def test_all_runs_list_does_not_open_through_what_is_in_front(run_scene, cover):
     assert not button.property("hovered")
 
 
+def test_docked_mini_player_leaves_run_actions_and_saved_cards_clear(
+    run_scene, tmp_path
+):
+    from PySide6.QtCore import QUrl
+
+    _app, bridge, window, button, _popup = run_scene
+    bridge._runtime.history = [
+        saved(tmp_path, name, "MP4") for name in ("One", "Two", "Three", "Four")
+    ]
+    bridge.historyChanged.emit()
+    bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+    bridge.playbackUrlChanged.emit()
+    mini = window.findChild(QObject, "miniPlayer")
+    deck = window.findChild(QObject, "forgeRunDeck")
+    QTest.qWait(120)
+    records = deck.property("allRunsRecords").toVariant()
+    assert len(records) == 5
+    bridge.selectRunRecord(records[3]["selectionKey"])
+    for width, height, count in ((1440, 817, 4), (820, 584, 2), (920, 730, 3)):
+        window.resize(width, height)
+        for corner in (3, 2, 0, 1):
+            mini.setProperty("corner", corner)
+            mini.snap(False)
+            QTest.qWait(80)
+            panel = deck.mapRectToScene(deck.boundingRect())
+            video = mini.mapRectToScene(mini.boundingRect())
+            assert mini.isVisible() and not panel.intersects(video)
+            if corner >= 2:
+                assert (
+                    max(video.left() - panel.right(), panel.left() - video.right())
+                    >= 10
+                )
+            rows = deck.property("visibleRecords").toVariant()
+            assert len(rows) == (count if corner >= 2 else 4)
+            assert rows[0]["kind"] == "active"
+            assert records[3]["selectionKey"] in [r["selectionKey"] for r in rows]
+            assert panel.contains(button.mapRectToScene(button.boundingRect()))
+            (action,) = [
+                control
+                for name in ("forgeRunActionsButton", "forgeControl0")
+                if (control := window.findChild(QObject, name)).isVisible()
+            ]
+            assert action.width() > 60
+            assert panel.contains(action.mapRectToScene(action.boundingRect()))
+
+
+def test_mini_player_blocks_only_the_covered_part_of_all_runs(run_scene, tmp_path):
+    from PySide6.QtCore import QUrl
+
+    _app, bridge, window, button, popup = run_scene
+    window.resize(1440, 817)
+    bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+    bridge.playbackUrlChanged.emit()
+    QTest.qWait(160)
+    mini = window.findChild(QObject, "miniPlayer")
+    video = window.findChild(QObject, "miniVideoSurface")
+    center = button.mapToScene(button.boundingRect().center())
+    assert not mini.contains(mini.mapFromScene(center))
+    # Dragging over the controls must shield them until the player docks.
+    mini.setX(center.x() - mini.width() / 2)
+    assert mini.isVisible() and video.contains(video.mapFromScene(center))
+    for offset in (-12, 0, 12):
+        move(window, center + QPointF(offset, 0))
+        assert not popup.property("visible")
+        assert not button.property("held")
+        assert not bridge.isPointerOverItem(button)
+
+    # The uncovered half still admits the list. Its frame sits above the
+    # video, so crossing back into their shared area must keep the list open.
+    mini.setX(center.x())
+    move(window, center - QPointF(12, 0))
+    wait_visible(popup, True)
+    frame = popup.property("contentItem").parentItem()
+    overlap = center + QPointF(12, -40)
+    assert video.contains(video.mapFromScene(overlap))
+    assert frame.contains(frame.mapFromScene(overlap))
+    move(window, overlap)
+    assert bridge.isPointerOverItem(frame)
+    assert popup.property("visible")
+    move(window, center + QPointF(12, 0))
+    wait_visible(popup, False)
+    assert not button.property("held")
+
+    bridge._playback_url = QUrl()
+    bridge.playbackUrlChanged.emit()
+    QTest.qWait(80)
+    assert not mini.isVisible() and not popup.property("visible")
+    center = button.mapToScene(button.boundingRect().center())
+    move(window, center)
+    wait_visible(popup, True)
+
+
 def test_pointer_query_reports_a_control_covered_by_an_open_popup(run_scene):
     app, bridge, window, button, _popup = run_scene
     center = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
@@ -383,3 +475,38 @@ def test_pointer_query_reports_a_control_covered_by_an_open_popup(run_scene):
     settle_popups(window)
     QTest.qWait(300)
     assert bridge.isPointerOverItem(button)
+
+
+def test_arrow_keys_hold_a_run_by_identity_and_escape_restores_button(run_scene):
+    app, bridge, window, button, popup = run_scene
+    button.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Down)
+    wait_visible(popup, True)
+    settle_popups(window)
+    listing = window.findChild(QObject, "allRunsScrollView")
+    assert listing.hasActiveFocus()
+    assert listing.property("currentIndex") == 0
+    QTest.keyClick(window, Qt.Key_Down)
+    assert listing.property("currentIndex") == 1
+    deck = window.findChild(QObject, "forgeRunDeck")
+    intended = deck.property("keyboardRun")
+    assert intended
+    # A completed entry moves up when the active run retires.
+    bridge._runtime.active_job = None
+    bridge._emit_run_deck()
+    app.processEvents()
+    assert listing.property("currentIndex") == 0
+    assert deck.property("keyboardRun") == intended
+    QTest.keyClick(window, Qt.Key_Return)
+    settle_popups(window)
+    wait_visible(popup, False)
+    assert bridge.selection == "Forge"
+    assert bridge.forgeSelection["selectionKey"] == intended
+    assert button.hasActiveFocus()
+    QTest.keyClick(window, Qt.Key_Up)
+    wait_visible(popup, True)
+    QTest.keyClick(window, Qt.Key_Escape)
+    settle_popups(window)
+    wait_visible(popup, False)
+    assert button.hasActiveFocus()
+    assert not deck.property("keyboardRun")

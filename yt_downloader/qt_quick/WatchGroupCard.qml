@@ -1,7 +1,8 @@
 import QtQuick
 
-StoneButton {
+MediaCard {
     id: card
+    required property bool hintsEnabled
     property var appBridge
     property var projection
     property var group: ({})
@@ -16,9 +17,9 @@ StoneButton {
     ArtworkImage {
         id: artworkFrame
         objectName: "watchGroupArtworkImage"
-        x: card.channel ? (card.artworkFaceInset + 1) * card.channelScale : card.artworkFaceInset
-        y: card.channel ? (card.artworkFaceInset + 2) * card.channelScale : card.artworkFaceInset
-        width: card.channel ? (64 - (card.artworkFaceInset - 7) * 2) * card.channelScale : parent.width - card.artworkFaceInset * 2
+        x: card.channel ? card.artworkFaceInset * card.channelScale : card.artworkFaceInset
+        y: x
+        width: card.channel ? card.height - 2 * x : parent.width - 2 * x
         height: card.channel ? width : card.artworkHeight - card.artworkFaceInset
         circular: card.channel
         cover: false
@@ -31,7 +32,8 @@ StoneButton {
         pending: source.toString().length === 0 && card.appBridge.artworkRevision >= 0 &&
             card.appBridge.groupArtworkState(card.group.owner, card.group.kind) === "pending"
     }
-    Text {
+    CardCaption {
+        hintsEnabled: card.hintsEnabled
         x: card.channel ? 82 * card.channelScale : 9
         y: card.channel ? 20 * card.channelScale : card.artworkHeight + 5
         width: parent.width - x - 8
@@ -39,7 +41,6 @@ StoneButton {
         color: theme.text
         font.pixelSize: card.channel ? 15 * card.channelScale : 15
         font.bold: true
-        elide: Text.ElideRight
     }
     Text {
         x: card.channel ? 82 * card.channelScale : 9

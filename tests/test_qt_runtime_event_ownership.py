@@ -447,3 +447,17 @@ def test_card_title_is_the_link_until_the_video_title_is_known(tmp_path):
     assert link_label("not a link") == ""
     job.preview_info, job.urls, job.url = {}, [], ""
     assert job_display_title(job) == "MP4 download"
+
+
+def test_frozen_playlist_run_keeps_its_name_while_the_video_changes(tmp_path):
+    from yt_downloader.playlist_selection import PlaylistSelection
+    from yt_downloader.qt_quick.runtime import job_display_title
+
+    job = make_job(tmp_path)
+    items = ((1, "abc12345678"), (4, "def12345678"))
+    job.playlist_selection = PlaylistSelection("PLnotes", "Field notes", items)
+    for entry in [{}, {"title": "River"}, {"title": "Waterfall"}]:
+        job.preview_info = entry
+        assert job_display_title(job) == "Field notes"
+    job.playlist_selection = PlaylistSelection("PLnotes", "", items)
+    assert job_display_title(job) == "Playlist · 2 selected"

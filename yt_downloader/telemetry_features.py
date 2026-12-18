@@ -1240,9 +1240,10 @@ def export_dimensions(job: object) -> dict[str, str]:
         }
         else "other"
     )
-    result["encoder_preference"] = (
-        "nvidia" if getattr(job, "use_nvenc", False) else "cpu"
-    )
+    if mode != "Source copy":
+        result["encoder_preference"] = (
+            "nvidia" if getattr(job, "use_nvenc", False) else "cpu"
+        )
     machine = platform.machine().lower()
     result["architecture"] = (
         "arm64"
@@ -1407,7 +1408,7 @@ def committed_export_dimensions(
     job, plan, probe, *, source_height=None
 ) -> dict[str, str]:
     """Successful command selection and probe facts; no media labels or paths."""
-    from .models import ExportPlan, OutputType
+    from .models import ExportMode, ExportPlan, OutputType
 
     result = {
         **export_dimensions(job),
@@ -1426,6 +1427,8 @@ def committed_export_dimensions(
         if isinstance(plan, ExportPlan) and plan.video_crf is not None
         else "cbr"
     )
-    if job.output_type == OutputType.ORIGINAL:
+    if job.output_type == OutputType.ORIGINAL or (
+        isinstance(plan, ExportPlan) and plan.mode is ExportMode.SOURCE_COPY
+    ):
         result.update(encoder="copy", rate_control="copy")
     return result

@@ -9,10 +9,15 @@ Column {
     required property var item
     required property var folders
     readonly property var issueSettings: item.settings || ({})
+    readonly property var captionRetries: !item.retryUnavailable && !item.sidecarsOnly
+        && issueSettings.output_type === "MP4" ? (issueSettings.captionRetries || []) : []
     required property var recoveryActions
     property string section: "Item"
+    property bool compact: false
+    signal closeRequested()
     onRecoveryActionsChanged: {
         if (retrySettingsToggle.selectionKey !== (recoveryActions.selectionKey || "")) {
+            issuePanel.contentItem.contentY = 0
             retrySettingsToggle.expanded = false
             if (issueSubtitleMenu.visible) issueSubtitleMenu.close()
             retrySettingsToggle.selectionKey = recoveryActions.selectionKey || ""
@@ -49,13 +54,28 @@ Column {
         }
     }
 
-    Text {
-        id: eyebrow
-        objectName: "libraryFolderInspectorHeading"
-        text: inspector.item.folder ? "CURRENT FOLDER" : "SELECTED ITEM"
-        color: theme.muted
-        font.pixelSize: 12
-        font.bold: true
+    Item {
+        width: parent.width
+        height: inspector.compact ? 30 : eyebrow.implicitHeight
+        Text {
+            id: eyebrow
+            objectName: "libraryFolderInspectorHeading"
+            anchors.verticalCenter: parent.verticalCenter
+            text: inspector.item.folder ? "CURRENT FOLDER" : inspector.item.issue ? "ISSUES & RECOVERY" : "SELECTED ITEM"
+            color: theme.muted
+            font.pixelSize: 12
+            font.bold: true
+        }
+        StoneButton {
+            objectName: "libraryCompactDone"
+            visible: inspector.compact
+            anchors.right: parent.right
+            height: parent.height
+            size: "inline"
+            emphasized: true
+            label: "Done"
+            onActivated: inspector.closeRequested()
+        }
     }
     Item {
         id: overview
@@ -89,6 +109,7 @@ Column {
             Text {
                 objectName: "libraryFolderSelectedTitle"
                 text: inspector.item.title || "Choose a saved item to inspect its metadata."
+                textFormat: Text.PlainText
                 color: theme.text
                 font.pixelSize: inspector.item.folder ? 20 : 15
                 horizontalAlignment: inspector.item.folder ? Text.AlignHCenter : Text.AlignLeft
@@ -101,6 +122,7 @@ Column {
             Text {
                 visible: !inspector.item.folder
                 text: [inspector.item.creator, inspector.item.type].filter(Boolean).join("  ·  ")
+                textFormat: Text.PlainText
                 color: theme.muted
                 font.pixelSize: 12
                 width: parent.width
@@ -179,9 +201,8 @@ Column {
             }
         }
     }
-    ScrollView {
+    PageScrollView {
         id: filePanel
-        VerticalScrollChain { nestedScrollView: filePanel }
         objectName: "libraryFolderFileInspector"
         visible: !!inspector.item.file
         width: parent.width
@@ -266,13 +287,12 @@ Column {
             }
         }
     }
-    ScrollView {
+    PageScrollView {
         id: issuePanel
-        VerticalScrollChain { nestedScrollView: issuePanel }
         objectName: "libraryIssueInspector"
         visible: !!inspector.item.issue
         width: parent.width
-        height: Math.max(0, inspector.height - y - recoveryFooter.height - inspector.spacing * 2)
+        height: Math.max(0, inspector.height - y - recoveryFooter.height - inspector.spacing)
         contentHeight: issueContent.implicitHeight + 20
         clip: true
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -307,6 +327,27 @@ Column {
                 width: parent.width; wrapMode: Text.WordWrap
                 color: theme.muted; font.pixelSize: 12
             }
+            StoneButton {
+                objectName: "libraryIssueRetryOriginalCaptions"
+                visible: inspector.captionRetries.indexOf("original") >= 0
+                width: parent.width; height: 42
+                label: "Retry with original captions"
+                onActivated: {
+                    inspector.appBridge.setIssueRetryFlag("include_captions", true)
+                    inspector.appBridge.setIssueRetrySetting("translated_subtitle_language", "")
+                    inspector.appBridge.downloadSelectedIssue()
+                }
+            }
+            StoneButton {
+                objectName: "libraryIssueRetryWithoutCaptions"
+                visible: inspector.captionRetries.indexOf("none") >= 0
+                width: parent.width; height: 42
+                label: "Retry without captions"
+                onActivated: {
+                    inspector.appBridge.setIssueRetryFlag("include_captions", false)
+                    inspector.appBridge.downloadSelectedIssue()
+                }
+            }
             Text {
                 visible: !!inspector.item.missing
                 text: inspector.issueSettings.source_editable
@@ -338,7 +379,7 @@ Column {
                 width: parent.width
                 spacing: 10
                 visible: !inspector.item.sidecarsOnly && !inspector.item.retryUnavailable
-            Text { visible: !inspector.item.missing || inspector.item.canRedownload; text: "SOURCE VIDEO"; color: theme.muted; font.pixelSize: 12; font.bold: true }
+            Text { visible: !inspector.item.missing || inspector.item.canRedownload; text: inspector.issueSettings.batch_count ? inspector.issueSettings.batch_count + " SAVED LINKS  ·  FIRST LINK" : "SOURCE VIDEO"; color: theme.muted; font.pixelSize: 12; font.bold: true }
             Row {
                 visible: (!inspector.item.missing || inspector.item.canRedownload)
                          && !inspector.issueSettings.source_editable
@@ -346,6 +387,7 @@ Column {
                 spacing: 8
                 Text {
                     text: inspector.item.source || "Source link unavailable"
+                    textFormat: Text.PlainText
                     color: theme.muted
                     width: parent.width - (copyIssueUrl.visible ? 42 : 0)
                     font.pixelSize: 12
@@ -387,19 +429,32 @@ Column {
                 color: theme.muted; opacity: 0.3
             }
             StoneButton {
+                objectName: "libraryIssueSuggestedQuality"
+                visible: !!inspector.issueSettings.suggested_quality && inspector.issueSettings.output_type === "MP4"
+                readonly property string suggestion: inspector.issueSettings.suggested_quality || ""
+                selected: inspector.issueSettings.quality === suggestion
+                label: selected ? suggestion + " selected for this retry" : "Use " + suggestion + " for this retry"
+                width: parent.width; height: 39
+                onActivated: {
+                    inspector.appBridge.setIssueRetrySetting("quality", suggestion)
+                    retrySettingsToggle.expanded = true
+                }
+            }
+            StoneButton {
                 id: retrySettingsToggle
                 objectName: "libraryIssueRetrySettingsHeading"
                 property bool expanded: false
                 property string selectionKey: ""
                 label: "Retry settings  " + (expanded ? "▴" : "▾")
-                visible: !inspector.item.missing || inspector.item.canRedownload
+                visible: (!inspector.item.missing || inspector.item.canRedownload)
+                         && inspector.item.status !== "Paused" && inspector.item.status !== "Partial"
                 width: parent.width; height: 30; size: "inline"
                 onActivated: expanded = !expanded
             }
             Column {
                 width: parent.width
                 spacing: 8
-                visible: retrySettingsToggle.expanded
+                visible: retrySettingsToggle.visible && retrySettingsToggle.expanded
             Text { text: "Save to"; visible: !inspector.item.missing || inspector.item.canRedownload; color: theme.muted; font.pixelSize: 12; font.bold: true }
             OutputPathField {
                 objectName: "libraryIssueOutputFolder"
@@ -430,6 +485,14 @@ Column {
                 onChosen: value => inspector.appBridge.setIssueRetrySetting("output_type", value)
             }
 
+            Text {
+                objectName: "libraryIssueTrack"
+                text: "Audio track  ·  " + (inspector.issueSettings.audio_track || "")
+                visible: !!inspector.issueSettings.audio_track
+                width: parent.width; wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                color: theme.text; font.pixelSize: 13
+            }
             StoneCheckBox {
                 objectName: "libraryIssueIncludeCaptions"
                 visible: inspector.issueSettings.output_type === "MP4"
@@ -550,8 +613,9 @@ Column {
                             StoneButton {
                                 required property var modelData
                                 width: parent.width; height: 36
+                                visible: modelData.key !== "use_nvenc" || inspector.issueSettings.export_mode !== "Source copy"
                                 label: (inspector.issueSettings[modelData.key] ? "✓  " : "    ") + modelData.label
-                                enabled: (!(inspector.item.missing || inspector.item.exactItemRetry) || modelData.key !== "single_video_only")
+                                enabled: (!(inspector.item.missing || inspector.item.exactItemRetry || inspector.issueSettings.audio_track) || modelData.key !== "single_video_only")
                                          && (modelData.key !== "use_nvenc" || inspector.appBridge.nvencAvailable
                                              || !!inspector.issueSettings.use_nvenc)
                                 onActivated: inspector.appBridge.setIssueRetryFlag(modelData.key, !inspector.issueSettings[modelData.key])
@@ -566,35 +630,12 @@ Column {
                 color: theme.muted; opacity: 0.3
             }
             Text {
-                text: "This retry uses the saved MP3 and YouTube access settings where available."
-                visible: !inspector.item.missing || inspector.item.canRedownload
+                text: "This retry uses your current YouTube access (" + inspector.appBridge.cookieSource + "). Changes here apply only to this attempt."
+                visible: !inspector.item.missing && inspector.item.status !== "Paused" && inspector.item.status !== "Partial"
                 width: parent.width; wrapMode: Text.WordWrap
                 color: theme.muted; font.pixelSize: 12
             }
             }
-            }
-            StoneButton {
-                objectName: "libraryIssueRetryWithoutCaptions"
-                visible: !!inspector.issueSettings.caption_failure && !inspector.item.retryUnavailable
-                         && inspector.issueSettings.output_type === "MP4"
-                width: parent.width; height: 42
-                label: "Retry without captions"
-                onActivated: {
-                    inspector.appBridge.setIssueRetryFlag("include_captions", false)
-                    inspector.appBridge.downloadSelectedIssue()
-                }
-            }
-            StoneButton {
-                objectName: "libraryIssueDownload"
-                visible: !inspector.item.retryUnavailable && (!inspector.item.missing || inspector.item.canRedownload)
-                width: parent.width; height: 42
-                label: inspector.item.retryLabel || (!inspector.item.missing && inspector.item.status === "Paused" ? "Resume" :
-                       !inspector.item.missing && inspector.item.status === "Partial" ? "Retry" : "Download")
-                emphasized: true
-                enabled: inspector.item.missing ?
-                         inspector.item.canRedownload && ["Queued", "Preparing", "Downloading", "Transcoding"].indexOf(inspector.item.status) < 0 :
-                         ["Failed", "Stopped", "Skipped", "Paused", "Partial"].indexOf(inspector.item.status) >= 0
-                onActivated: inspector.appBridge.downloadSelectedIssue()
             }
             StoneButton {
                 objectName: "libraryIssueDismissOptional"
@@ -767,6 +808,7 @@ Column {
     }
     Item {
         width: parent.width
+        visible: !issuePanel.visible
         height: issuePanel.visible ? 0 : Math.max(0, inspector.targetPanelBottom - y - recoveryFooter.height - inspector.spacing)
     }
     Column {
@@ -775,6 +817,18 @@ Column {
         width: inspector.width
         spacing: 6
         height: implicitHeight
+        StoneButton {
+            objectName: "libraryIssueDownload"
+            visible: !!inspector.item.issue && !inspector.item.retryUnavailable && (!inspector.item.missing || inspector.item.canRedownload)
+            width: parent.width; height: 42
+            label: inspector.item.retryLabel || (!inspector.item.missing && inspector.item.status === "Paused" ? "Resume" :
+                   !inspector.item.missing && inspector.item.status === "Partial" ? "Retry" : "Download")
+            primary: enabled
+            enabled: inspector.item.missing ?
+                     inspector.item.canRedownload && ["Queued", "Preparing", "Downloading", "Transcoding"].indexOf(inspector.item.status) < 0 :
+                     ["Failed", "Stopped", "Skipped", "Paused", "Partial"].indexOf(inspector.item.status) >= 0
+            onActivated: inspector.appBridge.downloadSelectedIssue()
+        }
         StoneButton {
             id: openDetails
             objectName: "libraryFolderOpenDetails"
@@ -809,6 +863,7 @@ Column {
                 height: 28
                 size: "inline"
                 label: "Remove run"
+                destructive: true
                 accessibilityLabel: "Remove this run"
                 onActivated: inspector.appBridge.requestRunRemoval(inspector.recoveryActions.dismissRunId)
             }
@@ -819,6 +874,7 @@ Column {
                 height: 28
                 size: "inline"
                 label: "Move to " + inspector.appBridge.trashName
+                destructive: true
                 accessibilityLabel: "Review this item's files before moving them to the " + inspector.appBridge.trashName
                 onActivated: inspector.appBridge.requestInspectorLibraryRemoval(inspector.recoveryActions.selectionKey)
             }

@@ -40,6 +40,7 @@ def test_exact_original_plus_one_explicit_translation(uploaded):
     opts = {"postprocessors": []}
     prepared = apply_original_caption_options(opts, info, "en")
     assert opts["subtitleslangs"] == ["ru", "en"]
+    assert opts["sleep_interval_subtitles"] > 0
     assert set(prepared["subtitles"]) | set(prepared["automatic_captions"]) == {
         "ru",
         "en",
@@ -61,6 +62,7 @@ def test_off_same_or_unavailable_does_not_invent_translation(target):
     opts = {"postprocessors": []}
     prepared = apply_original_caption_options(opts, source_info(), target)
     assert opts["subtitleslangs"] == ["ru"]
+    assert "sleep_interval_subtitles" not in opts
     assert len(prepared["vodforge_subtitle_tracks"]) == 1
 
 
@@ -69,8 +71,26 @@ def test_generated_translation_must_match_original_source():
     info["automatic_captions"]["en-ru"][0]["url"] = (
         "https://example.invalid/?lang=es&tlang=en"
     )
-    with pytest.raises(RuntimeError, match="no output was committed"):
-        apply_original_caption_options({"postprocessors": []}, info, "en")
+    opts = {"postprocessors": []}
+    prepared = apply_original_caption_options(opts, info, "en")
+    assert opts["subtitleslangs"] == ["ru"]
+    assert prepared["automatic_captions"] == {}
+
+
+@pytest.mark.parametrize("broken", [[{}], [{"url": "https://["}], 12, ["unknown"]])
+def test_malformed_optional_track_does_not_break_selection(broken):
+    info = source_info()
+    info["automatic_captions"]["en-ru"] = broken
+    options = {"postprocessors": []}
+    prepared = apply_original_caption_options(options, info, "en")
+    assert options["subtitleslangs"] == ["ru"]
+    assert prepared["automatic_captions"] == {}
+    info["subtitles"]["ru"] = broken
+    info["automatic_captions"]["ru-orig"] = broken
+    options = {"postprocessors": []}
+    prepared = apply_original_caption_options(options, info, "en")
+    assert "subtitleslangs" not in options
+    assert "vodforge_subtitle_tracks" not in prepared
 
 
 @pytest.mark.parametrize("invalid", ["all", "en.*", "xx", "https://secret", 1])
@@ -314,11 +334,15 @@ def test_automatic_original_and_translation_both_requested():
 @pytest.mark.parametrize(
     "target,info", [("de", source_info()), ("qu", {}), ("qu", source_info())]
 )
-def test_explicit_unavailable_translation_refuses_without_silent_fallback(target, info):
+def test_unavailable_translation_keeps_verified_original_only(target, info):
     options = {"postprocessors": []}
-    with pytest.raises(RuntimeError, match="no output was committed"):
-        apply_original_caption_options(options, info, target)
-    assert options == {"postprocessors": []}
+    prepared = apply_original_caption_options(options, info, target)
+    if info:
+        assert options["subtitleslangs"] == ["ru"]
+        assert prepared["automatic_captions"] == {}
+    else:
+        assert options == {"postprocessors": []}
+        assert prepared is info
 
 
 def test_runasimi_code_and_rate_limit_guidance_preserve_explicit_choice():
@@ -330,13 +354,48 @@ def test_runasimi_code_and_rate_limit_guidance_preserve_explicit_choice():
             "Unable to download video subtitles for 'qu': HTTP Error 429: Too Many Requests"
         )
     )
-    assert "subtitles" in message and "No output was committed" in message
-    assert "Change settings" in message and "translated subtitles Off" in message
+    assert "subtitle" in message and "No video was saved" in message
+    assert "Retry" in message and "captions" in message
     assert "Wait before retrying" in message
     unavailable = download_error_message(
         "Selected translated subtitles are unavailable"
     )
     assert "Change settings" in unavailable and "Off for this run" in unavailable
+
+
+@pytest.mark.parametrize(
+    ("target", "rejected", "description"),
+    [
+        ("en", "en", "translated subtitles"),
+        ("en", "ru", "original captions"),
+        ("ru", "ru", "original captions"),
+        (None, "ru", "original captions"),
+        ("en", "xx", "subtitles"),
+    ],
+)
+def test_subtitle_limit_reports_only_a_verified_role(
+    tmp_path, target, rejected, description
+):
+    from types import SimpleNamespace
+
+    from yt_downloader.download_service import format_ytdlp_user_error
+
+    job = replace(make_job(tmp_path), translated_subtitle_language=target)
+    result = SimpleNamespace(analysis=SimpleNamespace(preflight_info=source_info()))
+    error = RuntimeError(
+        f"ERROR: Unable to download video subtitles for {rejected!r}: "
+        "HTTP Error 429: Too Many Requests https://example.invalid/?private=token"
+    )
+    message = format_ytdlp_user_error(error, job=job, result=result)
+    assert description in message and "No video was saved" in message
+    assert "Wait before retrying" in message and "Retry" in message
+    assert all(word not in message for word in ["example.invalid", "private", "token"])
+    if rejected == "xx":
+        assert "original" not in message and "translated" not in message
+    regular = format_ytdlp_user_error(
+        RuntimeError("HTTP Error 429: Too Many Requests"), job=job, result=result
+    )
+    assert "captions" not in regular and "subtitles" not in regular
 
 
 @pytest.mark.parametrize("target", [None, "ru", "en", "qu"])
@@ -384,17 +443,10 @@ def test_worker_subtitle_reporting_matches_requested_tracks(
             progress_callback=lambda _: None,
         )
 
-    if target == "qu":
-        with pytest.raises(
-            RuntimeError, match="Selected translated subtitles are unavailable"
-        ):
-            run()
-        assert transfers == []
-    else:
-        result = run()
-        assert len(transfers) == 1
-        assert [
-            track["language"] for track in result.metadata["vodforge_subtitle_tracks"]
-        ] == (["ru", "en"] if target == "en" else ["ru"])
+    result = run()
+    assert len(transfers) == 1
+    assert [
+        track["language"] for track in result.metadata["vodforge_subtitle_tracks"]
+    ] == (["ru", "en"] if target == "en" else ["ru"])
     assert not any("subtitles unavailable" in line for line in logs)
     assert job.translated_subtitle_language == target

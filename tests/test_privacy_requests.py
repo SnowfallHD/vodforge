@@ -1,7 +1,7 @@
 """Explicit rights admission uses only existing ownership, not analytics opt-in."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -36,9 +36,7 @@ class Response:
             "request_kind": "deletion",
             "state": "awaiting_confirmation",
             "request_url": f"https://{SITE_HOST}/privacy/request/#token={TOKEN}",
-            "expires_at": (
-                datetime.now(timezone.utc) + timedelta(minutes=15)
-            ).isoformat(),
+            "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
             **changes,
         }
 

@@ -5,9 +5,21 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from yt_downloader.audio_tracks import track_label
 from yt_downloader.export_planning import export_mode_display_name
 from yt_downloader.models import DownloadJob, ExportMode, OutputType
 from yt_downloader.youtube_access import COOKIE_BROWSER_VALUES
+
+
+def job_output_label(job: DownloadJob) -> str:
+    """The selected job owns its output settings, even after defaults change."""
+    if job.output_type == OutputType.ORIGINAL:
+        return "Original audio  ·  No conversion"
+    if job.output_type == OutputType.MP3:
+        return f"MP3  ·  {job.mp3_settings.bitrate_kbps} kbps"
+    mode = export_mode_display_name(job.export_mode)
+    limit = "4K" if "4K" in job.quality_label else job.quality_label.partition(" ")[0]
+    return f"MP4  ·  {mode}  ·  Up to {limit}"
 
 
 def job_config(job: DownloadJob) -> dict[str, Any]:
@@ -18,6 +30,7 @@ def job_config(job: DownloadJob) -> dict[str, Any]:
         "quality": job.quality_label,
         "folder": str(job.output_dir),
         "single_video_only": job.single_video_only,
+        "audio_track": job.audio_track,
         "use_nvenc": job.use_nvenc,
         "embed_thumbnail": job.embed_thumbnail,
         "write_thumbnail": job.write_thumbnail,
@@ -74,7 +87,10 @@ def chosen_config_facts(
     mp4 = output == OutputType.MP4.value
     mp3 = output == OutputType.MP3.value
     mode = str(config["mode"])
+    copying = mp4 and mode == ExportMode.SOURCE_COPY.value
     add("Format", output)
+    if config.get("audio_track"):
+        add("Requested track", track_label(str(config["audio_track"])))
     if mp4:
         add("Output mode", export_mode_display_name(ExportMode(mode)))
         add("Quality ceiling", config["quality"])
@@ -102,7 +118,9 @@ def chosen_config_facts(
     )
     add(
         "NVENC requested",
-        (toggle("use_nvenc") + " (capability not recorded)")
+        "N/A (source copy)"
+        if copying
+        else (toggle("use_nvenc") + " (capability not recorded)")
         if mp4 and nvenc_available is None
         else toggle("use_nvenc")
         if mp4 and nvenc_available
@@ -111,7 +129,7 @@ def chosen_config_facts(
         else "N/A (audio only)",
     )
     if mp4:
-        add("Video", "H.264")
+        add("Video", "Copy source stream" if copying else "H.264")
         manual = config.get("manual") or {}
         if mode == ExportMode.MANUAL_OVERRIDE.value:
             rate = manual["manual_rate_control"]
@@ -133,7 +151,7 @@ def chosen_config_facts(
             add("Sample rate", f"{manual['manual_sample_rate']} Hz")
             add("Channels", manual["manual_channels"])
         else:
-            add("Audio", "AAC")
+            add("Audio", "Copy source stream" if copying else "AAC")
         add("Embed thumbnail", toggle("embed_thumbnail"))
         add("Embed metadata", toggle("embed_metadata"))
     elif mp3:
@@ -149,7 +167,7 @@ def chosen_config_facts(
     if mp4:
         add("Translated subtitles", config.get("translated_subtitle_language") or "Off")
     add("Info JSON file", toggle("write_info_json") if mp4 else "N/A (audio only)")
-    add("Ignore playlists", toggle("single_video_only"))
+    add("Single video", toggle("single_video_only"))
     if config.get("batch_count"):
         add("URL list", f"{config['batch_count']} URLs")
     # Original audio is a stream copy: tags are never written into it.

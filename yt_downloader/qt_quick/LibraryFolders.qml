@@ -6,6 +6,7 @@ import QtQuick.Window
 Item {
     id: browser
     objectName: "libraryFolderBrowser"
+    readonly property alias issueDialog: compactIssuePopup
     property var appBridge
     property var model: ({mode: "", path: "", canGoUp: false, count: 0})
     property var inspectorItem: ({})
@@ -20,9 +21,20 @@ Item {
         recoveryActions = view.recoveryActions
     }
     Component.onCompleted: refreshProjection()
-    onVisibleChanged: refreshProjection()
+    onVisibleChanged: {
+        refreshProjection()
+        if (!visible) compactIssuePopup.close()
+    }
+    onShowInspectorChanged: if (showInspector) compactIssuePopup.close()
     Connections {
         target: browser.appBridge
+        function onIssueReviewRequested(key) {
+            Qt.callLater(function() {
+                if (browser.visible && !browser.showInspector && browser.inspectorItem.issue
+                        && browser.recoveryActions.selectionKey === key)
+                    compactIssuePopup.open()
+            })
+        }
         function onLibraryViewChanged() {
             browser.projectionDirty = true
             browser.refreshProjection()
@@ -235,7 +247,7 @@ Item {
             Text {
                 objectName: "libraryFolderActivityExplanation"
                 visible: browser.model.mode === "issues"
-                text: "Missing saved files and failed, stopped, or skipped runs are ready to recover here. Active retries stay until they finish. See every run in Forge's Run Deck."
+                text: "Missing saved files and interrupted downloads appear here. Select one to find the file or retry."
                 color: theme.muted
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
@@ -265,6 +277,7 @@ Item {
                     Repeater {
                         model: browser.model.components || []
                         StoneButton {
+                            id: folderRow
                             required property var modelData
                             objectName: "libraryFolderComponent_" + modelData.key
                             doubleActivationEnabled: true
@@ -272,6 +285,7 @@ Item {
                             height: 78
                             label: ""
                             selected: modelData.key === browser.model.selectedKey
+                            pressedWhenSelected: true
                             accessibilityLabel: modelData.title + ", " + modelData.detail
                             onActivated: {
                                 if (modelData.kind !== "folder")
@@ -289,24 +303,14 @@ Item {
                             }
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) {
-                                    if (browser.appBridge.selectLibraryFolderComponent(modelData.key)) {
-                                        issueContext.anchorItem = parent
-                                        issueContext.open()
-                                        event.accepted = true
-                                    }
+                                    event.accepted = issueContext.openFor(folderRow, modelData.key, null)
                                 }
                             }
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton
                                 enabled: browser.model.mode === "issues"
-                                onPressed: function(mouse) {
-                                    if (browser.appBridge.selectLibraryFolderComponent(modelData.key)) {
-                                        issueContext.anchorItem = parent
-                                        issueContext.anchorPoint = Qt.point(mouse.x, mouse.y)
-                                        issueContext.open()
-                                    }
-                                }
+                                onPressed: mouse => issueContext.openFor(folderRow, modelData.key, Qt.point(mouse.x, mouse.y))
                             }
                             RowLayout {
                                 anchors.fill: parent
@@ -326,8 +330,8 @@ Item {
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text { text: modelData.title; color: theme.text; font.pixelSize: 16; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: modelData.detail; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: modelData.title; textFormat: Text.PlainText; color: theme.text; font.pixelSize: 16; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: modelData.detail; textFormat: Text.PlainText; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
                                 }
                             }
                         }
@@ -426,14 +430,26 @@ Item {
         objectName: "libraryCompactIssuePopup"
         parent: browser.Window.window ? browser.Window.window.contentItem : browser
         width: Math.min(420, parent.width - 24)
-        height: Math.min(690, parent.height - 24)
+        topMargin: modalTopMargin(12)
+        bottomMargin: 12
+        height: Math.min(690, parent.height - topMargin - bottomMargin)
         x: (parent.width - width) / 2
         y: (parent.height - height) / 2
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        Connections {
+            target: browser
+            function onNavigationKeyChanged() { compactIssuePopup.close() }
+            function onInspectorItemChanged() {
+                if (compactIssuePopup.visible && browser.model.mode === "issues" && !browser.inspectorItem.issue)
+                    compactIssuePopup.close()
+            }
+        }
         LibraryFolderInspector {
             anchors.fill: parent
             anchors.margins: 12
+            compact: true
+            onCloseRequested: compactIssuePopup.close()
             appBridge: browser.appBridge
             folders: browser.model
             item: browser.inspectorItem
@@ -443,13 +459,33 @@ Item {
     AnchoredPopup {
         id: issueContext
         objectName: "libraryIssueContextMenu"
-        width: 180
+        width: 224
+        scrollViewport: viewport
+        alignRight: true
         property string capturedKey: ""
-        onOpened: capturedKey = browser.model.selectedKey || ""
+        function openFor(row, key, point) {
+            if (browser.model.mode !== "issues" || !browser.appBridge.selectLibraryFolderComponent(key))
+                return false
+            capturedKey = key
+            anchorItem = row
+            anchorPoint = point
+            open()
+            return true
+        }
+        onClosed: {
+            capturedKey = ""
+            anchorPoint = null
+            anchorItem = null
+        }
         Column {
             width: parent.width
             StoneButton {
-                label: "Remove"
+                objectName: "issueContextRemoval"
+                label: browser.recoveryActions.savedOwner
+                    ? "Move to " + browser.appBridge.trashName : "Remove run"
+                destructive: true
+                enabled: issueContext.capturedKey === browser.recoveryActions.selectionKey &&
+                         !!(browser.recoveryActions.dismissRunId || browser.recoveryActions.savedOwner)
                 width: parent.width
                 height: menuMetrics.row
                 size: "compact"

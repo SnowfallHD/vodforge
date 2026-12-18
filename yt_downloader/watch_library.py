@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -7,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from .archive_browser import media_source_identity
+from .playlist_selection import youtube_link
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,11 +148,68 @@ def channel_label(record: Mapping[str, Any]) -> str:
     ).strip()
 
 
+def _channel_keys(records: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Give every saved copy from one YouTube channel the same key.
+
+    Older exports kept the channel name but no ID. Another copy of the same
+    video settles whose it is. Otherwise the name must belong to exactly one
+    identified channel in this library; a name shared by several identified
+    channels stays separate. The saved records are not changed.
+    """
+    keys = [channel_identity(row) for row in records]
+    by_video: dict[str, set[str]] = defaultdict(set)
+    by_name: dict[str, set[str]] = defaultdict(set)
+    legacy: list[tuple[int, str, str]] = []
+    for index, row in enumerate(records):
+        name = str(row.get("channel") or row.get("uploader") or "").strip().casefold()
+        video = str(row.get("id") or "")
+        if (
+            not name
+            or not row.get("vodforge_output_dir")
+            or len(video) != 11
+            or youtube_link(
+                str(row.get("webpage_url") or row.get("original_url") or "")
+            ).video
+            != video
+        ):
+            continue
+        if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", str(row.get("channel_id") or "")):
+            by_video[video].add(keys[index])
+            by_name[name].add(keys[index])
+        elif not any(
+            row.get(field)
+            for field in ("channel_id", "uploader_id", "channel_url", "uploader_url")
+        ):
+            legacy.append((index, video, name))
+    for index, video, name in legacy:
+        owners = by_video.get(video) or by_name.get(name) or set()
+        if len(owners) == 1:
+            keys[index] = next(iter(owners))
+    return keys
+
+
+def shared_channel_key(records: Sequence[Mapping[str, Any]], rail: WatchRail) -> str:
+    """Only offer a local channel if every saved variant belongs to it."""
+    key = ""
+    keys = _channel_keys(records)
+    for video in rail.videos:
+        for index in video.indices:
+            record = records[index]
+            if not str(record.get("channel") or record.get("uploader") or "").strip():
+                return ""
+            candidate = keys[index]
+            if key and candidate != key:
+                return ""
+            key = candidate
+    return key
+
+
 def watch_rails(
     records: Sequence[Mapping[str, Any]],
     *,
     channel: str = "",
     collection_mode: bool = False,
+    playlist_mode: bool = False,
     query: str = "",
 ) -> tuple[WatchRail, ...]:
     """Only canonical saved exports; playlists contain their own downloaded videos.
@@ -162,11 +221,20 @@ def watch_rails(
     labels: dict[tuple[str, str], str] = {}
     creators: dict[str, str] = {}
     terms = query.casefold().split()
+    channel_keys = (
+        _channel_keys(records)
+        if channel or not (collection_mode or playlist_mode)
+        else None
+    )
     for index, record in enumerate(records):
         if not record.get("vodforge_output_dir"):
             continue
         creator = channel_label(record)
-        creator_key = channel_identity(record)
+        creator_key = (
+            channel_keys[index]
+            if channel_keys is not None
+            else channel_identity(record)
+        )
         creators.setdefault(creator_key, creator)
         if channel and channel not in {creator_key, creator}:
             continue
@@ -193,10 +261,21 @@ def watch_rails(
             playlist = str(
                 record.get("playlist_id") or record.get("playlist_title") or ""
             )
-            key = (creator_key, playlist)
+            # A curated playlist can have an entirely different creator on
+            # each row. Channel navigation still uses the creator's own key.
+            if (
+                playlist_mode
+                and not channel
+                and record.get("playlist_id")
+                and media_source_identity(record)[0] == "youtube"
+            ):
+                key = ("youtube:playlist", playlist)
+                creators.setdefault(key[0], "")
+            else:
+                key = (creator_key, playlist)
             label = str(record.get("playlist_title") or playlist or "Saved videos")
         groups[key].append(index)
-        labels[key] = label
+        labels.setdefault(key, label)
     rails: list[WatchRail] = []
     for group, indices in groups.items():
         videos: dict[str, list[int]] = defaultdict(list)

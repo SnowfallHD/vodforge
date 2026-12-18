@@ -38,7 +38,6 @@ def window_bridge(tmp_path, monkeypatch):
     bridge = qt_main.Bridge(None)
     bridge._timer.stop()
     bridge._engagement.presented_welcome()
-    bridge._settings["social_invitation_dismissed"] = True
     events = []
     monkeypatch.setattr(
         bridge,
@@ -59,7 +58,7 @@ def window_bridge(tmp_path, monkeypatch):
 
 def offer(bridge):
     bridge._notices = parse_notices({"version": 1, "notices": [NOTICE]})
-    bridge._social_idle_since = time.monotonic() - 10
+    bridge._notice_idle_since = time.monotonic() - 10
     bridge.checkEditorial(True)
     settle()
 
@@ -98,13 +97,28 @@ def test_a_notice_waits_while_something_else_is_happening(window_bridge, monkeyp
     popup = window.findChild(QObject, "noticePopup")
     bridge._notices = parse_notices({"version": 1, "notices": [NOTICE]})
     bridge.checkEditorial(False)  # the window reports another dialog or typing
-    bridge._social_idle_since = time.monotonic()
+    bridge._notice_idle_since = time.monotonic()
     bridge.checkEditorial(True)  # not idle long enough yet
     with monkeypatch.context() as patch:
         patch.setattr(type(bridge._runtime), "busy", property(lambda _self: True))
-        bridge._social_idle_since = time.monotonic() - 10
+        bridge._notice_idle_since = time.monotonic() - 10
         bridge.checkEditorial(True)  # a download is running
     settle()
     assert not popup.property("visible")
     assert events == []
     assert "notices_seen" not in bridge._settings
+
+
+def test_notice_delay_restarts_after_input(window_bridge):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    bridge, window, events, opened = window_bridge
+    bridge._notices = parse_notices({"version": 1, "notices": [NOTICE]})
+    bridge._notice_idle_since = time.monotonic() - 10
+    bridge.eventFilter(window, QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.NoModifier))
+    bridge.checkEditorial(True)
+    assert not events and not opened
+    offer(bridge)
+    assert events == [("notice", "shown")]
+    assert not opened

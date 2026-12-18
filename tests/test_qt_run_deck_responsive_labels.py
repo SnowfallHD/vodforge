@@ -1,12 +1,14 @@
 """Offscreen layout regression; native small-window acceptance remains separate."""
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QPointF
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
-from tests.test_qt_scene_port import make_job, wait_for_scene_frame
+from tests.test_qt_interaction_invariants import _close, _launch
+from tests.test_qt_scene_port import make_job, saved, visual_item, wait_for_scene_frame
+from tests.test_qt_shared_popup_motion import wait_until
 from yt_downloader.button_metrics import BUTTON_METRICS
 
 
@@ -15,6 +17,85 @@ def text_items(item):
         if child.property("text") is not None:
             yield child
         yield from text_items(child)
+
+
+def test_recently_saved_card_keeps_its_outline_over_text_and_actions(
+    tmp_path, monkeypatch
+):
+    records = [saved(tmp_path, name, "MP4") for name in ("First", "Second")]
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        wait_for_scene_frame(window)
+        more = visual_item(window.contentItem(), "runDeckAction_1")
+        card = more.parentItem().parentItem()
+        outline = visual_item(card, "fieldInteractionOutline")
+        assert not card.property("selected") and not card.hasActiveFocus()
+        QTest.mouseMove(window, card.mapToScene(QPointF(4, 10)).toPoint())
+        wait_until(
+            lambda: outline.opacity() == pytest.approx(0.55), "recent card hover"
+        )
+        changes = QSignalSpy(outline.opacityChanged)
+        for item in (
+            visual_item(card, "runDeckCardTitle"),
+            visual_item(card, "runDeckStatus"),
+            more,
+        ):
+            QTest.mouseMove(
+                window, item.mapToScene(item.boundingRect().center()).toPoint()
+            )
+            wait_for_scene_frame(window)
+            assert outline.opacity() > 0
+        assert more.property("hovered")
+        assert not changes.count()
+        QTest.mouseMove(window, card.mapToScene(QPointF(-3, 10)).toPoint())
+        wait_until(lambda: outline.opacity() == 0, "recent card exit")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_saved_card_identifies_the_selection_and_preserves_clipped_text(
+    tmp_path, monkeypatch
+):
+    records = [
+        saved(tmp_path, f"Mountain trail study number {i}", "MP4") for i in range(4)
+    ]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(820, window.minimumHeight())
+        wait_for_scene_frame(window)
+        cards = [
+            visual_item(window.contentItem(), f"runDeckAction_{i}")
+            .parentItem()
+            .parentItem()
+            for i in range(4)
+        ]
+        for card in cards:
+            title = card.findChild(QObject, "runDeckCardTitle")
+            status = card.findChild(QObject, "runDeckStatus")
+            assert title.property("truncated")
+            assert not status.property("truncated")
+            assert status.property("text").startswith("Saved")
+            assert title.property("text") in card.property("accessibilityLabel")
+            assert "Completed" in card.property("accessibilityLabel")
+        for index in (0, 2, 3):
+            cards[index].activated.emit()
+            app.processEvents()
+            assert [card.property("selected") for card in cards] == [
+                i == index for i in range(4)
+            ]
+            assert (
+                cards[index].property("record")["selectionKey"]
+                == bridge.forgeSelection["selectionKey"]
+            )
+        window.resize(1550, 900)
+        wait_for_scene_frame(window)
+        assert all(
+            card.findChild(QObject, "runDeckStatus").property("text")
+            == "Completed  •  MP4"
+            for card in cards
+        )
+    finally:
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize("width", [280, 320, 400, 560, 800])
@@ -39,9 +120,11 @@ def test_deck_labels_do_not_paint_into_adjacent_controls(run_scene, width):  # n
         text for text in texts if text.property("text") == deck.property("workSummary")
     )
     policy = next(
-        text for text in texts if text.property("text") == "Runs process one at a time"
+        text
+        for text in texts
+        if text.property("text") == "Queued downloads start in order"
     )
-    heading = next(text for text in texts if text.property("text") == "RUN DECK")
+    heading = next(text for text in texts if text.property("text") == "Downloads")
     button = window.findChild(QObject, "allRunsButton")
     assert heading.x() + heading.width() <= button.x()
     assert summary.x() + summary.width() <= policy.x()
@@ -60,6 +143,35 @@ def action_buttons(window):
         if item.property("label") == "Run actions"
     )
     return [item for item in [*inline, dropdown] if item.isVisible()]
+
+
+def test_saved_file_actions_stay_above_a_lower_dock(tmp_path, monkeypatch, capfd):
+    from PySide6.QtCore import QUrl
+
+    records = [saved(tmp_path, name, "MP4") for name in ("First", "Second")]
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
+        bridge.playbackUrlChanged.emit()
+        mini = window.findChild(QObject, "miniPlayer")
+        details = window.findChild(QObject, "forgeDetailsButton")
+        play = window.findChild(QObject, "forgeCompletedPlay")
+        deck = window.findChild(QObject, "forgeRunDeck")
+        for width, height in ((820, 584), (1440, 650), (910, 690), (1100, 740)):
+            height = max(height, window.minimumHeight())
+            window.resize(width, height)
+            for corner in (2, 3):
+                mini.setProperty("corner", corner)
+                mini.snap(False)
+                wait_for_scene_frame(window)
+                assert mini.isVisible() and details.isVisible() and play.isVisible()
+                for button in (details, play):
+                    bounds = button.mapRectToScene(button.boundingRect())
+                    assert bounds.bottom() + 8 <= mini.y()
+                assert deck.mapRectToScene(deck.boundingRect()).bottom() <= height
+        assert "Binding loop detected" not in capfd.readouterr().err
+    finally:
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize("context", ["video", "playlist", "batch", "batch_playlist"])
@@ -97,7 +209,7 @@ def test_active_actions_share_deck_header_and_button_metrics(run_scene, context)
         polish_scene(window.contentItem())
         QTest.qWait(30)
         heading = next(
-            text for text in text_items(deck) if text.property("text") == "RUN DECK"
+            text for text in text_items(deck) if text.property("text") == "Downloads"
         )
         hp = heading.mapToScene(QPointF())
         ap = all_runs.mapToScene(QPointF())
@@ -205,3 +317,52 @@ def test_active_cancel_hit_region_uses_exact_current_owner(
     else:
         click(window.findChild(QObject, "forgeControl0"))
     assert calls == ["cancel"]
+
+
+@pytest.mark.parametrize("width", [820, 1320])
+def test_last_playlist_result_stays_with_its_attempt_and_clear_of_controls(
+    run_scene,  # noqa: F811
+    width,
+):
+    from PySide6.QtCore import QPointF
+
+    from tests.test_qt_scene_port import polish_scene
+    from yt_downloader.playlist_selection import PlaylistSelection
+
+    app, bridge, window, button, _popup = run_scene
+    window.resize(width, 584)
+    runtime = bridge._runtime
+    job = runtime.active_job
+    job.playlist_selection = PlaylistSelection(
+        "PLreview", "<b>Walk</b>" * 15, ((2, "AAAAAAAAAAA"), (5, "BBBBBBBBBBB"))
+    )
+    summary = (
+        "1 of 2 selected items ready  ·  1 reused  ·  1 skipped  ·  1 extra failed"
+    )
+    job.selection_result = summary
+    runtime._activity_upsert(job, "Partial", "One skipped")
+    bridge.activityChanged.emit()
+    received = window.findChild(QObject, "playlistOutcome")
+    assert not received.isVisible()
+    runtime.active_job = None
+    bridge.runningChanged.emit()
+    bridge.runDeckChanged.emit()
+    polish_scene(window.contentItem())
+    wait_for_scene_frame(window)
+    assert received.isVisible()
+    assert (
+        received.property("text") == summary + "   ·   " + job.playlist_selection.title
+    )
+    assert received.property("truncated")
+    heading = window.findChild(QObject, "runDeckHeading")
+
+    def left(item):
+        return item.mapToScene(QPointF()).x()
+
+    assert left(heading) + heading.width() <= left(received)
+    assert left(received) + received.width() <= left(button)
+    assert received.property("contentWidth") <= received.width() + 1
+    runtime._activity_upsert(make_job(job.output_dir), "Completed", "Unrelated")
+    bridge.activityChanged.emit()
+    app.processEvents()
+    assert not received.isVisible()

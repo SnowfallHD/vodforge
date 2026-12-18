@@ -14,6 +14,16 @@ from typing import Literal
 
 from .safe_output import UnsafeOutputPathError
 
+
+class QuietLogger:
+    """Exclude optional provider requests from the media log and failure reports."""
+
+    def debug(self, *_args: object) -> None:
+        pass
+
+    info = warning = error = debug
+
+
 FAILURE_STAGES = frozenset(
     {
         "preparation",
@@ -482,6 +492,7 @@ class SourceSelectionError(RuntimeError):
     ):
         super().__init__(message)
         self.selection_dimensions = dict(selection_dimensions or {})
+        self.alternative_quality: str = ""
         # Set by the caller from the extractor's info (closed values only).
         self.live_status: str | None = None
         self.availability: str | None = None

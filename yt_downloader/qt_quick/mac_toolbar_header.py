@@ -16,18 +16,28 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QRectF, QSocketNotifier, Signal, Slot
+from PySide6.QtCore import (
+    Property,
+    QAbstractNativeEventFilter,
+    QCoreApplication,
+    QObject,
+    QRectF,
+    QSocketNotifier,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QColor
 
+from yt_downloader.platforms.macos.native_runtime import class_pointer, send
 from yt_downloader.platforms.macos.window_controls import _LIBRARY
 
 _POINTER = ctypes.c_void_p
-_ABI_VERSION = 1
+_ABI_VERSION = 3
 # Nine-part materials: logical size, 2x pixels, equal corner caps.
 _BUTTON_SIZE = (120, 44)
 _FIELD_SIZE = (200, 40)
 _CAP = 14
-_THEME_ROLES = ("accent", "text", "muted", "icon", "selection", "surface")
+_THEME_ROLES = ("accent", "text", "wordmark", "muted", "icon", "selection", "surface")
 
 
 @lru_cache(maxsize=1)
@@ -35,6 +45,8 @@ def _library():
     library = ctypes.CDLL(str(_LIBRARY))
     signatures = {
         "abi_version": (ctypes.c_uint, []),
+        "transition_key": (ctypes.c_int, [_POINTER, _POINTER]),
+        "set_presentation": (ctypes.c_int, [_POINTER, _POINTER]),
         "create": (_POINTER, [_POINTER, ctypes.c_char_p]),
         "event_fd": (ctypes.c_int, [_POINTER]),
         "next_event": (ctypes.c_int, [_POINTER, ctypes.c_char_p, ctypes.c_size_t]),
@@ -116,6 +128,20 @@ def _rgba(value: Any) -> tuple[float, float, float, float]:
     return color.redF(), color.greenF(), color.blueF(), color.alphaF()
 
 
+class _FullscreenShortcuts(QAbstractNativeEventFilter):
+    """Pass the borrowed Cocoa event to its owner before AppKit dispatch."""
+
+    def __init__(self, library: Any, handle: int):
+        super().__init__()
+        self._consume = library.vf_toolbar_transition_key
+        self._handle = handle
+
+    def nativeEventFilter(self, event_type: Any, message: int) -> tuple[bool, int]:
+        if event_type != b"mac_generic_NSEvent":
+            return False, 0
+        return bool(self._consume(self._handle, int(message))), 0
+
+
 class NativeToolbarHeader(QObject):
     """One AppKit toolbar generation installed on the exact Qt main window."""
 
@@ -124,8 +150,10 @@ class NativeToolbarHeader(QObject):
     settingsActivated = Signal()
     searchEdited = Signal(str)
     searchFocusedChanged = Signal()
-    xHoveredChanged = Signal()
+    hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
+    chromeChanged = Signal()
+    fullscreenShortcut = Signal(bool, bool)
 
     def __init__(self, window: Any, native_pointer: int, assets: Path):
         super().__init__(window)
@@ -137,7 +165,7 @@ class NativeToolbarHeader(QObject):
         if not self._handle:
             raise RuntimeError("Native toolbar header refused this window")
         self._closed = False
-        self._x_hovered = False
+        self._hovered_utility = ""
         self._search_focused = False
         self._toolbar_height = 0.0
         self._anchors = {name: QRectF() for name in ("settings", "x", "search")}
@@ -150,6 +178,11 @@ class NativeToolbarHeader(QObject):
             )
             self._notifier.activated.connect(self._drain)
             window.destroyed.connect(self.close)
+            app = QCoreApplication.instance()
+            if app is None:
+                raise RuntimeError("Native toolbar requires an active Qt application")
+            self._shortcuts = _FullscreenShortcuts(self._library, self._handle)
+            app.installNativeEventFilter(self._shortcuts)
             self.applyTheme({})
             self._refresh_geometry()
         except Exception:
@@ -191,6 +224,11 @@ class NativeToolbarHeader(QObject):
             self.xActivated.emit()
         elif kind == "settings":
             self.settingsActivated.emit()
+        elif kind in {"window_fullscreen", "player_fullscreen"}:
+            if value in {"toggle", "escape"}:
+                self.fullscreenShortcut.emit(
+                    kind == "player_fullscreen", value == "escape"
+                )
         elif kind == "search":
             self.searchEdited.emit(value)
         elif kind in {"search_focus", "search_blur"}:
@@ -198,15 +236,22 @@ class NativeToolbarHeader(QObject):
             if focused != self._search_focused:
                 self._search_focused = focused
                 self.searchFocusedChanged.emit()
-        elif kind == "x_hover":
-            hovered = value == "1"
-            if hovered:
+        elif kind in {"x_hover", "settings_hover"}:
+            button = kind.removesuffix("_hover")
+            if value == "1":
                 self._refresh_geometry()
-            if hovered != self._x_hovered:
-                self._x_hovered = hovered
-                self.xHoveredChanged.emit()
+                hovered = button
+            elif self._hovered_utility == button:
+                hovered = ""
+            else:
+                return  # AppKit can deliver the previous exit after a new entry.
+            if hovered != self._hovered_utility:
+                self._hovered_utility = hovered
+                self.hoveredUtilityChanged.emit()
         elif kind == "layout":
             self._refresh_geometry()
+            # The Space can finish moving without changing the toolbar bounds.
+            self.chromeChanged.emit()
         elif kind == "outside_press":
             self._press_dimmed_background()
 
@@ -257,6 +302,15 @@ class NativeToolbarHeader(QObject):
     def toolbarHeight(self) -> float:
         return self._toolbar_height
 
+    @Property(float, notify=geometryChanged)
+    def menuBarHeight(self) -> float:
+        """Reserve the system menu's full travel even when it is hidden."""
+        if self._closed:
+            return 0.0
+        app = send(class_pointer(b"NSApplication"), b"sharedApplication", _POINTER)
+        menu = send(app, b"mainMenu", _POINTER)
+        return float(send(menu, b"menuBarHeight", ctypes.c_double)) if menu else 0.0
+
     @Property(QRectF, notify=geometryChanged)
     def settingsAnchor(self) -> QRectF:
         return self._anchors["settings"]
@@ -265,9 +319,9 @@ class NativeToolbarHeader(QObject):
     def xAnchor(self) -> QRectF:
         return self._anchors["x"]
 
-    @Property(bool, notify=xHoveredChanged)
-    def xHovered(self) -> bool:
-        return self._x_hovered
+    @Property(str, notify=hoveredUtilityChanged)
+    def hoveredUtility(self) -> str:
+        return self._hovered_utility
 
     @Property(bool, notify=searchFocusedChanged)
     def searchFocused(self) -> bool:
@@ -326,6 +380,10 @@ class NativeToolbarHeader(QObject):
         if not self._closed:
             self._library.vf_toolbar_set_interactive(self._handle, int(interactive))
 
+    def observe_presentation(self, pointer: int) -> None:
+        if not self._closed:
+            self._library.vf_toolbar_set_presentation(self._handle, pointer)
+
     @Slot(result="QVariantMap")
     def chromeState(self) -> dict:
         """AppKit window chrome now: fullscreen, transition (1 entering, 2
@@ -352,6 +410,9 @@ class NativeToolbarHeader(QObject):
         if self._closed:
             return
         self._closed = True
+        shortcuts = getattr(self, "_shortcuts", None)
+        if shortcuts is not None and (app := QCoreApplication.instance()) is not None:
+            app.removeNativeEventFilter(shortcuts)
         notifier = getattr(self, "_notifier", None)
         if notifier is not None:
             notifier.setEnabled(False)

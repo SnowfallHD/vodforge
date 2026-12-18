@@ -240,13 +240,22 @@ def repair_sidecars(
     if target.thumbnail and not thumbnail.exists():
         data = cache.read_bytes()
         write_file_beneath(
-            target.root, thumbnail, lambda staged: staged.write_bytes(data)
+            target.root,
+            thumbnail,
+            lambda staged: staged.write_bytes(data),
+            replace_existing=False,
+            control_check=check,
         )
     check()
     metadata = target.media.parent / "metadata.json"
     if target.metadata and not metadata.exists():
         service.write_compact_video_metadata(
-            target.media.parent, info, target.job.tags, output_root=target.root
+            target.media.parent,
+            info,
+            target.job.tags,
+            output_root=target.root,
+            replace_existing=False,
+            control_check=check,
         )
     check()
     file_identity(cache)

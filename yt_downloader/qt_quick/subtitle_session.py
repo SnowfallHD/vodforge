@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import Any, cast
 
 from PySide6.QtCore import Property, QLocale, QObject, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
 from yt_downloader.subtitle_cues import (
     CueTimeline,
+    Transcript,
     extract_saved_cues,
     file_identity,
     probe_saved_subtitles,
@@ -20,6 +22,8 @@ from yt_downloader.subtitle_cues import (
 
 class SubtitleSession(QObject):
     changed = Signal()
+    transcriptChanged = Signal()
+    page_size = 40
     completed = Signal(object)
 
     def __init__(self, ffmpeg: str | None, parent: QObject | None = None):
@@ -35,6 +39,11 @@ class SubtitleSession(QObject):
         self.message = "No saved captions available"
         self.cues: dict[str, CueTimeline] = {}
         self.requests: dict[str, threading.Event] = {}
+        self._transcript: Transcript | None = None
+        self._stream = -1
+        self._first = 0
+        self._revision = 0
+        self._transcript_error = ""
         self.completed.connect(self._accept)
 
     def load(self, path: Path | None, summary: Any = None) -> None:
@@ -42,6 +51,7 @@ class SubtitleSession(QObject):
             event.set()
         self.requests.clear()
         self.generation += 1
+        self.closeTranscript()
         self.path = path
         self.catalog = {"original": None, "translations": []}
         self.enabled = False
@@ -100,6 +110,16 @@ class SubtitleSession(QObject):
         ):
             return
         self.requests.pop(role)
+        if role == "transcript":
+            if error:
+                self._transcript = None
+                self._transcript_error = (
+                    "Couldn’t read this saved track. Check the file and try again."
+                )
+            else:
+                self._transcript = result
+            self.transcriptChanged.emit()
+            return
         if role == "catalog":
             self.loading = False
             if not error:
@@ -114,15 +134,14 @@ class SubtitleSession(QObject):
             for number, row in enumerate(self.catalog["translations"], 1):
                 if labels.count(row["label"]) > 1:
                     row["label"] += f" ({number})"
-            self.message = (
-                "Saved captions unavailable"
-                if error
-                else (
-                    ""
-                    if self.catalog["original"]
-                    else "Original caption language is not identified in this file"
-                )
-            )
+            if error:
+                self.message = "Saved captions unavailable"
+            elif self.catalog["original"]:
+                self.message = ""
+            elif self.catalog.get("readable"):
+                self.message = "Original track unknown. Choose a saved track in Sub."
+            else:
+                self.message = "No captions found"
         elif error:
             if role == "original":
                 self.enabled = False
@@ -137,15 +156,22 @@ class SubtitleSession(QObject):
 
     @Property(cast(type, "QVariantMap"), notify=changed)
     def state(self) -> dict[str, Any]:
+        readable = self._track_options()
         return {
+            "generation": self.generation,
+            "readable": readable,
             "originalAvailable": bool(self.catalog["original"]),
             "originalEnabled": self.enabled,
-            "translations": self.catalog["translations"],
-            "translationIndex": self.selected,
+            # A file can contain readable text without identifying the
+            # original. Let Sub select it without inventing a language role.
+            "subtitleTracks": self.catalog["translations"]
+            if self.catalog["original"]
+            else readable,
+            "subtitleIndex": self.selected,
             "loading": self.loading,
             "message": self.message,
             "originalPending": "original" in self.requests,
-            "translationPending": "translation" in self.requests,
+            "subtitlePending": "translation" in self.requests,
         }
 
     @Slot()
@@ -171,11 +197,11 @@ class SubtitleSession(QObject):
         self.changed.emit()
 
     @Slot(int)
-    def selectTranslation(self, index: int) -> None:
+    def selectSubtitle(self, index: int) -> None:
         if index == self.selected:
             return
         row = next(
-            (row for row in self.catalog["translations"] if row["index"] == index), None
+            (row for row in self.state["subtitleTracks"] if row["index"] == index), None
         )
         if index != -1 and row is None:
             return
@@ -209,3 +235,130 @@ class SubtitleSession(QObject):
             if self.selected >= 0
             else "",
         }
+
+    def _track_options(self) -> list[dict[str, Any]]:
+        original = (self.catalog.get("original") or {}).get("index")
+        tracks = []
+        for row in self.catalog.get("readable", []):
+            index = row["index"]
+            language = row["language"]
+            name = (
+                QLocale.languageToString(QLocale(language).language())
+                if language
+                else ""
+            )
+            if not name or name == "C":
+                name = language.upper() if language else "Language unknown"
+            prefix = "Original · " if index == original else ""
+            tracks.append(
+                {"index": index, "label": f"{prefix}{name} · Track {index + 1}"}
+            )
+        return sorted(tracks, key=lambda row: row["index"] != original)
+
+    @Slot()
+    def closeTranscript(self) -> None:
+        previous = self.requests.pop("transcript", None)
+        if previous:
+            previous.set()
+        self._transcript = None
+        self._transcript_error = ""
+        self._stream = -1
+        self._first = 0
+        self._revision += 1
+        self.transcriptChanged.emit()
+
+    @Slot(int, int, str)
+    def searchTranscript(self, generation: int, index: int, phrase: str) -> None:
+        if generation != self.generation or len(phrase) > 160:
+            return
+        if (
+            not self.ffmpeg
+            or not self.path
+            or not any(
+                row["index"] == index for row in self.catalog.get("readable", [])
+            )
+        ):
+            return
+        ffmpeg, path = self.ffmpeg, self.path
+        prior = self._transcript if index == self._stream else None
+        original = (self.catalog.get("original") or {}).get("index")
+        timeline = (
+            self.cues.get("original")
+            if index == original
+            else self.cues.get("translation")
+            if index == self.selected
+            else None
+        )
+        self.closeTranscript()
+        self._stream = index
+
+        def search(cancel: threading.Event) -> Transcript:
+            if prior is not None:
+                cues = prior.cues
+            elif timeline is not None:
+                cues = timeline.cues
+            else:
+                cues = extract_saved_cues(ffmpeg, path, index, cancel)
+            return Transcript.search(cues, phrase, cancel)
+
+        self._start("transcript", search)
+        self.transcriptChanged.emit()
+
+    @Property(cast(type, "QVariantMap"), notify=transcriptChanged)
+    def transcript(self) -> dict[str, Any]:
+        current = self._transcript
+        return {
+            "revision": self._revision,
+            "pending": "transcript" in self.requests,
+            "error": self._transcript_error,
+            "first": self._first,
+            "count": len(current.matches) if current else 0,
+            "phrase": current.phrase if current else "",
+            "rows": [
+                {**row, "revision": self._revision}
+                for row in current.page(self._first, self.page_size)
+            ]
+            if current
+            else [],
+        }
+
+    @Slot(int, int)
+    def turnTranscriptPage(self, revision: int, direction: int) -> None:
+        if (
+            revision != self._revision
+            or not self._transcript
+            or direction not in (-1, 1)
+        ):
+            return
+        new = self._first + direction * self.page_size
+        if 0 <= new < len(self._transcript.matches):
+            self._first = new
+            self._revision += 1
+            self.transcriptChanged.emit()
+
+    @Slot(int, int, result=int)
+    def transcriptTime(self, revision: int, number: int) -> int:
+        current = self._transcript
+        if (
+            revision != self._revision
+            or not current
+            or not self._first
+            <= number
+            < min(self._first + self.page_size, len(current.matches))
+        ):
+            return -1
+        return current.cues[current.matches[number][0]].start_ms
+
+    @Slot(int, int, result=bool)
+    def copyTranscriptLine(self, revision: int, number: int) -> bool:
+        time_ms = self.transcriptTime(revision, number)
+        if time_ms < 0 or self._transcript is None:
+            return False
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is None:
+            return False
+        seconds = time_ms // 1000
+        timestamp = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+        text = self._transcript.page(number, 1)[0]["text"]
+        clipboard.setText(f"{timestamp}  {text}")
+        return True

@@ -124,7 +124,8 @@ def capture_payload(event: ProductTelemetryEvent) -> dict[str, Any] | None:
     try:
         uuid.UUID(event.event_id)
         uuid.UUID(event.install_id)
-        datetime.fromisoformat(event.occurred_at.replace("Z", "+00:00"))
+        if datetime.fromisoformat(event.occurred_at).tzinfo is None:
+            return None
     except (ValueError, AttributeError, TypeError):
         return None
 

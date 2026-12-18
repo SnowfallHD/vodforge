@@ -7,6 +7,8 @@ Canvas {
     property color borderColor: theme.border
     // Grow out of the bottom edge when the surface sits above its anchor.
     property bool growUp: false
+    onFillColorChanged: requestPaint()
+    onBorderColorChanged: requestPaint()
     onGrowUpChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()

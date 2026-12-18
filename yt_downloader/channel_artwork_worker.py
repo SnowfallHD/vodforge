@@ -11,6 +11,7 @@ from typing import Any
 from PIL import Image
 from yt_dlp import YoutubeDL
 
+from .failure_diagnostics import QuietLogger
 from .thumbnail_network import (
     ThumbnailUrlPolicy,
     download_bounded_url_bytes,
@@ -20,13 +21,6 @@ from .tls import extend_ytdlp_trust
 
 # Antivirus and company proxies add their root to the Windows store only.
 extend_ytdlp_trust()
-
-
-class QuietLogger:
-    def debug(self, *_args: Any) -> None:
-        pass
-
-    info = warning = error = debug
 
 
 def profile_thumbnails(info: dict[str, Any]) -> dict[str, str]:

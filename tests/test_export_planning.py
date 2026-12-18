@@ -217,3 +217,15 @@ def test_source_limited_plan_keeps_truthful_lower_resolution() -> None:
     assert (plan.output_width, plan.output_height) == (1280, 720)
     assert plan.video_bitrate_kbps == 1500
     assert any("not available in 1080p" in warning for warning in plan.warnings)
+
+    from types import SimpleNamespace
+
+    from yt_downloader.forge_activity import friendly_saved_activity
+
+    for mode in export_planning.QUALITY_PRESETS:
+        plan = export_planning.build_auto_export_plan(info, mode=mode, max_height=1080)
+        job = SimpleNamespace(quality_label="1080p Full HD", export_mode=mode)
+        lines = app._download_item_plan_log_lines(job, "Video 1 of 1", plan)
+        activity = friendly_saved_activity("Completed", lines)
+        assert "720p source · Up to 1080p selected" in activity
+        assert "WARNING" not in activity

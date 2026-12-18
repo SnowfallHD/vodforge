@@ -7,6 +7,7 @@ Item {
     id: deck
     property var appBridge
     property bool compact: false
+    property string currentKey: ""
     // One measured slot keeps active controls in the deck's header allocation.
     property Component headerActions: null
     property bool headerActionsEnabled: true
@@ -25,20 +26,71 @@ Item {
         const priority = record => record.recoveryPending ? 0.25 : record.status === "Paused" ? 0.5 : ({active: 0, queued: 1, terminal: 2, completed: 3}[record.kind] ?? 4)
         return priority(left.record) - priority(right.record) || left.ordinal - right.ordinal
     }).map(entry => entry.record)
-    readonly property var visibleRecords: allRunsRecords.slice(0, 4)
+    // Leave at least 172 px per card, including the space for its menu.
+    // Keep active work first and the selected details represented on resize.
+    // Four cards fit ordinary windows. Wider ones show more items instead of
+    // stretching each card.
+    readonly property int maximumCards: 8
+    readonly property int cardCapacity: Math.max(1,
+        Math.min(4, Math.floor((width - 10) / 180)),
+        Math.min(maximumCards, Math.floor((width - 10) / 400)))
+    readonly property var visibleRecords: {
+        const rows = allRunsRecords.slice(0, cardCapacity)
+        if (cardCapacity > 1 && currentKey && rows.length < allRunsRecords.length &&
+                !rows.some(row => row.selectionKey === currentKey)) {
+            const selected = allRunsRecords.find(row => row.selectionKey === currentKey)
+            if (selected) rows[rows.length - 1] = selected
+        }
+        return rows
+    }
+    readonly property bool hasWork: workRecords.some(record => record.kind !== "completed")
+    // The last attempt is independent of the currently selected file. Never
+    // infer the outcome of a playlist from the most recent child in Library.
+    readonly property var selectionOutcome: {
+        if (headerActionsEnabled) return null
+        const latest = (appBridge.activity || [])[0]
+        return latest && latest.selectionResult ? latest : null
+    }
     readonly property string workSummary: {
         if (workRecords.length === 0) return "No runs in progress"
         const parts = []
         for (const [kind, label] of [["active", "active"], ["queued", "queued"],
-                                     ["completed", "completed"],
+                                     ["completed", "saved"],
                                      ["terminal", "interrupted"]]) {
             const count = workRecords.filter(record => record.kind === kind).length
             if (count) parts.push(count + " " + label)
         }
-        return workRecords.length + " run" + (workRecords.length === 1 ? "" : "s") +
+        return workRecords.length + " item" + (workRecords.length === 1 ? "" : "s") +
                "  •  " + parts.join("  •  ")
     }
     property int hoverFence: 0
+    property string keyboardRun: ""
+    function browseRuns(last) {
+        if (!hoverAdmissible || actionsPopup.visible || !allRunsRecords.length) return
+        hoverClose.stop()
+        allRunsPopup.triggerItem = allRunsButton
+        allRunsPopup.open()
+        focusRun(last ? allRunsRecords.length - 1 : 0)
+    }
+    function focusRun(index) {
+        const row = allRunsRecords[index]
+        if (!row || !row.selectionKey) return
+        keyboardRun = row.selectionKey
+        allRunsList.currentIndex = index
+        allRunsList.positionViewAtIndex(index, ListView.Contain)
+        allRunsList.forceActiveFocus(Qt.TabFocusReason)
+    }
+    onAllRunsRecordsChanged: {
+        if (!keyboardRun) return
+        // Finishing or reordering a download must not move keyboard focus
+        // onto a different run while the user is choosing it.
+        const index = allRunsRecords.findIndex(row => row.selectionKey === keyboardRun)
+        if (index < 0) allRunsPopup.close()
+        else if (index !== allRunsList.currentIndex) {
+            allRunsList.currentIndex = index
+            allRunsList.positionViewAtIndex(index, ListView.Contain)
+        }
+    }
     function retireHover() {
         hoverFence = deck.appBridge.pointerMotionSequence()
         allRunsButton.liveHover = false
@@ -115,7 +167,35 @@ Item {
         RowLayout {
             id: deckHeader
             Layout.fillWidth: true
-            Text { id: deckHeading; objectName: "runDeckHeading"; text: "RUN DECK"; color: theme.muted; font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.minimumWidth: 0; Layout.fillWidth: true }
+            Text {
+                id: deckHeading
+                objectName: "runDeckHeading"
+                text: deck.hasWork ? "Downloads" : "Recently saved"
+                color: theme.text
+                font.pixelSize: 18
+                font.bold: true
+                elide: Text.ElideRight
+                Layout.minimumWidth: deck.selectionOutcome ? implicitWidth : 0
+                Layout.fillWidth: !deck.selectionOutcome
+            }
+            Text {
+                objectName: "playlistOutcome"
+                visible: !!deck.selectionOutcome
+                readonly property var outcome: deck.selectionOutcome || ({})
+                text: !visible ? "" : outcome.selectionResult + "   ·   " + outcome.title
+                textFormat: Text.PlainText
+                Layout.minimumWidth: 0
+                Layout.leftMargin: 12
+                Layout.rightMargin: 8
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                font.pixelSize: 14
+                color: outcome.status === "Completed" ? theme.success : theme.warning
+                Accessible.role: Accessible.StaticText
+                Accessible.name: visible ? "Last playlist. " + outcome.status + ". " + text : ""
+                HoverHandler { id: outcomeHover }
+                LiquidToolTip { visible: outcomeHover.hovered; text: parent.Accessible.name }
+            }
             Loader {
                 id: headerActionsLoader
                 objectName: "runDeckHeaderActions"
@@ -139,24 +219,18 @@ Item {
             }
             // This hover trigger has one held face. Pointer presses navigate;
             // they do not introduce StoneButton's separate click-face state.
-            Item {
+            ActionItem {
                 id: allRunsButton
                 objectName: "allRunsButton"
                 visible: deck.workRecords.length > 0
-                readonly property string label: "All " + deck.workRecords.length +
-                       (deck.workRecords.length === 1 ? " run" : " runs")
+                readonly property string label: deck.workRecords.length === 1 ? "All items" : "All " + deck.workRecords.length + " items"
                 property bool liveHover: false
                 readonly property bool hovered: liveHover
                 readonly property bool held: hovered || allRunsPopup.visible
-                signal activated()
                 implicitHeight: buttonMetrics.inline.height
                 Layout.preferredWidth: 120
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.name: label
-                Accessible.focusable: true
-                Accessible.focused: activeFocus
-                Accessible.onPressAction: activated()
+                accessibilityLabel: label
+                Accessible.description: "Use the arrow keys to browse runs or press Enter to open Library."
                 Image {
                     objectName: "allRunsTriggerFace"
                     opacity: Window.window && Window.window.glassControlOpacity !== undefined
@@ -187,8 +261,17 @@ Item {
                         if (!containsMouse) allRunsButton.liveHover = false
                     }
                 }
-                Keys.onReturnPressed: activated()
-                Keys.onSpacePressed: activated()
+                Rectangle {
+                    visible: allRunsButton.activeFocus
+                    anchors.fill: parent
+                    anchors.margins: 2
+                    radius: 8
+                    color: "transparent"
+                    border.width: 2
+                    border.color: theme.focus
+                }
+                Keys.onDownPressed: deck.browseRuns(false)
+                Keys.onUpPressed: deck.browseRuns(true)
                 onHoveredChanged: {
                     // Never admit from cached hover: geometry changes can
                     // synthesize it while native resizing owns the pointer.
@@ -207,23 +290,18 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 9
                 spacing: 8
-                Text {
-                    visible: deck.visibleRecords.length === 0
-                    text: "Ready for a new run. Start with a URL above."
-                    color: theme.muted
-                    font.pixelSize: 14
-                    Layout.fillWidth: true
-                }
                 Repeater {
-                    // Keep the four visual slots alive while progress changes. A
+                    // Keep the visual slots alive while progress changes. A
                     // variant-list model replaces its delegates on every update,
                     // which also destroys an open menu's anchor.
-                    model: Math.min(4, deck.workRecords.length)
+                    model: Math.min(deck.maximumCards, deck.workRecords.length)
                     RunDeckCard {
                         required property int index
                         record: deck.visibleRecords[index] || ({})
-                        artworkSource: record.artwork ||
-                            deck.appBridge.runDeckArtwork(record.selectionKey || "")
+                        selected: !!deck.currentKey && record.selectionKey === deck.currentKey
+                        hintsEnabled: deck.hoverAdmissible && !actionsPopup.visible && !allRunsPopup.visible
+                        artworkSource: record.artwork || (record.selectionKey ?
+                            deck.appBridge.runDeckArtwork(record.selectionKey) : "")
                         slotIndex: index
                         compact: deck.compact
                         visible: index < deck.visibleRecords.length
@@ -251,7 +329,7 @@ Item {
                 LiquidToolTip { visible: parent.truncated && summaryHover.hovered; text: parent.text; pointerX: summaryHover.point.position.x }
                 HoverHandler { id: summaryHover }
             }
-            Text { text: "Runs process one at a time"; color: theme.muted; font.pixelSize: 12 }
+            Text { visible: deck.workRecords.some(record => record.kind === "queued"); text: "Queued downloads start in order"; color: theme.muted; font.pixelSize: 12 }
         }
     }
 
@@ -389,6 +467,8 @@ Item {
             }
             StoneButton {
                 objectName: "dismissTerminalRun"
+                destructive: true
+                accessibilityLabel: "Remove run"
                 visible: (deck.selectedRecord.kind === "terminal" || deck.selectedRecord.retrySidecarsOnly === true) && deck.selectedRecord.removable !== false
                 label: "Remove"
                 Layout.fillWidth: true
@@ -419,6 +499,9 @@ Item {
         objectName: "allRunsPopup"
         onClosed: {
             deck.hoverFence = deck.appBridge.pointerMotionSequence()
+            if (deck.keyboardRun && allRunsButton.visible && deck.hoverAdmissible && !actionsPopup.visible)
+                allRunsButton.forceActiveFocus(Qt.PopupFocusReason)
+            deck.keyboardRun = ""
             hoverClose.stop()
         }
         parent: deck.parent
@@ -443,10 +526,12 @@ Item {
             x = Math.max(0, Math.min(parent.width - width,
                                      point.x + anchorItem.width - width))
             y = useAbove ? point.y - height : point.y + anchorItem.height
+            growUp = useAbove
+            revealFrom(point.x + anchorItem.width / 2, useAbove ? y + height : y)
         }
         padding: 9
         modal: false
-        closePolicy: Popup.CloseOnEscape
+        closePolicy: Popup.CloseOnEscape | (deck.keyboardRun && !actionsPopup.visible ? Popup.CloseOnPressOutside : 0)
         HoverHandler {
             id: popupHover
             objectName: "allRunsPopupHover"
@@ -460,6 +545,22 @@ Item {
             id: allRunsList
             VerticalScrollChain { scrolledItem: allRunsList }
             objectName: "allRunsScrollView"
+            function chooseCurrent() {
+                const row = deck.allRunsRecords[currentIndex]
+                if (!row || row.selectionKey !== deck.keyboardRun) return
+                deck.appBridge.selectRunRecord(row.selectionKey)
+                allRunsPopup.close()
+            }
+            Keys.onUpPressed: deck.focusRun(Math.max(0, currentIndex - 1))
+            Keys.onDownPressed: deck.focusRun(Math.min(count - 1, currentIndex + 1))
+            Keys.onPressed: function(event) {
+                if (event.key !== Qt.Key_Home && event.key !== Qt.Key_End) return
+                deck.focusRun(event.key === Qt.Key_Home ? 0 : count - 1)
+                event.accepted = true
+            }
+            Keys.onReturnPressed: chooseCurrent()
+            Keys.onEnterPressed: chooseCurrent()
+            Keys.onSpacePressed: chooseCurrent()
             anchors.fill: parent
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -471,6 +572,9 @@ Item {
                 objectName: "allRunsCard_" + index
                 readonly property var displayedRecord: deck.allRunsRecords[index] || ({})
                 record: displayedRecord
+                selected: !!deck.currentKey && displayedRecord.selectionKey === deck.currentKey
+                hintsEnabled: deck.hoverAdmissible && !actionsPopup.visible
+                focused: deck.keyboardRun ? deck.keyboardRun === displayedRecord.selectionKey : selected
                 artworkSource: displayedRecord.artwork ||
                     deck.appBridge.runDeckArtwork(displayedRecord.selectionKey || "")
                 showActions: true
@@ -488,7 +592,7 @@ Item {
         id: hoverClose
         interval: 100
         onTriggered: {
-            if (!actionsPopup.visible &&
+            if (!deck.keyboardRun && !actionsPopup.visible &&
                     (deck.appBridge.isPointerPressed() || !deck.appBridge.isPointerOverItem(allRunsButton)) &&
                     !deck.appBridge.isPointerOverItem(allRunsPopup.contentItem.parent)) allRunsPopup.close()
         }

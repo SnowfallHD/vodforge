@@ -65,7 +65,7 @@ rsync -a --delete -e "ssh -F $out/ssh_config" "$app" remote:VODForgeQA/journey/
     curl -fsSL https://github.com/astral-sh/uv/releases/download/0.9.7/uv-$arch-apple-darwin.tar.gz | tar -xz -C tools
   fi
   [[ -x venv/bin/python ]] || \$uv venv -q --python 3.13 venv
-  \$uv pip install -q --python venv/bin/python 'pyobjc-framework-Quartz>=11,<13' 'pyobjc-framework-ApplicationServices==12.2.2' 'psutil>=7,<8'
+  \$uv pip install -q --python venv/bin/python 'pyobjc-framework-Quartz==13.1' 'pyobjc-framework-ApplicationServices==13.1' 'psutil>=7,<8'
   venv/bin/python -c 'import ApplicationServices as a, sys; sys.exit(0 if a.AXIsProcessTrusted() else \"Accessibility permission is missing for SSH sessions on this Mac\")'
   codesign --verify --deep --strict journey/${app:t}"
 

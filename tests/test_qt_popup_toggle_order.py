@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 
 from tests.test_qt_click_reliability import center
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import saved
+from tests.test_qt_scene_port import saved, select_settings_section
 
 
 def _moving_popups(window):
@@ -36,6 +36,8 @@ def settle_liquid(window):
     deadline = time.monotonic() + LIQUID_SETTLE_BUDGET_S
     while time.monotonic() < deadline:
         if not _moving_popups(window):
+            # Motion can end before the final row positions have been drawn.
+            QTest.qWait(40)
             return
         QTest.qWait(10)
     # A single offscreen event dispatch can cross the wall-clock deadline.
@@ -110,6 +112,102 @@ def test_category_trigger_closes_after_text_field_focus_open(
         QTest.keyClick(window, Qt.Key_Escape)
         QTest.qWait(40)
         assert not dialog.property("visible")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_collection_picker_filters_without_stealing_the_caret(tmp_path, monkeypatch):
+    records = [saved(tmp_path, f"Item {n}", "MP4") for n in range(5)]
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(820, 560)
+        owners = [row["owner"] for row in bridge.collectionPicker["videos"]]
+        for owner, name in zip(owners, ["Review", "Wildlife", "Winter", "Trips"]):
+            assert bridge.createCollection(name, [owner])
+        assert bridge.openAnnotationOwner(owners[-1])
+        dialog = window.findChild(QObject, "libraryAnnotationPopup")
+        dialog.open()
+        QTest.qWait(80)
+        field = window.findChild(QObject, "annotationCategoryInput")
+        menu = window.findChild(QObject, "annotationCategoryMenu")
+        results = window.findChild(QObject, "annotationCategoryResults")
+        click(window, field)
+        QTest.keyClick(window, Qt.Key_W)
+        assert field.hasActiveFocus() and menu.property("opened")
+        assert results.property("count") == 4  # Three matches and the typed name.
+        click(window, field)
+        assert results.property("count") == 4
+        QTest.keyClick(window, Qt.Key_Down)
+        assert results.property("currentItem").property("label") == "Wildlife"
+        QTest.keyClick(window, Qt.Key_I)
+        assert field.property("text") == "wi"
+        assert results.property("count") == 3
+        assert results.property("currentIndex") == -1
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.keyClick(window, Qt.Key_Return)
+        settle_liquid(window)
+        assert field.property("text") == "Winter"
+        assert field.hasActiveFocus() and not menu.property("visible")
+        assert dialog.property("opened") and not bridge.annotationValues["category"]
+        field.selectAll()
+        QTest.keyClick(window, Qt.Key_X)
+        settle_liquid(window)
+        assert results.property("count") == 1 and menu.property("opened")
+        QTest.keyClick(window, Qt.Key_Escape)
+        settle_liquid(window)
+        assert field.property("text") == "x"
+        assert dialog.property("opened") and not menu.property("visible")
+        click(window, window.findChild(QObject, "annotationSave"))
+        assert not dialog.property("visible")
+        assert bridge._annotations.annotation_for(owners[-1]).category == "x"
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("touchpad", [False, True])
+def test_long_collection_list_scrolls_and_keeps_the_caret(
+    tmp_path, monkeypatch, touchpad
+):
+    from tests.test_qt_watch_scroll_extent import gesture
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]
+    )
+    try:
+        window.resize(820, 560)
+        assert bridge.openAnnotation(0)
+        dialog = window.findChild(QObject, "libraryAnnotationPopup")
+        names = [f"Collection {index:03}" for index in range(150)] + ["Zoom"]
+        dialog.setProperty("collections", names)
+        dialog.open()
+        QTest.qWait(100)
+        field = window.findChild(QObject, "annotationCategoryInput")
+        menu = window.findChild(QObject, "annotationCategoryMenu")
+        results = window.findChild(QObject, "annotationCategoryResults")
+        click(window, field)
+        assert results.property("count") == len(names)
+        assert results.property("contentHeight") > 20 * results.height()
+        assert menu.property("y") + menu.property("height") < window.height()
+        start = results.property("contentY")
+        gesture(window, center(results), dy=-180, touchpad=touchpad)
+        assert results.property("contentY") > start
+        assert field.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Up)
+        QTest.qWait(40)
+        assert results.property("currentIndex") == len(names) - 1
+        assert results.property("atYEnd")
+        QTest.keyClick(window, Qt.Key_Return)
+        settle_liquid(window)
+        assert field.property("text") == "Zoom" and field.hasActiveFocus()
+        field.selectAll()
+        QTest.keyClick(window, Qt.Key_Z)
+        settle_liquid(window)
+        assert menu.property("opened")
+        assert results.property("count") == 2 and results.property("atYBeginning")
+        QTest.keyClick(window, Qt.Key_Down)
+        click(window, results.property("currentItem"))
+        assert field.property("text") == "Zoom" and field.hasActiveFocus()
     finally:
         _close(bridge, engine, window)
 
@@ -237,6 +335,7 @@ def test_trigger_toggle_during_exit_does_not_poison_next_close(
         "output",
         "subtitles",
         "theme",
+        "artwork",
         "help",
         "profile",
         "support-reason",
@@ -262,9 +361,20 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         # Resize schedules a Qt Quick layout pass. Deliver the first pointer
         # gesture only after that pass, using the control's displayed bounds.
         QTest.qWait(80)
-        settings = menu in ("quality", "output", "subtitles", "theme", "help")
+        settings = menu in (
+            "quality",
+            "output",
+            "subtitles",
+            "theme",
+            "artwork",
+            "help",
+        )
         if settings:
             click(window, window.findChild(QObject, "headerSettingsButton"))
+            if menu in ("theme", "artwork"):
+                select_settings_section(window, "appearance")
+            elif menu != "help":
+                select_settings_section(window, "output")
         elif menu == "profile":
             click(window, window.findChild(QObject, "forgeCreateVideoButton"))
         elif menu == "support-reason":
@@ -289,6 +399,8 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         QTest.qWait(100)
         names = {
             "quality": "settingsQualityButton",
+            "theme": "settingsAppearanceThemeButton",
+            "artwork": "settingsArtworkButton",
             "output": "settingsOutputModeButton",
             "subtitles": "translatedSubtitleButton",
             "mp3": "forgeOptionsButton",
@@ -311,7 +423,6 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
             )
         else:
             label = {
-                "theme": bridge.appearanceTheme + "  ▾",
                 "help": "Help",
                 "profile": bridge.localProfile + "  ▾",
                 "support-reason": "Select one…  ▾",
@@ -398,24 +509,21 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
 def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
     tmp_path, monkeypatch
 ):
-    """Output details is a centered modal, not a dropdown on its button.
-
-    At 850x800 the dialog covers its own button (since 68e9465 moved the
-    compact action row), so a press there must stay inside the dialog rather
-    than toggle; Escape or a background press dismisses it.
-    """
+    """Pressing the covered part of the trigger must stay inside File details."""
     from PySide6.QtCore import QPointF
 
     _app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Fixture", "MP4")]
     )
     try:
-        window.resize(850, 800)
+        # At the supported minimum the dialog covers the right edge of
+        # File details. The taller layout leaves the trigger below its body.
+        window.resize(820, 584)
         QTest.qWait(100)
         trigger = next(
             item
             for item in window.findChildren(QObject)
-            if item.property("label") == "Output details" and item.isVisible()
+            if item.property("label") == "File details" and item.isVisible()
         )
         popup = window.findChild(QObject, "forgeOutputDetailsPopup")
         activations = []
@@ -425,7 +533,9 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
             assert popup.property("visible"), dismiss
             body = popup.property("contentItem")
             origin = body.mapToScene(QPointF(0, 0))
-            spot = center(trigger)
+            spot = trigger.mapToScene(
+                QPointF(trigger.width() - 10, trigger.height() / 2)
+            ).toPoint()
             covered = (
                 origin.x() <= spot.x() <= origin.x() + body.width()
                 and origin.y() <= spot.y() <= origin.y() + body.height()

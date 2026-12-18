@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 CheckBox {
     id: control
+    property bool singleLine: false
     spacing: 8
     padding: 0
     implicitWidth: caption.implicitWidth
@@ -24,6 +25,7 @@ CheckBox {
         font.family: buttonFontFamily
         font.pixelSize: 15
         verticalAlignment: Text.AlignVCenter
-        wrapMode: Text.WordWrap
+        wrapMode: control.singleLine ? Text.NoWrap : Text.WordWrap
+        elide: control.singleLine ? Text.ElideRight : Text.ElideNone
     }
 }

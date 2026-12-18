@@ -26,14 +26,15 @@ from yt_downloader.download_service import (
     DownloadWorkerCore,
     ProviderNetworkCoordinator,
     canonical_youtube_url,
+    download_link_error,
     retry_url_for_item,
     set_active_child_process_observer,
-    single_video_url_requires_video_id_error,
     terminate_all_active_child_processes,
     validate_output_directory_access,
     youtube_url_video_id,
 )
 from yt_downloader.history import (
+    MAX_HISTORY_ITEMS,
     RETRY_JOB_METADATA_KEY,
     HistoryError,
     file_operations_pending,
@@ -43,6 +44,7 @@ from yt_downloader.history import (
 )
 from yt_downloader.library_annotations import LibraryAnnotation
 from yt_downloader.library_history import LibraryHistory
+from yt_downloader.library_media_recovery import retain_other_exports
 from yt_downloader.local_audio_video import LocalAudioVideoResult
 from yt_downloader.models import (
     CookieSource,
@@ -53,7 +55,11 @@ from yt_downloader.models import (
     Mp3ExportSettings,
     OutputType,
 )
-from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
+from yt_downloader.playlist_selection import (
+    PlaylistSelection,
+    picker_playlist_id,
+    youtube_link,
+)
 from yt_downloader.product_telemetry import product_output_kind
 from yt_downloader.run_identity import matching_attempt
 from yt_downloader.run_state import (
@@ -86,6 +92,9 @@ def job_display_title(job: DownloadJob) -> str:
     closed) has no title yet; a generic "MP4 download" made every such card
     look the same.
     """
+    if job.playlist_selection:
+        picked = job.playlist_selection
+        return picked.title.strip() or f"Playlist · {len(picked.items)} selected"
     title = str((job.preview_info or {}).get("title") or "")
     if title.strip():
         return title
@@ -368,6 +377,22 @@ class DownloadRuntime:
         ]
         if matching_attempt(job, active_and_queued):
             raise ValueError("This download is already active or queued.")
+        if selection := job.playlist_selection:
+            # Use a lower bound. A verified replacement can fit even in a full
+            # Library. The history store still enforces the actual write limit.
+            known = {
+                str(record.get("id"))
+                for record in self.history
+                if record.get("playlist_id") == selection.playlist_id
+                and record.get("vodforge_output_type") == job.output_type.value
+            }
+            new_count = len({item for _, item in selection.items} - known)
+            remaining = max(0, MAX_HISTORY_ITEMS - len(self.history))
+            if new_count > remaining:
+                raise ValueError(
+                    f"The Library has room for {remaining:,} more files. "
+                    f"This selection needs at least {new_count:,}. Choose fewer videos or free space in the Library."
+                )
         self.recovery.store.assert_output_available(job.output_dir)
         if self.active_job is not None or self.recovery_pending:
             pending = [*self.queued, job]
@@ -406,9 +431,19 @@ class DownloadRuntime:
         tags: list[str] | None = None,
         nvenc_applicable: bool | None = None,
         translated_subtitle_language: str | None = None,
+        for_playlist_review: bool = False,
+        for_channel_review: bool = False,
+        existing_folder: bool = False,
     ) -> DownloadJob:
         """Validate current Forge inputs without admitting a run."""
         preferences = preferences or DownloadPreferences()
+        if for_playlist_review or for_channel_review:
+            # Older Library records can identify their channel only through
+            # a saved watch link. This seed is never a submit-ready selection.
+            legacy = for_channel_review and len(youtube_link(url).video) == 11
+            if batch_mode or not (picker_playlist_id(url) or legacy):
+                raise ValueError("Paste a YouTube playlist link first.")
+            preferences = replace(preferences, single_video_only=False)
         selected_urls = [item.strip() for item in (urls or [url]) if item.strip()]
         if not selected_urls:
             raise ValueError("Enter a complete video URL or load a URL list.")
@@ -427,10 +462,13 @@ class DownloadRuntime:
             parsed = urlparse(item)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 raise ValueError("Every URL must be a complete video URL.")
-            if preferences.single_video_only and playlist_selection is None:
-                source_error = single_video_url_requires_video_id_error(item)
-                if source_error:
-                    raise ValueError(source_error)
+            source_error = download_link_error(
+                item,
+                single_video_only=preferences.single_video_only
+                and playlist_selection is None,
+            )
+            if source_error:
+                raise ValueError(source_error)
         url = selected_urls[0]
         selected_type = OutputType(output_type)
         selected_mode = ExportMode(export_mode)
@@ -447,7 +485,8 @@ class DownloadRuntime:
             warning = windows_chromium_cookie_warning(selected_browser)
             if warning:
                 raise ValueError(warning)
-        validate_output_directory_access(output_dir)
+        if not (for_playlist_review or for_channel_review):
+            validate_output_directory_access(output_dir, create=not existing_folder)
         job = DownloadJob(
             url=url,
             include_captions=preferences.include_captions
@@ -480,6 +519,7 @@ class DownloadRuntime:
             cookie_browser=selected_browser,
             use_nvenc=preferences.use_nvenc
             if selected_type == OutputType.MP4
+            and selected_mode is not ExportMode.SOURCE_COPY
             else False,
             embed_thumbnail=preferences.embed_thumbnail
             if selected_type == OutputType.MP4
@@ -496,6 +536,7 @@ class DownloadRuntime:
             tags=list(tags or []),
             nvenc_applicable=nvenc_applicable
             if selected_type == OutputType.MP4
+            and selected_mode is not ExportMode.SOURCE_COPY
             else False,
         )
         return job
@@ -521,7 +562,10 @@ class DownloadRuntime:
         preview = previous.preview_info or {}
         url = (
             previous.url
-            if previous.exact_item_retry or previous.playlist_selection
+            if previous.exact_item_retry
+            or previous.playlist_selection
+            or previous.batch_mode
+            or previous.audio_track
             else retry_url_for_item(preview, previous.url)
         )
         parsed = urlparse(url)
@@ -572,21 +616,18 @@ class DownloadRuntime:
         if status in {"Paused", "Partial"}:
             url = previous.url
             current_job = None
-        if status == "Failed":
-            if (
-                current_job is None
-                or current_job.url != url
-                or current_job.urls != [url]
-            ):
-                raise ValueError("Review current Forge settings before retrying.")
-            settings_job = current_job
-        else:
-            if current_job is not None and (
-                current_job.url != url or current_job.urls != [url]
-            ):
-                raise ValueError("Review the selected run settings before retrying.")
-            settings_job = current_job or previous
-            validate_output_directory_access(settings_job.output_dir)
+        expected_urls = previous.urls if previous.batch_mode else [url]
+        if status == "Failed" and current_job is None:
+            raise ValueError("Review current Forge settings before retrying.")
+        if current_job is not None and (
+            current_job.url != url
+            or current_job.urls != expected_urls
+            or current_job.batch_mode != previous.batch_mode
+        ):
+            raise ValueError("Review the selected run settings before retrying.")
+        settings_job = current_job or previous
+        if current_job is None:
+            validate_output_directory_access(settings_job.output_dir, create=False)
         preview = dict(previous.preview_info or {})
         for key in (
             "vodforge_active_run_id",
@@ -603,9 +644,13 @@ class DownloadRuntime:
         retry = replace(
             settings_job,
             url=url,
-            urls=list(previous.urls) if status in {"Paused", "Partial"} else [url],
+            urls=list(previous.urls)
+            if previous.batch_mode or status in {"Paused", "Partial"}
+            else [url],
+            audio_track=previous.audio_track,
             single_video_only=(
-                previous.exact_item_retry
+                bool(previous.audio_track)
+                or previous.exact_item_retry
                 or (
                     settings_job.single_video_only
                     and previous.playlist_selection is None
@@ -634,6 +679,7 @@ class DownloadRuntime:
             activity_lines=list(previous.activity_lines) if status == "Paused" else [],
             terminal_status=None,
             terminal_message="",
+            retry_hint="",
             failure_diagnostic=previous.failure_diagnostic
             if status == "Paused"
             else None,
@@ -734,6 +780,14 @@ class DownloadRuntime:
             "status": status,
             "detail": detail[:500],
         }
+        if job.selection_result and status in {
+            "Completed",
+            "Partial",
+            "Failed",
+            "Stopped",
+            "Paused",
+        }:
+            entry["selectionResult"] = job.selection_result
         self.activity = [
             entry,
             *[item for item in self.activity if item["runId"] != job.run_id],
@@ -1091,12 +1145,19 @@ class DownloadRuntime:
         if reconciled is None:
             return
         target = Path(reconciled.get("vodforge_output_dir") or target)
-        self._publish_record(reconciled, target)
+        self._publish_record(reconciled, target, job)
 
-    def _publish_record(self, info: dict[str, Any], directory: Path) -> None:
-        updated = upsert_history(
-            self.history, info, directory, replace_missing_media=True
-        )
+    def _publish_record(
+        self, info: dict[str, Any], directory: Path, job: DownloadJob | None = None
+    ) -> None:
+        current = self.history
+        if job is not None and job.recovery_reason == "missing_media":
+            current = retain_other_exports(current, job, info)
+            updated = upsert_history(current, info, directory)
+        else:
+            updated = upsert_history(
+                current, info, directory, replace_missing_media=True
+            )
         self._history_store.publish(updated, previous=self.history)
         self.history = self._history_store.download_history
 
@@ -1146,7 +1207,10 @@ class DownloadRuntime:
                 )
             else:
                 self.recovery.terminal(
-                    status, message, activity_lines=job.activity_lines
+                    status,
+                    message,
+                    activity_lines=job.activity_lines,
+                    retry_hint=job.retry_hint,
                 )
             self.recovered = self.recovery.store.load_terminal_jobs()
         if status not in {"Failed", "Stopped", "Paused", "Partial"}:

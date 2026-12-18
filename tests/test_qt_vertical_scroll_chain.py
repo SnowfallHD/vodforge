@@ -153,9 +153,20 @@ def test_no_overflow_and_horizontal_trackpad(scroll_scene):
 def test_production_vertical_seams():
     detail = (QML_DIR / "LibraryDetail.qml").read_text(encoding="utf-8")
     inspector = (QML_DIR / "LibraryFolderInspector.qml").read_text(encoding="utf-8")
+    page = (QML_DIR / "PageScrollView.qml").read_text(encoding="utf-8")
+    main = (QML_DIR / "Main.qml").read_text(encoding="utf-8")
     assert "VerticalScrollChain { nestedScrollView: descriptionScroll }" in detail
-    for name in ("filePanel", "issuePanel", "tagsScroll", "descriptionScroll"):
+    for name in ("tagsScroll", "descriptionScroll"):
         assert f"VerticalScrollChain {{ nestedScrollView: {name} }}" in inspector
+    assert "VerticalScrollChain { nestedScrollView: view" in " ".join(page.split())
+    for name in ("filePanel", "issuePanel"):
+        assert f"PageScrollView {{ id: {name} " in " ".join(inspector.split())
+    for name in (
+        "composerManualScroll",
+        "composerOptionsScroll",
+        "composerExtrasScroll",
+    ):
+        assert f"PageScrollView {{ id: {name} " in " ".join(main.split())
 
 
 def test_outer_edge_does_not_replay_delta(scroll_scene):

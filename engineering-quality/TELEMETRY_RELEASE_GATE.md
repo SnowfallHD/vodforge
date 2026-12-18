@@ -642,6 +642,8 @@ every action. Require `shown` for a verified enabled showcase. Require `try_it`
 for Did You Know or a single `output-settings` slide, the configurations in which
 both maintained owners expose that distinct action. An ordinary multi-slide
 What's New ends with Done; Done must never be relabeled or emitted as Try it.
+A slide may be written in the catalog or named by a single assignment in the same
+module, as with slides shared by the welcome tour. Other references are refused.
 The verifier reads mode and slide keys from source matched to the frozen candidate
 manifest, including the relevant producer/UI files, with a verified known renderer.
 Missing, changed, unknown or unverified source/producer evidence grants no exclusion.

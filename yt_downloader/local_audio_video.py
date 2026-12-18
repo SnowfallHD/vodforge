@@ -545,7 +545,12 @@ def _default_probe_reader(ffprobe: str, path: Path) -> dict[str, Any]:
     return payload
 
 
-def load_local_still_image(source_path: Path) -> Image.Image:
+def load_local_still_image(
+    source_path: Path,
+    *,
+    formats: tuple[str, ...] | None = None,
+    preserve_alpha: bool = False,
+) -> Image.Image:
     """Decode one bounded local still without trusting its extension."""
 
     try:
@@ -558,15 +563,17 @@ def load_local_still_image(source_path: Path) -> Image.Image:
         with warnings.catch_warnings():
             decompression_warning = getattr(Image, "DecompressionBombWarning", Warning)
             warnings.simplefilter("error", decompression_warning)
-            with Image.open(source_path) as source:
+            with Image.open(source_path, formats=formats) as source:
                 source.verify()
-            with Image.open(source_path) as source:
+            with Image.open(source_path, formats=formats) as source:
                 width, height = source.size
                 if width <= 0 or height <= 0 or width * height > MAX_LOCAL_IMAGE_PIXELS:
                     raise LocalAudioVideoError(
                         "The still image dimensions are too large."
                     )
-                return ImageOps.exif_transpose(source).convert("RGB")
+                return ImageOps.exif_transpose(source).convert(
+                    "RGBA" if preserve_alpha else "RGB"
+                )
     except LocalAudioVideoError:
         raise
     except Exception as exc:

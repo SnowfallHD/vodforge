@@ -53,6 +53,7 @@ from yt_downloader.download_service import (
     create_staging_dir,
     diagnostics_dir,
     download_bounded_url_bytes,
+    download_link_error,
     embed_custom_mp3_cover_art,
     existing_cached_thumbnail_path,
     existing_output_candidate_dirs,
@@ -82,7 +83,6 @@ from yt_downloader.download_service import (
     save_cached_thumbnail_image,
     save_custom_cached_thumbnail_image,
     save_thumbnail_image,
-    single_video_url_requires_video_id_error,
     staging_output_template,
     terminate_and_reap_process,
     transcode_temp_paths,
@@ -953,6 +953,14 @@ def test_canonical_youtube_url_keeps_item_and_proven_playlist_context_only():
     assert canonical_youtube_url({}, "https://example.com/watch?v=abc123") is None
 
 
+def test_retry_and_source_review_do_not_turn_external_ids_into_youtube_links():
+    source = "https://example.org/library/stream.m3u8"
+    row = {"id": "abc123", "playlist_id": "series", "original_url": source}
+    assert canonical_youtube_url(row) is None
+    assert canonical_youtube_url({"id": "abc123"}, source) is None
+    assert retry_url_for_item(row, source) == source
+
+
 def test_canonical_youtube_url_strips_untrusted_query_data_without_an_item_id():
     assert (
         canonical_youtube_url(
@@ -976,22 +984,16 @@ def test_single_video_toggle_blocks_playlist_url_without_video_id():
     url = "https://www.youtube.com/playlist?list=PL"
 
     assert clean_single_video_url(url) == url
-    assert single_video_url_requires_video_id_error(url) == (
-        "This link is a playlist. Turn off ‘Ignore playlists’ to download every item."
+    assert download_link_error(url) == (
+        "This link is a playlist. Use Choose videos or Review playlist in Forge."
     )
 
 
 def test_single_video_toggle_allows_watch_and_short_urls_with_video_id():
     assert (
-        single_video_url_requires_video_id_error(
-            "https://www.youtube.com/watch?list=PL&v=abc&t=30s"
-        )
-        is None
+        download_link_error("https://www.youtube.com/watch?list=PL&v=abc&t=30s") is None
     )
-    assert (
-        single_video_url_requires_video_id_error("https://youtu.be/abc?list=PL&t=30s")
-        is None
-    )
+    assert download_link_error("https://youtu.be/abc?list=PL&t=30s") is None
 
 
 def test_ignore_playlists_is_the_safe_default():
@@ -3035,6 +3037,7 @@ def test_export_mode_labels_mark_auto_recommended_without_changing_canonical_val
         "Streaming",
         "Editing",
         "Sharing",
+        "Source copy",
         "CTV",
         "Custom",
     ]
@@ -6073,6 +6076,7 @@ def test_ytdlp_format_probes_use_the_per_run_staging_directory(
         format_selector="251" if output_type == OutputType.MP3 else "137+251",
     )
 
+    assert opts["format"] == ("251" if output_type == OutputType.MP3 else "137+251")
     assert opts["concurrent_fragment_downloads"] == 4
     assert (
         app._build_ydl_options(replace(job, use_cookies=True), staging_dir)[

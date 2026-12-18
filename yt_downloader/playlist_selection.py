@@ -9,35 +9,85 @@ from urllib.parse import parse_qs, urlsplit
 MAX_PICKER_ITEMS = 5000
 
 
-def picker_playlist_id(url: str) -> str:
+YOUTUBE_HOSTS = frozenset(
+    {
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtu.be",
+        "www.youtu.be",
+    }
+)
+
+
+@dataclass(frozen=True)
+class YouTubeLink:
+    """Identity shared by input, provider requests and persistence.
+
+    Saved watch links can contain legacy IDs. Only full-length IDs are
+    sufficient proof for a provider row or a dynamic playlist seed.
+    """
+
+    video: str = ""
+    playlist: str = ""
+    invalid: bool = False
+
+    def public_url(self) -> str:
+        if self.video:
+            suffix = f"&list={self.playlist}" if self.playlist else ""
+            return f"https://www.youtube.com/watch?v={self.video}{suffix}"
+        if self.playlist:
+            return f"https://www.youtube.com/playlist?list={self.playlist}"
+        return ""
+
+
+def youtube_link(url: str, *, strip_credentials: bool = False) -> YouTubeLink:
     try:
         parsed = urlsplit(url.strip())
-        if parsed.scheme not in {"https", "http"} or parsed.netloc.lower() not in {
-            "youtube.com",
-            "www.youtube.com",
-            "m.youtube.com",
-            "music.youtube.com",
-            "youtu.be",
-        }:
-            return ""
-        if parsed.netloc.lower() == "youtu.be":
-            if not re.fullmatch(r"/[A-Za-z0-9_-]{11}/?", parsed.path):
-                return ""
-        elif parsed.path.rstrip("/") not in {
-            "/playlist",
-            "/watch",
-        } and not re.fullmatch(
-            r"/(?:shorts|live|embed)/[A-Za-z0-9_-]{11}/?", parsed.path
-        ):
-            return ""
-        values = parse_qs(parsed.query).get("list", [])
+        host = parsed.hostname if strip_credentials else parsed.netloc.lower()
+        if parsed.scheme not in {"https", "http"} or host not in YOUTUBE_HOSTS:
+            return YouTubeLink()
+        query = parse_qs(parsed.query, keep_blank_values=True)
     except ValueError:
+        return YouTubeLink(invalid=True)
+    path = parsed.path.rstrip("/")
+    videos = query.get("v", [])
+    playlists = query.get("list", [])
+    if host in {"youtu.be", "www.youtu.be"}:
+        videos = [path.removeprefix("/"), *videos]
+    elif path.startswith(("/shorts/", "/live/", "/embed/")):
+        videos = [path.split("/", 2)[2], *videos]
+    elif path == "/playlist":
+        if videos:
+            return YouTubeLink(invalid=True)
+    elif path != "/watch":
+        # Channel and feed paths have no individual video authority.
+        return YouTubeLink(invalid=bool(playlists))
+    if any(
+        len(values) > 1
+        or (values and not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", values[0]))
+        for values in (videos, playlists)
+    ):
+        return YouTubeLink(invalid=True)
+    return YouTubeLink(videos[0] if videos else "", playlists[0] if playlists else "")
+
+
+def picker_playlist_id(url: str) -> str:
+    link = youtube_link(url)
+    if link.video and len(link.video) != 11:
         return ""
-    return (
-        values[0]
-        if len(values) == 1 and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", values[0])
-        else ""
-    )
+    return link.playlist
+
+
+def playlist_lookup_url(url: str) -> str:
+    """A Mix can need the starting video. Never forward unrelated share data."""
+    playlist = picker_playlist_id(url)
+    if not playlist:
+        raise ValueError("Paste a YouTube playlist link first.")
+    if playlist.startswith("RD"):
+        return youtube_link(url).public_url()
+    return YouTubeLink(playlist=playlist).public_url()
 
 
 @dataclass(frozen=True)

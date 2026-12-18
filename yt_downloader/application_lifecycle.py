@@ -41,7 +41,7 @@ class ApplicationLifecycle:
         self.telemetry = telemetry
         self.directory = directory
         self.started = time.monotonic()
-        self._next_heartbeat = self.started + 300
+        self._next_heartbeat = self.started + 5 * 60
         self._active = False
         self._ready = False
         self._ready_sent = False
@@ -164,7 +164,7 @@ class ApplicationLifecycle:
             self._view_sent = self._view
         now = time.monotonic()
         if now >= self._next_heartbeat:
-            self._next_heartbeat = now + 300
+            self._next_heartbeat = now + 30 * 60
             self.record("heartbeat", duration_bucket=time_bucket(now - self.started))
 
     def ready(self) -> None:

@@ -127,6 +127,33 @@ def test_artwork_fits_with_even_margins_and_channel_is_circular(tmp_path):
         assert image.getpixel((5, 30))[:3] == (34, 34, 34)
 
 
+def test_channel_backdrop_keeps_local_color_and_a_smooth_outer_edge(tmp_path):
+    from yt_downloader.qt_quick.artwork import (
+        circular_avatar_asset,
+        existing_circular_avatar_asset,
+    )
+
+    source = tmp_path / "landscape.png"
+    landscape = Image.new("RGB", (320, 180), "#2060e0")
+    landscape.paste("#e06020", (0, 90, 320, 180))
+    landscape.save(source)
+    cache = tmp_path / "avatars"
+    avatar = circular_avatar_asset(source, cache, (192, 192))
+    assert avatar and avatar == existing_circular_avatar_asset(
+        source, cache, (192, 192)
+    )
+    with Image.open(avatar) as image:
+        sky = image.getpixel((96, 15))
+        ground = image.getpixel((96, 176))
+        assert sky[2] > sky[0] + 80
+        assert ground[0] > ground[2] + 80
+        assert sky[3] == ground[3] == 220
+        assert image.getpixel((96, 65)) == (32, 96, 224, 255)
+        assert image.getpixel((96, 125)) == (224, 96, 32, 255)
+        assert image.getpixel((0, 0))[3] == 0
+        assert any(image.getchannel("A").histogram()[1:220])
+
+
 if __name__ == "__main__":
     render_probe(
         Path(sys.argv[2]),

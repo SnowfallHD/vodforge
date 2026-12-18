@@ -11,7 +11,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .audio_tracks import validate_audio_track
 from .caption_languages import translated_subtitle_language
+from .download_error_presentation import saved_retry_hint
 from .forge_activity import terminal_activity_evidence
 from .history import (
     application_data_dir,
@@ -29,7 +31,7 @@ from .models import (
     Mp3ExportSettings,
     OutputType,
 )
-from .playlist_selection import PlaylistSelection
+from .playlist_selection import PlaylistSelection, youtube_link
 from .private_files import write_private_bytes
 from .process_lifecycle import (
     ProcessOwnershipError,
@@ -275,6 +277,11 @@ def serialize_download_job(job: DownloadJob) -> dict[str, Any]:
             ),
         },
         "single_video_only": job.single_video_only,
+        **(
+            {"audio_track": validate_audio_track(job.audio_track)}
+            if job.audio_track
+            else {}
+        ),
         "use_nvenc": job.use_nvenc,
         "embed_thumbnail": job.embed_thumbnail,
         "write_thumbnail": job.write_thumbnail,
@@ -384,6 +391,7 @@ def deserialize_download_job(
             if "playlist_selection" in payload
             else None,
             single_video_only=_required_bool(payload, "single_video_only"),
+            audio_track=validate_audio_track(payload.get("audio_track", "")),
             use_nvenc=_required_bool(payload, "use_nvenc"),
             embed_thumbnail=_required_bool(payload, "embed_thumbnail"),
             write_thumbnail=_required_bool(payload, "write_thumbnail"),
@@ -425,6 +433,15 @@ def deserialize_download_job(
         job.completed_batch_items
     ) is not int or not 0 <= job.completed_batch_items <= len(job.urls):
         raise RunStateError("The batch checkpoint is outside the saved URL list.")
+    if job.audio_track and (
+        not job.single_video_only
+        or job.batch_mode
+        or job.urls != [job.url]
+        or len(youtube_link(job.url).video) != 11
+    ):
+        raise RunStateError(
+            "The selected audio track requires its original video link."
+        )
     if job.playlist_selection is not None and (
         job.single_video_only
         or job.batch_mode
@@ -1270,6 +1287,7 @@ class ActiveRunStore:
         *,
         activity_lines: list[str] | None = None,
         paused_stage: Path | None = None,
+        retry_hint: str = "",
     ) -> DownloadJob:
         if status not in PERSISTED_TERMINAL_STATUSES:
             raise RunStateError(f"Unsupported durable terminal status: {status}")
@@ -1294,6 +1312,8 @@ class ActiveRunStore:
                 "failure_message": message,
                 "activity_lines": _terminal_activity(job.activity_lines, message),
             }
+            if status == "Failed" and saved_retry_hint(retry_hint):
+                terminal["retry_hint"] = retry_hint
             ownership = self._remaining_ownership(payload)
             if (
                 status == "Paused"
@@ -1379,6 +1399,11 @@ class ActiveRunStore:
             failures.append(
                 {
                     "job": serialize_download_job(job),
+                    **(
+                        {"retry_hint": job.retry_hint}
+                        if status == "Failed" and saved_retry_hint(job.retry_hint)
+                        else {}
+                    ),
                     "terminal_status": status,
                     "terminal_message": message,
                     "failure_message": message,
@@ -1408,6 +1433,8 @@ class ActiveRunStore:
                 or INTERRUPTED_FAILURE_MESSAGE
             )
             job.terminal_status = status
+            if status == "Failed" and not record.get("ownership"):
+                job.retry_hint = saved_retry_hint(record.get("retry_hint"))
             if not job.url:
                 message += (
                     "\nVODForge could not confirm this item's link. To try again, "
@@ -1902,9 +1929,14 @@ class RunRecoveryOwner:
         *,
         activity_lines: list[str] | None = None,
         paused_stage: Path | None = None,
+        retry_hint: str = "",
     ) -> None:
         self.store.mark_terminal(
-            status, message, activity_lines=activity_lines, paused_stage=paused_stage
+            status,
+            message,
+            activity_lines=activity_lines,
+            paused_stage=paused_stage,
+            retry_hint=retry_hint,
         )
 
     def terminal_attempt(self, job: DownloadJob, status: str, message: str) -> None:

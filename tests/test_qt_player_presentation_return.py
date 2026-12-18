@@ -5,7 +5,7 @@ import time
 import pytest
 from PySide6.QtCore import Property, QEventLoop, QObject, Qt, QTimer
 from PySide6.QtGui import QImage
-from PySide6.QtMultimedia import QVideoFrame
+from PySide6.QtMultimedia import QtVideo, QVideoFrame
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
 
@@ -111,7 +111,7 @@ def test_initial_popout_uses_actual_rotated_frame_and_media_reset(player_scene):
     image = QImage(320, 180, QImage.Format_RGB32)
     image.fill(0xFF4488AA)
     frame = QVideoFrame(image)
-    frame.setRotationAngle(QVideoFrame.Rotation90)
+    frame.setRotation(QtVideo.Rotation.Clockwise90)
     surface = floating.findChild(QObject, "watchPresentationVideoSurface")
     surface.property("videoSink").setVideoFrame(frame)
     # Source/content rect updates restart the initial-size timer. Wait for its
@@ -162,8 +162,9 @@ def test_deferred_native_exit_does_not_retarget_new_presentation(player_scene):
 
 @pytest.mark.parametrize("mode", ["floating", "fullscreen"])
 @pytest.mark.parametrize("menu_name", ["playerOptionsMenu", "presentationCaptionsMenu"])
+@pytest.mark.parametrize("during_transition", [False, True])
 def test_external_menu_escape_dismisses_menu_before_player(
-    player_scene, mode, menu_name
+    player_scene, mode, menu_name, during_transition
 ):
     app, window, scene, floating = player_scene
     bridge = scene.property("appBridge")
@@ -181,7 +182,12 @@ def test_external_menu_escape_dismisses_menu_before_player(
     assert opened.count() or opened.wait(5000)
     assert menu.property("opened")
     closed = QSignalSpy(menu.closed)
-    QTest.keyClick(floating, Qt.Key_Escape)
+    if during_transition:
+        scene.handleTransitionShortcut(False)
+        assert menu.property("visible") and scene.property("presentationMode") == mode
+        scene.handleTransitionShortcut(True)
+    else:
+        QTest.keyClick(floating, Qt.Key_Escape)
     assert closed.count() or closed.wait(5000)
     assert not menu.property("visible")
     assert scene.property("presentationMode") == mode

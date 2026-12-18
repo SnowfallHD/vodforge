@@ -2,7 +2,14 @@
 
 from typing import Self
 
-from .failure_diagnostics import capture_failure, classify_failure
+from .export_planning import QUALITY_OPTIONS, SourceCopyUnavailable
+from .failure_diagnostics import (
+    FailureDiagnostic,
+    SourceSelectionError,
+    capture_failure,
+    classify_failure,
+)
+from .models import DownloadJob, OutputType
 
 BROWSER_GUIDANCE = (
     "You can try Settings → YouTube access → Browser, then select your browser. "
@@ -21,7 +28,7 @@ FAILURE_GUIDANCE = {
     "validation": "The output failed validation. Retry once with the same settings. If it repeats, use Support → Send feedback and include diagnostics. Technical details identifies the failed check.",
     "unknown": "The download could not finish. Check Library for a saved output before retrying. If it repeats, use Support → Send feedback and include diagnostics. See Technical details for the recorded cause.",
     "dependency_missing": "A required download component is unavailable. Check for updates in Settings. If the component is still missing, reinstall VODForge and retry.",
-    "unsupported_format": "The requested format or quality is unavailable. Choose another format or a lower quality setting, then retry.",
+    "unsupported_format": "The source did not offer the requested format. Choose another format after checking the available streams in Preview.",
     "invalid_input": "The input could not be used. Check the source link or selected input file, correct it, then try again.",
     "output_conflict": "The output location conflicts with an existing file or an unsafe path. Choose another output folder and retry; keep existing files until you have checked them.",
     "source_restricted": "The site restricts access to this source. Check whether you can play it in your browser. If you have access, select that browser in Settings → YouTube access; otherwise use another source.",
@@ -219,11 +226,122 @@ def _output_path_budget_error(error: object) -> object | None:
     return None
 
 
-def download_error_message(error: object) -> str:
+RETRY_ACTIONS = {
+    "access": "YouTube access",
+    "update": "Check for updates",
+    "folder": "Review folder",
+    "source": "Review source",
+    "preview": "Review tracks",
+    "settings": "Retry settings",
+}
+
+
+def saved_retry_hint(value: object) -> str:
+    """Older or unrecognized records always retain ordinary manual recovery."""
+    if isinstance(value, str) and (value in RETRY_ACTIONS or value in QUALITY_OPTIONS):
+        return value
+    return ""
+
+
+def recovery_hint(error: Exception, facts: FailureDiagnostic) -> str:
+    """Hints open review controls. Never infer access or change output from provider text."""
+    if facts.reason in {
+        "disk_full",
+        "output_conflict",
+        "permission_denied",
+    } or _output_path_budget_error(error):
+        return "folder"
+    if facts.failure_code == "cookies_unavailable" or is_youtube_access_challenge(
+        facts
+    ):
+        return "access"
+    if facts.reason in {"rate_limited", "network"} or youtube_rate_limit_message(facts):
+        return ""
+    if youtube_player_check_message(facts) or facts.reason == "dependency_missing":
+        return "update"
+    if facts.reason == "authentication_required":
+        return "access"
+    if facts.reason == "filesystem":
+        return "folder"
+    if isinstance(error, SourceSelectionError):
+        if error.alternative_quality in QUALITY_OPTIONS:
+            return error.alternative_quality
+        if not error.selection_dimensions and "audio track" in str(error):
+            return "preview"
+        if facts.format_count == 0 or facts.video_format_count == 0:
+            return "source"
+        return "settings"
+    if facts.reason in {"invalid_input", "source_unavailable", "source_restricted"}:
+        return "source"
+    if facts.reason == "unsupported_format":
+        return "settings"
+    return ""
+
+
+def retry_action_label(hint: str) -> str:
+    if hint in QUALITY_OPTIONS:
+        return "Review " + hint.partition(" ")[0]
+    return RETRY_ACTIONS.get(hint, "")
+
+
+_SUBTITLE_LIMIT = {
+    "original": "The site is limiting requests for original captions.",
+    "translated": "The site is limiting requests for translated subtitles.",
+    "": "The site is limiting requests for subtitles.",
+}
+
+
+def _subtitle_limit_message(role: str) -> str:
+    return (
+        f"{_SUBTITLE_LIMIT[role]} No video was saved. "
+        "Wait before retrying, or choose different captions under Retry."
+    )
+
+
+def saved_failure_message(message: str) -> str:
+    """Present older subtitle failures without rewriting their saved evidence."""
+    if message.startswith("The site rate-limited the selected subtitles"):
+        return _subtitle_limit_message("")
+    return message
+
+
+def caption_retry_choices(job: DownloadJob) -> list[str]:
+    """Offer only changes that can help the affected track."""
+    # Paused or partial selections must resume with their saved settings.
+    if (
+        job.terminal_status != "Failed"
+        or job.output_type is not OutputType.MP4
+        or not job.include_captions
+        or job.batch_mode
+        or job.playlist_selection is not None
+    ):
+        return []
+    message = saved_failure_message(job.terminal_message)
+    if message.startswith(
+        (_SUBTITLE_LIMIT["original"], "Original-language captions could not")
+    ):
+        return ["none"]
+    if message.startswith(
+        (
+            _SUBTITLE_LIMIT[""],
+            _SUBTITLE_LIMIT["translated"],
+            "The selected translation is unavailable",
+            "Selected translated subtitles",
+            "Selected subtitle language could not",
+            "Selected subtitle tracks could not",
+        )
+    ):
+        return ["original", "none"] if job.translated_subtitle_language else ["none"]
+    return []
+
+
+def download_error_message(error: object, *, subtitle_role: str = "") -> str:
     """Pair every known category and unknown failure with a bounded next step."""
     path_error = _output_path_budget_error(error)
     if path_error is not None:
         return DownloadErrorMessage(str(path_error))
+    if isinstance(error, SourceCopyUnavailable):
+        return SourceCopyUnavailable.message
     text = str(error)[:16384].lower()
     diagnostic = capture_failure(error) if isinstance(error, BaseException) else None
     reason = diagnostic.reason if diagnostic is not None else classify_failure(text)
@@ -236,12 +354,7 @@ def download_error_message(error: object) -> str:
         if "yt-dlp import failed" in text:
             return "VODForge could not load its download engine (yt-dlp). Check for updates in Settings, then retry."
     if "subtitles" in text and reason == "rate_limited":
-        return (
-            "The site rate-limited the selected subtitles. No output was committed. "
-            "Wait before retrying, or choose Retry without captions in Issues & Recovery to save the video. "
-            "If this run requested a translation, choose Change settings "
-            "and turn translated subtitles Off to retry with original captions only."
-        )
+        return _subtitle_limit_message(subtitle_role)
     if "selected translated subtitles are unavailable" in text:
         return (
             "The selected translation is unavailable or its source language could not "
@@ -308,6 +421,27 @@ def download_error_message(error: object) -> str:
             "YouTube did not confirm that it found this video, so nothing was saved. "
             "Check the video's link in your browser before trying again."
         )
+    if any(
+        message in text
+        for message in (
+            "selected audio track is no longer available",
+            "ambiguous audio tracks",
+            "audio choice belongs to a different video",
+        )
+    ):
+        return (
+            "The source could not confirm your chosen audio track. Nothing was saved. "
+            "Preview the video again in Forge to choose an available track."
+        )
+    if (
+        isinstance(error, SourceSelectionError)
+        and error.alternative_quality in QUALITY_OPTIONS
+    ):
+        quality = error.alternative_quality.partition(" ")[0]
+        return (
+            f"The requested video stream had no usable audio. A {quality} version with sound was available. "
+            f"Review {quality} for this download or keep your original settings."
+        )
     if "no usable audio source" in text:
         if diagnostic is not None and diagnostic.format_count == 0:
             return (
@@ -326,7 +460,7 @@ def download_error_message(error: object) -> str:
     if "no video formats" in text or "no usable video source" in text:
         return f"No downloadable video was available for this link. {BROWSER_GUIDANCE}"
     if "requested format is not available" in text:
-        return "The selected quality is unavailable. Choose a lower quality or another output format, then retry."
+        return "The site no longer offers the selected stream. Preview the link again to see which formats are available."
     return FAILURE_GUIDANCE[reason]
 
 

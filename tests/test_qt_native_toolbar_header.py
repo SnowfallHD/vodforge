@@ -9,10 +9,11 @@ there only.
 """
 
 import sys
+import time
 
 import pytest
-from PySide6.QtCore import Property, QMetaObject, QObject, QRectF, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Property, QMetaObject, QObject, QRectF, Qt, Signal, Slot
+from PySide6.QtGui import QColor, QWindow
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
@@ -29,14 +30,15 @@ class FakeToolbar(QObject):
     settingsActivated = Signal()
     searchEdited = Signal(str)
     searchFocusedChanged = Signal()
-    xHoveredChanged = Signal()
+    hoveredUtilityChanged = Signal()
     geometryChanged = Signal()
+    chromeChanged = Signal()
 
     def __init__(self):
         super().__init__()
         self.calls = []
         self.focused = False
-        self.hovered = False
+        self.hovered = ""
         self.chrome = {"fullscreen": False, "transition": 0, "revealed": 0.0, "x": 6.0}
 
     def settle_focus(self, focused):
@@ -47,6 +49,10 @@ class FakeToolbar(QObject):
     def toolbarHeight(self):
         return 52.0
 
+    @Property(float, notify=geometryChanged)
+    def menuBarHeight(self):
+        return 30.0
+
     @Property(QRectF, notify=geometryChanged)
     def settingsAnchor(self):
         return QRectF(1060, 6, 32, 40)
@@ -55,8 +61,8 @@ class FakeToolbar(QObject):
     def xAnchor(self):
         return QRectF(1020, 6, 36, 40)
 
-    @Property(bool, notify=xHoveredChanged)
-    def xHovered(self):
+    @Property(str, notify=hoveredUtilityChanged)
+    def hoveredUtility(self):
         return self.hovered
 
     @Property(bool, notify=searchFocusedChanged)
@@ -65,6 +71,7 @@ class FakeToolbar(QObject):
 
     @Slot("QVariantMap")
     def applyTheme(self, colors):
+        self.colors = colors
         self.calls.append(("theme", sorted(colors)))
 
     @Slot(str)
@@ -122,10 +129,96 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         assert slot.mapToScene(slot.boundingRect().bottomLeft()).y() == 52
         assert (
             "theme",
-            ["accent", "icon", "muted", "selection", "surface", "text"],
+            ["accent", "icon", "muted", "selection", "surface", "text", "wordmark"],
         ) in toolbar.calls
         assert ("selection", "Forge") in toolbar.calls
         assert any(c[0] == "search" and c[1] is False for c in toolbar.calls)
+        hint = window.findChild(QObject, "nativeSettingsToolTip")
+        toolbar.hovered = "settings"
+        toolbar.hoveredUtilityChanged.emit()
+        QTest.qWait(640)
+        assert hint.property("visible")
+        assert hint.property("text") == "Settings"
+        toolbar.settingsActivated.emit()
+        QTest.qWait(200)
+        assert not hint.property("visible")
+        assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
+        assert QColor(toolbar.colors["wordmark"]) == QColor("#ffffff")
+        bridge.setLightMode(True)
+        assert QColor(toolbar.colors["wordmark"]) == QColor(toolbar.colors["text"])
+        assert QColor(toolbar.colors["wordmark"]).lightnessF() < 0.2
+        assert QColor(toolbar.colors["surface"]).lightnessF() > 0.9
+        bridge.setLightMode(False)
+        assert QColor(toolbar.colors["wordmark"]) == QColor("#ffffff")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_fullscreen_reversal_waits_for_appkit_and_honors_the_last_key(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
+    try:
+        window.showMaximized()
+        window.requestActivate()
+        _settle(app, window)
+        window.showFullScreen()
+        toolbar.chrome.update(fullscreen=True, transition=1)
+        _settle(app, window)
+        for _ in range(2):
+            QTest.keyClick(window, Qt.Key_Escape)
+            toolbar.chromeChanged.emit()
+            assert window.visibility() == QWindow.FullScreen
+            assert not window.property("wantsFullscreen")
+        toolbar.chrome.update(transition=0)
+        toolbar.chromeChanged.emit()
+        _settle(app, window)
+        assert window.visibility() == QWindow.Maximized
+
+        # An extra pair during exit cancels out. Only the last request
+        # should take effect, even if the header sends multiple layout events.
+        toolbar.chrome.update(fullscreen=False, transition=2)
+        for desired in (True, False, True):
+            window.toggleApplicationFullscreen()
+            assert window.property("wantsFullscreen") is desired
+            assert window.visibility() == QWindow.Maximized
+        toolbar.chrome.update(transition=0)
+        toolbar.chromeChanged.emit()
+        toolbar.chromeChanged.emit()
+        _settle(app, window)
+        assert window.visibility() == QWindow.FullScreen
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_fullscreen_settings_clear_the_revealed_toolbar_without_following_it(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
+    try:
+        popup = window.findChild(QObject, "downloadSettingsPopup")
+        popup.open()
+        _settle(app, window)
+        assert window.property("integratedHeaderHeight") == toolbar.toolbarHeight
+        # Settings now centers its fixed-height body when there is room.
+        initial = popup.property("y")
+        assert initial == (window.height() - popup.property("height")) / 2
+        assert initial >= toolbar.toolbarHeight + 8
+        window.showFullScreen()
+        toolbar.chrome["fullscreen"] = True
+        _settle(app, window)
+        position = popup.property("y")
+        for offset in (0, 15, 30, 0):
+            toolbar.chrome["revealed"] = offset
+            toolbar.geometryChanged.emit()
+            _settle(app, window)
+            assert popup.property("y") == position
+            assert position >= toolbar.toolbarHeight + offset + 8
+            assert position + popup.property("height") <= window.height() - 12
+        window.showNormal()
+        _settle(app, window)
+        assert window.property("integratedHeaderHeight") == toolbar.toolbarHeight
+        assert popup.property("y") == initial
     finally:
         _close(bridge, engine, window)
 
@@ -227,6 +320,10 @@ def test_folder_dialog_waits_for_menu_bar_to_settle(tmp_path, monkeypatch):
     retreats stalls AppKit's slide (header overlaps the window buttons)."""
     _app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
     phases = _picker(window)
+    opened_at = []
+    window.pickerTimelinePhase.connect(
+        lambda phase: opened_at.append(time.monotonic()) if phase == 3 else None
+    )
     try:
         toolbar.chrome = {
             "fullscreen": True,
@@ -237,25 +334,28 @@ def test_folder_dialog_waits_for_menu_bar_to_settle(tmp_path, monkeypatch):
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")  # repeat coalesces
         for revealed, x in ((18.0, 60.0), (9.0, 30.0), (2.0, 10.0)):
-            QTest.qWait(40)
+            QTest.qWait(30)
             toolbar.chrome = {
                 "fullscreen": True,
                 "transition": 0,
                 "revealed": revealed,
                 "x": x,
             }
-        QTest.qWait(40)
+        QTest.qWait(30)
         assert 3 not in phases, "native open began while the menu bar was moving"
+        # A busy machine stretches any wait, so time the stillness itself.
+        stopped = time.monotonic()
         toolbar.chrome = {
             "fullscreen": True,
             "transition": 0,
             "revealed": 0.0,
             "x": 6.0,
         }
-        QTest.qWait(40)
-        assert 3 not in phases, "opened before the chrome stayed still"
-        QTest.qWait(160)
+        while not opened_at and time.monotonic() < stopped + 3:
+            QTest.qWait(10)
         assert phases.count(3) == 1
+        assert opened_at[0] - stopped >= 0.078, "opened before the chrome stayed still"
+        assert 9 not in phases, "the bounded deadline opened it, not the settled chrome"
     finally:
         _close_picker(window)
         _close(bridge, engine, window)
@@ -342,5 +442,100 @@ def test_press_on_dimmed_toolbar_is_a_background_press(tmp_path, monkeypatch):
         toolbar.settingsActivated.emit()
         _settle(app, window)
         assert popup.property("visible")
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fileReviewDialog",
+        "transcriptDialog",
+        "playlistPicker",
+        "optionsMenu",
+        "libraryCompactIssuePopup",
+        "libraryCollectionPopup",
+        "libraryAnnotationPopup",
+        "editorialPopup",
+        "forgeOutputDetailsPopup",
+        "supportPopup",
+        "youtubeAccessRecoveryPopup",
+        "outputFolderRecoveryPopup",
+        "missingMediaPopup",
+        "relinkPopup",
+        "closeConfirmation",
+        "libraryCollectionTargetPopup",
+        "libraryFileActionPopup",
+        "localConversionPopup",
+    ],
+)
+def test_modal_actions_clear_the_real_header_band_on_resize(
+    tmp_path, monkeypatch, name
+):
+    app, bridge, engine, window, toolbar = _scene(tmp_path, monkeypatch)
+    try:
+        if name == "libraryCompactIssuePopup":
+            bridge.select("Library")
+            _settle(app, window)
+        popup = window.findChild(QObject, name)
+        assert popup is not None
+        popup.open()
+        for width, height in [(820, 584), (965, 620), (820, 584), (1280, 860)]:
+            window.resize(width, height)
+            _settle(app, window)
+            if name == "libraryCompactIssuePopup" and width >= 920 and height >= 740:
+                # The inspector returns to its normal column when there is space.
+                assert not popup.property("visible")
+                continue
+            assert popup.property("visible")
+            assert not window.property("menuNavigationAllowed"), name
+            assert ("interactive", False) in toolbar.calls
+            top = popup.property("y")
+            end = top + popup.property("height")
+            assert top >= toolbar.toolbarHeight + 8, (width, name, top)
+            assert end <= height - 12, (width, name, end)
+        popup.close()
+        _settle(app, window)
+        assert window.property("menuNavigationAllowed")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_saved_actions_clear_toolbar_and_trigger_during_card_reflow(
+    tmp_path, monkeypatch
+):
+    from tests.test_qt_menu_geometry_and_speed import _records, _walk
+
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path, 4))
+    toolbar = FakeToolbar()
+    try:
+        window.setProperty("nativeToolbar", toolbar)
+        window.resize(820, 584)
+        bridge.selectHome("Library")
+        _settle(app, window)
+        triggers = [
+            item
+            for item in _walk(window.contentItem())
+            if item.isVisible() and item.property("label") == "More"
+        ]
+        trigger = triggers[1]
+        QMetaObject.invokeMethod(trigger, "activated")
+        popup = window.findChild(QObject, "librarySavedActionsPopup")
+        QTest.qWait(200)
+        for width, height in [(820, 584), (1190, 800), (1440, 900), (840, 595)]:
+            window.resize(width, height)
+            _settle(app, window)
+            assert popup.property("visible")
+            assert popup.property("anchorItem") is trigger
+            left, top = popup.property("x"), popup.property("y")
+            right = left + popup.property("width")
+            bottom = top + popup.property("height")
+            assert top >= toolbar.toolbarHeight + 8, (width, height, top)
+            assert left >= 8 and right <= width - 8 and bottom <= height - 8
+            # A tall menu between two short spaces can sit beside its trigger.
+            # Its repeat-click target must remain visible and reachable.
+            center = trigger.mapToScene(trigger.boundingRect().center())
+            assert not (left < center.x() < right and top < center.y() < bottom)
+        assert popup.property("surfaceOpacity") == 1
     finally:
         _close(bridge, engine, window)

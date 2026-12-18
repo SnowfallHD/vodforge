@@ -84,6 +84,22 @@ def visual_item(root, name: str):
     return None
 
 
+def select_settings_section(window, section):
+    """Visit a page before exercising its controls, including in hidden layout tests."""
+    popup = window.findChild(QObject, "downloadSettingsPopup")
+    assert popup.property("visible")
+    polish_scene(popup.property("contentItem"))
+    tab = visual_item(popup.property("contentItem"), "settingsSection_" + section)
+    assert tab and tab.isVisible() and tab.isEnabled()
+    if popup.property("section") != section:
+        tab.activated.emit()
+    QCoreApplication.processEvents()
+    polish_scene(popup.property("contentItem"))
+    QTest.qWait(40)
+    assert popup.property("section") == section and tab.property("selected")
+    return tab
+
+
 def polish_scene(item):
     """Complete scheduled nested positioners before measuring their geometry.
 
@@ -116,9 +132,21 @@ def settle_popups(window):
 def wait_for_scene_frame(window):
     """Wait for the shown or resized scene to present before sending input."""
     assert QTest.qWaitForWindowExposed(window, 3000), "Window was never exposed"
+    # Keep queued model updates and QML timers on the ordinary Qt event loop.
     frame = QSignalSpy(window.frameSwapped)
-    window.update()
-    assert frame.count() or frame.wait(3000), "Window did not present a frame"
+    loop = QEventLoop()
+    deadline = QTimer(loop)
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(loop.quit)
+    connection = window.frameSwapped.connect(loop.quit, Qt.QueuedConnection)
+    try:
+        deadline.start(3000)
+        window.update()
+        if not frame.count():
+            loop.exec()
+        assert frame.count(), "Window did not present a frame"
+    finally:
+        QObject.disconnect(connection)
 
 
 def hover_pointer(window, point):
@@ -219,6 +247,9 @@ def test_qt_watch_home_rails_show_groups_across_full_width_and_load_on_scroll(
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    # A new profile's welcome opens after about a second and would cover the rows.
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
     bridge._runtime.history = []
     for index in range(14):
         item = saved(tmp_path, f"Video {index}", "MP4")
@@ -260,8 +291,20 @@ def test_qt_watch_home_rails_show_groups_across_full_width_and_load_on_scroll(
         assert 0 < repeater.property("count") <= expected_window
         assert rail.property("firstCard") > 0
         viewport = window.findChild(QObject, "watchViewport")
-        before = viewport.property("contentItem").property("contentY")
+        # The recent row now comes first. Bring the playlist rail into view
+        # before testing the vertical and horizontal gestures over its cards.
+        page = viewport.property("contentItem")
+        page.setProperty(
+            "contentY",
+            min(
+                page.property("contentHeight") - page.height() - 200,
+                max(0, rail.mapToItem(page, 0, 0).y() - 130),
+            ),
+        )
+        app.processEvents()
+        before = page.property("contentY")
         point = rail.mapToScene(QPointF(120, 80))
+        assert 0 < point.y() < window.height()
         wheel = QWheelEvent(
             point,
             point,
@@ -1067,6 +1110,7 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         while mode_selector.property("reveal") < 1 and time.monotonic() < deadline:
             QTest.qWait(20)
         assert mode_selector.property("reveal") == 1
+        QTest.qWait(40)
         assert mode_selector.property("height") > closed_height
         assert bridge.libraryFolderInspector["settings"]["export_mode"] == saved_mode
         mode_option = visual_item(
@@ -1123,7 +1167,15 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         download_bottom = download_button.mapToItem(
             issue_panel, QPointF(0, download_button.height())
         ).y()
-        assert 0 <= download_top < download_bottom <= issue_panel.height()
+        # Submit stays pinned beneath the settings viewport at either scroll extreme.
+        assert issue_panel.height() <= download_top < download_bottom
+        assert (
+            download_button.mapToScene(QPointF(0, download_button.height())).y()
+            <= window.height()
+        )
+        scroll_content.setProperty("contentY", 0)
+        app.processEvents()
+        assert download_button.mapToItem(issue_panel, QPointF(0, 0)).y() == download_top
         options_button.activated.emit()
         quality_button.activated.emit()
         scroll_content.setProperty("contentY", 0)
@@ -1682,12 +1734,13 @@ def test_qt_library_player_video_click_and_escape_change_real_playback(
             app.processEvents()
         QTest.mouseRelease(window, Qt.LeftButton, pos=QPoint(110, 110))
         app.processEvents()
-        assert window.property("miniPlayerCorner") == 0, (
+        assert mini.property("corner") == 0, (
             mini.x(),
             mini.y(),
             mini.property("visible"),
         )
-        assert abs(mini.x() - 16) < 1 and abs(mini.y() - 62) < 1
+        top = max(62, window.property("integratedHeaderHeight") + 10)
+        assert until(lambda: abs(mini.x() - 16) < 1 and abs(mini.y() - top) < 1)
         QTest.mouseMove(window, mini.mapToScene(QPointF(30, 24)).toPoint())
         assert until(
             lambda: window.findChild(QObject, "miniPlayerPause").property("visible")
@@ -1774,7 +1827,7 @@ def test_closing_mini_player_refreshes_visible_watch_home_projection(
         # without resetting the page the viewer is looking at.
         bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Z Played.mp4"))
         bridge.playbackUrlChanged.emit()
-        window.setProperty("miniPlayerActive", True)
+        assert window.setProperty("browseWhilePlaying", True)
         for _ in range(5):
             app.processEvents()
         assert window.findChild(QObject, "miniPlayer").property("visible")
@@ -2140,6 +2193,24 @@ def test_qt_watch_uses_shared_variant_identity_and_playback_preference(tmp_path)
     assert scene["hero"]["type"] == "MP4"
 
 
+def test_watch_hero_does_not_offer_to_resume_the_last_frames(tmp_path):
+    records = [saved(tmp_path, "First", "MP4"), saved(tmp_path, "Second", "MP4")]
+    hero = watch_scene(
+        records,
+        "home",
+        progress_for=lambda record: (
+            WatchedProgress(25.92, 26, 2)
+            if record["title"] == "Second"
+            else WatchedProgress(3, 10, 1)
+        ),
+    )["hero"]
+    assert hero["title"] == "First" and hero["resume"]
+    finished = watch_scene(
+        records, "home", progress_for=lambda _: WatchedProgress(25.92, 26, 2)
+    )["hero"]
+    assert finished["resume"] is False and finished["progressLabel"] == ""
+
+
 def test_qt_watch_hero_uses_saved_progress_and_role_specific_artwork(tmp_path):
     records = [saved(tmp_path, "First", "MP4"), saved(tmp_path, "Second", "MP4")]
     artwork_calls = []
@@ -2222,9 +2293,7 @@ def test_transport_arrow_and_arc_have_one_connected_silhouette(
                 # Linux's fallback font extends the numeral beyond the Mac
                 # glyph bounds. Keep the whole numeral out of this arc test;
                 # the outer arc and both old detached heads stay unmasked.
-                and not (
-                    0.25 * side < x < 0.75 * side and 0.38 * side < y < 0.77 * side
-                )
+                and not (0.22 * side < x < 0.8 * side and 0.38 * side < y < 0.77 * side)
             }
         assert painted.count() and pixels, "Transport icon did not paint and compose"
         components = []
@@ -3240,8 +3309,17 @@ def test_forge_simple_activity_shows_saved_steps_after_completion(
             QTest.qWait(50)
             activity = window.findChild(QObject, "forgeActivityLines")
             assert activity is not None
-            assert activity.property("activityText") == friendly
-            assert len(activity.property("lines").toVariant()) == 6
+            assert not activity.isVisible()
+            toggle = window.findChild(QObject, "forgeActivityDetails")
+            toggle.activated.emit()
+            QTest.qWait(50)
+            assert activity.isVisible() and activity.property("technical")
+            assert (
+                activity.property("activityText") == bridge.forgeActivity["technical"]
+            )
+            assert len(activity.property("lines").toVariant()) == 4
+            toggle.activated.emit()
+            assert not activity.isVisible()
         finally:
             window.close()
             engine.deleteLater()
@@ -3330,8 +3408,8 @@ def test_qt_forge_and_run_deck_use_shared_terminal_progress_tones(
         status_label = window.findChild(QObject, "forgeSelectedStatus")
         track = window.findChild(QObject, "forgeSelectedProgress")
         fill = track.findChild(QObject, "runProgressFill")
-        assert track.property("height") == pytest.approx(5)
-        assert fill.property("width") == pytest.approx(track.property("width"))
+        # Avoid a 100 percent bar on failed or interrupted work.
+        assert not track.isVisible()
         for job in jobs:
             assert bridge.selectRunRecord(f"terminal:{job.run_id}")
             app.processEvents()
@@ -3340,6 +3418,8 @@ def test_qt_forge_and_run_deck_use_shared_terminal_progress_tones(
             )
             assert label.property("text") == job.terminal_status
             assert label.property("color") == color
+            assert not label.isVisible() and not track.isVisible()
+            assert status_label.isVisible()
             assert status_label.property("color") == color
             assert fill.property("color") == color
         deck = window.findChild(QObject, "forgeRunDeck")
@@ -3443,24 +3523,44 @@ def test_qt_popup_and_navigation_materials_use_shared_renderer():
     assert qml_sources
 
     def assert_shared_surfaces(filename, source):
-        # Only bounded text tooltips have the approved flat theme surface.
+        # Approved flat theme surfaces: bounded text tooltips, and the quiet
+        # hover and selection highlight behind each playlist video row.
         allowed = []
-        if filename in {"OutputPathField.qml", "PlayerOverlay.qml"}:
-            for match in re.finditer(r"\bToolTip\s*\{", source):
+        approved = {
+            "OutputPathField.qml": (r"\bToolTip\s*\{", "tooltip"),
+            "PlayerOverlay.qml": (r"\bToolTip\s*\{", "tooltip"),
+            "PlaylistPicker.qml": (r"\bStoneCheckBox\s*\{", "row"),
+        }
+        if filename in approved:
+            pattern, kind = approved[filename]
+            for match in re.finditer(pattern, source):
                 depth = 1
                 end = match.end()
                 while depth and end < len(source):
                     depth += (source[end] == "{") - (source[end] == "}")
                     end += 1
                 body = source[match.start() : end]
-                if "width: Math.min(" in body and "Text.WrapAnywhere" in body:
+                if kind == "tooltip":
+                    matches = "width: Math.min(" in body and "Text.WrapAnywhere" in body
+                else:
+                    matches = 'objectName: "playlistChoice" +' in body
+                if matches:
                     allowed.append((match.start(), end))
         for match in re.finditer(r"background:\s*Rectangle\s*\{", source):
             assert any(start <= match.start() < end for start, end in allowed), filename
 
     for path in qml_root.glob("*.qml"):
         assert_shared_surfaces(path.name, path.read_text(encoding="utf-8"))
-    for filename in ("OutputPathField.qml", "PlayerOverlay.qml"):
+    picker = (qml_root / "PlaylistPicker.qml").read_text(encoding="utf-8")
+    # The row exception covers neither another checkbox nor another file.
+    with pytest.raises(AssertionError):
+        assert_shared_surfaces(
+            "PlaylistPicker.qml",
+            picker + "\nStoneCheckBox { background: Rectangle {} }",
+        )
+    with pytest.raises(AssertionError):
+        assert_shared_surfaces("Main.qml", picker)
+    for filename in ("OutputPathField.qml", "PlayerOverlay.qml", "PlaylistPicker.qml"):
         source = (qml_root / filename).read_text(encoding="utf-8")
         with pytest.raises(AssertionError):
             assert_shared_surfaces(
@@ -3802,7 +3902,7 @@ def test_qt_all_runs_hover_shows_work_above_button_and_click_opens_library(
         popup = window.findChild(QObject, "allRunsPopup")
         popup_hover = window.findChild(QObject, "allRunsPopupHover")
         assert button.isVisible()
-        assert button.property("label") == "All 2 runs"
+        assert button.property("label") == "All 2 items"
         deck_records = (
             window.findChild(QObject, "forgeRunDeck")
             .property("workRecords")
@@ -3969,7 +4069,9 @@ def test_qt_selected_run_beyond_visible_deck_renders_its_hero_artwork(
         settled = QEventLoop()
         QTimer.singleShot(100, settled.quit)
         settled.exec()
-        facts_viewport = window.findChild(QObject, "forgeSourceDetailsViewport")
+        window.findChild(QObject, "forgeDetailsButton").activated.emit()
+        QTest.qWait(60)
+        facts_viewport = window.findChild(QObject, "forgeOutputDetailsScroll")
         assert facts_viewport.property("clip") is True
         assert facts_viewport.property("contentHeight") > 0
         details = next(
@@ -4008,22 +4110,25 @@ def test_qt_editorial_projects_all_shared_feature_previews_and_acknowledges(
     showcase = (qml / "ReleaseShowcase.qml").read_text(encoding="utf-8")
     recorded = {
         slide.preview
-        for slide in qt_main.HIGHLIGHTS
+        for slide in (*qt_main.HIGHLIGHTS, *qt_main.WELCOME_SLIDES)
         if slide.recording and slide.poster
     }
     # Recorded slides use a shared video surface. Every other preview needs a native renderer.
     assert all(
         f'"{preview.value}"' in previews
         or f'panel.slide.preview === "{preview.value}"' in showcase
-        for preview in set(NativePreview) - recorded
+        for preview in set(NativePreview) - recorded - {qt_main.WELCOME_INTRO.preview}
     )
     bridge = qt_main.Bridge(None)
     try:
         assert bridge.openWelcomeTour()
-        assert bridge.editorialHeading == "Welcome to VODForge"
-        assert bridge.editorialFinishLabel == "Start using VODForge"
+        assert bridge.editorialHeading == "Welcome tour"
+        assert bridge.editorialFinishLabel == "Done"
         assert len(bridge.editorialSlides) == 6
-        assert bridge.editorialSlides[0]["preview"] == NativePreview.ACTIVITY.value
+        assert (
+            bridge.editorialSlides[0]["preview"] == NativePreview.FIRST_DOWNLOAD.value
+        )
+        assert all(slide["recording"] for slide in bridge.editorialSlides)
         bridge.dismissEditorial(False)
         assert bridge.editorialSlides == []
 
@@ -4059,44 +4164,37 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
-        assert bridge.openWelcomeTour()
+        # Exercise the optional native templates independently of the recorded
+        # welcome tour. No live template should be running behind a recording.
+        bridge._engagement.presented_welcome()
+        bridge._settings["whats_new_seen"] = ""
+        monkeypatch.setattr(qt_main, "SHOWCASE_MODE", "did-you-know")
+        monkeypatch.setattr(
+            qt_main,
+            "DID_YOU_KNOW_HIGHLIGHTS",
+            tuple(
+                qt_main.FeatureHighlight(kind.value, "Tip", "Try this control.", kind)
+                for kind in (
+                    NativePreview.ACTIVITY,
+                    NativePreview.ORIGINAL_AUDIO,
+                    NativePreview.ACTIVITY_MODE,
+                    NativePreview.LIBRARY,
+                )
+            ),
+        )
+        bridge.checkEditorial(True)
         popup = window.findChild(QObject, "editorialPopup")
-        popup.open()
-        app.processEvents()
-        assert popup.property("width") == 490
-        assert popup.property("height") == 470
-        navigation = popup.findChild(QObject, "editorialSlideNavigation")
-        previous = popup.findChild(QObject, "editorialPrevious")
-        following = popup.findChild(QObject, "editorialNext")
-        assert navigation is not None and previous is not None and following is not None
-        assert previous.property("label") == "‹"
-        assert following.property("label") == "›"
-        assert (
-            abs(
-                navigation.mapToScene(QPointF()).x()
-                + navigation.property("width") / 2
-                - window.width() / 2
-            )
-            < 3
-        )
-        heading = popup.findChild(QObject, "editorialHeadingRegion")
-        assert (
-            abs(
-                heading.mapToScene(QPointF()).x()
-                + heading.property("width") / 2
-                - window.width() / 2
-            )
-            < 3
-        )
+        wait_for_scene_frame(window)
+        settle_popups(window)
+        assert popup.property("visible")
+        navigation = window.findChild(QObject, "showcaseFooter")
         popup.setProperty("index", 1)
         app.processEvents()
-        exhibit = popup.findChild(QObject, "editorialPreviewRegion")
-        title = popup.findChild(QObject, "editorialSlideTitle")
-        description = popup.findChild(QObject, "editorialSlideDescription")
-        assert exhibit.property("y") + exhibit.property("height") <= title.property("y")
-        assert title.property("y") + title.property("height") <= description.property(
-            "y"
-        )
+        exhibit = window.findChild(QObject, "showcaseArt")
+        title = window.findChild(QObject, "releaseSlideTitle")
+        description = window.findChild(QObject, "releaseSlideDescription")
+        assert exhibit.y() + exhibit.height() <= title.y()
+        assert title.y() + title.height() <= description.y()
         preview = window.findChild(QObject, "featurePreview")
         assert preview.property("previewKey") == "original-audio"
         options = next(
@@ -4183,11 +4281,11 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
         preview.setProperty("activityStep", 6)
         preview.setProperty("technical", True)
         app.processEvents()
-        assert preview.property("previewKey") == "welcome-activity"
+        assert preview.property("previewKey") == "activity-mode"
         assert "selected format 270+251" in activity.property("activityText")
-        sliders = preview.findChildren(QObject, "activityModeSlider")
-        assert len(sliders) == 1 and sliders[0].property("technical") is True
-        sliders[0].selected.emit(False)
+        toggles = preview.findChildren(QObject, "activityDetailsToggle")
+        assert len(toggles) == 1 and toggles[0].property("technical") is True
+        toggles[0].activated.emit()
         app.processEvents()
         assert preview.property("technical") is False
         popup.setProperty("index", 3)
@@ -4243,89 +4341,43 @@ def test_qt_editorial_original_audio_menu_and_activity_demo_use_live_controls(
         bridge.close()
 
 
-def test_qt_forge_activity_and_source_details_keep_shared_layout(tmp_path, monkeypatch):
+def test_forge_activity_and_output_details_are_disclosed_and_bounded(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    job = make_job(tmp_path)
+    bridge._runtime.active_job = job
+    bridge._forge_run_id = job.run_id
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
         app.processEvents()
-        slider = window.findChild(QObject, "forgeActivityModeSlider")
-        assert slider is not None
-        assert slider.property("width") == 30
-        assert slider.property("height") == 116
         activity = window.findChild(QObject, "forgeActivityLines")
-        assert "next run" in activity.property("activityText")
+        assert activity.isVisible() and not activity.property("technical")
         assert any(
             child.objectName() == "activityLineDivider"
             for row in activity.childItems()
             for group in row.childItems()
             for child in group.childItems()
         )
-        details = next(
-            item
-            for item in window.findChildren(QObject, "forgeSourceDetails")
-            if item.isVisible()
-        )
-        assert details.property("appBridge") is not None
-        live_pane = window.findChild(QObject, "forgeLivePane")
-        source_viewport = window.findChild(QObject, "forgeSourceDetailsViewport")
-        divider = window.findChild(QObject, "forgeDetailsDivider")
-        assert abs(live_pane.property("width") - source_viewport.property("width")) <= 1
-        assert divider.isVisible()
-        assert divider.property("width") == 1
-        assert divider.property("height") >= 100
-        live_right = live_pane.mapToScene(QPointF(live_pane.property("width"), 0)).x()
-        divider_left = divider.mapToScene(QPointF()).x()
-        source_left = source_viewport.mapToScene(QPointF()).x()
-        assert divider_left - live_right >= 12
-        assert source_left - (divider_left + divider.property("width")) >= 12
-        window.setWidth(1600)
+        toggle = window.findChild(QObject, "forgeActivityDetails")
+        assert toggle.isVisible() and toggle.property("label") == "Show log"
+        toggle.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Space)
         app.processEvents()
-        assert abs(live_pane.property("width") - source_viewport.property("width")) <= 1
-        assert details.property("preview") is False
-        assert any(
-            "Save to" == row.property("modelData").get("label")
-            for row in details.childItems()
-            if isinstance(row.property("modelData"), dict)
-        )
-        details.setProperty(
-            "selectedFacts",
-            {
-                "heading": "",
-                "rows": [
-                    {"label": "Save to", "value": "/very-long-output-directory" * 30}
-                ],
-            },
-        )
-        app.processEvents()
-        assert (
-            source_viewport.property("contentWidth")
-            <= source_viewport.property("availableWidth") + 1
-        )
-        assert source_viewport.property("contentItem").property("contentX") == 0
-        save_row = next(
-            row
-            for row in details.childItems()
-            if isinstance(row.property("modelData"), dict)
-            and row.property("modelData").get("label") == "Save to"
-        )
-        assert save_row.property("width") <= details.property("width") + 1
-        slider.selected.emit(True)
-        app.processEvents()
+        assert toggle.property("label") == "Hide log"
         assert activity.property("technical") is True
         bridge._forge_technical = "\n".join(
             ["https://example.invalid/watch?token=" + "a" * 500]
             + [f"technical step {index}" for index in range(50)]
         )
         bridge.activityChanged.emit()
-        settled = QEventLoop()
-        QTimer.singleShot(100, settled.quit)
-        settled.exec()
+        QTest.qWait(100)
         assert "technical step 49" in activity.property("activityText")
         viewport = window.findChild(QObject, "forgeActivityViewport")
         assert viewport.property("contentHeight") > viewport.property("height")
@@ -4333,24 +4385,57 @@ def test_qt_forge_activity_and_source_details_keep_shared_layout(tmp_path, monke
             viewport.property("contentWidth") <= viewport.property("availableWidth") + 1
         )
         assert viewport.property("contentItem").property("contentX") == 0
-        window.setWidth(850)
-        app.processEvents()
-        assert details.isVisible() is False
-        assert divider.isVisible() is False
-        action = next(
-            item
-            for item in window.findChildren(QObject)
-            if item.property("label") == "Output details" and item.property("visible")
-        )
-        action.activated.emit()
-        app.processEvents()
-        assert window.findChild(QObject, "forgeOutputDetailsPopup").property("visible")
-        popup_scroll = window.findChild(QObject, "forgeOutputDetailsScroll")
-        assert (
-            popup_scroll.property("contentWidth")
-            <= popup_scroll.property("availableWidth") + 1
-        )
+        assert window.findChild(QObject, "forgeSelectedProgress").isVisible()
+        QTest.keyClick(window, Qt.Key_Return)
+        assert not activity.property("technical")
+        action = window.findChild(QObject, "forgeDetailsButton")
+        popup = window.findChild(QObject, "forgeOutputDetailsPopup")
+        details = window.findChild(QObject, "forgeSourceDetails")
+        scroll = window.findChild(QObject, "forgeOutputDetailsScroll")
+        assert action.property("label") == "Output details"
+        for width in (1600, 820):
+            window.setWidth(width)
+            app.processEvents()
+            assert action.isVisible() and not details.isVisible()
+            action.activated.emit()
+            QTest.qWait(50)
+            assert popup.property("visible") and details.isVisible()
+            assert details.property("appBridge") is not None
+            assert not details.property("preview")
+            assert any(
+                "Save to" == row.property("modelData").get("label")
+                for row in details.childItems()
+                if isinstance(row.property("modelData"), dict)
+            )
+            details.setProperty(
+                "selectedFacts",
+                {
+                    "heading": "",
+                    "rows": [
+                        {
+                            "label": "Save to",
+                            "value": "/very-long-output-directory" * 30,
+                        }
+                    ],
+                },
+            )
+            QTest.qWait(50)
+            assert (
+                scroll.property("contentWidth") <= scroll.property("availableWidth") + 1
+            )
+            assert scroll.property("contentItem").property("contentX") == 0
+            save_row = next(
+                row
+                for row in details.childItems()
+                if isinstance(row.property("modelData"), dict)
+                and row.property("modelData").get("label") == "Save to"
+            )
+            assert save_row.property("width") <= details.property("width") + 1
+            QTest.keyClick(window, Qt.Key_Escape)
+            QTest.qWait(40)
+            assert not popup.property("visible")
     finally:
+        bridge._runtime.active_job = None
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -4414,9 +4499,10 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         popup = window.findChild(QObject, "downloadSettingsPopup")
         popup.open()
         app.processEvents()
-        columns = window.findChild(QObject, "settingsColumns")
+        select_settings_section(window, "output")
+        page = window.findChild(QObject, "settingsOutputPage")
         manual = window.findChild(QObject, "settingsManualMp4")
-        assert columns.property("columns") == 2
+        assert manual.property("gridColumns") == 2
         assert manual.property("visible")
         preset = manual.findChild(QObject, "manualPresetSelector")
         preset_button = manual.findChild(QObject, "manualPresetButton")
@@ -4428,6 +4514,7 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         while preset.property("reveal") < 1 and time.monotonic() < deadline:
             QTest.qWait(20)
         assert preset.property("reveal") == 1
+        QTest.qWait(40)  # Draw the final height after the motion ends.
         assert preset.property("height") > initial_height
         assert bridge.manualValues["manual_preset"] == "medium"
         slow = visual_item(preset, "manualPresetSelector_option_slow")
@@ -4441,12 +4528,19 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         assert not preset.property("expanded")
         window.setWidth(820)
         deadline = time.monotonic() + 2
-        while columns.property("columns") != 1 and time.monotonic() < deadline:
+        while page.width() > 570 and time.monotonic() < deadline:
             QTest.qWait(20)
         assert window.width() == 820
-        assert columns.property("columns") == 1
-        assert columns.width() <= popup.property("availableWidth") + 1
-        assert manual.width() <= columns.width()
+        assert page.width() <= popup.property("availableWidth") - 180
+        assert manual.width() <= page.width()
+        left = manual.findChild(QObject, "manualSampleRateButton")
+        right = manual.findChild(QObject, "manualChannelsButton")
+        assert left.mapToScene(QPointF()).y() == right.mapToScene(QPointF()).y()
+        assert left.width() >= 200 and right.width() >= 200
+        assert (
+            left.mapToScene(QPointF(left.width(), 0)).x()
+            < right.mapToScene(QPointF()).x()
+        )
         assert manual.property("visible")
     finally:
         window.close()
@@ -4462,6 +4556,8 @@ def test_qt_settings_fit_minimum_window_and_access_returns_to_settings(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    # The testing PC may have a real NVIDIA card; this checks the page without one.
+    monkeypatch.setattr(qt_main.Bridge, "_start_nvenc_probe", lambda _self: None)
     app = qt_app()
     bridge = qt_main.Bridge(None)
     engine = qt_main.create_engine(bridge)
@@ -4472,22 +4568,41 @@ def test_qt_settings_fit_minimum_window_and_access_returns_to_settings(
         settings = window.findChild(QObject, "downloadSettingsPopup")
         settings.open()
         app.processEvents()
-        left = window.findChild(QObject, "settingsLeftColumn")
-        right = window.findChild(QObject, "settingsRightColumn")
-        assert abs(left.y() - right.y()) < 1
+        tab = select_settings_section(window, "downloads")
+        title = window.findChild(QObject, "settingsPageTitle")
+        assert (
+            tab.mapToScene(QPointF(tab.width(), 0)).x()
+            < title.mapToScene(QPointF()).x()
+        )
         assert bridge.nvencAvailable is False
         bridge.setDownloadOption("use_nvenc", True)
         assert bridge.downloadOptions["use_nvenc"] is False
-        window.setWidth(820)
-        window.setHeight(560)
-        app.processEvents()
-        assert settings.property("x") >= 30
-        assert settings.property("y") >= 60
-        assert settings.property("y") + settings.property("height") <= window.height()
-        access_button = next(
-            item
-            for item in settings.findChildren(QObject)
-            if str(item.property("label") or "").startswith("YouTube access:")
+        for width, height in ((820, 560), (1190, 920), (880, 640), (820, 584)):
+            window.resize(width, height)
+            app.processEvents()
+            assert settings.property("x") >= 20
+            assert (
+                abs(
+                    2 * settings.property("x")
+                    + settings.property("width")
+                    - window.width()
+                )
+                <= 1
+            )
+            assert (
+                settings.property("y") >= window.property("integratedHeaderHeight") + 8
+            )
+            assert settings.property("y") == max(
+                settings.property("topMargin"),
+                (height - settings.property("height")) / 2,
+            )
+            assert (
+                settings.property("y") + settings.property("height")
+                <= window.height() - 12
+            )
+        access_button = window.findChild(QObject, "settingsYouTubeAccessButton")
+        assert access_button.property("accessibilityLabel").startswith(
+            "YouTube access:"
         )
         access_button.activated.emit()
         for _ in range(3):
@@ -4527,6 +4642,7 @@ def test_qt_library_compact_browse_controls_keep_import_with_other_actions(
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    bridge._runtime.history = [saved(tmp_path, "Example", "MP4")]
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
@@ -4542,13 +4658,13 @@ def test_qt_library_compact_browse_controls_keep_import_with_other_actions(
             for item in toolbar.childItems()
             if item.property("label") is not None
         }
-        assert search.property("visible")
+        assert toolbar.isVisible() and search.property("visible")
         assert window.findChild(QObject, "libraryBrowseSearchField") is None
-        assert buttons["Import Media"].y() == buttons["Select"].y()
-        assert buttons["Import Media"].y() == buttons["Filter"].y()
+        assert buttons["Import media"].y() == buttons["Select"].y()
+        assert buttons["Import media"].y() == buttons["Filter"].y()
         assert (
             search.mapToItem(None, 0, 0).y()
-            < buttons["Import Media"].mapToItem(None, 0, 0).y()
+            < buttons["Import media"].mapToItem(None, 0, 0).y()
         )
     finally:
         window.close()
@@ -4731,6 +4847,13 @@ def test_qt_library_home_shows_all_recent_downloads_without_phantom_rows(
         flow = window.findChild(QObject, "libraryMediaFlow")
         owners = {row["owner"] for row in bridge.libraryScene["media"]}
         assert len(owners) == 9
+        show_all = window.findChild(QObject, "librarySeeAllMedia")
+        assert show_all.isVisible() and show_all.property("label") == "See all 9"
+        assert flow.property("totalRows") == 1
+        assert repeater.property("count") == flow.property("columns")
+        show_all.activated.emit()
+        app.processEvents()
+        assert bridge.libraryScene["route"] == "all"
         for width in (window.width(), 820, 1400):
             window.setWidth(width)
             seen = set()
@@ -4840,7 +4963,7 @@ def test_qt_library_sidebar_and_canvas_follow_tk_parent_bounds(tmp_path, monkeyp
         bridge.close()
 
 
-def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypatch):
+def test_qt_library_shows_one_empty_state_with_working_actions(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -4853,24 +4976,26 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         bridge.select("Library")
         app.processEvents()
         scene = window.findChild(QObject, "libraryBrowseScene")
-        collections = window.findChild(QObject, "libraryCollectionsEmptyPanel")
+        collections = window.findChild(QObject, "libraryHomeGroupsSlot")
         group_empty = window.findChild(QObject, "libraryGroupEmptyPanel")
         media = window.findChild(QObject, "libraryMediaEmptyPanel")
         see_all = window.findChild(QObject, "libraryCollectionsSeeAll")
-        assert collections.property("visible")
+        assert not collections.isVisible()
         assert media.property("visible")
         assert not see_all.property("visible")
-        assert collections.property("collections")
+        assert not window.findChild(QObject, "librarySelectButton").isVisible()
         assert not media.property("filtered")
-        assert not media.property("actions")
-        assert round(collections.property("height")) == 232
-        assert round(media.property("height")) == 188
+        assert not window.findChild(
+            QObject, "libraryCollectionsSelectButton"
+        ).isVisible()
+        assert media.findChild(QObject, "libraryEmptyImportMedia").isVisible()
+        assert media.findChild(QObject, "libraryEmptyGoForge").isVisible()
 
         imports = []
         scene.importRequested.connect(lambda: imports.append(True))
-        collections.findChild(QObject, "libraryEmptyImportMedia").activated.emit()
+        media.findChild(QObject, "libraryEmptyImportMedia").activated.emit()
         assert imports == [True]
-        collections.findChild(QObject, "libraryEmptyGoForge").activated.emit()
+        media.findChild(QObject, "libraryEmptyGoForge").activated.emit()
         assert bridge.selection == "Forge"
 
         bridge.select("Library")
@@ -4879,7 +5004,7 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         assert not collections.property("visible")
         assert group_empty.property("visible")
         assert not media.property("visible")
-        assert group_empty.property("actions")
+        assert group_empty.findChild(QObject, "libraryEmptyImportMedia").isVisible()
         toolbar = window.findChild(QObject, "libraryBrowseControls")
         assert (
             group_empty.mapToItem(scene, 0, 0).y() > toolbar.mapToItem(scene, 0, 0).y()
@@ -4904,7 +5029,7 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         assert not collections.property("visible")
         assert media.property("visible")
         assert media.property("filtered")
-        assert media.property("actions")
+        assert media.findChild(QObject, "libraryEmptyClearFilters").isVisible()
         media.findChild(QObject, "libraryEmptyClearFilters").activated.emit()
         app.processEvents()
         assert bridge.librarySearch == ""
@@ -4919,7 +5044,7 @@ def test_qt_library_empty_panels_match_tk_routes_and_actions(tmp_path, monkeypat
         bridge.close()
 
 
-def test_qt_watch_empty_home_uses_tk_welcome_and_shared_actions(tmp_path, monkeypatch):
+def test_qt_watch_empty_home_import_and_forge_actions(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -4939,18 +5064,20 @@ def test_qt_watch_empty_home_uses_tk_welcome_and_shared_actions(tmp_path, monkey
         assert round(empty.property("width")) == round(
             viewport.property("availableWidth")
         )
-        assert round(empty.childItems()[0].property("height")) == 415
+        assert empty.height() == pytest.approx(viewport.height())
         assert empty.findChild(QObject, "watchEmptyTitle").property("text") == (
-            "Nothing to watch yet"
+            "Watch and listen offline"
         )
         image_size = QSize()
         emblem = qt_main.Materials().requestImage("watch-welcome", image_size, QSize())
         assert (image_size.width(), image_size.height()) == (256, 218)
         assert not emblem.isNull()
         assert not window.grabWindow().isNull()
-        empty.findChild(QObject, "watchEmptyOpenLibrary").activated.emit()
-        assert bridge.selection == "Library"
-        bridge.select("Watch")
+        trigger = empty.findChild(QObject, "watchEmptyImportMedia")
+        assert trigger.isVisible() and trigger.isEnabled()
+        # Keep the native file chooser closed during this scene test.
+        assert trigger.property("label") == "Import media"
+        assert bridge.selection == "Watch"
         empty.findChild(QObject, "watchEmptyGoForge").activated.emit()
         assert bridge.selection == "Forge"
 
@@ -4967,7 +5094,7 @@ def test_qt_watch_empty_home_uses_tk_welcome_and_shared_actions(tmp_path, monkey
         bridge.close()
 
 
-def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
+def test_qt_watch_renders_shelves_only_when_their_content_arrives(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -5001,9 +5128,7 @@ def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
         bridge.select("Watch")
         app.processEvents()
         fresh = window.findChild(QObject, "watchEmptyScene")
-        fresh_placeholder_count = placeholder_count(fresh)
-        assert fresh_placeholder_count > 0
-        assert fresh_placeholder_count % 3 == 0
+        assert placeholder_count(fresh) == 0
 
         unfiled = saved(tmp_path, "Unfiled", "MP4")
         unfiled.update(channel="", playlist_id=None, playlist_title=None)
@@ -5015,18 +5140,20 @@ def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
         assert not bridge.watchScene["playlists"]
         rail = visual("watchHomeRail_playlists")
         button = visual("watchHomeSeeAll_playlists")
-        assert rail.property("visible")
-        assert placeholder_count(rail) == fresh_placeholder_count // 3
+        assert not rail.isVisible()
+        assert placeholder_count(rail) == 0
         assert not button.property("enabled")
         assert bridge.watchScene["channels"]
         assert visual("watchHomeSeeAll_channels").property("enabled")
         assert visual("watchHomeSeeAll_videos").property("enabled")
         for name in ("watchHomeSeeAll_channels", "watchHomeSeeAll_videos"):
             link = visual(name)
-            assert link.property("text") == "> See All"
-            # Links stay next to headings, not at the rail's far edge.
+            assert link.property("label") == "See all"
+            assert link.property("accessibilityLabel").endswith(name.split("_")[-1])
+            # Give repeated actions a visible face and a distinct spoken name.
             assert link.x() < link.parentItem().width() / 2
-            assert not link.property("background").childItems()
+            assert not link.property("flat") and not link.property("quiet")
+            assert visual_item(link, "stoneButtonCaption").isVisible()
 
         filed = saved(tmp_path, "Filed", "MP4")
         bridge._runtime.history.append(filed)
@@ -5035,6 +5162,7 @@ def test_qt_watch_empty_sections_keep_fresh_placeholders_after_a_download(
         assert bridge.watchScene["playlists"]
         assert placeholder_count(visual("watchHomeRail_playlists")) == 0
         assert visual("watchHomeSeeAll_playlists").property("enabled")
+        assert visual("watchHomeRail_playlists").isVisible()
     finally:
         window.close()
         engine.deleteLater()
@@ -5456,34 +5584,19 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
-    caption_height = 32 if sys.platform == "win32" else 0
+    bridge._engagement.presented_welcome()
     try:
-        for (
-            width,
-            height,
-            command_x,
-            command_y,
-            field_width,
-            destination_x,
-            destination_width,
-        ) in (
-            (820, 560, 32, 70, 499, 240, 170),
-            (1100, 740, 62, 78, 719, 270, 210),
-            # Spacious content retains the accepted continuous outer inset;
-            # crossing the density breakpoint must not add blank margins.
-            (1180, 790, 62, 78, 799, 270, 240),
+        for width, height, command_x, field_width in (
+            (820, 584, 32, 485),
+            (1100, 740, 62, 705),
+            (1180, 790, 62, 785),
         ):
-            window.resize(width, height)
-            for _ in range(3):
-                app.processEvents()
-            command_y += caption_height
-            # Compact-height dashboards tighten the row gap (d42c600) so the
-            # live pane and Run Deck still fit; the local row follows it.
-            local_y = command_y + 48 + (6 if window.property("compactHeight") else 8)
+            window.resize(width, max(height, window.minimumHeight()))
+            QTest.qWait(80)
 
             def bounds(name):
                 item = window.findChild(QObject, name)
@@ -5493,6 +5606,10 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
                     for value in (point.x(), point.y(), item.width(), item.height())
                 )
 
+            command_y = bounds("forgeCommandRow")[1]
+            local_y = command_y + 48 + (6 if window.property("compactHeight") else 8)
+            intro = bounds("forgeIntroduction")
+            assert 0 < intro[1] < intro[1] + intro[3] <= command_y
             assert bounds("forgeCommandRow") == (
                 command_x,
                 command_y,
@@ -5501,7 +5618,7 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
             )
             assert bounds("forgeUrlField") == (command_x, command_y, field_width, 48)
             assert bounds("forgeOptionsButton") == (
-                command_x + field_width + 151,
+                command_x + field_width + 165,
                 command_y + 1,
                 106,
                 46,
@@ -5509,7 +5626,7 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
             assert bounds("forgeDownloadButton") == (
                 command_x + field_width + 12,
                 command_y + 2,
-                131,
+                145,
                 44,
             )
             assert bounds("forgeLocalRow") == (
@@ -5518,19 +5635,23 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
                 width - 2 * command_x,
                 44,
             )
-            assert bounds("forgeLoadListButton") == (command_x, local_y, 131, 44)
-            assert bounds("forgeDestinationField") == (
-                destination_x,
-                local_y + 5,
-                destination_width,
-                34,
+            load = bounds("forgeLoadListButton")
+            folder = bounds("forgeDestinationField")
+            output = bounds("forgeOutputSummary")
+            assert command_x <= output[0] < output[0] + output[2] <= folder[0]
+            assert (
+                folder[0] + folder[2]
+                <= load[0]
+                < load[0] + load[2]
+                <= width - command_x
             )
-            assert bounds("forgeCreateVideoButton") == (
-                width - command_x - 131,
-                local_y,
-                131,
-                44,
-            )
+            assert (folder[1], folder[3]) == (local_y + 5, 34)
+            assert folder[2] >= 110
+            assert load[1] == local_y + 2
+            for name in ("forgeImportButton", "forgeStartCreateVideo"):
+                x, y, w, h = bounds(name)
+                assert command_x <= x < x + w <= width - command_x
+                assert local_y + 44 < y < y + h <= window.height()
     finally:
         window.close()
         engine.deleteLater()
@@ -5538,7 +5659,7 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
         bridge.close()
 
 
-def test_qt_library_category_tiles_keep_readable_size_and_reflow_with_emblems(
+def test_qt_library_surfaces_real_media_first_at_each_window_size(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -5547,6 +5668,7 @@ def test_qt_library_category_tiles_keep_readable_size_and_reflow_with_emblems(
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     app = qt_app()
     bridge = qt_main.Bridge(None)
+    bridge._runtime.history = [saved(tmp_path, f"Item {i}", "MP4") for i in range(12)]
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
@@ -5555,32 +5677,21 @@ def test_qt_library_category_tiles_keep_readable_size_and_reflow_with_emblems(
             window.resize(width, height)
             for _ in range(3):
                 app.processEvents()
-            flow = window.findChild(QObject, "libraryCategoryFlow")
-            cards = [
-                item
-                for item in flow.childItems()
-                if item.objectName().startswith("libraryCategoryTile_")
-            ]
-            columns = 4 if flow.width() >= 1002 else 2
-            assert flow.property("columns") == columns
-            assert all(item.width() >= 240 for item in cards)
-            assert len(cards) == 4
-            assert all(
-                item.height() == pytest.approx(106 * min(1, item.width() / 240))
-                for item in cards
-            )
-            for item in cards:
-                emblem = item.findChild(
-                    QObject, item.objectName().replace("Tile", "Emblem")
-                )
-                assert emblem is not None and emblem.isVisible()
-            assert all(
-                abs(item.width() - flow.property("cardWidth")) < 1 for item in cards
-            )
-            assert round(cards[1].x() - cards[0].x() - cards[0].width()) == 14
-            assert all(round(item.y()) == 0 for item in cards[:columns])
-            if columns == 2:
-                assert all(round(item.y()) == 120 for item in cards[2:])
+            flow = window.findChild(QObject, "libraryMediaFlow")
+            viewport = window.findChild(QObject, "libraryViewport")
+            groups = window.findChild(QObject, "libraryHomeGroupsSlot")
+            assert flow.y() + flow.height() <= viewport.height()
+            assert flow.y() + flow.height() < groups.y()
+            assert window.findChild(QObject, "libraryCategoryFlow") is None
+            assert flow.property("totalRows") == 1
+            assert window.findChild(QObject, "libraryMediaRepeater").property(
+                "count"
+            ) == flow.property("columns")
+            assert window.findChild(QObject, "librarySeeAllMedia").isVisible()
+            for route in ("channels", "playlists", "videos", "audio"):
+                assert visual_item(
+                    window.contentItem(), "librarySidebarButton_" + route
+                ).isVisible()
         assert not window.grabWindow().isNull()
     finally:
         window.close()
@@ -7542,7 +7653,7 @@ def test_qt_short_tooltip_single_line_and_clamped_edges(tmp_path, monkeypatch, l
         QUrl.fromLocalFile(str(Path(qt_main.__file__).parent / "LiquidToolTip.qml")),
     )
     tooltip = component.createWithInitialProperties(
-        {"parent": anchor, "singleLine": True, "text": label}, context
+        {"parent": anchor, "singleLine": True, "text": label, "delay": 0}, context
     )
     try:
         assert tooltip is not None, component.errors()
@@ -7768,7 +7879,7 @@ def test_paused_forge_run_has_resume_and_retains_batch(
         assert not bridge.batchLoaded
         assert (
             window.findChild(QObject, "forgeDownloadButton").property("label")
-            == "Download"
+            == "Paste link"
         )
         assert bridge._runtime.recovered[0].terminal_status == "Paused"
         bridge.selectRunRecord("terminal:" + job.run_id)
@@ -7950,9 +8061,9 @@ def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
 @pytest.mark.parametrize(
     ("saved_format", "composer_format", "expected_hint"),
     [
-        (OutputType.MP4, "MP3", "VOD-ready MP4 / H.264 video / AAC audio"),
-        (OutputType.MP3, "MP4", "Audio-only MP3 / best YouTube audio source"),
-        (OutputType.ORIGINAL, "MP4", "Original audio / No re-encoding"),
+        (OutputType.MP4, "MP3", "MP4  ·  CTV  ·  Up to 1080p"),
+        (OutputType.MP3, "MP4", "MP3  ·  320 kbps"),
+        (OutputType.ORIGINAL, "MP4", "Original audio  ·  No conversion"),
     ],
 )
 def test_resumed_forge_format_hint_uses_saved_job(
@@ -7978,23 +8089,20 @@ def test_resumed_forge_format_hint_uses_saved_job(
     try:
         QTest.qWait(30)
         bridge.setOutputFormat(composer_format)
+        planned = window.findChild(QObject, "forgeOutputSummary")
+        assert planned.property("text") == expected_hint
+        assert window.findChild(QObject, "forgeDestinationField").property(
+            "path"
+        ) == str(job.output_dir)
+        assert not window.findChild(QObject, "forgeFormatButton").isEnabled()
         assert bridge.retryTerminal(job.run_id)
         resumed = bridge._runtime.active_job
         assert resumed is not None and resumed.output_type == saved_format
         assert bridge.selectRunRecord("active:" + resumed.run_id)
         QTest.qWait(30)
         assert bridge.forgeSelection["type"] == saved_format.value
-        hints = [
-            item
-            for item in window.findChildren(QObject)
-            if isinstance(item.property("text"), str)
-            and item.property("text").startswith(
-                ("VOD-ready MP4 /", "Audio-only MP3 /", "Original audio /")
-            )
-        ]
-        assert len(hints) == 1
-        assert hints[0].property("visible")
-        assert hints[0].property("text") == expected_hint
+        hint = window.findChild(QObject, "forgeRunDescription")
+        assert hint.isVisible() and expected_hint in hint.property("text")
     finally:
         window.close()
         engine.deleteLater()

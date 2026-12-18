@@ -16,7 +16,13 @@ from yt_downloader.archive_relink import (
 )
 from yt_downloader.archive_work import ArchiveWorkOwner
 from yt_downloader.failure_diagnostics import FailureDiagnostic
-from yt_downloader.history import history_archive_owner, load_history
+from yt_downloader.history import (
+    history_archive_owner,
+    history_output_path,
+    library_file_reference,
+    load_history,
+)
+from yt_downloader.library_verification import FileReport
 
 
 def _content_fingerprints(rows: list[dict[str, Any]]) -> tuple[str, ...]:
@@ -31,7 +37,7 @@ def _content_fingerprints(rows: list[dict[str, Any]]) -> tuple[str, ...]:
 
 
 class QtRelinkSession:
-    """Keep one reviewed file decision separate from canonical history ownership."""
+    """Keep the proposed saved locations separate from canonical history."""
 
     def __init__(self, history_path: Path) -> None:
         self.history_path = history_path
@@ -40,7 +46,8 @@ class QtRelinkSession:
         self.status = ""
         self.owner = ""
         self.destination = ""
-        self.index = -1
+        self.from_folder = ""
+        self.count = 0
         self.preview: RelinkPreview | None = None
         # Closed cause of the last failure, for telemetry.
         self.failure_detail: FailureDiagnostic | None = None
@@ -88,25 +95,82 @@ class QtRelinkSession:
         ]
         if len(indices) != 1:
             return False
-        index = indices[0]
+        return self._begin(owner, destination, records, {indices[0]: str(destination)})
+
+    def begin_folder(
+        self, report: FileReport, destination: Path, records: list[dict[str, Any]]
+    ) -> bool:
+        """Map only reviewed, unresolved files under a single chosen folder."""
+        root = report.previous_folder
+        if (
+            self.active
+            or root is None
+            or not destination.is_absolute()
+            or ".." in destination.parts
+            or root == destination
+        ):
+            return False
+        wanted = {item.owner: item for item in report.to_locate}
+        if len(wanted) != len(report.to_locate):
+            return False
+        exact: dict[int, str] = {}
+        seen: set[str] = set()
+        for index, record in enumerate(records):
+            owner = history_archive_owner(record)
+            if owner not in wanted:
+                continue
+            item = wanted[owner]
+            proof = library_file_reference(record)
+            if (
+                owner in seen
+                or item.path is None
+                or history_output_path(record) != item.path
+                or not proof
+                or proof["sha256"] != item.expected_digest
+            ):
+                return False
+            seen.add(owner)
+            exact[index] = str(destination / item.path.relative_to(root))
+        if seen != wanted.keys() or not exact:
+            return False
+        return self._begin("", destination, records, exact, from_folder=str(root))
+
+    def _begin(
+        self,
+        owner: str,
+        destination: Path,
+        records: list[dict[str, Any]],
+        exact: dict[int, str],
+        *,
+        from_folder: str = "",
+    ) -> bool:
         snapshot = [dict(row) for row in records]
-        proposal = preview_relink(
-            snapshot, selected=[index], exact_files={index: str(destination)}
-        )
+
+        def mark_read() -> None:
+            self._started = time.monotonic()
 
         def verify(cancelled: Any) -> tuple[RelinkPreview, bytes]:
+            proposal = preview_relink(
+                snapshot,
+                selected=list(exact),
+                exact_files=exact,
+                chosen_folder=destination if from_folder else None,
+            )
             on_disk = load_history(self.history_path)
             if _content_fingerprints(on_disk) != _content_fingerprints(snapshot):
                 raise ValueError("Library changed before file verification")
             document_hash = hashlib.sha256(self.history_path.read_bytes()).digest()
-            return verify_relink(proposal, snapshot, cancelled=cancelled), document_hash
+            return verify_relink(
+                proposal, snapshot, cancelled=cancelled, heartbeat=mark_read
+            ), document_hash
 
         generation = self.work.submit("verify", verify)
         if generation is None:
             return False
         self.owner = owner
         self.destination = str(destination)
-        self.index = index
+        self.from_folder = from_folder
+        self.count = len(exact)
         self.records = snapshot
         self.preview = None
         self.updated_history = None
@@ -114,7 +178,11 @@ class QtRelinkSession:
         self._cancel_requested = False
         self.failure_detail = None
         self.phase = "checking"
-        self.status = "Checking the selected files and saved details…"
+        self.status = (
+            f"Checking {self.count:,} saved locations and checksums…"
+            if from_folder
+            else "Checking the selected file and saved details…"
+        )
         self._started = time.monotonic()
         return True
 
@@ -151,7 +219,11 @@ class QtRelinkSession:
         if self.work.submit("commit", commit) is None:
             return False
         self.phase = "working"
-        self.status = "Saving the verified file location…"
+        self.status = (
+            "Verifying the files again before saving locations…"
+            if self.from_folder
+            else "Rechecking the file and saving its location…"
+        )
         self._started = time.monotonic()
         return True
 
@@ -159,7 +231,11 @@ class QtRelinkSession:
         if self.phase == "checking" and time.monotonic() - self._started >= 20:
             self.work.cancel()
             self.phase = "timed_out"
-            self.status = "Checking this file took too long. Try again later."
+            self.status = (
+                "The drive stopped responding. Check the connection and try again."
+                if self.from_folder
+                else "Checking this file took too long. Try again later."
+            )
             return True
         result = self.work.poll()
         if result is None:
@@ -171,15 +247,20 @@ class QtRelinkSession:
                 or not isinstance(result.value[0], RelinkPreview)
             ):
                 self.phase = "error"
-                self.status = "The selected file could not be checked."
+                self.status = (
+                    "Could not verify these locations. Check your Library and try again."
+                    if self.from_folder
+                    else "The selected file could not be checked."
+                )
                 self.failure_detail = FailureDiagnostic(stage="validation")
                 return True
             self.preview, self._document_hash = result.value
             if self.ready_indices:
                 self.phase = "preview"
                 self.status = (
-                    "Review the selected file before updating its saved location. "
-                    "Other files will stay unchanged. Identical content is not confirmed."
+                    "The file matches the saved SHA-256 checksum. Confirm the new location to update Library."
+                    if self.preview.entries[0].checksum_matched
+                    else "This file has no saved checksum. Confirm the contents yourself before updating the location."
                 )
             else:
                 self.phase = "error"
@@ -192,7 +273,23 @@ class QtRelinkSession:
                     if self.preview.entries
                     else "unavailable"
                 )
-                self.status = f"This file cannot be linked ({state})."
+                self.status = {
+                    "identity_mismatch": "The file does not match its saved checksum. Choose a matching copy.",
+                    "collision": "Another Library entry already points here. Choose a different file.",
+                    "unavailable": "The file could not be read. Check the drive and folder permissions.",
+                    "missing": "The selected file is missing or empty. Choose a readable file.",
+                    "unchanged": "The Library already uses this location.",
+                    "timed_out": "The drive stopped responding. Check the connection and try again.",
+                }.get(
+                    state, "This location could not be verified. Choose another file."
+                )
+            if self.from_folder:
+                ready = len(self.ready_indices)
+                self.status = (
+                    f"{ready:,} of {self.count:,} match saved checksums. Only matching paths will change. Files stay in place."
+                    if ready
+                    else "No matching files found. Choose the folder with the same relative paths as before."
+                )
             return True
         if result.kind == "commit" and self.phase == "working":
             if result.error or not isinstance(result.value, list):
@@ -206,9 +303,43 @@ class QtRelinkSession:
             else:
                 self.updated_history = result.value
                 self.phase = "done"
-                self.status = "Saved file location updated."
+                self.status = (
+                    f"Updated {len(self.ready_indices):,} of {self.count:,} locations. Other entries are unchanged."
+                    if self.from_folder
+                    else "Saved file location updated."
+                )
             return True
         return False
+
+    def file_rows(self) -> list[dict[str, Any]]:
+        if not self.from_folder or self.preview is None:
+            return []
+        labels = {
+            "ready": "Matches",
+            "identity_mismatch": "Different file",
+            "collision": "Already linked",
+            "unchanged": "Same location",
+            "unavailable": "Missing or inaccessible",
+            "missing": "Missing",
+            "timed_out": "Timed out",
+            "cancelled": "Cancelled",
+        }
+        result = []
+        for entry in self.preview.entries:
+            path = Path(str(entry.source)) if entry.source else None
+            name = (
+                str(path.relative_to(self.from_folder))
+                if path and path.is_relative_to(self.from_folder)
+                else "Unknown location"
+            )
+            result.append(
+                {
+                    "name": name,
+                    "label": labels.get(entry.state, "Unverified"),
+                    "matched": entry.checksum_matched and entry.state == "ready",
+                }
+            )
+        return result
 
     def cancel(self) -> None:
         if self.phase == "working":

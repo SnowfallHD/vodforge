@@ -13,7 +13,7 @@ from PIL import (
     ImageOps,
 )
 
-from .product_theme import THEME
+from .product_theme import THEME, light_palette_active
 
 
 def _blend_color(base: str, light: str, amount: float) -> str:
@@ -94,7 +94,7 @@ def _matte_rim(
         image = Image.new("RGBA", image.size, fill)
         recessed, depth = True, 0.9
     mask = rounded_alpha(width, height, radius)
-    if lip_color:
+    if lip_color and min(width, height) > 2 * density:
         inner = Image.new("L", image.size)
         inner.paste(
             rounded_alpha(
@@ -143,7 +143,13 @@ def control_surface_image(
     radius = min(radius, 9) * density if stretch else radius * density
     if (not recessed or inset_face) and min(width, height) >= 16 * density:
         image = Image.new("RGBA", (width, height))
-        inset = (3 if stretch else 5) * density
+        # Inline controls need room for the same 18 px symbols. Always keep
+        # the three-pixel shadow falloff outside the opaque face.
+        inset = 3 * density
+        if not stretch:
+            inset = max(
+                inset, min(5 * density, round((min(width, height) - 20 * density) / 4))
+            )
         face_mask = Image.new("L", image.size)
         face_radius = max(
             2 * density, radius - inset if stretch else radius - 3 * density
@@ -307,7 +313,8 @@ def field_border_image(
         fill=THEME["surface"],
         edge=_blend_color(THEME["surface"], THEME["border"], 0.65),
         recessed=True,
-        depth=0.72 if focused or hovered else 0.5,
+        depth=0.20 if focused or hovered else 0.12,
+        lip_color=THEME["focus"] if focused else THEME["border"],
         stretch=stretch,
         density=density,
         unit_scale=unit_scale,
@@ -315,7 +322,7 @@ def field_border_image(
 
 
 def primary_action_color() -> str:
-    return _blend_color(THEME["surface"], THEME["surface_2"], 0.15)
+    return _blend_color(THEME["surface_2"], THEME["control_tint"], 0.06)
 
 
 def _theme_button_lighting() -> tuple[str, str]:
@@ -345,29 +352,34 @@ def action_button_image(
     primary: bool = False,
     outlined: bool = False,
 ) -> Image.Image:
-    """Shared raised and inset interaction faces for scene actions.
-
-    Hover communicates affordance through an inward material contour, never a
-    brighter accent border.  Keyboard focus remains the distinct, high-contrast
-    state and pressed retains the deeper version of the same contour.
-    """
-    # Preserve the original contour, with colored lighting for the accent material.
+    """Shared low-relief faces with a filled primary action and a subtle rim."""
     lighting = _theme_button_lighting() if primary else ("#000000", "#ffffff")
+    light = light_palette_active()
     fill = (
         THEME["accent"]
         if primary
         else primary_action_color()
         if accent
-        else THEME["surface"]
+        else THEME["surface_2"]
     )
+    if state == "hover":
+        fill = _blend_color(
+            fill, THEME["text"] if primary else THEME["control_tint"], 0.14
+        )
     if state == "pressed":
-        fill = _blend_color(fill, lighting[0] if primary else THEME["bg"], 0.18)
+        fill = _blend_color(
+            fill,
+            THEME["bg"] if primary else THEME["control_tint"],
+            0.13 if primary else 0.18,
+        )
     if state == "disabled":
         fill = _blend_color(fill, THEME["bg"], 0.65)
     edge = (
         THEME["focus"]
         if focused or state == "focus"
-        else _blend_color(fill, THEME["accent"], 0.28 if accent else 0.14)
+        else _blend_color(
+            fill, THEME["accent"], (0.28 if accent else 0.14) + (0.14 if light else 0)
+        )
     )
     return control_surface_image(
         width,
@@ -375,13 +387,16 @@ def action_button_image(
         fill=fill,
         edge=edge,
         recessed=state in {"hover", "pressed"},
-        depth=0.2 if state == "disabled" else 0.72 if state == "hover" else 1.0,
+        depth=(0.10 if state == "disabled" else 0.20 if state == "hover" else 0.22)
+        * (1.7 if light else 1),
         density=density,
         stretch=False,
         inset_face=True,
         unit_scale=unit_scale,
         lighting_colors=lighting,
-        lip_color=THEME["accent"] if outlined else "",
+        lip_color=THEME["accent"]
+        if outlined
+        else _blend_color(fill, THEME["text"], 0.20 if light else 0.08),
     )
 
 

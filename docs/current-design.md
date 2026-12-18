@@ -11,7 +11,7 @@ features. [Architecture](architecture.md) identifies the code that owns each vie
 | Forge | Composer, current/selected run, full friendly activity or technical log, output facts, Run Deck | Download/Queue (Resume for a paused run), Options, Create video, run actions |
 | Library | Saved video/audio, channels, playlists, collections, search and item details | Open item, organize, play, inspect files |
 | Watch | Continue watching and saved-media discovery | Resume/Play, See All for a nonempty section |
-| Activity | Recorded technical activity | Inspect, copy where offered |
+| Activity | Recorded technical activity | Search, jump to results, copy where offered |
 | My Files | Physical folders and files at their real location | Browse, Back, Open this folder, select file |
 | All media | Saved media independent of directory hierarchy | Select item, open details, play |
 | Issues & Recovery | Interrupted attempts without an export (including Paused and Partial runs) and missing saved media | Locate, recover, Resume, Retry |
@@ -25,10 +25,19 @@ Catalogs scroll vertically without unused Previous/Next controls.
 
 ## Composition
 
-Forge activity and output facts are equal-width peers separated by padding and a
-fixed hairline. Keep the steps that actually happened after any terminal outcome;
-never substitute only a final status or invent stages absent from the record.
+Forge starts with a link, output defaults and a route for local files. Clipboard
+access and source preview require explicit actions. A completed save foregrounds
+the file, destination and playback. Show the recorded stages in the log and
+output facts on demand. Playlist scope is visible beside the link. Keep unknown
+positions in the review and exclude them from submission.
+
 Run cards retain identity, artwork and open menus while progress changes.
+Hovering over the exposed **All items** count or pressing an arrow key on
+it opens the recent runs list. Activating the count opens Library. The
+floating player blocks hover on the part of the count it covers.
+On a subtitle refusal, **Retry** shows the choices available for that video.
+Use the saved language and keep retry choices separate from the next download.
+
 Watch also retains its featured item and rails during playback, while its progress
 label and Resume/Play state follow the current saved playback position, including
 replay and backwards seeks. Progress updates must not rebuild the browse page.
@@ -47,7 +56,38 @@ In recovery, group identity/status, source, retry settings and actions. Reuse Fo
 output choices and Custom component. Expanded choices stay directly under their
 trigger. Retry remains in recovery with live preparing/downloading/conversion
 state and clears only on success. Removing queued work is removal, not a stop.
-Each empty Watch section owns its placeholders and disabled See All state.
+Library opens with recent files and collections. Its sidebar owns category
+navigation. **Find new videos** in a saved playlist compares a fresh listing
+with Library records for the same provider, playlist and video. Only the first
+occurrence of each new video starts selected. It checks saved paths in Library order,
+newest first. The first copy matching its export size and SHA-256 supplies the
+file for every occurrence of that video in the report and M3U8. **New & missing**
+suggests the first occurrence of a new video or one whose saved paths are all
+missing. Download settings govern new transfers and resume eligibility.
+
+A channel appears once in Library and Watch. Older exports saved a channel name
+without an ID. Another copy of the same video settles their channel. Otherwise the
+name must match exactly one identified channel in the Library. When identified
+channels share a name, the unresolved older copies stay separate. A channel page
+leads with the named playlists saved entirely from that channel, then all its media.
+
+**Find new videos & playlists** checks a saved YouTube channel on demand.
+The channel ID identifies the uploads playlist and the channel’s Playlists
+tab. A legacy title can supply a matching YouTube video ID for an explicit
+owner lookup. A shared display name alone cannot identify a remote channel.
+Uploads match saved YouTube video IDs across playlists. Playlists match saved
+playlist IDs. Neither match asserts file health or a publication date.
+Both lists load in batches of 100. Only confirmed positions enter the normal
+selection and queue path. Returning from a playlist preserves the loaded
+channel results and selections.
+
+**Check files** works locally and reports each copy separately. A first
+measurement or a match against a remembered checksum cannot establish an
+export checksum. File reports are disposable views of history.
+
+Watch gives the first local video room for its artwork. Empty rails stay hidden.
+A new profile offers a direct route to Forge and local import. Text caption search
+belongs to the player. Closing a video retires its transcript and pending searches.
 
 ## Controls and overlays
 
@@ -69,7 +109,9 @@ fixed public account URL, without media or installation context.
 
 ## Public screenshots and reproduction
 
-The README shows seven screens on macOS and Windows, in
+The current development preview and the historical release captures have
+[separate recording notes](../assets/readme/README.md). The earlier release
+has seven screens on macOS and Windows in
 `assets/readme/current-design/mac/` and `windows/`: Forge, Library, Watch, the
 player, Library details, My Files and Issues & Recovery. They are unmodified
 window captures of VODForge 0.3.0 placed on a desktop wallpaper, made from a

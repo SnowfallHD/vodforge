@@ -4,8 +4,10 @@ import time
 
 import pytest
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface
 from PySide6.QtTest import QTest
 
+from tests.test_qt_interaction_invariants import _close
 from tests.test_qt_scene_port import polish_scene, qt_app, saved, visual_item
 from yt_downloader.qt_quick import main as qt_main
 
@@ -49,10 +51,7 @@ def library(tmp_path, monkeypatch):
         app.processEvents()
     scene = window.findChild(QObject, "libraryBrowseScene")
     yield app, bridge, window, scene
-    bridge.close()
-    window.close()
-    engine.deleteLater()
-    app.processEvents()
+    _close(bridge, engine, window)
 
 
 def click(window, name, app):
@@ -125,6 +124,13 @@ def test_category_select_all_and_navigation_clear(library, route, section):
     app, bridge, window, scene = library
     bridge.navigateLibrary(route)
     app.processEvents()
+    if route == "playlists":
+        # The personal collection fixture starts without a source playlist.
+        assert not window.findChild(QObject, "librarySelectButton").isVisible()
+        bridge._runtime.history[0].update(playlist_id="PLlocal", playlist_title="Clips")
+        bridge.historyChanged.emit()
+        app.processEvents()
+    assert bridge.libraryScene[section]
     click(window, "librarySelectButton", app)
     assert scene.property("selectionSection") == section
     click(window, "librarySelectionBarSelectAll", app)
@@ -140,6 +146,58 @@ def test_category_select_all_and_navigation_clear(library, route, section):
     app.processEvents()
     assert not scene.property("selectionMode")
     assert values(scene, "selectedOwners") == values(scene, "selectedGroups") == []
+
+
+@pytest.mark.parametrize(
+    "route,prefix,popup_name",
+    [
+        ("all", "libraryMedia", "librarySavedActionsPopup"),
+        ("collections", "libraryGroup", "libraryGroupMenu"),
+    ],
+)
+def test_selection_makes_the_whole_card_one_choice(library, route, prefix, popup_name):
+    app, bridge, window, scene = library
+    bridge.navigateLibrary(route)
+    window.requestActivate()
+    QTest.qWait(100)
+    root = window.contentItem()
+    context = visual_item(root, prefix + "ContextArea")
+    card = context.parentItem()
+    more = visual_item(card, prefix + "More")
+    assert more.isVisible() and context.property("enabled")
+    if route == "all":
+        play = visual_item(card, "libraryMediaPlay")
+        assert play.property("accessibilityLabel") == "Play Clip"
+        assert not play.property("labelTruncated")
+    click(window, "librarySelectButton", app)
+    assert not more.isVisible() and not context.property("enabled")
+    if route == "all":
+        assert not play.isVisible()
+    mark = visual_item(card, prefix + "SelectionCheckbox")
+    assert mark.isVisible() and not mark.activeFocusOnTab()
+    point = card.mapToScene(card.boundingRect().center()).toPoint()
+    assert window.contentItem().boundingRect().contains(point)
+    QTest.mouseClick(window, Qt.RightButton, Qt.NoModifier, point)
+    app.processEvents()
+    assert not window.findChild(QObject, popup_name).property("visible")
+    assert scene.property("selectedEntityCount") == 0
+    QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+    assert scene.property("selectedEntityCount") == 1
+    assert card.property("selected") and mark.property("primary")
+    interface = QAccessible.queryAccessibleInterface(card)
+    assert interface.role() == QAccessible.Role.CheckBox
+    assert interface.state().checkable and interface.state().checked
+    card.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Space)
+    assert scene.property("selectedEntityCount") == 0
+    assert not interface.state().checked
+    actions = interface.actionInterface()
+    actions.doAction(QAccessibleActionInterface.toggleAction())
+    assert scene.property("selectedEntityCount") == 1
+    click(window, "librarySelectButton", app)
+    assert context.property("enabled") and more.isVisible()
+    assert not mark.isVisible() and not card.property("selected")
+    assert QAccessible.queryAccessibleInterface(card).role() == QAccessible.Role.Button
 
 
 def test_search_and_history_changes_prune_media_selection(library):
@@ -178,6 +236,8 @@ def test_group_delete_dispatch_contains_only_selected_members(library, monkeypat
     )
     assert expected and len(expected) < len(bridge.libraryScene["media"])
     click(window, "libraryCollectionsSelectionActionsButton", app)
+    delete = visual_item(window.contentItem(), "librarySelectionAction_delete")
+    assert delete.property("label") == f"Move media to {bridge.trashName}…"
     click(window, "librarySelectionAction_delete", app)
     assert requested == [("delete", expected)]
     click(window, "librarySelectButton", app)
@@ -219,7 +279,7 @@ def test_collection_context_delete_uses_existing_guard_without_selection(
     for name, label in [
         ("Open", "Open collection"),
         ("Select", "Select collection"),
-        ("Delete", "Delete collection…"),
+        ("Delete", f"Move media to {bridge.trashName}…"),
     ]:
         assert (
             window.findChild(QObject, "libraryGroup" + name + "Button").property(

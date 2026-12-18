@@ -5,24 +5,23 @@ import QtQuick.Layouts
 StoneField {
     id: field
     property string path: ""
+    property bool shortName: false
+    readonly property string folderName: path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
+    focused: activeFocus
     implicitHeight: 34
     HoverHandler { id: pathHover }
     LiquidToolTip {
         id: pathTooltip
         objectName: "outputPathTooltip"
         parent: field
-        x: (field.width - width) / 2
-        y: field.height + 6
         margins: 16
         padding: 10
         visible: pathHover.hovered && !!field.path
         text: field.path
         width: Math.min(420, Math.max(80, field.Window.window ? field.Window.window.width - 32 : 420))
-        height: Math.min(implicitHeight, field.Window.window ? field.Window.window.height - 32 : 480)
         contentItem: Flickable {
             objectName: "outputPathTooltipViewport"
-            opacity: Math.max(0, (pathTooltip.reveal - 0.6) / 0.4)
-            implicitHeight: fullPathText.implicitHeight
+            implicitHeight: Math.min(fullPathText.implicitHeight, pathTooltip.availableTextHeight)
             contentHeight: fullPathText.implicitHeight
             contentWidth: width
             clip: true
@@ -32,6 +31,7 @@ StoneField {
                 objectName: "outputPathTooltipText"
                 width: parent.width
                 text: field.path
+                textFormat: Text.PlainText
                 color: theme.text
                 font.pixelSize: 13
                 wrapMode: Text.WrapAnywhere
@@ -51,7 +51,8 @@ StoneField {
         }
         Text {
             objectName: "outputPathText"
-            text: field.path
+            text: field.shortName ? field.folderName : field.path
+            textFormat: Text.PlainText
             color: theme.text
             font.pixelSize: 15
             elide: Text.ElideLeft

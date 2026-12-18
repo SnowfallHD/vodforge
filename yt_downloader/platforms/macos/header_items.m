@@ -20,6 +20,13 @@ static NSString *const VFTBSettingsID = @"org.vodforge.header.settings";
 static NSString *const VFTBNavPrefix = @"org.vodforge.header.nav.";
 // Clearance between AppKit's window buttons and the mark, matching the Qt header.
 static const CGFloat VFTBBrandLeading = 4;
+// The short hint still fits at the narrowest search width.
+static const CGFloat VFTBSearchMinimum = 88, VFTBSearchMaximum = 285;
+// Starting estimate of window buttons and toolbar spacing. Tests lower it to
+// act as a macOS version that needs more room than expected.
+#ifndef VFTB_TOOLBAR_RESERVE
+#define VFTB_TOOLBAR_RESERVE 116
+#endif
 static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"Activity"]; }
 
 @interface VFTBHeader : NSObject <NSToolbarDelegate, NSTextFieldDelegate> {
@@ -36,12 +43,16 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
     NSArray *_dim;  // NSColor layers Qt's modal popups currently paint over the window
     NSTextField *_searchField;
     NSToolbarItem *_searchItem;
-    NSString *_selection;
+    NSLayoutConstraint *_searchWidth;
+    CGFloat _toolbarReserve;      // window controls and spacing this macOS needs
+    NSString *_selection, *_searchHint;
     NSWindowToolbarStyle _oldStyle;
     NSTitlebarSeparatorStyle _oldSeparator;
     int _pipe[2];
-    BOOL _closed, _searchVisible, _compact, _layoutQueued;
+    BOOL _closed, _searchVisible, _compact, _layoutQueued, _recoveryQueued, _itemsSpaced;
     int _transition;  // 1 entering, 2 exiting fullscreen, 0 otherwise
+    NSWindow *_presentation;
+    BOOL _presentationMoving;
 }
 - (void)emit:(NSString *)kind value:(NSString *)value;
 - (NSColor *)color:(NSString *)role;
@@ -54,6 +65,7 @@ static NSArray *VFTBNavNames(void) { return @[@"Forge", @"Library", @"Watch", @"
 - (void)applyDim:(NSRect)rect;
 - (void)outsidePress;
 - (void)installCatcher;
+- (BOOL)consumeTransitionKey:(NSEvent *)event;
 @end
 
 static NSFont *VFTBFont(CGFloat size, BOOL bold) {
@@ -136,6 +148,11 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     }
 }
 
+// Smallest gap that counts as AppKit separating toolbar items by itself.
+#ifndef VFTB_SPACED_GAP
+#define VFTB_SPACED_GAP 6
+#endif
+
 #pragma mark - Button
 
 @interface VFTBButton : NSView {
@@ -143,16 +160,18 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     VFTBHeader *_header;  // owner, not retained
     NSString *_identifier, *_label, *_icon;
     BOOL _selected, _quiet, _hovered, _pressed, _imageIcon;
-    // AppKit places toolbar items edge to edge; the Qt header's Row spacing
-    // lives here as transparent padding around the button face.
+    // macOS 27 places toolbar items edge to edge, so the Qt header's Row spacing
+    // lives here as transparent padding. It is dropped where AppKit adds its own.
     CGFloat _leading, _trailing;
 }
 @end
 
 @implementation VFTBButton
+- (CGFloat)leading { return _header->_itemsSpaced ? 0 : _leading; }
 - (NSRect)face {
     NSRect b = self.bounds;
-    return NSMakeRect(_leading, 0, MAX(0, NSWidth(b) - _leading - _trailing), NSHeight(b));
+    CGFloat leading = self.leading;
+    return NSMakeRect(leading, 0, MAX(0, NSWidth(b) - leading - _trailing), NSHeight(b));
 }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
@@ -166,10 +185,10 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
              NSForegroundColorAttributeName: [_header color:accent ? @"accent" : @"text"]};
 }
 - (NSSize)intrinsicContentSize {
-    if (!_label.length) return NSMakeSize(_leading + 28 + _trailing, 40);
+    if (!_label.length) return NSMakeSize(self.leading + (_quiet ? 34 : 40) + _trailing, 40);
     CGFloat text = ceil([_label sizeWithAttributes:[self labelAttributes]].width);
     // StoneButton: max(86, 2 * padding + caption + icon + spacing), default height.
-    return NSMakeSize(_leading + MAX(86, 2 * 16 + text + 18 + 8) + _trailing, 44);
+    return NSMakeSize(self.leading + MAX(86, 2 * 16 + text + 18 + 8) + _trailing, 44);
 }
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -211,9 +230,11 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 - (void)keyDown:(NSEvent *)event {
     if ([_header dimmed]) return;  // inactive behind a modal popup
-    if ([event.charactersIgnoringModifiers isEqual:@" "] || [event.charactersIgnoringModifiers isEqual:@"\r"])
-        [_header activate:_identifier];
-    else
+    NSString *key = event.charactersIgnoringModifiers;
+    unichar pressed = key.length == 1 ? [key characterAtIndex:0] : 0;
+    if (pressed == ' ' || pressed == NSCarriageReturnCharacter || pressed == NSEnterCharacter) {
+        if (!event.isARepeat) [_header activate:_identifier];
+    } else
         [super keyDown:event];
 }
 - (NSRect)focusRingMaskBounds { return [self face]; }
@@ -235,8 +256,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         attributes = [self labelAttributes];
         contentWidth += 8 + [_label sizeWithAttributes:attributes].width;
     }
-    // Quiet controls align their icon 8pt from the leading edge (StoneButton).
-    CGFloat x = NSMinX(bounds) + (_quiet ? 8 : round((NSWidth(bounds) - contentWidth) / 2));
+    CGFloat x = NSMinX(bounds) + round((NSWidth(bounds) - contentWidth) / 2);
     NSRect icon = NSMakeRect(x, round(NSMidY(bounds) - 9), 18, 18);
     if (_imageIcon) VFTBDrawTinted([_header icon:_icon], icon, tone);
     else VFTBStrokeIcon(_icon, icon, tone);
@@ -283,14 +303,17 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
-    NSImage *mark = [_header icon:@"brand/vf-mark.png"];
+    // Dark lettering means a light page, which needs the deeper mark.
+    NSColor *ink = [[_header color:@"wordmark"] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    BOOL lightPage = ink && ink.redComponent + ink.greenComponent + ink.blueComponent < 1.5;
+    NSImage *mark = [_header icon:lightPage ? @"brand/vf-mark-light.png" : @"brand/vf-mark.png"];
     // Canonical lockup from Main.qml: 36pt mark, 13/191 gap less export padding.
     CGFloat w = 36 * 468.0 / 410, gap = (36 * 400.0 / 410) * 13 / 191 - 36 * 8.0 / 410;
     [mark drawInRect:NSMakeRect(VFTBBrandLeading, 4, w, 36) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
             fraction:1 respectFlipped:YES hints:nil];
     if (_header->_compact) { [_header applyDim:self.bounds]; return; }
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"VODForge"
-        attributes:@{NSFontAttributeName: VFTBFont(19, YES), NSForegroundColorAttributeName: [NSColor whiteColor]}];
+        attributes:@{NSFontAttributeName: VFTBFont(19, YES), NSForegroundColorAttributeName: [_header color:@"wordmark"]}];
     [text addAttribute:NSForegroundColorAttributeName value:[_header color:@"accent"] range:NSMakeRange(0, 3)];
     [text drawAtPoint:NSMakePoint(VFTBBrandLeading + w + gap, round(22 - text.size.height / 2))];
     [text release];
@@ -399,6 +422,20 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 
 @implementation VFTBHeader
 
+// AppKit can move the whole search item into overflow before considering a
+// low-priority width. Reserve room for window controls and toolbar spacing,
+// then offer a width that fits the current brand and navigation buttons.
+- (void)sizeSearch {
+    CGFloat reserved = _toolbarReserve + _brand.intrinsicContentSize.width;
+    for (VFTBButton *button in _buttons.allValues)
+        reserved += button.intrinsicContentSize.width;
+    CGFloat width = MAX(VFTBSearchMinimum, MIN(VFTBSearchMaximum, floor(NSWidth(_window.frame) - reserved)));
+    if (_searchWidth.constant != width) {
+        _searchWidth.constant = width;
+        [self refreshSearchHint];
+    }
+}
+
 - (instancetype)initWithWindow:(NSWindow *)window assets:(NSString *)assets {
     self = [super init];
     if (!self) return nil;
@@ -417,6 +454,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     _buttons = [NSMutableDictionary new];
     _selection = [@"Forge" copy];
     _compact = NSWidth(window.frame) < 960;
+    _toolbarReserve = VFTB_TOOLBAR_RESERVE;
 
     VFTBBrand *brand = [[VFTBBrand alloc] initWithFrame:NSMakeRect(0, 0, 147, 44)];
     brand->_header = self;
@@ -443,12 +481,9 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         [field.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
     ]];
     box.translatesAutoresizingMaskIntoConstraints = NO;
-    NSLayoutConstraint *preferred = [box.widthAnchor constraintEqualToConstant:285];
-    preferred.priority = NSLayoutPriorityDefaultLow;
+    _searchWidth = [[box.widthAnchor constraintEqualToConstant:285] retain];
     [NSLayoutConstraint activateConstraints:@[
-        [box.widthAnchor constraintGreaterThanOrEqualToConstant:124],
-        [box.widthAnchor constraintLessThanOrEqualToConstant:285],
-        preferred,
+        _searchWidth,
         [box.heightAnchor constraintEqualToConstant:40],
     ]];
     _searchBox = box;
@@ -466,15 +501,18 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         _buttons[button->_identifier] = button;
         [button release];
     }
-    VFTBButton *x = [[VFTBButton alloc] initWithFrame:NSMakeRect(0, 0, 28, 40)];
+    // The 18pt gear needs a square face after the material's shadow inset.
+    // Keep a draggable gap between the utilities at the minimum window width.
+    VFTBButton *x = [[VFTBButton alloc] initWithFrame:NSZeroRect];
     x->_header = self; x->_identifier = [VFTBXID copy]; x->_icon = [@"x" copy]; x->_quiet = YES;
-    x->_leading = 8;
+    x->_leading = 4;
     _buttons[VFTBXID] = x; [x release];
-    VFTBButton *settings = [[VFTBButton alloc] initWithFrame:NSMakeRect(0, 0, 28, 40)];
+    VFTBButton *settings = [[VFTBButton alloc] initWithFrame:NSZeroRect];
     settings->_header = self; settings->_identifier = [VFTBSettingsID copy];
     settings->_icon = [@"icons/lucide/settings.png" copy]; settings->_imageIcon = YES;
-    settings->_leading = 8; settings->_trailing = 4;
+    settings->_leading = 4; settings->_trailing = 2;
     _buttons[VFTBSettingsID] = settings; [settings release];
+    [self sizeSearch];
 
     // Toolbar item views use Auto Layout; without an explicit height AppKit
     // clamps them to 36pt and the Qt materials would render squashed.
@@ -495,6 +533,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     window.toolbarStyle = NSWindowToolbarStyleUnified;
     window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
     [self setSearchVisible:NO];
+    [self queueSearchRecovery];
 
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (NSNotificationName name in @[NSWindowDidResizeNotification, NSWindowDidEnterFullScreenNotification,
@@ -507,9 +546,11 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 }
 
 - (void)dealloc {
+    [_presentation release];
     [_window release]; [_toolbar release]; [_assets release]; [_colors release]; [_materials release];
     [_icons release]; [_events release]; [_buttons release]; [_brand release]; [_searchBox release];
     [_searchField release]; [_searchItem release]; [_backdrop release]; [_selection release];
+    [_searchWidth release]; [_searchHint release];
     [_catcher release]; [_dim release];
     for (int i = 0; i < 2; i++) if (_pipe[i] >= 0) close(_pipe[i]);
     [super dealloc];
@@ -598,6 +639,47 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
 
 - (void)hover:(NSString *)identifier inside:(BOOL)inside {
     if ([identifier isEqual:VFTBXID]) [self emit:@"x_hover" value:inside ? @"1" : @"0"];
+    else if ([identifier isEqual:VFTBSettingsID]) [self emit:@"settings_hover" value:inside ? @"1" : @"0"];
+}
+
+// Qt's native event filter runs before AppKit can discard a shortcut while
+// changing Spaces. Check for a moving window before looking at the event.
+// Only route that window's existing commands, through the usual Qt queue.
+- (BOOL)consumeTransitionKey:(NSEvent *)event {
+    if ((!_transition && !_presentationMoving) || event.type != NSEventTypeKeyDown) return NO;
+    BOOL player = _presentationMoving && event.window == _presentation;
+    if (!event.window.isKeyWindow || event.window.attachedSheet ||
+        (!player && (!_transition || event.window != _window))) return NO;
+    NSEventModifierFlags toggle = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    NSEventModifierFlags flags = event.modifierFlags &
+        (toggle | NSEventModifierFlagShift | NSEventModifierFlagOption);
+    BOOL escape = flags == 0 && event.keyCode == 53;
+    BOOL shortcut = (flags == toggle || (player && flags == 0)) &&
+        [event.charactersIgnoringModifiers.lowercaseString isEqual:@"f"];
+    if (!escape && !shortcut) return NO;
+    if (escape && !player && (!_searchField.enabled || _searchField.currentEditor)) return NO;
+    if (!event.isARepeat)
+        [self emit:player ? @"player_fullscreen" : @"window_fullscreen" value:escape ? @"escape" : @"toggle"];
+    return YES;
+}
+
+- (void)setPresentationWindow:(NSWindow *)window {
+    if (_presentation == window) return;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    if (_presentation) [center removeObserver:self name:nil object:_presentation];
+    [_presentation release];
+    _presentation = [window retain];
+    _presentationMoving = NO;
+    if (!window) return;
+    for (NSNotificationName name in @[NSWindowWillEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
+                                       NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification,
+                                       NSWindowWillCloseNotification])
+        [center addObserver:self selector:@selector(presentationChanged:) name:name object:window];
+}
+
+- (void)presentationChanged:(NSNotification *)note {
+    _presentationMoving = [note.name isEqual:NSWindowWillEnterFullScreenNotification] ||
+        [note.name isEqual:NSWindowWillExitFullScreenNotification];
 }
 
 - (void)windowChanged:(NSNotification *)note {
@@ -611,13 +693,77 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         [_brand invalidateIntrinsicContentSize];
         _brand.needsDisplay = YES;
     }
+    [self sizeSearch];
     if ([note.name isEqual:NSWindowDidEnterFullScreenNotification] ||
         [note.name isEqual:NSWindowWillEnterFullScreenNotification])
         [self installBackdrop];
+    [self queueSearchRecovery];
     // Coalesce resize storms into one layout event per run-loop turn.
     if (_layoutQueued) return;
     _layoutQueued = YES;
     [self performSelector:@selector(flushLayout) withObject:nil afterDelay:0];
+}
+
+// AppKit can overflow the search item using its previous width and then keep it
+// hidden after sizeSearch makes it fit. Run during a live resize as well.
+- (void)queueSearchRecovery {
+    if (_recoveryQueued || _closed) return;
+    _recoveryQueued = YES;
+    [self performSelector:@selector(recoverSearch) withObject:nil afterDelay:0
+                  inModes:@[NSRunLoopCommonModes]];
+}
+
+// Some macOS versions already separate every toolbar item. Adding our own gaps
+// there leaves no room for search in the smallest window, so measure AppKit's.
+- (void)matchItemSpacing {
+    VFTBButton *first = _buttons[[VFTBNavPrefix stringByAppendingString:@"Forge"]];
+    VFTBButton *second = _buttons[[VFTBNavPrefix stringByAppendingString:@"Library"]];
+    if (!first.window || first.window != second.window) return;
+    [_window.contentView.superview layoutSubtreeIfNeeded];
+    CGFloat gap = NSMinX([second convertRect:second.bounds toView:nil]) -
+        NSMaxX([first convertRect:first.bounds toView:nil]);
+    // A negative or very large gap is a layout still in progress.
+    if (gap < -1 || gap > 40) return;
+    BOOL spaced = gap >= VFTB_SPACED_GAP;
+    if (spaced == _itemsSpaced) return;
+    _itemsSpaced = spaced;
+    for (VFTBButton *button in _buttons.allValues) {
+        [button invalidateIntrinsicContentSize];
+        button.needsDisplay = YES;
+    }
+    [self sizeSearch];
+}
+
+- (BOOL)searchFits {
+    [_window.contentView.superview layoutSubtreeIfNeeded];
+    return [_toolbar.visibleItems containsObject:_searchItem];
+}
+
+- (void)recoverSearch {
+    _recoveryQueued = NO;
+    if (!_closed && !_transition) [self matchItemSpacing];
+    // Leaving or entering fullscreen queues another check when it finishes.
+    if (_closed || _transition || !_searchVisible || !_searchItem) return;
+    if ([self searchFits]) return;
+    // Toggling the item makes AppKit decide its overflow again.
+    _searchItem.hidden = YES;
+    _searchItem.hidden = NO;
+    if ([self searchFits]) return;
+    // macOS versions space toolbar items differently. Narrow search until this
+    // one accepts it, and remember the room it needed for later resizes.
+    CGFloat original = _searchWidth.constant;
+    for (CGFloat width = original - 8; width >= VFTBSearchMinimum; width -= 8) {
+        _searchWidth.constant = width;
+        _searchItem.hidden = YES;
+        _searchItem.hidden = NO;
+        if (![self searchFits]) continue;
+        CGFloat used = _brand.intrinsicContentSize.width;
+        for (VFTBButton *button in _buttons.allValues) used += button.intrinsicContentSize.width;
+        _toolbarReserve = MAX(_toolbarReserve, NSWidth(_window.frame) - used - width);
+        [self refreshSearchHint];
+        return;
+    }
+    _searchWidth.constant = original;
 }
 
 - (void)flushLayout {
@@ -648,15 +794,20 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
         [button invalidateIntrinsicContentSize];
         button.needsDisplay = YES;
     }
-    NSColor *text = [self color:@"text"], *muted = [self color:@"muted"];
-    _searchField.textColor = text;
-    if (_searchField.placeholderString) [self setPlaceholder:_searchField.placeholderString muted:muted];
+    _searchField.textColor = [self color:@"text"];
+    [self refreshSearchHint];
 }
 
-- (void)setPlaceholder:(NSString *)text muted:(NSColor *)muted {
-    _searchField.placeholderAttributedString = [[[NSAttributedString alloc] initWithString:text
-        attributes:@{NSFontAttributeName: VFTBFont(15, NO), NSForegroundColorAttributeName: muted}] autorelease];
-    _searchField.placeholderString = text;
+- (void)refreshSearchHint {
+    if (!_searchHint) return;
+    // The field has 27 points of horizontal insets and a small text-cell margin.
+    // Keep the accessibility label and the search text intact across resizes.
+    NSDictionary *attributes = @{NSFontAttributeName: VFTBFont(15, NO),
+                                 NSForegroundColorAttributeName: [self color:@"muted"]};
+    NSString *label = [_searchHint sizeWithAttributes:attributes].width + 34 <= _searchWidth.constant
+        ? _searchHint : @"Search…";
+    _searchField.placeholderAttributedString = [[[NSAttributedString alloc]
+        initWithString:label attributes:attributes] autorelease];
 }
 
 - (void)installBackdrop {
@@ -708,6 +859,7 @@ static void VFTBDimDrawn(NSArray *layers, NSRect rect) {
     _searchVisible = visible;
     if (!visible && _searchField.currentEditor) [_window makeFirstResponder:_window.contentView];
     if (_searchItem) _searchItem.hidden = !visible;
+    if (visible) [self queueSearchRecovery];
 }
 
 #pragma mark Toolbar delegate
@@ -814,7 +966,20 @@ static NSRect VFTBContentRect(NSWindow *main, NSView *view) {
 
 #define VFTB_GUARD(h) if (!NSThread.isMainThread || !(h) || ((VFTBHeader *)(h))->_closed) return 0
 
-unsigned vf_toolbar_abi_version(void) { return 1; }
+unsigned vf_toolbar_abi_version(void) { return 3; }
+
+int vf_toolbar_transition_key(void *handle, void *event) {
+    VFTB_GUARD(handle);
+    return event && [(VFTBHeader *)handle consumeTransitionKey:(NSEvent *)event];
+}
+
+int vf_toolbar_set_presentation(void *handle, void *window) {
+    VFTB_GUARD(handle);
+    VFTBHeader *header = handle;
+    if (!window || window == header->_window || ![(id)window isKindOfClass:NSWindow.class]) return 0;
+    [header setPresentationWindow:(NSWindow *)window];
+    return 1;
+}
 
 void *vf_toolbar_create(void *window, const char *assets) {
     if (!NSThread.isMainThread || !window) return NULL;
@@ -886,7 +1051,14 @@ int vf_toolbar_set_search(void *handle, int visible, const char *placeholder, co
                           const char *accessible) {
     VFTB_GUARD(handle);
     VFTBHeader *header = handle;
-    if (placeholder) [header setPlaceholder:[NSString stringWithUTF8String:placeholder] muted:[header color:@"muted"]];
+    if (placeholder) {
+        NSString *hint = [NSString stringWithUTF8String:placeholder];
+        if (hint && ![hint isEqualToString:header->_searchHint]) {
+            [header->_searchHint release];
+            header->_searchHint = [hint copy];
+            [header refreshSearchHint];
+        }
+    }
     if (accessible) header->_searchField.accessibilityLabel = [NSString stringWithUTF8String:accessible];
     if (text) {
         NSString *value = [NSString stringWithUTF8String:text];

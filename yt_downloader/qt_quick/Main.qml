@@ -7,17 +7,59 @@ import QtMultimedia
 Window {
     id: window
     RunStatusTone { id: runStatusTone }
-    readonly property bool menuNavigationAllowed: !analyticsPopup.visible && !editorialPopup.visible &&
-            !socialInvitationPopup.visible && !noticePopup.visible && !helpMenu.visible && !supportPopup.visible && !supportReasonMenu.visible &&
-            !supportDiagnostics.visible && !failureReportPopup.visible && !libraryItemPopup.visible &&
-            !fileActionPopup.visible && !libraryRemovalPopup.visible &&
-            !collectionPopup.visible && !collectionTargetPopup.visible &&
-            !annotationPopup.visible && !settingsPopup.visible &&
-            !updatePopup.visible && !accessPopup.visible &&
-            !localConversionPopup.visible && !localProfilePopup.visible &&
-            !formatMenu.visible && !optionsMenu.visible &&
-            !settingsQualityMenu.visible && !settingsOutputModeMenu.visible && !translatedSubtitleMenu.visible &&
-            !(outputFolderDialog && outputFolderDialog.visible) && !urlListDialog.visible
+    readonly property string playlistScope: bridge && !bridge.batchLoaded && !bridge.composerResume ?
+            bridge.playlistScope(urlInput.text) : ""
+    readonly property string singleVideoLabel: "Ignore playlists · Single videos only"
+    readonly property string singleVideoHint: "For a video in a playlist, On saves just that video. Off opens the playlist for review before downloading."
+    readonly property string reviewPlaylistHint: "Start with new and missing videos selected. Review the list before downloading."
+    readonly property bool reviewWholeList: playlistScope === "list" ||
+            (playlistScope === "video" && !bridge.downloadOptions.single_video_only)
+
+    readonly property bool hasLink: urlInput.text.trim().length > 0
+    readonly property bool pasteReady: !hasLink && !bridge.composerResume && !bridge.batchLoaded
+    readonly property string sourceProblem: hasLink && !bridge.batchLoaded && !bridge.composerResume ?
+        bridge.sourceProblem(urlInput.text) : ""
+    readonly property bool forgeIdle: !selectedForgeRun.kind
+    readonly property bool savedSelection: selectedForgeRun.kind === "completed"
+    readonly property bool forgeShowsActivity: ["active", "queued", "terminal"].indexOf(selectedForgeRun.kind) >= 0
+    readonly property string outputSummary: bridge.composerResume ? (bridge.pausedOutput.label || "") :
+        outputFormat === "MP3" ? "MP3  ·  " + bridge.mp3Values.mp3_quality :
+        outputFormat === "Original audio" ? "Original audio  ·  No conversion" :
+        (window.width >= 920 ? "MP4  ·  " : "") + bridge.exportModeLabel + "  ·  Up to " + (bridge.quality.indexOf("4K") >= 0 ? "4K" : bridge.quality.split(" ")[0])
+
+    function submitComposer() {
+        if (pasteReady) {
+            const link = bridge.pasteLink()
+            if (link) urlInput.text = link
+            urlInput.forceActiveFocus()
+        } else if (sourceProblem) {
+            urlInput.forceActiveFocus()
+            bridge.operationFeedback(sourceProblem)
+        } else if (reviewWholeList) playlistPicker.review(true)
+        else if (playlistScope === "video") bridge.submitThisVideo(urlInput.text, window.outputFormat)
+        else bridge.submit(urlInput.text, window.outputFormat)
+    }
+
+    // The menu bar, toolbar, shortcuts and automatic update prompt must
+    // yield to the same set of dialogs, including panels owned by a page.
+    readonly property var openDialogs: [
+        playerScene.transcriptDialog, playlistPicker, fileReviewDialog, libraryBrowseScene.issueDialog,
+        analyticsPopup, editorialPopup, noticePopup, supportPopup, supportDiagnostics, failureReportPopup,
+        outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
+        libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup, closeConfirmPopup,
+        settingsPopup, updatePopup, accessPopup, localConversionPopup, optionsMenu, outputDetailsPopup,
+        outputFolderDialog, urlListDialog, libraryImportDialog, libraryMoveFolderDialog, relinkFileDialog,
+        missingFolderDialog, localAudioDialog, localImageDialog, mp3CoverDialog, cookieFileDialog,
+        accentColorDialog, backgroundImageDialog
+    ].filter(dialog => dialog && dialog.visible)
+    readonly property bool dialogOpen: openDialogs.length > 0
+    // A nonmodal invitation (such as the failure report) leaves the
+    // workspace editable. Native file panels are modal.
+    readonly property bool modalOpen: openDialogs.some(dialog => !(dialog instanceof Popup) || dialog.modal)
+    readonly property bool menuNavigationAllowed: !dialogOpen &&
+        ![helpMenu, supportReasonMenu, libraryItemPopup, localProfilePopup, formatMenu, mp3ChoiceMenu,
+          translatedSubtitleMenu,
+          previewTrackMenu, forgeSecondaryPopup, forgeRetryPopup].some(menu => menu.visible)
     // Native panels use the application's standard editing menu selectors.
     Loader {
         // A native macOS menu has no in-window visual allocation.
@@ -55,21 +97,34 @@ Window {
     // Qt retains normal geometry; retain maximized state separately so exiting
     // fullscreen does not turn a previously maximized window into a normal one.
     property int applicationRestoreVisibility: Window.Windowed
+    property var pendingFullscreen: null
+    readonly property bool wantsFullscreen: pendingFullscreen !== null ? pendingFullscreen : visibility === Window.FullScreen
     onVisibilityChanged: function(visibility) {
         if (visibility === Window.Windowed || visibility === Window.Maximized)
             applicationRestoreVisibility = visibility
+        if (visibility === Window.Hidden || visibility === Window.Minimized)
+            pendingFullscreen = null
     }
-    function restoreApplicationWindow() {
-        if (applicationRestoreVisibility === Window.Maximized) showMaximized()
+    function setApplicationFullscreen(requested) {
+        // AppKit can ignore a reversal mid-animation while Qt reports that
+        // it succeeded. Keep only the latest intent until the native layout
+        // reports completion, including a second press cancelling the first.
+        const phase = nativeToolbar ? nativeToolbar.chromeState().transition : 0
+        if (phase) {
+            pendingFullscreen = requested === (phase === 1) ? null : requested
+            return
+        }
+        pendingFullscreen = null
+        if (requested === (visibility === Window.FullScreen)) return
+        if (requested) showFullScreen()
+        else if (applicationRestoreVisibility === Window.Maximized) showMaximized()
         else showNormal()
     }
-    function toggleApplicationFullscreen() {
-        if (visibility === Window.FullScreen) restoreApplicationWindow()
-        else showFullScreen()
-    }
+    function toggleApplicationFullscreen() { setApplicationFullscreen(!wantsFullscreen) }
     Shortcut {
         objectName: "mainFullscreenToggle"
         sequence: "F11"
+        autoRepeat: false
         context: Qt.WindowShortcut
         enabled: Qt.platform.os === "windows"
         onActivated: window.toggleApplicationFullscreen()
@@ -77,11 +132,18 @@ Window {
     Shortcut {
         objectName: "mainFullscreenEscape"
         sequence: "Escape"
+        autoRepeat: false
         context: Qt.WindowShortcut
-        enabled: window.visibility === Window.FullScreen && window.menuNavigationAllowed
-        onActivated: window.restoreApplicationWindow()
+        enabled: (window.visibility === Window.FullScreen || window.wantsFullscreen) && window.menuNavigationAllowed
+        onActivated: window.setApplicationFullscreen(false)
     }
     WindowsFrame { id: mainFrame; appWindow: window }
+    readonly property int windowStripHeight: mainFrame.headerHeight
+    // AppKit slides the toolbar down when the hidden system menu appears.
+    // Reserve its travel for floating surfaces without moving the dashboard.
+    readonly property real integratedHeaderHeight: nativeToolbarActive
+        ? nativeToolbar.toolbarHeight + (visibility === Window.FullScreen ? nativeToolbar.menuBarHeight : 0)
+        : focusHeader.y + focusHeader.height
     color: Qt.platform.os === "osx" ? "transparent" : theme.bg
     // macOS default: the header is real AppKit toolbar items (mac_toolbar_header.py).
     // AppKit draws and moves them; this scene keeps every action and state.
@@ -167,19 +229,11 @@ Window {
         outputFolderDialog.open()
         tracePickerPhase(4) // native open returned
     }
-    // Another dialog keeps the screen until it closes; the update waits for it.
-    readonly property var updateOfferBlockers: [editorialPopup, outputDetailsPopup,
-        socialInvitationPopup, noticePopup, supportPopup, supportDiagnostics, failureReportPopup, analyticsPopup,
-        outputFolderRecoveryPopup, youtubeAccessRecoveryPopup, missingMediaPopup, relinkPopup, fileActionPopup,
-        libraryRemovalPopup, collectionPopup, collectionTargetPopup, annotationPopup,
-        settingsPopup, accessPopup, localConversionPopup]
     property bool updateOfferPending: false
     function offerUpdate() {
         if (updatePopup.visible) { updateOfferPending = false; return }
         if (!(bridge.updateAvailable || bridge.updateManualAvailable || bridge.updateRecovery)) { updateOfferPending = false; return }
-        for (const blocker of updateOfferBlockers) {
-            if (blocker && blocker.visible) { updateOfferPending = true; return }
-        }
+        if (window.dialogOpen) { updateOfferPending = true; return }
         updateOfferPending = false
         updatePopup.open()
     }
@@ -215,10 +269,15 @@ Window {
     property string pendingRelinkOwner: ""
     property string missingAction: ""
     property var mediaPlayer: playerLoader.item
-    property bool miniPlayerActive: false
-    property int miniPlayerCorner: 3
+    // Browsing changes the main page. An explicit pop-out keeps the only
+    // live video surface until the viewer docks it again. Details can also
+    // leave Watch temporarily without changing the Back destination.
+    property bool browseWhilePlaying: false
+    readonly property bool miniPlayerActive: playerScene.presentationMode === "embedded" &&
+        (browseWhilePlaying || (bridge.selection !== "Watch" && bridge.playbackUrl.toString().length > 0))
+    readonly property alias miniVideoSurface: miniPlayer.videoSurface
     function expandMiniPlayer() {
-        miniPlayerActive = false
+        browseWhilePlaying = false
         bridge.select("Watch")
     }
     readonly property var selectedForgeRun: bridge.forgeSelection
@@ -234,6 +293,8 @@ Window {
         window.showingForgePreview && bridge.forgePreview.phase === "failed" ?
             "Failed" : (window.selectedForgeRun.status || "")
     readonly property bool showingForgePreview: selectedForgeRun.kind === "preview"
+    readonly property var previewFacts: showingForgePreview && bridge.forgePreview.canStart ?
+            bridge.previewMedia(bridge.quality, bridge.exportMode) : ({})
     readonly property string forgeDisplayType: selectedForgeRun.type || window.outputFormat
     readonly property bool playerSurfaceBound: mediaPlayer && mediaPlayer.videoOutput === playerScene.activeVideoSurface
     property int pendingPlaybackGeneration: -1
@@ -411,7 +472,6 @@ Window {
             editorialPopup.open()
             Qt.callLater(function() { if (editorialPopup.visible) bridge.helpPanelShown("editorial") })
         }
-        function onSocialInvitationRequested() { socialInvitationPopup.open() }
         function onNoticeRequested() { if (!updatePopup.visible) noticePopup.open(); else bridge.dismissNotice(false) }
         function onFileActionRequested() { fileActionPopup.open() }
         function onLibraryRemovalRequested() { libraryRemovalPopup.open() }
@@ -430,7 +490,7 @@ Window {
             // Retire the old provider object before a queued item opens. Any
             // late signal carries the old generation and cannot advance it.
             window.pendingPlaybackGeneration = generation
-            window.miniPlayerActive = false
+            window.browseWhilePlaying = false
             playerLoader.sourceComponent = null
             playerScene.clearVideoFrames()
             miniVideoSurface.clearOutput()
@@ -438,7 +498,7 @@ Window {
         }
         function onPlaybackUrlChanged() {
             if (bridge.playbackUrl.toString().length > 0) return
-            window.miniPlayerActive = false
+            window.browseWhilePlaying = false
             window.pendingPlaybackGeneration = -1
             if (window.mediaPlayer) window.mediaPlayer.stop()
             playerLoader.sourceComponent = null
@@ -446,11 +506,28 @@ Window {
             miniVideoSurface.clearOutput()
         }
         function onPlaybackSeekRequested(position) {
-            if (window.mediaPlayer) mediaPlayer.setPosition(position * 1000)
+            const player = window.mediaPlayer
+            if (!player) return
+            const target = position * 1000
+            const ended = player.mediaStatus === MediaPlayer.EndOfMedia
+            if (ended && target >= player.duration) return
+            player.setPosition(target)
+            // Moving away from the end leaves Qt stopped with the old frame.
+            // Pause to decode the requested picture without starting playback.
+            if (ended && player === window.mediaPlayer &&
+                    player.playbackState === MediaPlayer.StoppedState)
+                player.pause()
         }
     }
+    FileReviewDialog {
+        id: fileReviewDialog
+        onLocationsRequested: relinkPopup.open()
+    }
+    RelinkDialog { id: relinkPopup }
     PlaylistPicker {
         id: playlistPicker
+        enabled: !fileReviewDialog.visible
+        onReportRequested: function(source) { fileReviewDialog.reviewPlaylist(source) }
         sourceLink: urlInput.text
         outputFormat: window.outputFormat
     }
@@ -462,38 +539,73 @@ Window {
         heading: bridge.editorialHeading
         finishLabel: bridge.editorialFinishLabel
         releaseShowcase: bridge.releaseShowcase
-        showSocialInvitation: bridge.compactWelcome
-        onSocialFollowRequested: bridge.openSocialAccount("welcome")
+        compactWelcome: bridge.compactWelcome
+        welcomeTour: bridge.welcomeTour
+        onTourRequested: bridge.startWelcomeTour()
         onAcknowledged: function(tryIt) {
+            const readyToPaste = editorialPopup.startedAtWelcome && editorialPopup.completed
             bridge.dismissEditorial(tryIt)
             if (tryIt) settingsPopup.open()
+            if (readyToPaste) Qt.callLater(function() {
+                if (editorialPopup.visible || !window.menuNavigationAllowed) return
+                window.activateHome("Forge")
+                urlInput.forceActiveFocus()
+            })
         }
     }
     StonePopup {
         id: outputDetailsPopup
         objectName: "forgeOutputDetailsPopup"
         parent: window.contentItem
-        width: Math.min(440, window.width - 40)
-        height: Math.min(330, window.height - 40)
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        padding: 20
+        width: Math.min(650, window.width - 56)
+        topMargin: modalTopMargin(32)
+        bottomMargin: 32
+        height: Math.min(window.height - topMargin - bottomMargin, 530, Math.max(280, selectedDetails.implicitHeight + 124))
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
+        padding: 24
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        PageScrollView {
-            objectName: "forgeOutputDetailsScroll"
+        onOpened: detailsViewport.contentItem.contentY = 0
+        ColumnLayout {
             anchors.fill: parent
-            clip: true
-            contentWidth: availableWidth
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ForgeSourceDetails {
-                width: parent.availableWidth
-                appBridge: bridge
-                outputFormat: window.outputFormat
-                displayType: window.forgeDisplayType
-                preview: window.showingForgePreview
-                // Pending choices refresh live; selected-run facts retain their job snapshot.
-                selectedFacts: window.forgeSelectedFacts
+            spacing: 14
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    text: window.savedSelection ? "File details" : "Output details"
+                    color: theme.text
+                    font.pixelSize: 23
+                    font.bold: true
+                    Layout.fillWidth: true
+                }
+                StoneButton {
+                    label: "Done"
+                    objectName: "forgeCloseOutputDetails"
+                    Layout.preferredWidth: 88
+                    onActivated: outputDetailsPopup.close()
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.border }
+            PageScrollView {
+                id: detailsViewport
+                objectName: "forgeOutputDetailsScroll"
+                persistentScrollBar: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: 0
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ForgeSourceDetails {
+                    id: selectedDetails
+                    width: Math.max(0, detailsViewport.availableWidth - 2)
+                    appBridge: bridge
+                    outputFormat: window.outputFormat
+                    displayType: window.forgeDisplayType
+                    preview: window.showingForgePreview
+                    selectedFacts: window.forgeSelectedFacts
+                }
             }
         }
     }
@@ -543,6 +655,7 @@ Window {
             StoneButton {
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
+                objectName: "helpWelcomeTour"
                 label: "Welcome tour"
                 onActivated: { bridge.prepareHelpAction("welcome"); helpMenu.close(); window.closeDownloadSettings(); bridge.openWelcomeTour() }
             }
@@ -563,70 +676,6 @@ Window {
         }
     }
     StonePopup {
-        id: socialInvitationPopup
-        objectName: "socialInvitationPopup"
-        parent: window.contentItem
-        width: Math.min(430, window.width - 36)
-        height: socialInvitationLayout.implicitHeight + 2 * padding
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        padding: 22
-        modal: true
-        closePolicy: Popup.CloseOnEscape
-        onClosed: bridge.dismissSocialInvitation(false)
-        ColumnLayout {
-            id: socialInvitationLayout
-            anchors.fill: parent
-            spacing: 14
-            StoneButton {
-                sceneIcon: "x"
-                accessibilityLabel: "VODForge on X"
-                quiet: true
-                interactive: false
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 40
-                Layout.preferredHeight: 40
-            }
-            Text {
-                text: "Stay connected with VODForge"
-                color: theme.text
-                font.pixelSize: 22
-                font.bold: true
-                wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-                Layout.fillWidth: true
-            }
-            Text {
-                text: "Follow @VODForge on X for the fastest support and the latest platform updates."
-                color: theme.muted
-                font.pixelSize: 14
-                wrapMode: Text.WordWrap
-                horizontalAlignment: Text.AlignHCenter
-                Layout.fillWidth: true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: 10
-                StoneButton {
-                    objectName: "socialInvitationLater"
-                    label: "Not now"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    onActivated: socialInvitationPopup.close()
-                }
-                StoneButton {
-                    objectName: "socialInvitationFollow"
-                    label: "Follow on X"
-                    emphasized: true
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    onActivated: { bridge.dismissSocialInvitation(true); socialInvitationPopup.close() }
-                }
-            }
-        }
-    }
-    StonePopup {
         // A short message published on getvodforge.com; shown once.
         id: noticePopup
         objectName: "noticePopup"
@@ -634,8 +683,8 @@ Window {
         property bool linkChosen: false
         width: Math.min(430, window.width - 36)
         height: noticeLayout.implicitHeight + 2 * padding
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         padding: 22
         modal: true
         closePolicy: Popup.CloseOnEscape
@@ -699,7 +748,6 @@ Window {
         property string failedTitle: ""
         modal: false
         focus: !urlInput.activeFocus
-        surfaceOpacity: 1
         x: Math.max(0, window.width - width - 16)
         y: Math.max(0, window.height - height - 16)
         width: Math.min(370, window.width - 24)
@@ -748,17 +796,16 @@ Window {
     StonePopup {
         id: supportPopup
         objectName: "supportPopup"
-        surfaceOpacity: 1
         property string reason: "Select one…"
         property int stars: 0
         property bool reply: false
         property bool includeDiagnostics: false
         property bool includeVideoUrl: false
         property bool includeOutputFolder: false
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(580, window.width - 18)
-        height: Math.min(supportLayout.implicitHeight + 2 * padding, window.height - 18)
+        height: Math.min(supportLayout.implicitHeight + 2 * padding, window.height - topMargin - bottomMargin)
         padding: 18
         modal: true
         closePolicy: bridge.supportBusy ? Popup.NoAutoClose : Popup.CloseOnEscape
@@ -781,6 +828,7 @@ Window {
             }
             PageScrollView {
                 id: supportBody
+                persistentScrollBar: true
                 objectName: "supportBody"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -980,8 +1028,8 @@ Window {
     }
     StonePopup {
         id: supportDiagnostics
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(580, window.width - 24)
         height: Math.min(430, window.height - 24)
         padding: 16; modal: true
@@ -990,9 +1038,11 @@ Window {
             Text { text: "Review diagnostics"; color: theme.text; font.pixelSize: 22; font.bold: true }
             PageScrollView {
                 id: diagnosticsBody
+                persistentScrollBar: true
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 Text {
                     objectName: "supportAttachmentPreview"
+                    textFormat: Text.PlainText
                     text: bridge.supportAttachmentPreview(supportPopup.includeDiagnostics, supportPopup.includeVideoUrl, supportPopup.includeOutputFolder)
                     color: theme.text; font.pixelSize: 14
                     width: diagnosticsBody.availableWidth; wrapMode: Text.WrapAnywhere
@@ -1004,8 +1054,8 @@ Window {
     StonePopup {
         id: analyticsPopup
         objectName: "analyticsConsentPopup"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(840, window.width - 40)
         height: analyticsContent.implicitHeight + topPadding + bottomPadding
         padding: 20
@@ -1066,8 +1116,8 @@ Window {
         id: outputFolderRecoveryPopup
         objectName: "outputFolderRecoveryPopup"
         property string message: ""
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(520, window.width - 30)
         height: 220
         padding: 18
@@ -1109,12 +1159,11 @@ Window {
         objectName: "youtubeAccessRecoveryPopup"
         property var details: ({})
         // Opaque enough that the Forge details behind it don't show through.
-        surfaceOpacity: 0.97
         readonly property var steps: details.steps || []
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(500, window.width - 30)
-        height: Math.min(window.height - 30, accessRecoveryContent.implicitHeight + topPadding + bottomPadding)
+        height: Math.min(window.height - topMargin - bottomMargin, accessRecoveryContent.implicitHeight + topPadding + bottomPadding)
         padding: 22
         modal: true
         ColumnLayout {
@@ -1356,20 +1405,37 @@ Window {
             if (accepted) missingMediaPopup.close()
         }
     }
-    ColorDialog {
+    FileDialog {
+        id: backgroundImageDialog
+        objectName: "backgroundImageDialog"
+        title: "Choose a background image"
+        nameFilters: ["Images (*.jpg *.jpeg *.png *.webp)"]
+        options: FileDialog.HideNameFilterDetails
+        onAccepted: bridge.artworkSettings.chooseImage(selectedFile)
+    }
+    AccentDialog {
         id: accentColorDialog
-        title: "Choose VODForge accent color"
-        selectedColor: bridge.customAccent
-        onAccepted: bridge.setAppearance("Custom accent", selectedColor.toString())
+        parent: window.contentItem
     }
 
+    Rectangle {
+        anchors.fill: parent
+        visible: artwork.photo || !artwork.source.toString().length
+        opacity: window.backgroundOpacity
+        color: theme.bg
+    }
     Image {
         id: artwork
         objectName: "fullCoverArtwork"
-        opacity: window.backgroundOpacity
+        readonly property string choice: bridge.artworkSettings.choice
+        readonly property bool photo: choice === "custom"
+        opacity: window.backgroundOpacity * (photo ? 0.15 : 1)
         property string presentationRole: "surface"
         anchors.fill: parent
-        source: "image://vodforge/backdrop/r" + bridge.themeRevision
+        // Only the stripped app copy reaches the renderer.
+        source: photo ? bridge.artworkSettings.image : choice === "solid" ? "" :
+            "image://vodforge/backdrop/" + (choice === "theme" ? "" : choice + "/") + "r" + bridge.themeRevision
+        asynchronous: photo
         fillMode: Image.PreserveAspectCrop
         smooth: true
         cache: true
@@ -1389,11 +1455,16 @@ Window {
     // Insets follow the frame continuously. Density may change which controls
     // fit, but must never remove working width when the frame grows taller.
     // Keep the accepted 1100x740 insets and bounded narrow-window spacing.
-    readonly property real forgeHorizontalPad: 20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180))
+    readonly property real forgeHorizontalPad:
+        20 + 22 * Math.max(0, Math.min(1, (width - 920) / 180))
     readonly property real forgeTopPad: 18 + 8 * Math.max(0, Math.min(1, (height - 640) / 100))
+    readonly property var formats: ["MP4", "MP3", "Original audio"]
     property string outputFormat: bridge.outputFormat
-    // What Original audio saves. It copies the source stream, so these are
-    // facts, not settings: there is nothing to encode, embed, or tag.
+    // Both legacy 4K labels have the same selector. Keep either saved value
+    // valid and show one matching choice, without rewriting existing jobs.
+    readonly property var resolutionChoices: qualityOptions.filter(choice => choice !== "Best available up to 4K")
+    readonly property string resolutionChoice: bridge.quality === "Best available up to 4K" ? "2160p / 4K" : bridge.quality
+    // Original audio copies the delivered stream without encoding or adding tags.
     readonly property var originalAudioFacts: [
         { label: "File type", value: "Opus (.opus) or AAC (.m4a), as the source has it" },
         { label: "Bitrate", value: "Same as the source" },
@@ -1605,6 +1676,11 @@ Window {
         y: window.nativeToolbarActive ? window.nativeToolbar.settingsAnchor.y : 0
         width: window.nativeToolbarActive ? window.nativeToolbar.settingsAnchor.width : 0
         height: window.nativeToolbarActive ? window.nativeToolbar.settingsAnchor.height : 0
+        LiquidToolTip {
+            objectName: "nativeSettingsToolTip"
+            visible: window.nativeToolbarActive && window.nativeToolbar.hoveredUtility === "settings" && window.menuNavigationAllowed
+            text: "Settings"
+        }
     }
     Item {
         id: nativeXAnchor
@@ -1616,14 +1692,14 @@ Window {
         height: window.nativeToolbarActive ? window.nativeToolbar.xAnchor.height : 0
         LiquidToolTip {
             objectName: "nativeXToolTip"
-            visible: window.nativeToolbarActive && window.nativeToolbar.xHovered && window.menuNavigationAllowed
+            visible: window.nativeToolbarActive && window.nativeToolbar.hoveredUtility === "x" && window.menuNavigationAllowed
             text: "VODForge on X"
         }
     }
     function activateHome(name) {
-        const keepPlaying = window.miniPlayerActive ||
+        const keepPlaying = window.miniPlayerActive || playerScene.presentationMode !== "embedded" ||
             (window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState)
-        window.miniPlayerActive = !!keepPlaying
+        window.browseWhilePlaying = !!keepPlaying
         bridge.selectHome(name, !!keepPlaying)
     }
     function syncNativeToolbar() {
@@ -1640,7 +1716,7 @@ Window {
     function applyNativeToolbarTheme() {
         if (!nativeToolbar) return
         nativeToolbar.applyTheme({ accent: theme.accent, text: theme.text, muted: theme.muted,
-            icon: theme.icon, selection: theme.selection, surface: window.glassSurfaceColor })
+            wordmark: theme.wordmark, icon: theme.icon, selection: theme.selection, surface: window.glassSurfaceColor })
         syncNativeToolbar()
     }
     onNativeToolbarChanged: { applyNativeToolbarTheme(); watchNativeDimmers() }
@@ -1664,7 +1740,9 @@ Window {
         requestNativeDimSync()
     }
     // A new dimmer can be visible before it is sized; read it once settled.
-    function requestNativeDimSync() { Qt.callLater(syncNativeDim) }
+    function requestNativeDimSync() {
+        if (window && typeof syncNativeDim === "function") Qt.callLater(syncNativeDim)
+    }
     function syncNativeDim() {
         if (!window) return  // signal delivered during window teardown
         const overlay = window.Overlay.overlay
@@ -1698,24 +1776,35 @@ Window {
     Connections {
         target: window.nativeToolbar
         ignoreUnknownSignals: true
+        function onChromeChanged() {
+            if (window.pendingFullscreen !== null) window.setApplicationFullscreen(window.pendingFullscreen)
+        }
+        function onFullscreenShortcut(player, escapeOnly) {
+            if (player) playerScene.handleTransitionShortcut(escapeOnly)
+            else if (!escapeOnly) window.toggleApplicationFullscreen()
+            else if (window.menuNavigationAllowed) window.setApplicationFullscreen(false)
+        }
         // A press on AppKit's toolbar never reaches Qt. Apply the same outcome a
         // Qt header press had: it dismisses the modal Settings popup and is
         // consumed, and any other modal surface blocks header navigation.
         function onNavActivated(name) {
+            if (!settingsPopup.enabled) return
             if (settingsPopup.visible) { settingsPopup.close(); return }
             if (window.menuNavigationAllowed) window.activateHome(name)
         }
         function onXActivated() {
+            if (!settingsPopup.enabled) return
             if (settingsPopup.visible) { settingsPopup.close(); return }
-            if (window.menuNavigationAllowed) bridge.openSocialAccount("header")
+            if (window.menuNavigationAllowed) bridge.openSocialAccount()
         }
         function onSettingsActivated() {
+            if (!settingsPopup.enabled) return
             if (settingsPopup.visible || window.menuNavigationAllowed)
                 settingsPopup.toggleFrom(nativeSettingsAnchor)
         }
         function onSearchEdited(text) { bridge.setActiveSearch(text) }
         function onSearchFocusedChanged() {
-            if (!window.nativeToolbar.searchFocused) return
+            if (!window.nativeToolbar.searchFocused || !settingsPopup.enabled) return
             settingsPopup.close()
             bridge.recordSearchFocus()
         }
@@ -1725,6 +1814,7 @@ Window {
             id: focusHeader
             objectName: "focusHeader"
             visible: !window.nativeToolbarActive
+            enabled: !window.modalOpen
             x: window.gutter
             y: 5 + mainFrame.headerHeight
             width: window.width - 2 * window.gutter
@@ -1736,7 +1826,7 @@ Window {
             // then unwrapped it a few pixels later, shrinking Watch in between.
             readonly property bool compact: layoutWidth < 960 || layoutWidth <
                 layoutInset + 150 + navWidth +
-                ((bridge.selection === "Library" || bridge.selection === "Watch") ? 193 : 0) + 72
+                ((bridge.selection === "Library" || bridge.selection === "Watch") ? 193 : 0) + 88
             // In-window header (Windows, Linux, and macOS only if the AppKit
             // toolbar cannot load). macOS keeps its traffic-light inset.
             readonly property real layoutInset: Qt.platform.os === "osx" ? 82 : 0
@@ -1744,11 +1834,11 @@ Window {
             readonly property real brandWidth: layoutInset + (compact ? 46 : 150)
             readonly property int searchWidth: Math.max(compact ? 124 : 185,
                 Math.min(compact ? 186 : 285,
-                    layoutWidth - layoutInset - (compact ? 46 : 150) - navWidth - 88))
+                    layoutWidth - layoutInset - (compact ? 46 : 150) - navWidth - 98))
             readonly property int navWidth: navigationRow.implicitWidth
             readonly property int utilityWidth:
                 (bridge.selection === "Library" || bridge.selection === "Watch"
-                    ? searchWidth + 8 : 0) + 64
+                    ? searchWidth + 8 : 0) + 72
             readonly property bool stacked: layoutInset + (compact ? 46 : 150) + navWidth + utilityWidth + 8 > layoutWidth
 
             // One background owner: AppKit's unified native row spans its
@@ -1796,7 +1886,8 @@ Window {
                 spacing: (36 * 400 / 410) * 13 / 191 - 36 * 8 / 410
                 Image {
                     objectName: "brandMark"
-                    source: assetUrl + "brand/vf-mark.png"
+                    source: assetUrl + (bridge.lightMode ? "brand/vf-mark-light.png" : "brand/vf-mark.png")
+                    mipmap: true
                     width: 36 * 468 / 410; height: 36
                     fillMode: Image.PreserveAspectFit
                     smooth: true
@@ -1815,7 +1906,7 @@ Window {
                     Text {
                         objectName: "brandForgeText"
                         text: "Forge"
-                        color: "#ffffff"
+                        color: theme.wordmark
                         font.pixelSize: 19
                         font.bold: true
                     }
@@ -1835,7 +1926,7 @@ Window {
                         persistentMaterial: false
                         pressedWhenSelected: true
                         labelFontWeight: Font.Normal
-                        labelTone: selected ? theme.accent : theme.text
+                        labelTone: selected ? theme.accent : hovered ? theme.text : theme.muted
                         label: modelData
                         selected: bridge.selection === modelData
                         sceneIcon: modelData === "Forge" ? "download" :
@@ -1868,7 +1959,7 @@ Window {
                         anchors.fill: parent
                         anchors.leftMargin: 15
                         anchors.rightMargin: 12
-                        placeholderText: bridge.selection === "Watch" ? "Search saved videos…" : "Search your library…"
+                        placeholderText: width < 198 ? "Search…" : bridge.selection === "Watch" ? "Search saved videos…" : "Search your library…"
                         text: bridge.activeSearch
                         color: theme.text
                         placeholderTextColor: theme.muted
@@ -1885,11 +1976,9 @@ Window {
                     quiet: true
                     accessibilityLabel: "VODForge on X"
                     width: 28; height: 40
-                    onActivated: bridge.openSocialAccount("header")
+                    onActivated: bridge.openSocialAccount()
                     LiquidToolTip {
-                        x: (headerXButton.width - width) / 2
-                        y: headerXButton.height + 6
-                        visible: headerXButton.hovered
+                        visible: headerXButton.hovered && window.menuNavigationAllowed
                         text: "VODForge on X"
                     }
                 }
@@ -1897,13 +1986,48 @@ Window {
                     objectName: "headerSettingsButton"
                     icon: "image://vodforge/icon/settings.png/r" + bridge.themeRevision
                     accessibilityLabel: "Settings"
-                    width: 28; height: 40
+                    width: 36; height: 40
                     onActivated: settingsPopup.toggleFrom(this)
+                    LiquidToolTip {
+                        visible: parent.hovered && window.menuNavigationAllowed
+                        text: "Settings"
+                    }
                 }
             }
         }
 
     ColumnLayout {
+        id: workspace
+        objectName: "workspace"
+        // The modal overlay filters pointer events. Accessibility clients
+        // can also invoke an underlying action directly. Suspend its item
+        // tree while the dialog's own controls live in the overlay.
+        enabled: !window.modalOpen
+        // Keep one live page. Bring its content to full contrast in place,
+        // with no outgoing screenshot, moving targets or delayed navigation.
+        // Search edits, progress updates and the video sink stay steady.
+        readonly property string destination: {
+            if (bridge.selection === "Library") return "Library/" + libraryBrowseScene.route
+            if (bridge.selection === "Watch")
+                return playerScene.visible ? "" : "Watch/" + watchBrowseScene.route
+            return bridge.selection
+        }
+        // Opacity cascades through each layer. Leave Watch's shading opaque
+        // on entry and fade its foreground alongside the other pages.
+        property real pageReveal: 1
+        opacity: watchBrowseScene.visible && watchBrowseScene.hasHero ? 1 : pageReveal
+        onDestinationChanged: {
+            if (window.visible && destination && motion.fade) pageEntrance.restart()
+            else { pageEntrance.stop(); pageReveal = 1 }
+        }
+        NumberAnimation {
+            id: pageEntrance
+            target: workspace
+            property: "pageReveal"
+            from: 0.72; to: 1
+            duration: motion.fade
+            easing.type: Easing.OutCubic
+        }
         anchors.fill: parent
         anchors.leftMargin: window.gutter
         anchors.rightMargin: window.gutter
@@ -1963,6 +2087,28 @@ Window {
             height: forgeViewport.availableHeight
             spacing: window.compactHeight ? 6 : 8
 
+            ForgeIntroduction {
+                objectName: "forgeIntroduction"
+                visible: window.forgeIdle
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: window.compactHeight ? 124 : 164
+                Layout.maximumHeight: window.compactHeight ? 180 : Math.max(290, Math.round(forgeScene.height * 0.3))
+                compact: window.compactHeight
+                headline: bridge.composerResume ? "Resume your download" :
+                        bridge.batchLoaded ? "Save a list of links" :
+                        window.sourceProblem ? "Check the link" :
+                        window.playlistScope ? "Choose what to save" :
+                        window.hasLink ? "Review your link" : "Save video or audio"
+                description: bridge.composerResume ? "Continue from your saved settings." :
+                        bridge.batchLoaded ? bridge.batchSummary :
+                        window.sourceProblem ? window.sourceProblem :
+                        window.playlistScope === "video" ? "Save just this video, choose a few, or review the entire playlist." :
+                        window.playlistScope === "list" ? "Choose individual videos or review the whole playlist before downloading." :
+                        window.hasLink ? "Check the title and creator with Preview, or start the download now." :
+                        "Paste one link or pick videos from a playlist."
+            }
+
             RowLayout {
                 id: forgeCommandRow
                 objectName: "forgeCommandRow"
@@ -1990,12 +2136,14 @@ Window {
                             id: urlInput
                             objectName: "forgeUrlInput"
                             Layout.fillWidth: true
-                            placeholderText: "Paste a video URL"
+                            placeholderText: "Paste a video or playlist link"
+                            Accessible.name: "Video or playlist link"
+                            selectByMouse: true
                             color: theme.text
                             placeholderTextColor: theme.muted
                             background: Item {}
                             font.pixelSize: 16
-                            onAccepted: bridge.submit(text, window.outputFormat)
+                            onAccepted: window.submitComposer()
                             onTextChanged: { if (bridge) bridge.sourceInputChanged(text) }
                         }
                         Rectangle {
@@ -2005,7 +2153,8 @@ Window {
                         }
                         StoneButton {
                             objectName: "forgeFormatButton"
-                            label: window.outputFormat + "  ▾"
+                            enabled: !bridge.composerResume
+                            label: bridge.composerResume ? (bridge.pausedOutput.format || "") : window.outputFormat + "  ▾"
                             Layout.preferredWidth: Math.max(92, implicitWidth)
                             Layout.preferredHeight: 38
                             onActivated: { formatMenu.anchorItem = this; formatMenu.toggleFrom(this) }
@@ -2014,19 +2163,28 @@ Window {
                 }
                 StoneButton {
                     objectName: "forgeDownloadButton"
-                    label: bridge.composerResume ? "Resume" : bridge.running ? "Queue" : "Download"
+                    label: window.pasteReady ? "Paste link" : bridge.composerResume ? "Resume" : window.reviewWholeList ? "Review playlist" :
+                           window.playlistScope === "video" ? (bridge.running ? "Queue video" : "This video") :
+                           bridge.running ? "Queue" : "Download"
                     emphasized: true
-                    primary: true
-                    Layout.preferredWidth: 131
+                    enabled: !window.sourceProblem
+                    LiquidToolTip { visible: parent.hovered && window.reviewWholeList; text: window.reviewPlaylistHint }
+                    primary: !window.pasteReady || !window.savedSelection
+                    Layout.preferredWidth: 145
                     Layout.preferredHeight: 44
-                    onActivated: bridge.submit(urlInput.text, window.outputFormat)
+                    onActivated: window.submitComposer()
                 }
                 StoneButton {
                     objectName: "forgeOptionsButton"
-                    label: "Options"
+                    label: bridge.composerResume ? "New link" : "Options"
                     Layout.preferredWidth: 106
                     Layout.preferredHeight: 46
-                    onActivated: optionsMenu.toggleFrom(this)
+                    onActivated: {
+                        if (bridge.composerResume) {
+                            urlInput.clear()
+                            urlInput.forceActiveFocus()
+                        } else optionsMenu.toggleFrom(this)
+                    }
                 }
             }
 
@@ -2036,53 +2194,129 @@ Window {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredHeight: 44
-                spacing: 12
+                spacing: window.forgeDensity === "compact" ? 4 : 9
+                RowLayout {
+                    id: forgeComposerAuxRow
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    spacing: 9
+                    Layout.leftMargin: 6
+                    Text {
+                        objectName: "forgeOutputSummary"
+                        text: window.outputSummary
+                        textFormat: Text.PlainText
+                        color: theme.muted
+                        font.pixelSize: 14
+                        Layout.preferredWidth: Math.ceil(implicitWidth) + 3
+                        Layout.maximumWidth: Layout.preferredWidth
+                        // The folder field gives up its spare width first.
+                        Layout.minimumWidth: Math.max(0, Math.min(Layout.preferredWidth,
+                            forgeComposerAuxRow.width - forgeDestination.Layout.minimumWidth - 1 - 3 * forgeComposerAuxRow.spacing))
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        color: theme.border
+                        Layout.preferredWidth: 1
+                        Layout.preferredHeight: 16
+                    }
+                    OutputPathField {
+                        id: forgeDestination
+                        objectName: "forgeDestinationField"
+                        Layout.preferredWidth: window.forgeDensity === "compact" ? 152 : 186
+                        Layout.maximumWidth: Layout.preferredWidth
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 110
+                        Layout.preferredHeight: 34
+                        path: bridge.composerResume ? (bridge.pausedOutput.folder || "") : bridge.outputPath
+                        shortName: true
+                        interactive: !bridge.composerResume
+                        accessibilityLabel: "Choose output folder. " + path
+                        onActivated: window.openOutputFolderDialog()
+                    }
+                    Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                }
                 StoneButton {
-                    objectName: "forgeLoadListButton"
-                    label: bridge.batchLoaded ? "List loaded" : "Load list"
-                    selected: bridge.batchLoaded
-                    Accessible.checkable: true
-                    Accessible.checked: bridge.batchLoaded
-                    Layout.preferredWidth: 131
-                    Layout.preferredHeight: 44
-                    onActivated: bridge.batchLoaded ? bridge.clearBatchList() : urlListDialog.open()
+                    objectName: "forgePreviewButton"
+                    label: "Preview"
+                    visible: window.hasLink && !window.sourceProblem && !bridge.batchLoaded && !bridge.composerResume && !window.playlistScope
+                    enabled: bridge.forgePreview.phase !== "loading"
+                    emphasized: true
+                    Layout.preferredHeight: 40
+                    onActivated: bridge.previewMetadata(urlInput.text, window.outputFormat)
                 }
                 StoneButton {
                     id: choosePlaylistButton
                     objectName: "forgeChoosePlaylist"
                     label: "Choose videos"
-                    visible: !!bridge && !bridge.batchLoaded && !bridge.composerResume && bridge.canChoosePlaylist(urlInput.text)
-                    Layout.preferredHeight: 44
-                    onActivated: if (bridge.openPlaylistChoices(urlInput.text)) playlistPicker.open()
+                    visible: window.playlistScope.length > 0
+                    emphasized: true
+                    Layout.preferredHeight: 40
+                    onActivated: playlistPicker.review(false)
                 }
-                RowLayout {
-                    id: forgeComposerAuxRow
-                    spacing: 6
-                    Text {
-                        text: "Save to"
-                        color: theme.text
-                        font.pixelSize: 15
-                        Layout.leftMargin: 7
-                        Layout.preferredWidth: 52
-                    }
-                    OutputPathField {
-                        objectName: "forgeDestinationField"
-                        Layout.preferredWidth: window.forgeDensity === "compact" ? 170 : window.forgeDensity === "balanced" ? 210 : 240
-                        Layout.preferredHeight: 34
-                        path: bridge.outputPath
-                        interactive: true
-                        accessibilityLabel: "Choose output folder"
-                        onActivated: window.openOutputFolderDialog()
+                StoneButton {
+                    objectName: "forgeAlternateScope"
+                    visible: window.playlistScope === "video"
+                    LiquidToolTip { visible: parent.hovered && !window.reviewWholeList; text: window.reviewPlaylistHint }
+                    label: window.reviewWholeList ? (bridge.running ? "Queue video" : "This video") : "Review playlist"
+                    Layout.preferredHeight: 40
+                    onActivated: {
+                        if (window.reviewWholeList) bridge.submitThisVideo(urlInput.text, window.outputFormat)
+                        else playlistPicker.review(true)
                     }
                 }
-                Item { Layout.fillWidth: true }
-                Text { text: "Have local audio?"; visible: window.width >= 880 && !choosePlaylistButton.visible; color: theme.muted; font.pixelSize: 15 }
+                StoneButton {
+                    objectName: "forgeLoadListButton"
+                    label: bridge.batchLoaded ? "List loaded" : "Load list"
+                    sceneIcon: window.width < 920 && window.hasLink ? "" : "list"
+                    selected: bridge.batchLoaded
+                    Accessible.checkable: true
+                    Accessible.onToggleAction: Accessible.pressAction()
+                    Accessible.checked: bridge.batchLoaded
+                    Layout.preferredHeight: 40
+                    visible: true
+                    LiquidToolTip { visible: parent.hovered; text: bridge.batchLoaded ? "Clear this list" : "Open a text file of links" }
+                    onActivated: bridge.batchLoaded ? bridge.clearBatchList() : urlListDialog.open()
+                }
                 StoneButton {
                     objectName: "forgeCreateVideoButton"
+                    visible: !choosePlaylistButton.visible && !window.forgeIdle
                     label: "Create video"
-                    Layout.preferredWidth: 131
-                    Layout.preferredHeight: 44
+                    sceneIcon: "videos"
+                    Layout.preferredHeight: 40
                     onActivated: localConversionPopup.toggleFrom(this)
+                }
+            }
+
+            RowLayout {
+                objectName: "forgeLocalStart"
+                visible: window.forgeIdle
+                Layout.fillWidth: true
+                Layout.topMargin: window.compactHeight ? 34 : 42
+                spacing: 12
+                Text {
+                    text: "From this computer"
+                    color: theme.muted
+                    font.pixelSize: 15
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: theme.border
+                }
+                StoneButton {
+                    objectName: "forgeImportButton"
+                    label: "Import media"
+                    sceneIcon: "folder"
+                    onActivated: libraryImportDialog.open()
+                    LiquidToolTip { visible: parent.hovered; text: "Add files to your Library in their current location" }
+                }
+                StoneButton {
+                    objectName: "forgeStartCreateVideo"
+                    label: "Create video"
+                    sceneIcon: "videos"
+                    onActivated: localConversionPopup.toggleFrom(this)
+                    LiquidToolTip { visible: parent.hovered; text: "Pair a still image with an MP3" }
                 }
             }
 
@@ -2090,7 +2324,7 @@ Window {
                 objectName: "forgeStartupRecoveryNotice"
                 Layout.fillWidth: true
                 visible: text.length > 0
-                text: bridge.startupRunRecoveryNotice
+                text: [bridge.startupRunRecoveryNotice, !window.forgeIdle ? window.sourceProblem : ""].filter(Boolean).join("\n")
                 color: theme.warning
                 font.pixelSize: 14
                 wrapMode: Text.WordWrap
@@ -2098,20 +2332,56 @@ Window {
                 Accessible.name: text
             }
 
-            RowLayout {
+            Item {
+                id: forgeSelectedMedia
+                // Size the artwork from the space the page assigns. Feeding its
+                // aspect ratio back into that allocation creates a layout loop.
+                readonly property int gap: window.compactHeight ? 16 : 28
+                // Opening the log shrinks the artwork only when both cannot fit.
+                readonly property bool logFitsBelow: forgeScene.height >= 900
+                readonly property real largestHeight: Math.max(332, Math.round(forgeScene.height * 0.4))
+                readonly property bool prominent: (window.savedSelection && (!forgeLivePane.technical || logFitsBelow)) || window.showingForgePreview
+                visible: !window.forgeIdle
                 Layout.fillWidth: true
-                Layout.preferredHeight: window.compactHeight ? 70 : 128
-                Layout.topMargin: window.compactHeight ? 4 : 16
-                spacing: window.compactHeight ? 16 : 28
+                Layout.fillHeight: prominent
+                Layout.minimumHeight: prominent ? (window.compactHeight ? 124 : 164) : (window.compactHeight ? 70 : 96)
+                Layout.preferredHeight: prominent ? (logFitsBelow ? largestHeight : 244) : (window.compactHeight ? 70 : 128)
+                // Large windows give the artwork a larger share instead of empty space.
+                Layout.maximumHeight: prominent ? largestHeight : Number.POSITIVE_INFINITY
+                Layout.topMargin: window.compactHeight ? 6 : 18
                 Item {
                     objectName: "forgeHeroArtwork"
-                    Layout.preferredWidth: window.compactHeight ? 120 : 152
-                    Layout.preferredHeight: window.compactHeight ? 68 : 86
-                    ArtworkImage {
-                        objectName: "forgeHeroMediaImage"
+                    id: forgeArtwork
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: forgeSelectedMedia.prominent ?
+                        Math.min(forgeScene.width * 0.44, Math.max(508, Math.round(forgeScene.width * 0.28)), Math.max(192, (forgeSelectedMedia.height - 12) * 16 / 9)) :
+                        (window.compactHeight ? 120 : 170)
+                    height: width * 9 / 16
+                    // A single image samples the saved thumbnail at its final
+                    // crop. Never swap in a different reduction after selection.
+                    RoundedViewport {
                         anchors.fill: parent
-                        source: window.selectedForgeRun.artwork || ""
-                        inset: 0
+                        radius: 9
+                        visible: !!window.selectedForgeRun.artwork
+                        Image {
+                            objectName: "forgeHeroMediaImage"
+                            anchors.fill: parent
+                            source: window.selectedForgeRun.artwork || ""
+                            asynchronous: true
+                            // Other surfaces use this URL without mipmaps. A
+                            // shared GPU texture can no longer change filtering
+                            // after the original pixels have been released.
+                            cache: false
+                            mipmap: true
+                            fillMode: Image.PreserveAspectCrop
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: !window.selectedForgeRun.artwork
+                        radius: 9
+                        color: theme.surface_2
+                        border.color: theme.border
                     }
                     Image {
                         anchors.centerIn: parent
@@ -2119,6 +2389,7 @@ Window {
                         height: width
                         visible: !window.selectedForgeRun.artwork
                         source: assetUrl + "brand/icon-180.png"
+                        mipmap: true
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                     }
@@ -2143,28 +2414,34 @@ Window {
                     }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: 1
-                    spacing: window.compactHeight ? 3 : 7
+                    anchors.left: forgeArtwork.right
+                    anchors.leftMargin: forgeSelectedMedia.gap
+                    anchors.right: forgePercentage.visible ? forgePercentage.left : parent.right
+                    anchors.rightMargin: forgePercentage.visible ? forgeSelectedMedia.gap : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: window.compactHeight ? 4 : 8
                     Text {
                         id: forgeSelectedTitle
                         objectName: "forgeSelectedTitle"
                         Accessible.name: text
                         HoverHandler { id: forgeTitleHover }
                         LiquidToolTip { objectName: "forgeSelectedTitleTip"; visible: forgeTitleHover.hovered && forgeSelectedTitle.truncated; text: forgeSelectedTitle.text; pointerX: forgeTitleHover.point.position.x }
-                        text: window.selectedForgeRun.title || "Ready for a new run"
+                        text: window.selectedForgeRun.title || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: forgeSelectedMedia.prominent && forgeSelectedMedia.height >= (window.compactHeight ? 152 : 192) ? 2 : 1
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
                         color: theme.text
-                        font.pixelSize: window.compactHeight ? 21 : 24
+                        font.pixelSize: forgeSelectedMedia.prominent ? (window.compactHeight ? 26 : 32) :
+                                (window.compactHeight ? 21 : 24)
                         font.bold: true
                     }
                     Text {
                         objectName: "forgeSelectedStatus"
-                        text: window.selectedForgeRun.status ||
-                              "Paste a video URL above, then press Return to begin."
+                        text: window.previewFacts.audio || window.selectedForgeRun.status || ""
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
@@ -2172,25 +2449,101 @@ Window {
                                                       window.selectedForgeToneStatus, theme)
                         font.pixelSize: window.compactHeight ? 13 : 15
                     }
-                    Text {
-                        text: window.selectedForgeRun.detail ||
-                              (window.selectedForgeRun.kind === "active" ? bridge.quality + "  ·  " + bridge.exportModeLabel : "")
+                    Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        elide: Text.ElideRight
+                        readonly property bool withPlaylist: !!savedPlaylist.playlist && forgeSelectedMedia.prominent
+                        visible: !!runDetails.text || withPlaylist
+                        implicitHeight: Math.max(runDetails.implicitHeight, withPlaylist ? savedPlaylist.implicitHeight : 0)
+                        Text {
+                            id: runDetails
+                            textFormat: Text.PlainText
+                            visible: text.length > 0
+                            objectName: "forgeRunDescription"
+                            text: window.previewFacts.transfer ?
+                                [bridge.forgePreview.creator, window.previewFacts.transfer].filter(Boolean).join("  ·  ") :
+                                [window.savedSelection ? window.forgeSelectedFacts.captionResult : "",
+                                   window.selectedForgeRun.detail,
+                                   window.forgeShowsActivity ? window.selectedForgeRun.outputLabel : ""].filter(Boolean).join("  ·  ")
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, Math.max(0, parent.width - (parent.withPlaylist ? savedPlaylist.width + 6 : 0)))
+                            elide: Text.ElideRight
+                            color: theme.muted
+                            font.pixelSize: window.compactHeight ? 13 : 15
+                            HoverHandler { id: runDetailsHover }
+                            LiquidToolTip { visible: runDetailsHover.hovered && runDetails.truncated; text: runDetails.text }
+                        }
+                        StoneButton {
+                            id: savedPlaylist
+                            objectName: "forgeOpenPlaylist"
+                            readonly property string playlist: window.savedSelection ? window.forgeSelectedFacts.playlistTitle || "" : ""
+                            visible: parent.withPlaylist
+                            sceneIcon: "list"
+                            label: "Playlist  ·  " + playlist
+                            accessibilityLabel: "Open saved playlist " + playlist
+                            size: "compact"
+                            emphasized: true
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: runDetails.width > 0 ? runDetails.width + 6 : 0
+                            width: Math.min(implicitWidth, parent.width * (runDetails.text ? 0.62 : 1))
+                            onActivated: bridge.openSavedPlaylist(window.selectedForgeRun.owner)
+                            LiquidToolTip { visible: parent.hovered; text: parent.accessibilityLabel }
+                        }
+                    }
+                    Text {
+                        objectName: "savedMediaSummary"
+                        visible: forgeSelectedMedia.prominent && window.savedSelection && text.length > 0
+                        // A folder alone can echo the title or playlist above.
+                        // Always keep distinct locations and measured file facts.
+                        text: {
+                            const summary = window.savedSelection ? window.forgeSelectedFacts.summary || "" : ""
+                            return summary === savedPlaylist.playlist || summary === forgeSelectedTitle.text ? "" : summary
+                        }
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        elide: Text.ElideMiddle
                         color: theme.muted
                         font.pixelSize: window.compactHeight ? 13 : 15
+                        HoverHandler { id: summaryHover }
+                        LiquidToolTip { visible: summaryHover.hovered && parent.truncated; text: parent.text }
                     }
-                    StoneButton {
-                        visible: window.showingForgePreview && bridge.forgePreview.canStart
-                        label: "Start download"
-                        Layout.preferredWidth: 142
-                        Layout.preferredHeight: 38
-                        onActivated: bridge.startPreviewDownload()
+                    RowLayout {
+                        visible: window.showingForgePreview
+                        StoneButton {
+                            visible: window.pasteReady && bridge.forgePreview.canStart
+                            label: "Save as " + bridge.forgePreview.type
+                            Layout.preferredHeight: 40
+                            onActivated: bridge.startPreviewDownload()
+                        }
+                        StoneButton {
+                            objectName: "forgeTrackButton"
+                            label: "Audio track  ▾"
+                            accessibilityLabel: "Choose an audio track. " + (window.previewFacts.audio || "")
+                            visible: (window.previewFacts.choices || []).length > 0
+                            Layout.preferredHeight: 40
+                            selected: !!window.previewFacts.track
+                            onActivated: {
+                                previewTrackMenu.anchorItem = this
+                                previewTrackMenu.previewOwner = window.previewFacts.owner
+                                previewTrackMenu.toggleFrom(this)
+                            }
+                            LiquidToolTip { visible: parent.hovered && !previewTrackMenu.visible; text: "Choose a language for this video. Original audio copies the chosen stream without conversion." }
+                        }
+                        StoneButton {
+                            objectName: "forgeClosePreview"
+                            label: "Close preview"
+                            Layout.preferredHeight: 40
+                            onActivated: bridge.dismissSourcePreview()
+                        }
                     }
                 }
                 Text {
+                    id: forgePercentage
                     objectName: "forgeSelectedProgressLabel"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: window.selectedForgeRun.kind === "active" || (window.showingForgePreview && bridge.forgePreview.phase === "failed")
                     text: window.showingForgePreview ?
                           (bridge.forgePreview.phase === "failed" ? "Failed" : "…") :
                           runStatusTone.progressLabel(window.selectedForgeRun.kind,
@@ -2206,6 +2559,7 @@ Window {
 
             RunProgress {
                 objectName: "forgeSelectedProgress"
+                visible: window.selectedForgeRun.kind === "active" || window.selectedForgeToneStatus === "Paused"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 5
                 kind: window.selectedForgeRun.kind || ""
@@ -2220,33 +2574,37 @@ Window {
                 readonly property real inlineActionWidth: window.selectedForgeRun.kind === "completed" ?
                     84 + 142 + 136 + 16 + (window.selectedForgeRun.retrySidecarsOnly === true ? 136 + 150 + 80 + 24 : 0) :
                     window.selectedForgeRun.kind === "terminal" ? 82 + 150 + 80 + 16 + (bridge.runHasSavedFile(window.selectedForgeRun.runId || "") ? 144 : 0) : 0
-                readonly property bool useOverflow: window.forgeDensity === "compact" || forgeViewport.availableWidth < inlineActionWidth + 260
-                visible: window.forgeDensity !== "compact"
+                readonly property bool useOverflow: forgeViewport.availableWidth < inlineActionWidth + 282
+                visible: !window.forgeIdle && !window.showingForgePreview
                 Layout.fillWidth: true
-                Text {
-                    text: window.selectedForgeRun.kind === "completed" ?
-                          "Showing completed run: " + window.selectedForgeRun.title :
-                          window.selectedForgeRun.kind === "terminal" ?
-                          "Showing " + window.selectedForgeRun.status.toLowerCase() + " run: " + window.selectedForgeRun.title :
-                          window.selectedForgeRun.kind === "queued" ?
-                          "Showing queued run: " + window.selectedForgeRun.title :
-                          window.selectedForgeRun.kind === "active" ? window.selectedForgeRun.status :
-                          bridge.history.length ? "Loaded " + bridge.history.length + " downloaded media item(s) from history." : "Ready for a new run."
-                    color: theme.muted; font.pixelSize: 14
-                    Layout.fillWidth: true; elide: Text.ElideRight
+                Layout.minimumHeight: 32
+                spacing: 8
+                StoneButton {
+                    objectName: "forgeDetailsButton"
+                    label: window.savedSelection ? "File details" : "Output details"
+                    size: "inline"
+                    emphasized: true
+                    Layout.preferredWidth: 126
+                    onActivated: outputDetailsPopup.toggleFrom(this)
                 }
+                ActivityDetailsToggle {
+                    objectName: "forgeActivityDetails"
+                    technical: forgeLivePane.technical
+                    onDetailRequested: function(value) {
+                        forgeLivePane.technical = value
+                        if (value) bridge.openTechnicalDetails()
+                    }
+                }
+                Item { Layout.fillWidth: true }
                 Item {
                     id: forgeAdaptiveActions
                     objectName: "forgeAdaptiveActions"
                     readonly property bool hasActions: forgeCompletedActions.owner.length > 0 || window.selectedForgeRun.kind === "terminal"
-                    parent: window.forgeDensity === "compact" ? forgeCompactActionSlot : forgeSelectedActionRow
                     visible: forgeSelectedActionRow.useOverflow && hasActions
                     implicitWidth: forgeAdaptivePrimary.width + 8 + forgeMoreActions.implicitWidth
                     implicitHeight: 28
                     width: implicitWidth
                     height: implicitHeight
-                    Binding { target: forgeAdaptiveActions; property: "x"; value: 0; when: window.forgeDensity === "compact" }
-                    Binding { target: forgeAdaptiveActions; property: "y"; value: 0; when: window.forgeDensity === "compact" }
                     Item {
                         id: forgeAdaptivePrimary
                         objectName: "forgeAdaptivePrimary"
@@ -2282,7 +2640,7 @@ Window {
                         visible: available && (!forgeSelectedActionRow.useOverflow || primaryAction)
                         enabled: bridge.libraryOwnerHasSavedFile(forgeCompletedActions.owner)
                         deepHover: true
-                        label: "Play"; primary: true; size: "inline"
+                        label: "Play"; primary: window.pasteReady; size: "inline"
                         width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 84
                         onActivated: bridge.openLibraryOwner(forgeCompletedActions.owner)
                     }
@@ -2357,8 +2715,24 @@ Window {
                             (primaryAction ? forgeAdaptivePrimary : forgeFailedActions) : forgeFailedActions
                         readonly property bool available: window.selectedForgeRun.kind === "terminal" || window.selectedForgeRun.retrySidecarsOnly === true
                         visible: available && (!forgeSelectedActionRow.useOverflow || primaryAction)
-                        label: "Issues & Recovery"; size: "inline"; width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 150; deepHover: true
-                        onActivated: bridge.openRunIssues(window.selectedForgeRun.runId)
+                        label: window.selectedForgeRun.reviewLabel || "Issues & Recovery"
+                        emphasized: !!window.selectedForgeRun.reviewLabel
+                        size: "inline"; width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 150; deepHover: true
+                        onActivated: {
+                            const run = window.selectedForgeRun
+                            if (run.recoveryHint === "access") {
+                                accessPopup.returnToSettings = false
+                                accessPopup.returnToOptions = false
+                                accessPopup.open()
+                            } else if (run.recoveryHint === "update") {
+                                updatePopup.open()
+                                bridge.checkForUpdates()
+                            } else if (run.recoveryHint === "preview") {
+                                bridge.reviewFailedTrack(run.runId, urlInput.text)
+                            } else if (run.reviewLabel && run.recoveryHint !== "source") {
+                                bridge.openRunRetrySettings(run.runId)
+                            } else bridge.openRunIssues(run.runId)
+                        }
                     }
                     StoneButton {
                         id: forgeFailedFolderControl
@@ -2377,6 +2751,8 @@ Window {
                     StoneButton {
                         id: forgeRemoveControl
                         objectName: "forgeFailedRemove"
+                        destructive: true
+                        accessibilityLabel: "Remove run"
                         Connections { target: forgeRemoveControl; function onActivated() { forgeSecondaryPopup.close() } }
                         Binding { target: forgeRemoveControl; property: "x"; value: 0; when: forgeSelectedActionRow.useOverflow && forgeRemoveControl.primaryAction }
                         Binding { target: forgeRemoveControl; property: "y"; value: 0; when: forgeSelectedActionRow.useOverflow && forgeRemoveControl.primaryAction }
@@ -2391,149 +2767,54 @@ Window {
                         onActivated: bridge.requestRunRemoval(window.selectedForgeRun.runId)
                     }
                 }
-                Text {
-                    visible: !forgeCompletedActions.visible && !forgeFailedActions.visible
-                    text: window.selectedForgeRun.kind === "completed" ? "Complete / Ready to open in Library" :
-                          window.selectedForgeRun.kind === "terminal" ? window.selectedForgeRun.status + " / Retry is available" :
-                          window.selectedForgeRun.kind === "queued" ? "Queued / Waiting for the current run" :
-                          window.showingForgePreview ? "Metadata only / No media is being downloaded" :
-                          window.forgeDisplayType === "MP4" ? "VOD-ready MP4 / H.264 video / AAC audio" :
-                          window.forgeDisplayType === "MP3" ? "Audio-only MP3 / best YouTube audio source" :
-                          "Original audio / No re-encoding"
-                    color: theme.muted; font.pixelSize: 14
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: window.width * 0.42
-                }
             }
 
-            RowLayout {
+            PageScrollView {
+                id: forgeLivePane
+                objectName: "forgeActivityViewport"
+                property bool technical: false
+                visible: window.forgeShowsActivity || (window.savedSelection && technical)
                 Layout.fillWidth: true
-                Layout.preferredHeight: window.compactHeight ? 116 : 185
-                Layout.minimumHeight: forgeLivePane.implicitHeight
-                // Use the live controls' actual minimum; the old hard 185px
-                // floor prevented the surrounding dashboard from fitting.
-                spacing: 16
-                ColumnLayout {
-                    id: forgeLivePane
-                    objectName: "forgeLivePane"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    spacing: 9
-                    property bool technical: false
-                    RowLayout {
-                        visible: window.forgeDensity === "compact"
-                        Layout.fillWidth: true
-                        Text {
-                            text: "LIVE ACTIVITY"
-                            color: theme.muted; font.pixelSize: 14
-                            Layout.fillWidth: true; elide: Text.ElideRight
-                        }
-                        StoneButton {
-                            visible: window.forgeDensity === "compact"
-                            label: "Output details"
-                            size: "inline"
-                            Layout.preferredWidth: 116
-                            onActivated: outputDetailsPopup.toggleFrom(this)
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 8
-                        ActivityModeSlider {
-                            id: forgeActivityMode
-                            objectName: "forgeActivityModeSlider"
-                            Layout.minimumHeight: implicitHeight
-                            Layout.preferredHeight: implicitHeight
-                            technical: forgeLivePane.technical
-                            Layout.alignment: Qt.AlignTop
-                            onSelected: function(value) {
-                                forgeLivePane.technical = value
-                                if (value) bridge.openTechnicalDetails()
-                            }
-                        }
-                        PageScrollView {
-                            id: forgeActivityViewport
-                            objectName: "forgeActivityViewport"
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            // Scrolls within whatever height it is given. Its
-                            // text must not feed the row's minimum height, or
-                            // long activity grows the dashboard instead.
-                            implicitHeight: 0
-                            clip: true
-                            contentWidth: availableWidth
-                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                            ActivityLines {
-                                objectName: "forgeActivityLines"
-                                width: forgeActivityViewport.availableWidth
-                                technical: forgeLivePane.technical
-                                activityText: window.showingForgePreview ?
-                                      "Metadata only — no media is being downloaded" :
-                                      forgeLivePane.technical ? bridge.forgeActivity.technical : bridge.forgeActivity.friendly
-                            }
-                        }
-                    }
-                    StoneButton {
-                        visible: bridge.batchSummary !== "No URL list loaded"
-                        label: "Clear URL list"
-                        Layout.preferredWidth: 116
-                        Layout.preferredHeight: 34
-                        onActivated: bridge.clearBatchList()
-                    }
-                }
-                Item {
-                    id: forgeCompactActionSlot
-                    objectName: "forgeCompactActionSlot"
-                    visible: window.forgeDensity === "compact" && forgeAdaptiveActions.hasActions
-                    Layout.preferredWidth: forgeAdaptiveActions.implicitWidth
-                    Layout.fillHeight: true
-                    Text {
-                        y: 40
-                        width: parent.width
-                        text: window.selectedForgeRun.kind === "completed" ? "Showing completed run" : "Showing " + (window.selectedForgeRun.status || "selected run").toLowerCase()
-                        color: theme.muted
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                    }
-                }
-                Rectangle {
-                    id: forgeDetailsDivider
-                    objectName: "forgeDetailsDivider"
-                    visible: window.forgeDensity !== "compact"
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    color: theme.border
-                }
-                PageScrollView {
-                    id: forgeSourceDetailsViewport
-                    objectName: "forgeSourceDetailsViewport"
-                    visible: window.forgeDensity !== "compact"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    clip: true
-                    contentWidth: availableWidth
-                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ForgeSourceDetails {
-                        width: forgeSourceDetailsViewport.availableWidth
-                        appBridge: bridge
-                        outputFormat: window.outputFormat
-                        displayType: window.forgeDisplayType
-                        preview: window.showingForgePreview
-                        // Pending choices refresh live; selected-run facts retain their job snapshot.
-                selectedFacts: window.forgeSelectedFacts
-                        showHeading: false
-                    }
+                Layout.fillHeight: true
+                Layout.preferredHeight: window.compactHeight ? 92 : 144
+                Layout.minimumHeight: 32
+                Layout.topMargin: 4
+                implicitHeight: 0
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ActivityLines {
+                    objectName: "forgeActivityLines"
+                    width: forgeLivePane.availableWidth
+                    technical: forgeLivePane.technical
+                    activityText: !forgeLivePane.visible ? "" :
+                            forgeLivePane.technical ? bridge.forgeActivity.technical : bridge.forgeActivity.friendly
                 }
             }
 
-            Item { Layout.fillHeight: true }
+            Item {
+                Layout.fillHeight: true
+                Layout.preferredHeight: forgeSelectedMedia.prominent ? 12 : 0
+                // In short windows the player extends above the deck.
+                // Keep the file actions clear by borrowing space from the
+                // flexible picture, leaving its aspect ratio unchanged.
+                Layout.minimumHeight: forgeRunDeck.dockInset > 0 && forgeSelectedActionRow.visible
+                    ? Math.max(0, miniPlayer.height + miniPlayer.edgeMargin + 12 - forgeRunDeck.implicitHeight
+                               - workspace.anchors.bottomMargin - 2 * forgeScene.spacing) : 0
+                visible: !forgeLivePane.visible
+            }
 
             RunDeck {
                 id: forgeRunDeck
                 objectName: "forgeRunDeck"
+                // Reserve only the part of a lower dock that extends into
+                // the dashboard. Keep the row still while dragging the player.
+                readonly property real dockInset: miniPlayer.visible && miniPlayer.corner >= 2
+                    ? Math.max(0, miniPlayer.width + miniPlayer.edgeMargin + 12 - (window.width - forgeScene.width) / 2) : 0
+                Layout.leftMargin: miniPlayer.corner === 2 ? dockInset : 0
+                Layout.rightMargin: miniPlayer.corner === 3 ? dockInset : 0
+                currentKey: window.selectedForgeRun.selectionKey || ""
+                visible: workRecords.length > 0
                 appBridge: bridge
                 compact: window.compactHeight
                 headerActions: forgeActiveActionsComponent
@@ -2548,6 +2829,9 @@ Window {
 
         LibraryScene {
             id: libraryBrowseScene
+            hintsEnabled: window.menuNavigationAllowed
+            onPlaylistRequested: function(source) { playlistPicker.review(true, source, libraryBrowseScene.projection.playlistChannel) }
+            onChannelRequested: function(owner) { playlistPicker.reviewChannel(owner, bridge.libraryScene.channelProfile) }
             visible: bridge.selection === "Library"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -2556,7 +2840,7 @@ Window {
                 if (bridge.openAnnotation(index)) annotationPopup.open()
             }
             onAnnotationOwnerRequested: function(owner) {
-                if (bridge.openAnnotationOwner(owner)) annotationPopup.open()
+                if (bridge.openAnnotationOwner(owner)) annotationPopup.openFromLibrary(owner)
             }
             onActionsRequested: function(owner, anchor, scrollViewport, point) {
                 window.selectedSavedOwner = owner
@@ -2571,7 +2855,9 @@ Window {
             }
             onSelectionActionRequested: function(action, owners) {
                 if (!owners.length) return
-                if (action === "collection") {
+                if (action === "check") {
+                    fileReviewDialog.review(owners)
+                } else if (action === "collection") {
                     var annotationOwners = bridge.collectionOwnersForArchiveSelection(owners)
                     if (annotationOwners.length) {
                         collectionTargetPopup.selectedOwners = annotationOwners
@@ -2590,8 +2876,11 @@ Window {
         WatchScene {
             id: watchBrowseScene
             objectName: "watchBrowseScene"
+            foregroundReveal: hasHero ? workspace.pageReveal : 1
+            hintsEnabled: window.menuNavigationAllowed
+            onImportRequested: libraryImportDialog.open()
             visible: bridge.selection === "Watch" &&
-                     (bridge.playbackUrl.toString().length === 0 || window.miniPlayerActive)
+                     (bridge.playbackUrl.toString().length === 0 || window.browseWhilePlaying)
             Layout.fillWidth: true
             Layout.fillHeight: true
             appBridge: bridge
@@ -2599,8 +2888,11 @@ Window {
         PlayerScene {
             id: playerScene
             objectName: "watchPlayerScene"
+            nativePanelOpen: window.openDialogs.some(dialog => !(dialog instanceof Popup))
+            allowShortcuts: window.menuNavigationAllowed && !window.editingText &&
+                !(window.nativeToolbar && window.nativeToolbar.searchFocused)
             visible: bridge.selection === "Watch" && bridge.playbackUrl.toString().length > 0 &&
-                     !window.miniPlayerActive
+                     !window.browseWhilePlaying
             Layout.fillWidth: true
             Layout.fillHeight: true
             appBridge: bridge
@@ -2609,7 +2901,7 @@ Window {
             onCloseRequested: {
                 playerScene.presentationMode = "embedded"
                 if (window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState) {
-                    window.miniPlayerActive = true
+                    window.browseWhilePlaying = true
                     bridge.returnToPlaybackOrigin()
                 } else {
                     bridge.closePlayback()
@@ -2617,8 +2909,8 @@ Window {
             }
             onVolumeRequested: function(value) { window.playerVolume = value }
             onRetryRequested: function(generation) {
-                const keepMini = window.miniPlayerActive
-                if (bridge.retryPlayback(generation)) window.miniPlayerActive = keepMini
+                const keepBrowsing = window.browseWhilePlaying
+                if (bridge.retryPlayback(generation)) window.browseWhilePlaying = keepBrowsing
             }
             onEditDetailsRequested: function(owner) {
                 if (bridge.openAnnotationOwner(owner)) annotationPopup.open()
@@ -2632,82 +2924,25 @@ Window {
         }
     }
 
-    Item {
+    MiniPlayer {
         id: miniPlayer
-        objectName: "miniPlayer"
         parent: window.contentItem
         z: 100
-        width: 272
-        height: 182
+        enabled: !window.modalOpen
         visible: window.miniPlayerActive && bridge.playbackUrl.toString().length > 0
-        function snap() {
-            x = window.miniPlayerCorner % 2 ? window.width - width - 16 : 16
-            y = window.miniPlayerCorner >= 2 ? window.height - height - 16 : 62
-        }
-        onVisibleChanged: { if (visible) Qt.callLater(snap) }
-        Connections {
-            target: window
-            function onWidthChanged() { if (miniPlayer.visible) miniPlayer.snap() }
-            function onHeightChanged() { if (miniPlayer.visible) miniPlayer.snap() }
-        }
-        HoverHandler { id: miniHover }
-        StoneField { anchors.fill: parent }
-        VideoOutput {
-            id: miniVideoSurface
-            objectName: "miniVideoSurface"
-            x: 6; y: 6; width: parent.width - 12; height: 145
-            fillMode: VideoOutput.PreserveAspectFit
-            endOfStreamPolicy: VideoOutput.KeepLastFrame
-        }
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.OpenHandCursor
-            drag.target: miniPlayer
-            drag.minimumX: 8
-            drag.maximumX: window.width - miniPlayer.width - 8
-            drag.minimumY: 56
-            drag.maximumY: window.height - miniPlayer.height - 8
-            onClicked: window.expandMiniPlayer()
-            onReleased: {
-                if (!miniPlayer.visible) return
-                window.miniPlayerCorner = (miniPlayer.y + miniPlayer.height / 2 < window.height / 2 ? 0 : 2) +
-                    (miniPlayer.x + miniPlayer.width / 2 < window.width / 2 ? 0 : 1)
-                miniPlayer.snap()
-            }
-        }
-        Text {
-            x: 10; y: 155; width: parent.width - 20
-            text: bridge.playerScene.title || "Playing video"
-            color: theme.text; font.pixelSize: 12; elide: Text.ElideRight
-        }
-        Row {
-            visible: miniHover.hovered
-            x: 10; y: 10; spacing: 5
-            StoneButton {
-                objectName: "miniPlayerPause"
-                sceneIcon: window.mediaPlayer && window.mediaPlayer.playbackState === MediaPlayer.PlayingState ? "pause" : "play"
-                accessibilityLabel: sceneIcon === "pause" ? "Pause mini player" : "Play mini player"
-                width: 32; height: 30
-                onActivated: playerScene.togglePlayback()
-            }
-        }
-        StoneButton {
-            objectName: "miniPlayerClose"
-            visible: miniHover.hovered
-            x: parent.width - width - 10; y: 10
-            label: "×"; accessibilityLabel: "Close mini player"
-            width: 32; height: 30
-            onActivated: {
-                bridge.closePlayback(true)
-            }
-        }
+        appWindow: window
+        playbackAction: playerScene.playbackAction
+        title: playerScene.projection.title || "Playing video"
+        onPlaybackRequested: playerScene.togglePlayback()
+        onExpandRequested: window.expandMiniPlayer()
+        onCloseRequested: bridge.closePlayback(true)
     }
 
     StonePopup {
         id: missingMediaPopup
         objectName: "missingMediaPopup"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(620, window.width - 30)
         height: 280
         padding: 18
@@ -2719,6 +2954,16 @@ Window {
                 color: theme.text; font.pixelSize: 22; font.bold: true
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Text {
+                objectName: "missingMediaTitle"
+                text: bridge.missingMedia.title || ""
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: theme.text; font.pixelSize: 15; font.weight: Font.DemiBold
+                Layout.fillWidth: true; elide: Text.ElideRight
+                Accessible.role: Accessible.StaticText
                 Accessible.name: text
             }
             Text {
@@ -2771,46 +3016,6 @@ Window {
             }
         }
     }
-    StonePopup {
-        id: relinkPopup
-        objectName: "relinkPopup"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        width: Math.min(560, window.width - 30)
-        height: 335
-        padding: 18
-        modal: true
-        closePolicy: bridge.relinkInfo.phase === "working" ? Popup.NoAutoClose : Popup.CloseOnEscape
-        onClosed: {
-            if (bridge.relinkInfo.phase === "checking" || bridge.relinkInfo.phase === "preview") bridge.cancelRelink()
-        }
-        ColumnLayout {
-            anchors.fill: parent; spacing: 12
-            Text { text: "Update saved file location"; color: theme.text; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
-            Text { text: "Chosen location: " + bridge.relinkInfo.destination; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
-            Text { text: bridge.relinkInfo.status; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            Item { Layout.fillHeight: true }
-            RowLayout {
-                Layout.fillWidth: true
-                StoneButton {
-                    visible: bridge.relinkInfo.eligible
-                    label: "Update location"; emphasized: true
-                    Layout.preferredWidth: 170; Layout.preferredHeight: 40
-                    onActivated: bridge.acceptRelink()
-                }
-                Item { Layout.fillWidth: true }
-                StoneButton {
-                    label: bridge.relinkInfo.phase === "working" ? "Stop pending update" : "Done"
-                    Layout.preferredWidth: bridge.relinkInfo.phase === "working" ? 170 : 84
-                    Layout.preferredHeight: 40
-                    onActivated: {
-                        if (bridge.relinkInfo.phase === "working") bridge.cancelRelink()
-                        else relinkPopup.close()
-                    }
-                }
-            }
-        }
-    }
     AnchoredPopup {
         id: libraryItemPopup
         objectName: "librarySavedActionsPopup"
@@ -2831,6 +3036,17 @@ Window {
                 onActivated: { bridge.openLibraryFolder(window.selectedSavedOwner); libraryItemPopup.close() }
             }
             StoneButton {
+                label: "Check file…"
+                objectName: "libraryCheckOneFile"
+                Layout.fillWidth: true
+                Layout.preferredHeight: menuMetrics.row
+                size: "compact"
+                onActivated: {
+                    libraryItemPopup.close()
+                    fileReviewDialog.review([window.selectedSavedOwner])
+                }
+            }
+            StoneButton {
                 label: "Copy media path"
                 Layout.fillWidth: true
                 Layout.preferredHeight: menuMetrics.row
@@ -2849,14 +3065,14 @@ Window {
                 }
             }
             StoneButton {
-                label: "Edit notes, tags & category"
+                label: "Edit notes, tags & collection"
                 Layout.fillWidth: true
                 Layout.preferredHeight: menuMetrics.row
                 size: "compact"
                 onActivated: {
                     if (bridge.openAnnotationOwner(window.selectedSavedOwner)) {
                         libraryItemPopup.close()
-                        annotationPopup.open()
+                        annotationPopup.openFromLibrary(window.selectedSavedOwner)
                     }
                 }
             }
@@ -2885,6 +3101,7 @@ Window {
             }
             StoneButton {
                 label: "Move media to " + bridge.trashName
+                destructive: true
                 Layout.fillWidth: true
                 Layout.preferredHeight: menuMetrics.row
                 size: "compact"
@@ -2901,10 +3118,12 @@ Window {
         id: fileActionPopup
         objectName: "libraryFileActionPopup"
         onAboutToHide: bridge.dismissFileActionReview()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(490, window.width - 40)
-        height: Math.min(window.height - 40,
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        height: Math.min(window.height - topMargin - bottomMargin,
                 fileActionContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
         modal: true
@@ -2927,14 +3146,13 @@ Window {
             PageScrollView {
                 id: fileActionBody
                 objectName: "fileActionBodyScroll"
+                persistentScrollBar: true
                 Layout.fillWidth: true
-                // Long reports scroll inside the same shared shell; footer stays visible.
-                Layout.preferredHeight: Math.min(fileActionBodyContent.implicitHeight,
-                    Math.max(48, window.height - 40 - fileActionPopup.topPadding -
-                        fileActionPopup.bottomPadding - fileActionHeading.implicitHeight -
-                        fileActionFooter.implicitHeight -
-                        (fileActionReviewRow.visible ? fileActionReviewRow.implicitHeight : 0) -
-                        fileActionContent.spacing * (fileActionReviewRow.visible ? 3 : 2)))
+                // The dialog owns the height limit. Only the report shrinks
+                // when a toolbar, wrapping heading or review actions need room.
+                Layout.fillHeight: true
+                Layout.minimumHeight: 48
+                Layout.preferredHeight: fileActionBodyContent.implicitHeight
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 Column {
@@ -3015,6 +3233,7 @@ Window {
                 Layout.fillWidth: true
                 StoneButton {
                     objectName: "fileActionConfirmButton"
+                    destructive: bridge.fileActionName !== "move"
                     visible: bridge.fileActionEligible
                     label: bridge.fileActionName === "move" ? "Move verified media" : bridge.fileActionName === "remove_run" ? "Remove run" : "Move to " + bridge.trashName
                     Layout.fillWidth: true
@@ -3051,8 +3270,8 @@ Window {
         id: closeConfirmPopup
         objectName: "closeConfirmation"
         property string message: ""
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(420, window.width - 32)
         height: closeConfirmColumn.implicitHeight + 32
         padding: 16
@@ -3086,6 +3305,7 @@ Window {
                 }
                 StoneButton {
                     objectName: "closeConfirmationClose"
+                    destructive: true
                     label: "Close anyway"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 42
@@ -3101,8 +3321,8 @@ Window {
     StonePopup {
         id: libraryRemovalPopup
         objectName: "libraryRemovalConfirmation"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: 380
         height: 174
         padding: 16
@@ -3134,6 +3354,7 @@ Window {
                 }
                 StoneButton {
                     label: "Remove card"
+                    destructive: true
                     Layout.fillWidth: true
                     Layout.preferredHeight: 42
                     onActivated: { bridge.confirmLibraryRemoval(); libraryRemovalPopup.close() }
@@ -3148,6 +3369,7 @@ Window {
         property var selectedOwners: []
         property string pickerMode: "videos"
         property string pickerSearch: ""
+        property string editError: ""
         function toggleOwners(owners) {
             const next = selectedOwners.slice()
             const allSelected = owners.every(owner => next.indexOf(owner) >= 0)
@@ -3158,16 +3380,20 @@ Window {
             }
             selectedOwners = next
         }
-        onOpened: {
+        onAboutToShow: {
+            editError = ""
             selectedOwners = selectionPreset.slice()
             pickerMode = "videos"
             pickerSearch = ""
             collectionName.text = ""
         }
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        onOpened: collectionName.forceActiveFocus()
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(680, window.width - 40)
-        height: Math.min(620, window.height - 40)
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        height: Math.min(620, window.height - topMargin - bottomMargin)
         padding: 20
         modal: true
         ColumnLayout {
@@ -3175,7 +3401,7 @@ Window {
             spacing: 12
             Text { text: "Create a collection"; color: theme.text; font.pixelSize: 23; font.bold: true }
             Text {
-                text: "Choose individual media or select every item in a playlist or channel."
+                text: "Choose media, playlists or channels. Saving replaces each selected item’s previous collection."
                 color: theme.muted
                 font.pixelSize: 14
                 wrapMode: Text.WordWrap
@@ -3184,11 +3410,19 @@ Window {
             StoneField {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
+                focused: collectionName.activeFocus
                 TextField {
                     id: collectionName
+                    objectName: "collectionNameInput"
+                    Accessible.name: "Collection name"
                     anchors.fill: parent
-                    anchors.margins: 8
-                    placeholderText: "Type your collection name"
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    padding: 0
+                    verticalAlignment: TextInput.AlignVCenter
+                    placeholderText: "Collection name"
+                    placeholderTextColor: theme.muted
+                    font.pixelSize: 15
                     color: theme.text
                     background: Item {}
                 }
@@ -3200,7 +3434,7 @@ Window {
                     model: ["videos", "playlists", "channels"]
                     StoneButton {
                         required property string modelData
-                        label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                        label: modelData === "videos" ? "Media" : modelData === "playlists" ? "Playlists" : "Channels"
                         selected: collectionPopup.pickerMode === modelData
                         Layout.fillWidth: true
                         Layout.preferredHeight: 36
@@ -3211,12 +3445,19 @@ Window {
             StoneField {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 38
+                focused: collectionSearch.activeFocus
                 TextField {
+                    id: collectionSearch
                     objectName: "collectionPickerSearch"
+                    Accessible.name: "Search media or groups"
                     anchors.fill: parent
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
+                    padding: 0
+                    verticalAlignment: TextInput.AlignVCenter
                     placeholderText: "Search media or groups…"
+                    placeholderTextColor: theme.muted
+                    font.pixelSize: 15
                     text: collectionPopup.pickerSearch
                     onTextEdited: collectionPopup.pickerSearch = text
                     color: theme.text
@@ -3235,8 +3476,9 @@ Window {
                     row => row.title.toLowerCase().indexOf(collectionPopup.pickerSearch.toLowerCase()) >= 0 ||
                            (row.creator || "").toLowerCase().indexOf(collectionPopup.pickerSearch.toLowerCase()) >= 0
                 ) : []
-                delegate: StoneButton {
+                delegate: MediaCard {
                     id: pickerCard
+                    readonly property bool hintsEnabled: collectionPopup.opened && !collectionPickerList.moving
                     required property var modelData
                     readonly property var owners: collectionPopup.pickerMode === "videos" ? [modelData.owner] : modelData.owners
                     objectName: "collectionPickerCard"
@@ -3261,14 +3503,20 @@ Window {
                         y: 11
                         width: parent.width - 150
                         spacing: 5
-                        Text { width: parent.width; text: pickerCard.modelData.title; color: theme.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight }
-                        Text {
+                        CardCaption {
+                            hintsEnabled: pickerCard.hintsEnabled
+                            width: parent.width
+                            text: pickerCard.modelData.title
+                            color: theme.text; font.pixelSize: 14; font.bold: true
+                        }
+                        CardCaption {
+                            hintsEnabled: pickerCard.hintsEnabled
                             width: parent.width
                             text: collectionPopup.pickerMode === "videos" ?
                                 pickerCard.modelData.creator + " · " + (pickerCard.modelData.playlist || "No playlist") +
                                 (pickerCard.modelData.exportCount > 1 ? " · " + pickerCard.modelData.exportCount + " exports" : "") :
                                 "Select all " + pickerCard.modelData.count + " saved item" + (pickerCard.modelData.count === 1 ? "" : "s")
-                            color: theme.muted; font.pixelSize: 12; elide: Text.ElideRight
+                            color: theme.muted; font.pixelSize: 12
                         }
                     }
                     Text {
@@ -3279,7 +3527,14 @@ Window {
                     }
                 }
             }
-            Text { text: collectionPopup.selectedOwners.length + " selected"; color: theme.muted; font.pixelSize: 13; Layout.fillWidth: true }
+            Text {
+                Layout.fillWidth: true
+                text: collectionPopup.editError || collectionPopup.selectedOwners.length + " selected"
+                textFormat: Text.PlainText
+                color: collectionPopup.editError ? theme.warning : theme.muted
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
@@ -3287,619 +3542,70 @@ Window {
                 StoneButton {
                     label: "Save"
                     enabled: collectionName.text.trim().length > 0 && collectionPopup.selectedOwners.length > 0
+                    primary: enabled
                     Layout.preferredWidth: 95
                     Layout.preferredHeight: 40
                     onActivated: {
                         if (bridge.createCollection(collectionName.text, collectionPopup.selectedOwners))
                             collectionPopup.close()
+                        else collectionPopup.editError = bridge.status
                     }
                 }
             }
         }
     }
-    StonePopup {
+    CollectionTargetDialog {
         id: collectionTargetPopup
-        objectName: "libraryCollectionTargetPopup"
-        property var selectedOwners: []
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        width: Math.min(420, window.width - 40)
-        height: Math.min(430, window.height - 40)
-        padding: 16
-        modal: true
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-            Text { text: "Add to collection"; color: theme.text; font.pixelSize: 21; font.bold: true }
-            Text { text: collectionTargetPopup.selectedOwners.length + " selected item(s)"; color: theme.muted; font.pixelSize: 13 }
-            ListView {
-                id: collectionTargetList
-                VerticalScrollChain { scrolledItem: collectionTargetList }
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                spacing: 5
-                model: window.libraryCategories.slice(1)
-                delegate: StoneButton {
-                    required property string modelData
-                    width: collectionTargetList.width
-                    height: 44
-                    label: modelData
-                    onActivated: {
-                        if (bridge.addToCollection(modelData, collectionTargetPopup.selectedOwners))
-                            collectionTargetPopup.close()
-                    }
-                }
-            }
-            Text {
-                visible: collectionTargetList.count === 0
-                text: "No collections yet. Create one for these items."
-                color: theme.muted
-                font.pixelSize: 13
-            }
-            StoneButton {
-                label: "Create new collection…"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 42
-                onActivated: {
-                    collectionPopup.selectionPreset = collectionTargetPopup.selectedOwners.slice()
-                    collectionTargetPopup.close()
-                    collectionPopup.open()
-                }
-            }
+        parent: window.contentItem
+        appBridge: bridge
+        collections: window.libraryCategories.slice(1)
+        onCreateRequested: function(owners) {
+            collectionPopup.selectionPreset = owners
+            collectionPopup.open()
         }
     }
-    StonePopup {
+    OrganizeDialog {
         id: annotationPopup
-        objectName: "libraryAnnotationPopup"
-        onClosed: annotationCategoryMenu.close()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
-        width: Math.min(570, window.width - 40)
-        height: Math.min(560, window.height - 40)
-        padding: 18
-        modal: true
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 9
-            Text { text: "Organize Library item"; color: theme.text; font.pixelSize: 21; font.bold: true }
-            Text { text: "Your notes, tags, and category are saved privately."; color: theme.muted; font.pixelSize: 14 }
-            Text { text: "Category"; color: theme.muted; font.pixelSize: 13 }
-            StoneField {
-                Layout.fillWidth: true; Layout.preferredHeight: 40
-                TextField {
-                    id: categoryInput
-                    objectName: "annotationCategoryInput"
-                    // A mouse-focus open leaves editing focus in this field.
-                    // Escape dismisses its suggestions before the whole dialog.
-                    Keys.onEscapePressed: event => {
-                        if (annotationCategoryMenu.visible) annotationCategoryMenu.close()
-                        else event.accepted = false
-                    }
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 46
-                    padding: 0; verticalAlignment: TextInput.AlignVCenter
-                    text: bridge.annotationValues.category
-                    placeholderText: "Optional category"
-                    color: theme.text; placeholderTextColor: theme.muted
-                    font.pixelSize: 15; background: Item {}
-                    onActiveFocusChanged: {
-                        // Closing the list restores focus here. That return is
-                        // not a fresh request to open it again.
-                        if (activeFocus && focusReason !== Qt.PopupFocusReason &&
-                                window.libraryCategories.length > 1) {
-                            annotationCategoryMenu.anchorItem = parent
-                            annotationCategoryMenu.open()
-                        }
-                    }
-                }
-                StoneButton {
-                    id: annotationCategoryButton
-                    objectName: "annotationCategoryButton"
-                    x: parent.width - 40; y: 3; width: 36; height: 34
-                    // No saved categories yet: nothing to choose, so no list.
-                    visible: window.libraryCategories.length > 1
-                    label: "▾"; size: "inline"
-                    onActivated: { annotationCategoryMenu.anchorItem = parent; annotationCategoryMenu.toggleFrom(this) }
-                }
-            }
-            Text { visible: (bridge.annotationValues.sourceTags || []).length > 0; text: "Source tags (read-only)"; color: theme.muted; font.pixelSize: 13 }
-            PageScrollView {
-                objectName: "annotationSourceTagsScroll"
-                visible: (bridge.annotationValues.sourceTags || []).length > 0
-                Layout.fillWidth: true
-                Layout.preferredHeight: visible ? Math.min(84, annotationSourceTagsFlow.implicitHeight) : 0
-                contentWidth: availableWidth
-                clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                Flow {
-                    id: annotationSourceTagsFlow
-                    width: parent.width
-                    height: childrenRect.height
-                    spacing: 6
-                    Repeater {
-                        model: bridge.annotationValues.sourceTags || []
-                        StoneButton {
-                            objectName: "annotationSourceTagChip"
-                            required property string modelData
-                            label: modelData
-                            accessibilityLabel: "Source tag " + modelData + " (read-only)"
-                            size: "inline"
-                            width: Math.min(annotationSourceTagsFlow.width, implicitWidth)
-                        }
-                    }
-                }
-            }
-            Text { text: "Your tags (comma separated)"; color: theme.muted; font.pixelSize: 13 }
-            StoneField {
-                Layout.fillWidth: true; Layout.preferredHeight: 40
-                TextField {
-                    id: tagsInput
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
-                    padding: 0; verticalAlignment: TextInput.AlignVCenter
-                    text: bridge.annotationValues.tags
-                    placeholderText: "Optional tags"
-                    color: theme.text; placeholderTextColor: theme.muted
-                    font.pixelSize: 15; background: Item {}
-                }
-            }
-            Text { text: "Private note"; color: theme.muted; font.pixelSize: 13 }
-            StoneField {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                TextArea {
-                    id: noteInput
-                    anchors.fill: parent; anchors.margins: 12
-                    padding: 0; wrapMode: TextEdit.Wrap
-                    text: bridge.annotationValues.note
-                    placeholderText: "Add a note for yourself"
-                    color: theme.text; placeholderTextColor: theme.muted
-                    font.pixelSize: 15; background: Item {}
-                }
-            }
-            Text { text: bridge.status; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                StoneButton { label: "Cancel"; Layout.preferredWidth: 82; Layout.preferredHeight: 40; onActivated: annotationPopup.close() }
-                StoneButton {
-                    label: "Save"
-                    emphasized: true
-                    Layout.preferredWidth: 82; Layout.preferredHeight: 40
-                    onActivated: { if (bridge.saveAnnotation(noteInput.text, tagsInput.text, categoryInput.text)) annotationPopup.close() }
-                }
-            }
-        }
-    }
-    AnchoredPopup {
-        id: annotationCategoryMenu
-        objectName: "annotationCategoryMenu"
-        // Focus can open the list before the arrow has ever been activated.
-        triggerItem: annotationCategoryButton
         parent: window.contentItem
-        width: fieldWidth(200)
-        height: Math.min(250, rowsHeight(window.libraryCategories.slice(1).length))
-        PageScrollView {
-            anchors.fill: parent
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            Column {
-                width: parent.width
-                spacing: menuMetrics.gap
-                Repeater {
-                    model: window.libraryCategories.slice(1)
-                    StoneButton {
-                        required property string modelData
-                        width: parent.width; height: menuMetrics.row
-                        size: "compact"
-                        label: modelData
-                        onActivated: { categoryInput.text = modelData; annotationCategoryMenu.close() }
-                    }
-                }
-            }
+        appBridge: bridge
+        collections: window.libraryCategories.slice(1)
+        function openFromLibrary(owner) {
+            // Carry a visible draft only for the item being organized.
+            openWithNote(libraryBrowseScene.noteForEdit(owner, saved.note || ""))
         }
     }
-    StonePopup {
+    SettingsPanel {
         id: settingsPopup
-        objectName: "downloadSettingsPopup"
-        onClosed: { translatedSubtitleMenu.close(); settingsQualityMenu.close(); settingsOutputModeMenu.close(); appearanceThemeMenu.close(); helpMenu.close() }
-        function observeVisiblePro() {
-            if (!opened || !proButton.visible) return
-            const point = proButton.mapToItem(contentItem, 0, 0)
-            if (point.x >= 0 && point.y >= 0 &&
-                point.x + proButton.width <= contentItem.width &&
-                point.y + proButton.height <= contentItem.height)
-                bridge.recordCloudCtaSeen()
+        appWindow: window
+        backgroundArtwork: artwork
+        onOpened: optionsMenu.close()
+        onCloseSharedMenus: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close(); helpMenu.close() }
+        onListRequested: urlListDialog.open()
+        onAccessRequested: anchor => {
+            accessPopup.returnToSettings = true
+            accessPopup.returnToOptions = false
+            settingsPopup.close()
+            accessPopup.toggleFrom(anchor)
         }
-        onOpened: {
-            optionsMenu.close()
-            Qt.callLater(observeVisiblePro)
+        onTranslationRequested: anchor => {
+            translatedSubtitleMenu.anchorItem = anchor
+            translatedSubtitleMenu.toggleFrom(anchor)
         }
-        x: Math.max(0, (window.width - width) / 2)
-        y: 66
-        width: Math.min(820, window.width - 70)
-        height: Math.min(752, window.height - y - 12)
-        padding: 18
-        modal: true
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 7
-            RowLayout {
-                Layout.fillWidth: true
-                Text { objectName: "settingsTitle"; text: "Settings"; color: theme.text; font.pixelSize: 21; font.bold: true; Layout.fillWidth: true }
-                StoneButton {
-                    id: proButton
-                    objectName: "settingsProButton"
-                    label: ""
-                    accessibilityLabel: "VODForge PRO"
-                    Layout.preferredWidth: 150
-                    Layout.preferredHeight: 40
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 0
-                        Text { objectName: "settingsProVod"; text: "VOD"; color: theme.accent; font.family: buttonFontFamily; font.pixelSize: buttonMetrics.default.fontPixels }
-                        Text { objectName: "settingsProForge"; text: "Forge"; color: theme.text; font.family: buttonFontFamily; font.pixelSize: buttonMetrics.default.fontPixels }
-                        Text { objectName: "settingsProSuffix"; text: " PRO"; color: theme.accent; font.family: buttonFontFamily; font.pixelSize: buttonMetrics.default.fontPixels }
-                    }
-                    onActivated: bridge.openCloudEarlyAccess()
-                }
-            }
-            Text { objectName: "settingsSubtitle"; Layout.minimumWidth: 0; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "These choices apply to new downloads and are saved as you change them."; color: theme.muted; font.pixelSize: 14 }
-            PageScrollView {
-                id: settingsBody
-                objectName: "settingsBodyViewport"
-                Layout.minimumWidth: 0
-                contentWidth: availableWidth
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ColumnLayout {
-                    width: settingsBody.availableWidth
-                    spacing: 16
-                    GridLayout {
-                        objectName: "settingsColumns"
-                        Layout.fillWidth: true
-                        columns: settingsBody.availableWidth >= 760 ? 2 : 1
-                        columnSpacing: 16
-                        rowSpacing: 18
-                        ColumnLayout {
-                            objectName: "settingsLeftColumn"
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 360
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 12
-                    Text { text: "SAVE LOCATION"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        StoneField {
-                            Layout.fillWidth: true; Layout.preferredHeight: 42
-                            HoverHandler { id: settingsDestinationHover }
-                            LiquidToolTip { visible: settingsDestinationHover.hovered; text: bridge.outputPath }
-                            Text { anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; verticalAlignment: Text.AlignVCenter; text: bridge.outputPath; color: theme.text; elide: Text.ElideMiddle; font.pixelSize: 14 }
-                        }
-                        StoneButton { objectName: "settingsOutputBrowse"; label: "Browse"; Layout.preferredWidth: 95; Layout.preferredHeight: 40; LiquidToolTip { visible: parent.hovered; text: bridge.outputPath } onActivated: window.openOutputFolderDialog() }
-                    }
-                    Text { text: "BATCH AND PLAYLISTS"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        StoneButton { objectName: "settingsLoadUrlList"; label: "Load URL list"; Layout.preferredWidth: 154; Layout.preferredHeight: 40; onActivated: urlListDialog.open() }
-                        Text { text: bridge.batchSummary; color: theme.muted; font.pixelSize: 13; elide: Text.ElideRight; Layout.fillWidth: true }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true; Layout.preferredHeight: 39
-                        Text { text: "Ignore playlists"; color: theme.text; font.pixelSize: 14; Layout.fillWidth: true }
-                        StoneButton {
-                            objectName: "settingsDownloadOption_single_video_only"
-                            label: bridge.downloadOptions.single_video_only ? "On" : "Off"
-                            selected: bridge.downloadOptions.single_video_only
-                            Layout.preferredWidth: 74; Layout.preferredHeight: 36
-                            onActivated: bridge.setDownloadOption("single_video_only", !bridge.downloadOptions.single_video_only)
-                        }
-                    }
-                    Text { text: "YOUTUBE ACCESS"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    StoneButton { objectName: "settingsYouTubeAccessButton"; label: "YouTube access: " + bridge.cookieSource; Layout.fillWidth: true; Layout.preferredHeight: 40; onActivated: { accessPopup.returnToSettings = true; accessPopup.returnToOptions = false; settingsPopup.close(); accessPopup.toggleFrom(this) } }
-                    Text { text: "METADATA"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Text { text: "Extra tags (comma-separated)"; color: theme.muted; font.pixelSize: 13 }
-                    StoneField {
-                        Layout.fillWidth: true; Layout.preferredHeight: 42
-                        TextField {
-                            id: extraTagsInput
-                            objectName: "extraTagsInput"
-                            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14
-                            padding: 0; verticalAlignment: TextInput.AlignVCenter
-                            color: theme.text; font.pixelSize: 14; background: Item {}
-                            text: bridge.extraTags
-                            onEditingFinished: {
-                                if (!bridge.setExtraTags(text)) text = bridge.extraTags
-                            }
-                        }
-                    }
-                    Text { objectName: "settingsExtraTagsHint"; text: window.outputFormat === "Original audio" ? "Tags apply to MP4 and MP3. Original audio is saved unchanged, so tags are not added to it." : "Tags are added to embedded metadata and the compact metadata file when enabled."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        }
-                        ColumnLayout {
-                            objectName: "settingsRightColumn"
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 360
-                            Layout.alignment: Qt.AlignTop
-                            spacing: 12
-                    Text { visible: window.outputFormat === "MP4"; text: "MP4 VIDEO"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        visible: window.outputFormat === "MP4"
-                        Layout.fillWidth: true
-                        StoneButton {
-                            id: settingsQualityButton
-                            objectName: "settingsQualityButton"
-                            label: "Quality: " + bridge.quality
-                            Layout.fillWidth: true; Layout.preferredHeight: 40
-                            onActivated: { settingsQualityMenu.anchorItem = this; settingsQualityMenu.toggleFrom(this) }
-                        }
-                        StoneButton {
-                            id: settingsOutputModeButton
-                            objectName: "settingsOutputModeButton"
-                            label: "Output mode: " + bridge.exportModeLabel
-                            Layout.fillWidth: true; Layout.preferredHeight: 40
-                            onActivated: { settingsOutputModeMenu.anchorItem = this; settingsOutputModeMenu.toggleFrom(this) }
-                        }
-                    }
-                    ManualMp4Settings {
-                        objectName: "settingsManualMp4"
-                        headingColor: theme.accent
-                        visible: window.outputFormat === "MP4" && bridge.exportMode === "Manual Override"
-                        Layout.fillWidth: true
-                        backend: bridge
-                        colors: theme
-                    }
-                    RowLayout {
-                        visible: window.outputFormat === "MP4"
-                        Layout.fillWidth: true
-                        Text { text: "Translated subtitles"; color: theme.muted; font.pixelSize: 14; Layout.fillWidth: true }
-                        StoneButton {
-                            id: translatedSubtitleButton
-                            objectName: "translatedSubtitleButton"
-                            label: bridge.translatedSubtitleLabel
-                            Layout.preferredWidth: 90; Layout.preferredHeight: 38
-                            onActivated: { translatedSubtitleMenu.anchorItem = this; translatedSubtitleMenu.toggleFrom(this) }
-                        }
-                    }
-                    Text {
-                        visible: window.outputFormat === "MP4"
-                        text: "For future downloads, save original captions and the selected provider translation when available."
-                        color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                    Text { visible: window.outputFormat === "MP4"; text: "MP4 OPTIONS"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Repeater {
-                model: [
-                    { key: "use_nvenc", heading: "ENCODING", label: "Use NVIDIA encoder" },
-                    { key: "embed_thumbnail", heading: "EMBED IN MP4", label: "Thumbnail" },
-                    { key: "embed_metadata", heading: "", label: "Metadata" },
-                    { key: "write_thumbnail", heading: "SAVE ALONGSIDE MP4", label: "Thumbnail file" },
-                    { key: "write_info_json", heading: "", label: "Info JSON file" }
-                ]
-                ColumnLayout {
-                    required property var modelData
-                    // NVIDIA encoding never applies on macOS; elsewhere it stays visible as Unavailable.
-                    visible: window.outputFormat === "MP4" &&
-                             !(modelData.key === "use_nvenc" && Qt.platform.os === "osx")
-                    Layout.fillWidth: true
-                    spacing: 3
-                    Text {
-                        visible: modelData.heading.length > 0
-                        text: modelData.heading
-                        color: theme.accent; font.pixelSize: 12; font.bold: true
-                        Layout.preferredHeight: visible ? 18 : 0
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 39
-                        Text { text: modelData.label; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        StoneButton {
-                            enabled: modelData.key !== "use_nvenc" || bridge.nvencAvailable
-                            objectName: "settingsDownloadOption_" + modelData.key
-                            label: !enabled ? "Unavailable" : (bridge.downloadOptions[modelData.key] ? "On" : "Off")
-                            selected: enabled && bridge.downloadOptions[modelData.key]
-                            Layout.preferredWidth: enabled ? 74 : 108
-                            Layout.preferredHeight: 36
-                            onActivated: bridge.setDownloadOption(modelData.key, !bridge.downloadOptions[modelData.key])
-                        }
-                    }
-                }
-                    }
-                    Text { visible: window.outputFormat === "MP3"; text: "MP3 AUDIO"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    Repeater {
-                        model: [
-                            { key: "mp3_quality", title: "Encoding quality", choices: bridge.mp3QualityOptions },
-                            { key: "mp3_sample_rate", title: "Sample rate", choices: bridge.mp3SampleRateOptions },
-                            { key: "mp3_channels", title: "Channels", choices: bridge.mp3ChannelOptions },
-                            { key: "mp3_cover_art_mode", title: "Cover art", choices: bridge.mp3CoverOptions }
-                        ]
-                        RowLayout {
-                            required property var modelData
-                            visible: window.outputFormat === "MP3"
-                            Layout.fillWidth: true; Layout.preferredHeight: 43
-                            Text { text: modelData.title; color: theme.muted; font.pixelSize: 13; Layout.preferredWidth: 118 }
-                            StoneButton {
-                                label: bridge.mp3Values[modelData.key] + "  ▾"
-                                Layout.fillWidth: true; Layout.preferredHeight: 38
-                        onActivated: {
-                            var choices = modelData.choices
-                            var next = choices[(choices.indexOf(bridge.mp3Values[modelData.key]) + 1) % choices.length]
-                            if (modelData.key === "mp3_cover_art_mode" && next === "Custom art" && !bridge.mp3CoverAvailable)
-                                mp3CoverDialog.open()
-                            else
-                                bridge.setMp3Value(modelData.key, next)
-                        }
-                            }
-                        }
-                    }
-                    RowLayout {
-                        visible: window.outputFormat === "MP3"
-                        Layout.fillWidth: true; Layout.preferredHeight: 40
-                        Text { text: "Embed title, artist, and tags"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                        StoneButton { label: bridge.mp3Values.mp3_embed_metadata ? "On" : "Off"; selected: bridge.mp3Values.mp3_embed_metadata; Layout.preferredWidth: 74; Layout.preferredHeight: 36; onActivated: bridge.setMp3Metadata(!bridge.mp3Values.mp3_embed_metadata) }
-                    }
-                    RowLayout {
-                        visible: window.outputFormat === "MP3" && bridge.mp3Values.mp3_cover_art_mode === "Custom art"
-                        Layout.fillWidth: true
-                        Text { text: bridge.mp3CoverName; color: theme.muted; font.pixelSize: 13; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                        StoneButton { label: "Replace image"; Layout.preferredWidth: 130; Layout.preferredHeight: 38; onActivated: mp3CoverDialog.open() }
-                        StoneButton { label: "Clear"; Layout.preferredWidth: 64; Layout.preferredHeight: 38; onActivated: bridge.clearMp3Cover() }
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "ORIGINAL AUDIO"
-                        color: theme.accent; font.pixelSize: 13; font.bold: true
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "Keep the source. Skip the extra compression. Saves the best available Opus or AAC stream without re-encoding."
-                        color: theme.text; font.pixelSize: 15
-                        wrapMode: Text.WordWrap; Layout.fillWidth: true
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "WHAT GETS SAVED"
-                        color: theme.accent; font.pixelSize: 12; font.bold: true
-                    }
-                    Repeater {
-                        model: window.outputFormat === "Original audio" ? window.originalAudioFacts : []
-                        RowLayout {
-                            required property var modelData
-                            objectName: "settingsOriginalAudioFact"
-                            Layout.fillWidth: true
-                            spacing: 12
-                            Text { text: modelData.label; color: theme.muted; font.pixelSize: 13; Layout.preferredWidth: 150; Layout.alignment: Qt.AlignTop }
-                            Text { text: modelData.value; color: theme.text; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        }
-                    }
-                    Text {
-                        visible: window.outputFormat === "Original audio"
-                        text: "Choose MP3 for a set bitrate, embedded title, or cover art."
-                        color: theme.muted; font.pixelSize: 13
-                        wrapMode: Text.WordWrap; Layout.fillWidth: true
-                    }
-                        }
-                    }
-                    Text { text: "APPEARANCE"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: "Theme"; color: theme.muted; font.pixelSize: 13 }
-                        StoneButton {
-                            objectName: "settingsAppearanceThemeButton"
-                            label: bridge.appearanceTheme + "  ▾"
-                            Layout.fillWidth: true; Layout.preferredHeight: 40
-                            onActivated: { appearanceThemeMenu.anchorItem = this; appearanceThemeMenu.toggleFrom(this) }
-                        }
-                        Text { text: "Custom accent"; color: theme.muted; font.pixelSize: 13 }
-                        StoneField {
-                            Layout.preferredWidth: 146; Layout.preferredHeight: 40
-                            TextField {
-                                id: accentInput
-                                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
-                                padding: 0; verticalAlignment: TextInput.AlignVCenter
-                                color: theme.text; font.pixelSize: 14; background: Item {}
-                                text: bridge.customAccent
-                                onEditingFinished: {
-                                    if (!bridge.setAppearance(bridge.appearanceTheme, text)) text = bridge.customAccent
-                                }
-                            }
-                        }
-                        StoneButton { label: "Choose"; Layout.preferredWidth: 90; Layout.preferredHeight: 40; onActivated: accentColorDialog.open() }
-                    }
-                    Text { text: "Choose Custom accent to use a #RRGGBB color. Appearance updates immediately."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 10
-                    Text { text: "UPDATES"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: "Update automatically"; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        StoneButton {
-                            objectName: "settingsAutomaticUpdatesToggle"
-                            enabled: bridge.automaticUpdatesSupported
-                            label: bridge.automaticUpdates ? "On" : "Off"
-                            selected: bridge.automaticUpdates
-                            Layout.preferredWidth: 74; Layout.preferredHeight: 36
-                            onActivated: bridge.setAutomaticUpdates(!bridge.automaticUpdates)
-                        }
-                    }
-                    Text { text: bridge.automaticUpdatesSupported ? "Verified updates install when you quit. Turn off to update manually." : "Automatic updates are unavailable in this app location. Update manually."; color: theme.muted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Text { objectName: "settingsPrivacyHeading"; text: "PRIVACY"; color: theme.accent; font.pixelSize: 13; font.bold: true }
-                    RowLayout {
-                        objectName: "settingsAnalyticsRow"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 40
-                        Text { text: "Share usage analytics"; color: theme.text; font.pixelSize: 15; Layout.fillWidth: true }
-                        StoneButton {
-                            objectName: "settingsAnalyticsToggle"
-                            label: bridge.analyticsAllowed ? "On" : "Off"
-                            selected: bridge.analyticsAllowed
-                            enabled: bridge.analyticsAvailable
-                            Layout.preferredWidth: 74
-                            Layout.preferredHeight: 36
-                            onActivated: bridge.chooseAnalytics(!bridge.analyticsAllowed)
-                        }
-                    }
-
-                    }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                StoneButton {
-                    objectName: "settingsPreviewMetadataButton"
-                    label: "Preview metadata"
-                    Layout.preferredWidth: 170
-                    Layout.preferredHeight: 40
-                    onActivated: {
-                        // A refusal's message shows under the URL box, which
-                        // Settings covers, so close Settings either way.
-                        const started = bridge.previewMetadata(urlInput.text, window.outputFormat)
-                        window.closeDownloadSettings()
-                        if (!started) urlInput.forceActiveFocus()
-                    }
-                }
-                StoneButton { label: "Support"; Layout.preferredWidth: 104; Layout.preferredHeight: 40; onActivated: { window.closeDownloadSettings(); bridge.openSupport("feedback") } }
-                StoneButton {
-                    id: settingsHelpButton
-                    label: "Help"
-                    accessibilityLabel: "Help"
-                    Layout.preferredWidth: 100; Layout.preferredHeight: 40
-                    onActivated: { helpMenu.anchorItem = this; helpMenu.toggleFrom(this) }
-                }
-                StoneButton { objectName: "settingsCheckForUpdatesButton"; label: "Check for updates"; Layout.preferredWidth: 165; Layout.preferredHeight: 40; onActivated: { window.closeDownloadSettings(); updatePopup.toggleFrom(this); bridge.checkForUpdates() } }
-                Item { Layout.fillWidth: true }
-                StoneButton {
-                    objectName: "settingsDoneButton"
-                    label: "Done"; primary: true; Layout.preferredWidth: 86; Layout.preferredHeight: 40
-                    onActivated: { if (bridge.setExtraTags(extraTagsInput.text)) window.closeDownloadSettings() }
-                }
-            }
+        onMp3Requested: (option, anchor) => mp3ChoiceMenu.showChoices(option, anchor, settingsPopup.viewport)
+        onCoverRequested: mp3CoverDialog.open()
+        enabled: !accentColorDialog.visible && !backgroundImageDialog.visible
+        onColorRequested: accentColorDialog.open()
+        onImageRequested: backgroundImageDialog.open()
+        onMetadataRequested: {
+            const started = bridge.previewMetadata(urlInput.text, window.outputFormat)
+            window.closeDownloadSettings()
+            if (!started) urlInput.forceActiveFocus()
         }
-    }
-    AnchoredPopup {
-        id: appearanceThemeMenu
-        objectName: "appearanceThemeMenu"
-        parent: window.contentItem
-        scrollViewport: settingsBody
-        preferAbove: true
-        width: fieldWidth(230)
-        Column {
-            width: parent.width
-            spacing: menuMetrics.gap
-            Repeater {
-                model: bridge.appearanceThemes
-                StoneButton {
-                    required property string modelData
-                    width: parent.width; height: menuMetrics.row
-                    size: "compact"
-                    label: modelData
-                    selected: bridge.appearanceTheme === modelData
-                    onActivated: {
-                        bridge.setAppearance(modelData, bridge.customAccent)
-                        appearanceThemeMenu.close()
-                    }
-                }
-            }
+        onHelpRequested: anchor => { helpMenu.anchorItem = anchor; helpMenu.toggleFrom(anchor) }
+        onUpdateRequested: anchor => {
+            window.closeDownloadSettings()
+            updatePopup.toggleFrom(anchor)
+            bridge.checkForUpdates()
         }
     }
     StonePopup {
@@ -3919,8 +3625,8 @@ Window {
             target: bridge
             function onUpdateChanged() { if (updatePopup.visible) bridge.updateOfferShown() }
         }
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(500, window.width - 40)
         height: updateContent.implicitHeight + topPadding + bottomPadding
         padding: 22
@@ -3936,6 +3642,7 @@ Window {
                 Image {
                     objectName: "updateAppIcon"
                     source: assetUrl + "brand/icon-180.png"
+                    mipmap: true
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
                     Layout.alignment: Qt.AlignTop
@@ -4058,8 +3765,8 @@ Window {
                 Qt.callLater(function() { if (window.visible) { if (reopenOptions) optionsMenu.open(); else settingsPopup.open() } })
             }
         }
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(560, window.width - 40)
         height: 410
         padding: 18
@@ -4126,10 +3833,10 @@ Window {
         id: localConversionPopup
         objectName: "localConversionPopup"
         onClosed: localProfilePopup.close()
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         width: Math.min(500, window.width - 40)
-        height: Math.min(window.height - 40, localConversionContent.implicitHeight + topPadding + bottomPadding)
+        height: Math.min(window.height - topMargin - bottomMargin, localConversionContent.implicitHeight + topPadding + bottomPadding)
         padding: 18
         modal: true
         closePolicy: bridge.localRunning ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -4195,6 +3902,8 @@ Window {
                 StoneButton {
                     required property var modelData
                     objectName: modelData.objectName + "Overflow"
+                    destructive: modelData.destructive
+                    accessibilityLabel: modelData.accessibilityLabel
                     visible: modelData.available && !modelData.primaryAction
                     label: modelData.label
                     enabled: modelData.enabled
@@ -4212,18 +3921,55 @@ Window {
         id: forgeRetryPopup
         objectName: "forgeRetryPopup"
         property string runId: ""
+        readonly property var captionRetries: runId === window.selectedForgeRun.runId
+            ? (window.selectedForgeRun.captionRetries || []) : []
+        function retryCaptions(choice) {
+            const run = runId
+            close()
+            bridge.retryCaptions(run, choice)
+        }
         parent: window.contentItem
         preferAbove: true
-        width: 210
+        width: 252
         Column {
             width: parent.width
             spacing: menuMetrics.gap
+            Text {
+                objectName: "forgeRetryContext"
+                visible: window.selectedForgeRun.status === "Failed"
+                text: !forgeRetryPopup.captionRetries.length ? "Current access  ·  " + bridge.cookieSource
+                      : window.selectedForgeRun.captionLanguage
+                        ? "Subtitles  ·  " + window.selectedForgeRun.captionLanguage : "Original captions"
+                textFormat: Text.PlainText
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                width: parent.width; height: 28
+                color: theme.muted
+                font.pixelSize: 13
+            }
             StoneButton {
                 objectName: "forgeRetrySameSettings"
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
-                label: "Same settings"
+                label: "Same output settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.retryTerminal(run) }
+            }
+            StoneButton {
+                objectName: "forgeRetryOriginalCaptions"
+                visible: forgeRetryPopup.captionRetries.indexOf("original") >= 0
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Original captions only"
+                onActivated: forgeRetryPopup.retryCaptions("original")
+            }
+            StoneButton {
+                objectName: "forgeRetryWithoutCaptions"
+                visible: forgeRetryPopup.captionRetries.indexOf("none") >= 0
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Without captions"
+                onActivated: forgeRetryPopup.retryCaptions("none")
             }
             StoneButton {
                 objectName: "forgeRetryChangeSettings"
@@ -4231,6 +3977,13 @@ Window {
                 size: "compact"
                 label: "Change settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.openRunRetrySettings(run) }
+            }
+            StoneButton {
+                visible: !!window.selectedForgeRun.reviewLabel
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Issues & Recovery"
+                onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.openRunIssues(run) }
             }
         }
     }
@@ -4264,7 +4017,7 @@ Window {
             width: parent.width
             spacing: menuMetrics.gap
             Repeater {
-                model: ["MP4", "MP3", "Original audio"]
+                model: window.formats
                 StoneButton {
                     required property string modelData
                     width: parent.width
@@ -4283,8 +4036,8 @@ Window {
     StonePopup {
         id: optionsMenu
         objectName: "optionsMenu"
-        x: Math.max(0, (window.width - width) / 2)
-        y: Math.max(0, (window.height - height) / 2)
+        x: Math.max(0, Math.round((window.width - width) / 2))
+        y: Math.max(0, Math.round((window.height - height) / 2))
         readonly property bool customTarget: window.outputFormat === "MP4" && bridge.exportMode === "Manual Override"
         property real customReveal: customTarget ? 1 : 0
         Behavior on customReveal {
@@ -4311,10 +4064,13 @@ Window {
             : (availableWidth - columnGap) / 2
         // Collapsed is always side by side; when restacked for Custom, Settings
         // hides its 27pt heading and 8pt gap, which must not shrink this target.
-        readonly property real collapsedHeight: Math.min(window.height - 40, 540,
+        topMargin: modalTopMargin(20)
+        bottomMargin: 20
+        readonly property real heightLimit: Math.min(window.height - topMargin - bottomMargin, 640)
+        readonly property real collapsedHeight: Math.min(heightLimit,
             Math.max(composerQuickChoices.height,
                 composerQuickExtras.implicitHeight + (sideBySideExtras ? 0 : 27 + composerQuickExtras.spacing)) + 16)
-        readonly property real expandedHeight: Math.min(window.height - 40, 540,
+        readonly property real expandedHeight: Math.min(heightLimit,
             Math.max(composerManualControls.implicitHeight, composerOptionsContent.implicitHeight,
                 composerQuickExtras.implicitHeight) + 16)
         height: collapsedHeight + Math.max(0, expandedHeight - collapsedHeight) * customReveal
@@ -4335,7 +4091,7 @@ Window {
             onActivated: optionsMenu.close()
         }
         onOpened: settingsPopup.close()
-        onClosed: translatedSubtitleMenu.close()
+        onClosed: { translatedSubtitleMenu.close(); mp3ChoiceMenu.close() }
         modal: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         Overlay.modal: Rectangle { color: "#9915151c" }
@@ -4347,10 +4103,9 @@ Window {
             clip: true
             visible: optionsMenu.customReveal > 0
             opacity: optionsMenu.customReveal
-            ScrollView {
+            PageScrollView {
                 id: composerManualScroll
                 objectName: "composerManualScroll"
-                VerticalScrollChain { nestedScrollView: composerManualScroll }
                 contentWidth: availableWidth
                 anchors.fill: parent
                 clip: true
@@ -4366,10 +4121,11 @@ Window {
                 }
             }
         }
-        ScrollView {
+        PageScrollView {
             id: composerOptionsScroll
             objectName: "composerOptionsScroll"
-            VerticalScrollChain { nestedScrollView: composerOptionsScroll }
+            persistentScrollBar: true
+            ScrollBar.vertical.topPadding: optionsMenu.sideBySideExtras ? 2 : 30
             contentWidth: availableWidth
             x: customOptionsColumn.width + 16 * optionsMenu.customReveal
             width: optionsMenu.availableWidth - x - (optionsMenu.sideBySideExtras ? composerExtrasScroll.width + optionsMenu.columnGap : 0)
@@ -4386,9 +4142,10 @@ Window {
             id: composerQuickChoices
             objectName: "composerQuickChoices"
             width: parent.width
-            height: window.outputFormat === "MP4" ? 339 : composerAudioOptions.implicitHeight
+            height: window.outputFormat === "MP4" ? Math.max(modeOptions.implicitHeight, resolutionOptions.implicitHeight) : composerAudioOptions.implicitHeight
             spacing: 16
             Column {
+                id: modeOptions
                 objectName: "composerOutputModes"
                 visible: window.outputFormat === "MP4"
                 width: (parent.width - 16) / 2
@@ -4396,41 +4153,58 @@ Window {
                 Text { text: "OUTPUT MODE"; color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1; height: 32; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
                 Repeater {
                     model: bridge.exportModeOptions
-                    StoneButton {
+                    OutputChoice {
                         required property var modelData
                         width: parent.width; height: 40
                         label: modelData.label
                         selected: bridge.exportMode === modelData.value
                         onActivated: {
                             bridge.setExportMode(modelData.value)
+                            if (optionsMenu.customTarget) {
+                                const view = composerManualScroll.contentItem
+                                view.cancelFlick()
+                                view.contentY = view.originY
+                            }
                         }
                     }
                 }
                 Text {
+                    objectName: "composerModePurpose"
                     width: parent.width
-                    height: 40
-                    text: "Custom reveals the manual MP4 controls."
+                    leftPadding: 8; rightPadding: 8; topPadding: 10
+                    text: bridge.describeExportMode(bridge.exportMode)
                     color: theme.muted
-                    font.pixelSize: 12
+                    font.pixelSize: 13
+                    lineHeight: 1.18
                     wrapMode: Text.WordWrap
-                    verticalAlignment: Text.AlignVCenter
                 }
             }
             Column {
+                id: resolutionOptions
                 objectName: "composerQualities"
                 visible: window.outputFormat === "MP4"
                 width: (parent.width - 16) / 2
                 spacing: 3
-                Text { text: "QUALITY"; color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1; height: 32; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
+                Text { text: "QUALITY LIMIT"; color: theme.accent; font.pixelSize: 12; font.bold: true; font.letterSpacing: 1; height: 32; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
                 Repeater {
-                    model: qualityOptions
-                    StoneButton {
+                    model: window.resolutionChoices
+                    OutputChoice {
                         required property string modelData
                         width: parent.width; height: 40
                         label: modelData
-                        selected: bridge.quality === modelData
+                        selected: window.resolutionChoice === modelData
                         onActivated: bridge.setQuality(modelData)
                     }
+                }
+                Text {
+                    objectName: "composerQualityPurpose"
+                    width: parent.width
+                    leftPadding: 8; rightPadding: 8; topPadding: 10
+                    text: "Save up to this resolution. The source may offer less."
+                    color: theme.muted
+                    font.pixelSize: 13
+                    lineHeight: 1.18
+                    wrapMode: Text.WordWrap
                 }
             }
             Column {
@@ -4454,7 +4228,7 @@ Window {
                     visible: window.outputFormat === "Original audio"
                     width: parent.width
                     leftPadding: 8; rightPadding: 8
-                    text: "Saves the source audio exactly as it is. There is nothing to tune."
+                    text: "Copy the audio stream without a second encode. The source may supply a dubbed track."
                     color: theme.text; font.pixelSize: 13
                     wrapMode: Text.WordWrap
                 }
@@ -4470,49 +4244,12 @@ Window {
                         Text { width: parent.width - 16; text: modelData.value; color: theme.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
                     }
                 }
-                Repeater {
-                    model: [
-                        { key: "mp3_quality", title: "Encoding quality", choices: bridge.mp3QualityOptions },
-                        { key: "mp3_sample_rate", title: "Sample rate", choices: bridge.mp3SampleRateOptions },
-                        { key: "mp3_channels", title: "Channels", choices: bridge.mp3ChannelOptions },
-                        { key: "mp3_cover_art_mode", title: "Cover art", choices: bridge.mp3CoverOptions }
-                    ]
-                    StoneButton {
-                        required property var modelData
-                        objectName: "composerMp3Option_" + modelData.key
-                        visible: window.outputFormat === "MP3"
-                        width: parent.width; height: visible ? 40 : 0
-                        label: modelData.title + ": " + bridge.mp3Values[modelData.key]
-                        onActivated: {
-                            const choices = modelData.choices
-                            const next = choices[(choices.indexOf(bridge.mp3Values[modelData.key]) + 1) % choices.length]
-                            if (modelData.key === "mp3_cover_art_mode" && next === "Custom art" && !bridge.mp3CoverAvailable) mp3CoverDialog.open()
-                            else bridge.setMp3Value(modelData.key, next)
-                        }
-                    }
-                }
-                StoneButton {
-                    objectName: "composerMp3Metadata"
+                Mp3Options {
                     visible: window.outputFormat === "MP3"
-                    width: parent.width; height: visible ? 40 : 0
-                    label: "Embed title, artist, and tags: " + (bridge.mp3Values.mp3_embed_metadata ? "On" : "Off")
-                    selected: bridge.mp3Values.mp3_embed_metadata
-                    onActivated: bridge.setMp3Metadata(!bridge.mp3Values.mp3_embed_metadata)
-                }
-                Text {
-                    objectName: "composerMp3CoverName"
-                    visible: window.outputFormat === "MP3" && bridge.mp3Values.mp3_cover_art_mode === "Custom art"
                     width: parent.width
-                    text: bridge.mp3CoverName
-                    color: theme.muted
-                    font.pixelSize: 12
-                    elide: Text.ElideMiddle
-                }
-                Row {
-                    visible: window.outputFormat === "MP3" && bridge.mp3Values.mp3_cover_art_mode === "Custom art"
-                    width: parent.width; spacing: 6
-                    StoneButton { width: parent.width - 78; height: 38; label: "Replace image"; onActivated: mp3CoverDialog.open() }
-                    StoneButton { width: 72; height: 38; label: "Clear"; onActivated: bridge.clearMp3Cover() }
+                    prefix: "composer"
+                    onSelectImage: mp3CoverDialog.open()
+                    onChoose: function(option, anchor) { mp3ChoiceMenu.showChoices(option, anchor, composerOptionsScroll) }
                 }
             }
         }
@@ -4558,6 +4295,7 @@ Window {
                         height: item ? item.implicitHeight : 0
                         sourceComponent: composerAccessGroup
                     }
+                    Rectangle { visible: window.outputFormat === "MP4"; width: parent.width; height: 1; color: theme.border }
                     Repeater {
                         model: [
                             { key: "use_nvenc", label: "NVIDIA encoder" },
@@ -4568,19 +4306,20 @@ Window {
                         ]
                         RowLayout {
                             required property var modelData
-                            visible: window.outputFormat === "MP4" && !(modelData.key === "use_nvenc" && Qt.platform.os === "osx")
-                            width: parent.width; height: visible ? 38 : 0
+                            visible: window.outputFormat === "MP4" && !(modelData.key === "use_nvenc" && (Qt.platform.os === "osx" || bridge.exportMode === "Source copy"))
+                            width: parent.width; height: visible ? 34 : 0
                             Text { text: modelData.label; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                            StoneButton {
+                            PreferenceSwitch {
                                 objectName: "composerDownloadOption_" + modelData.key
                                 enabled: modelData.key !== "use_nvenc" || bridge.nvencAvailable
-                                label: !enabled ? "Unavailable" : (bridge.downloadOptions[modelData.key] ? "On" : "Off")
+                                preferenceName: modelData.label
                                 selected: enabled && bridge.downloadOptions[modelData.key]
                                 Layout.preferredWidth: enabled ? 74 : 108; Layout.preferredHeight: 36
                                 onActivated: bridge.setDownloadOption(modelData.key, !bridge.downloadOptions[modelData.key])
                             }
                         }
                     }
+                    Rectangle { visible: window.outputFormat === "MP4"; width: parent.width; height: 1; color: theme.border }
                     StoneButton {
                         objectName: "composerTranslatedSubtitleButton"
                         visible: window.outputFormat === "MP4"
@@ -4597,6 +4336,11 @@ Window {
                         TextField {
                             objectName: "composerExtraTagsInput"
                             anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            placeholderText: "Separate tags with commas"
+                            placeholderTextColor: theme.muted
+                            font.pixelSize: 13
                             background: null
                             color: theme.text; selectionColor: theme.accent; selectedTextColor: theme.bg
                             text: bridge.extraTags
@@ -4668,10 +4412,19 @@ Window {
                 }
                 RowLayout {
                     width: parent.width; height: 38
-                    Text { text: "Ignore playlists"; color: theme.text; font.pixelSize: 13; Layout.fillWidth: true }
-                    StoneButton {
+                    Text {
+                        text: width < metrics.advanceWidth ? window.singleVideoLabel.replace(" · ", "\n") : window.singleVideoLabel
+                        TextMetrics { id: metrics; text: window.singleVideoLabel; font.pixelSize: 13 }
+                        color: theme.text
+                        font.pixelSize: 13
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.WordWrap
+                    }
+                    PreferenceSwitch {
                         objectName: "composerDownloadOption_single_video_only"
-                        label: bridge.downloadOptions.single_video_only ? "On" : "Off"
+                        preferenceName: window.singleVideoLabel
+                        LiquidToolTip { visible: parent.hovered; text: window.singleVideoHint }
                         selected: bridge.downloadOptions.single_video_only
                         Layout.preferredWidth: 74; Layout.preferredHeight: 36
                         onActivated: bridge.setDownloadOption("single_video_only", !bridge.downloadOptions.single_video_only)
@@ -4679,10 +4432,9 @@ Window {
                 }
             }
         }
-        ScrollView {
+        PageScrollView {
             id: composerExtrasScroll
             objectName: "composerExtrasScroll"
-            VerticalScrollChain { nestedScrollView: composerExtrasScroll }
             visible: optionsMenu.sideBySideExtras
             x: optionsMenu.availableWidth - width
             width: !visible ? 0 : window.outputFormat !== "MP4"
@@ -4699,51 +4451,36 @@ Window {
             }
         }
     }
-    AnchoredPopup {
-        id: settingsOutputModeMenu
-        objectName: "settingsOutputModeMenu"
+    OutputChoiceMenu {
+        id: mp3ChoiceMenu
+        objectName: "mp3ChoiceMenu"
         parent: window.contentItem
-        scrollViewport: settingsBody
-        width: fieldWidth(185)
-        onOpened: settingsQualityMenu.close()
-        Column {
-            width: parent.width
-            spacing: menuMetrics.gap
-            Repeater {
-                model: bridge.exportModeOptions
-                StoneButton {
-                    required property var modelData
-                    width: parent.width; height: menuMetrics.row
-                    size: "compact"
-                    label: modelData.label
-                    selected: bridge.exportMode === modelData.value
-                    onActivated: { bridge.setExportMode(modelData.value); settingsOutputModeMenu.close() }
-                }
-            }
+        property var option: ({key:"", choices:[]})
+        width: Math.max(fieldWidth(272), Math.min(longestChoice, window.width - 40))
+        choices: option.choices
+        selectedValue: bridge.mp3Values[option.key] || ""
+        function showChoices(option, anchor, viewport) {
+            mp3ChoiceMenu.option = option
+            mp3ChoiceMenu.scrollViewport = viewport
+            mp3ChoiceMenu.anchorItem = anchor
+            mp3ChoiceMenu.toggleFrom(anchor)
+        }
+        onChosen: function(value) {
+            if (option.key === "mp3_cover_art_mode" && value === "Custom art" && !bridge.mp3CoverAvailable)
+                mp3CoverDialog.open()
+            else bridge.setMp3Value(option.key, value)
         }
     }
-    AnchoredPopup {
-        id: settingsQualityMenu
-        objectName: "settingsQualityMenu"
+    SubtitleLanguageMenu {
+        id: previewTrackMenu
+        objectName: "forgePreviewTrackMenu"
+        property string previewOwner: ""
         parent: window.contentItem
-        scrollViewport: settingsBody
-        width: fieldWidth(185)
-        onOpened: settingsOutputModeMenu.close()
-        Column {
-            width: parent.width
-            spacing: menuMetrics.gap
-            Repeater {
-                model: qualityOptions
-                StoneButton {
-                    required property string modelData
-                    width: parent.width; height: menuMetrics.row
-                    size: "compact"
-                    label: modelData
-                    selected: bridge.quality === modelData
-                    onActivated: { bridge.setQuality(modelData); settingsQualityMenu.close() }
-                }
-            }
-        }
+        width: Math.min(408, window.width - 32)
+        choices: window.previewFacts.choices || []
+        selectedCode: window.previewFacts.track || ""
+        choicePrefix: "previewTrack_"
+        onChosen: function(code) { bridge.choosePreviewAudio(previewOwner, code) }
     }
     SubtitleLanguageMenu {
         id: translatedSubtitleMenu
@@ -4751,7 +4488,7 @@ Window {
         parent: window.contentItem
         scrollViewport: optionsMenu.visible
             ? (optionsMenu.sideBySideExtras ? composerExtrasScroll : composerOptionsScroll)
-            : settingsBody
+            : settingsPopup.viewport
         choices: bridge.subtitleLanguageChoices
         selectedCode: bridge.translatedSubtitleLanguage
         choicePrefix: "translatedSubtitleChoice_"

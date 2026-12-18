@@ -7,36 +7,50 @@ Item {
     // Avatar assets arrive as transparent circular PNGs from QtArtwork.
     // Only settled geometry admits a derived image; continuous resizing retains
     // the last ready reduction. The provider performs decoding off the UI thread.
-    property url reducedSource: ""
-    property url adoptedSource: ""
-    readonly property url presentedSource: circular || !adoptedSource.toString().length ? source : adoptedSource
-    function scheduleReduction() { reductionDebounce.restart() }
+    readonly property var reductions: typeof thumbnailReductions === "undefined" ? null : thumbnailReductions
+    property int reductionRequest: 0
+    property alias adoptedSource: prepared.source
+    readonly property int cornerRadius: 7
+    readonly property bool preparedReady: !circular && prepared.status === Image.Ready
+    readonly property url presentedSource: preparedReady ? adoptedSource : source
+    function cancelReduction() {
+        if (reductionRequest && reductions) reductions.cancel(reductionRequest)
+        reductionRequest = 0
+    }
+    function scheduleReduction() {
+        cancelReduction()
+        reductionDebounce.restart()
+    }
+    Component.onDestruction: cancelReduction()
+    Connections {
+        target: artwork.reductions
+        enabled: artwork.reductionRequest !== 0
+        function onReady(token, url) {
+            if (token !== artwork.reductionRequest) return
+            artwork.reductionRequest = 0
+            if (url != "") artwork.adoptedSource = url
+        }
+    }
     onWidthChanged: scheduleReduction()
     onHeightChanged: scheduleReduction()
     onCoverChanged: scheduleReduction()
     onInsetChanged: scheduleReduction()
-    onCircularChanged: scheduleReduction()
+    onCircularChanged: {
+        adoptedSource = ""
+        scheduleReduction()
+    }
     property real artworkDpr: Screen.devicePixelRatio
     onArtworkDprChanged: scheduleReduction()
     Timer {
         id: reductionDebounce
         interval: 80
         onTriggered: {
-            if (artwork.circular || !artwork.hasArtwork) return
+            if (artwork.circular || !artwork.hasArtwork || !artwork.reductions) return
             const w = Math.max(1, Math.round((artwork.width - 2 * artwork.inset) * artwork.artworkDpr))
             const h = Math.max(1, Math.round((artwork.height - 2 * artwork.inset) * artwork.artworkDpr))
-            artwork.reducedSource = "image://vodforge-thumbnails/source=" + encodeURIComponent(artwork.source.toString()) + "&w=" + w + "&h=" + h + "&cover=" + (artwork.cover ? "1" : "0")
+            artwork.reductionRequest = artwork.reductions.request(
+                artwork.source, w, h, artwork.cover, artwork.cornerRadius * artwork.artworkDpr)
         }
-    }
-    onPresentedSourceChanged: {
-        // Keep the last painted source loaded until the replacement Canvas
-        // image is ready, including when resizing clears the backing texture.
-        if (roundedPicture.loadedSource.toString() !== roundedPicture.paintedSource.toString() &&
-                roundedPicture.loadedSource.toString() !== presentedSource.toString())
-            roundedPicture.discardSource(roundedPicture.loadedSource)
-        roundedPicture.loadedSource = presentedSource
-        if (hasArtwork && !circular) roundedPicture.loadImage(presentedSource)
-        roundedPicture.requestPaint()
     }
     property bool circular: false
     property bool cover: false
@@ -51,12 +65,7 @@ Item {
     onPendingChanged: { showDelayedLoading = false }
     onSourceChanged: {
         showDelayedLoading = false
-        roundedPicture.resetOwner()
         adoptedSource = ""
-        reducedSource = ""
-        roundedPicture.loadedSource = source
-        if (hasArtwork && !circular) roundedPicture.loadImage(source)
-        roundedPicture.requestPaint()
         scheduleReduction()
     }
     Timer {
@@ -75,21 +84,26 @@ Item {
         z: 2
     }
 
+    // The prepared image is already clipped. Its source is read once, on
+    // this thread, while the provider is handing over the finished pixels.
     Image {
-        id: reductionCandidate
-        source: artwork.circular ? "" : artwork.reducedSource
-        asynchronous: true
+        id: prepared
+        objectName: "preparedArtwork"
+        anchors.fill: parent
+        anchors.margins: artwork.inset
+        visible: artwork.preparedReady
+        asynchronous: false
         cache: false
-        visible: false
-        onStatusChanged: {
-            if (status === Image.Ready) artwork.adoptedSource = source
-        }
+        fillMode: artwork.cover ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+        smooth: true
     }
     Image {
         id: picture
-        anchors.fill: parent
-        anchors.margins: artwork.inset
-        source: artwork.presentedSource
+        anchors.fill: prepared
+        // Original files paint immediately, including when no reduction is
+        // available. Keep them until the new image has actually been adopted.
+        visible: !artwork.preparedReady
+        source: artwork.preparedReady ? "" : artwork.source
         asynchronous: true
         cache: false
         fillMode: artwork.cover ? Image.PreserveAspectCrop : Image.PreserveAspectFit
@@ -100,82 +114,54 @@ Item {
     }
     Canvas {
         id: roundedPicture
-        property url loadedSource: ""
+        anchors.fill: picture
+        visible: !artwork.circular && !artwork.preparedReady
         property bool paintedReady: false
-        property url paintedSource: ""
-        property real paintedSourceWidth: 0
-        property real paintedSourceHeight: 0
-        property bool ownerPaintReady: false
-        // A new owner must never display the previous owner's retained pixels.
-        opacity: ownerPaintReady ? 1 : 0
-        function discardSource(url) {
-            if (url.toString().length > 0 && (isImageLoaded(url) || isImageLoading(url)))
-                unloadImage(url)
-        }
-        function resetOwner() {
-            discardSource(loadedSource)
-            if (paintedSource.toString() !== loadedSource.toString()) discardSource(paintedSource)
+        opacity: paintedReady ? 1 : 0
+        property url localSource: visible && artwork.hasArtwork ? artwork.source : ""
+        property url loadedSource: ""
+        function releaseImage() {
+            if (loadedSource != "" && (isImageLoaded(loadedSource) || isImageLoading(loadedSource)))
+                unloadImage(loadedSource)
             loadedSource = ""
-            paintedSource = ""
-            paintedSourceWidth = 0
-            paintedSourceHeight = 0
-            ownerPaintReady = false
             paintedReady = false
         }
-        Component.onDestruction: {
-            discardSource(loadedSource)
-            if (paintedSource.toString() !== loadedSource.toString()) discardSource(paintedSource)
+        onLocalSourceChanged: {
+            releaseImage()
+            loadedSource = localSource
+            if (localSource != "") loadImage(localSource)
+            requestPaint()
         }
-        anchors.fill: picture
-        visible: !artwork.circular
+        Component.onDestruction: releaseImage()
         Timer {
             id: resizePaint
             interval: 48
             onTriggered: roundedPicture.requestPaint()
         }
-        onVisibleChanged: {
-            if (visible && artwork.hasArtwork && !isImageLoaded(artwork.presentedSource) && !isImageLoading(artwork.presentedSource))
-                loadImage(artwork.presentedSource)
-        }
         onImageLoaded: requestPaint()
-        onWidthChanged: { paintedReady = false; resizePaint.restart() }
-        onHeightChanged: { paintedReady = false; resizePaint.restart() }
+        onWidthChanged: resizePaint.restart()
+        onHeightChanged: resizePaint.restart()
         onPaint: {
+            if (localSource == "" || !isImageLoaded(localSource) ||
+                    picture.status !== Image.Ready || picture.source !== localSource ||
+                    picture.sourceSize.width <= 0 || picture.sourceSize.height <= 0) return
             const context = getContext("2d")
-            const fresh = isImageLoaded(artwork.presentedSource) && picture.status === Image.Ready &&
-                picture.sourceSize.width > 0 && picture.sourceSize.height > 0
-            const drawSource = fresh ? artwork.presentedSource : paintedSource
-            const sourceWidth = fresh ? picture.sourceSize.width : paintedSourceWidth
-            const sourceHeight = fresh ? picture.sourceSize.height : paintedSourceHeight
-            if (!drawSource.toString().length || !isImageLoaded(drawSource) || sourceWidth <= 0 || sourceHeight <= 0) {
-                context.clearRect(0, 0, width, height)
-                ownerPaintReady = false
-                paintedReady = false
-                return
-            }
             context.clearRect(0, 0, width, height)
             const scale = artwork.cover
-                ? Math.max(width / sourceWidth, height / sourceHeight)
-                : Math.min(width / sourceWidth, height / sourceHeight)
-            const paintedWidth = sourceWidth * scale
-            const paintedHeight = sourceHeight * scale
+                ? Math.max(width / picture.sourceSize.width, height / picture.sourceSize.height)
+                : Math.min(width / picture.sourceSize.width, height / picture.sourceSize.height)
+            const paintedWidth = picture.sourceSize.width * scale
+            const paintedHeight = picture.sourceSize.height * scale
             const left = (width - paintedWidth) / 2
             const top = (height - paintedHeight) / 2
             context.save()
             context.beginPath()
-            if (artwork.cover) context.roundedRect(0, 0, width, height, 7, 7)
-            else context.roundedRect(left, top, paintedWidth, paintedHeight, 7, 7)
+            const radius = artwork.cornerRadius
+            if (artwork.cover) context.roundedRect(0, 0, width, height, radius, radius)
+            else context.roundedRect(left, top, paintedWidth, paintedHeight, radius, radius)
             context.clip()
-            context.drawImage(drawSource, left, top, paintedWidth, paintedHeight)
+            context.drawImage(localSource, left, top, paintedWidth, paintedHeight)
             context.restore()
-            if (fresh && paintedSource.toString() !== artwork.presentedSource.toString()) {
-                const previous = paintedSource
-                paintedSource = artwork.presentedSource
-                paintedSourceWidth = sourceWidth
-                paintedSourceHeight = sourceHeight
-                discardSource(previous)
-            }
-            ownerPaintReady = true
             paintedReady = true
         }
     }

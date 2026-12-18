@@ -37,11 +37,12 @@ The website and the GitHub release notes offer one Mac download, the DMG. The ZI
 files are attached to the release for in-app updates only; the notes mention them
 but don't link them.
 
-The universal app needs macOS 15 or newer on both Apple silicon and Intel
-for the current official release. Don't lower that claim
-without testing on the older OS, and never declare a minimum above what the files
-inside need: until 0.2.9 the Apple silicon minimum was 26 for no technical reason,
-and macOS refused to open the app or its installer on older Apple silicon Macs.
+The universal app supports macOS 15 and newer on Apple silicon and Intel.
+Check both slices of the [native dependencies](../engineering-quality/UNIVERSAL_MACOS.md)
+when updating Python, Qt or the bundled helpers. A wheel's filename can advertise
+an older OS than its binaries support. Open the finished app and installer on
+the oldest supported system. Before raising the minimum, verify that existing
+clients on older systems can keep their last working version.
 
 ## Why the Apple silicon and Intel ZIPs still exist
 
@@ -124,9 +125,16 @@ waive it by rerunning until it passes.
    For a direct YouTube recording, change or omit the version validator on a later
    range while keeping its size and timestamps plausible. Compare every Original
    audio packet to the uninterrupted source and verify the Library after relaunch.
-   With translations off, rate-limit advertised original captions, then choose
-   **Retry without captions** in Issues & Recovery. Verify the new MP4 contains
-   video and audio, and the retry made zero subtitle requests.
+   Use a controlled source to refuse the original captions, both with
+   translation off and with a translation selected. Confirm one playable
+   MP4, **Completed**, **No captions found** in File details, and no new issue.
+   Next accept the original and return HTTP 429 for the translation. The
+   MP4 must keep the original. Confirm one media transfer followed by one
+   request per attempted track. Serve both tracks and decode samples of each.
+   Reopen the app, change the language preference and verify the saved facts
+   in Forge and Library. Repeat the same save and check the reused file.
+   A media refusal or cancellation must never publish a successful download.
+   Check older failed runs still offer the appropriate caption retry choices.
    Review the failure invitation and cancel the form. The runner never presses Send.
    - **Apple silicon Mac:** install from the DMG, then
      `python engineering-quality/runners/release_journey.py --app /Applications/VODForge.app --output <folder>`

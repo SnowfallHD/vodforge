@@ -1,7 +1,8 @@
 """Floating controls and client geometry follow hover and displayed video."""
 
 import pytest
-from PySide6.QtCore import QObject, QPoint
+from PySide6.QtCore import QObject, QPoint, Qt
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 
 from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
@@ -10,6 +11,94 @@ from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
 def flush(app):
     for _ in range(12):
         app.processEvents()
+
+
+def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
+    from tests.test_qt_transcript import (
+        click,
+        local_record,
+        until,
+    )
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [local_record(tmp_path)]
+    )
+    presentation = window.findChild(QObject, "watchPresentationWindow")
+    try:
+        assert bridge.openLibraryItem(0)
+        player = window.property("mediaPlayer")
+        inline = window.findChild(QObject, "embeddedPlayerOverlay")
+        controls = presentation.findChild(QObject, "presentationPlayerOverlay")
+        scene = window.findChild(QObject, "watchPlayerScene")
+        window.requestActivate()
+        wait_for_scene_frame(window)
+        until(
+            lambda: (
+                player.playbackState() == QMediaPlayer.PlayingState
+                and inline.property("shortcutsActive")
+            )
+        )
+        QTest.keyClick(window, Qt.Key_Space)
+        until(lambda: player.playbackState() == QMediaPlayer.PausedState)
+        position = player.position()
+        QTest.keyClick(window, Qt.Key_Right)
+        until(lambda: abs(player.position() - position - 10000) < 200)
+        QTest.keyClick(window, Qt.Key_Left)
+        until(lambda: abs(player.position() - position) < 200)
+        QTest.keyClick(window, Qt.Key_F)
+        until(presentation.isVisible)
+        presentation.requestActivate()
+        wait_for_scene_frame(window)
+        until(lambda: controls.property("shortcutsActive"))
+        QTest.mouseMove(presentation, QPoint(82, 72))
+        timer = controls.findChild(QObject, "playerIdleTimer")
+        timer.setProperty("interval", 140)
+        QTest.qWait(300)
+        assert controls.isVisible() and not timer.property("running")
+        QTest.keyClick(presentation, Qt.Key_Space)
+        until(lambda: player.playbackState() == QMediaPlayer.PlayingState)
+        until(lambda: not controls.isVisible())
+        assert controls.property("idle")
+        QTest.mouseMove(presentation, QPoint(160, 160))
+        until(controls.isVisible)
+        button = controls.findChild(QObject, "playerOverlayOptions")
+        QTest.mouseMove(
+            presentation, button.mapToScene(button.boundingRect().center()).toPoint()
+        )
+        until(lambda: not controls.property("canRest"))
+        QTest.qWait(300)
+        assert controls.isVisible()
+        click(presentation, button)
+        popup = window.findChild(QObject, "playerOptionsMenu")
+        until(lambda: popup.property("opened"))
+        QTest.mouseMove(presentation, QPoint(120, 82))
+        QTest.qWait(300)
+        assert controls.isVisible() and not controls.property("shortcutsActive")
+        QTest.keyClick(presentation, Qt.Key_Escape)
+        until(lambda: not popup.property("visible"))
+        assert scene.property("presentationMode") == "fullscreen"
+        seek = controls.findChild(QObject, "playerOverlaySeek")
+        seek.forceActiveFocus()
+        QTest.qWait(300)
+        assert controls.isVisible() and not controls.property("shortcutsActive")
+        QTest.keyClick(presentation, Qt.Key_Escape)
+        until(lambda: not presentation.isVisible())
+        window.requestActivate()
+        until(window.isActive)
+        click(window, visual_item(window.contentItem(), "playerOpenTranscript"))
+        query = window.findChild(QObject, "transcriptQuery")
+        until(query.hasActiveFocus)
+        QTest.keyClick(window, Qt.Key_F)
+        QTest.keyClick(window, Qt.Key_Space)
+        QTest.keyClick(window, Qt.Key_M)
+        assert query.property("text").lower() == "f m"
+        assert scene.property("presentationMode") == "embedded"
+        assert player.playbackState() == QMediaPlayer.PlayingState
+    finally:
+        presentation.close()
+        _close(bridge, engine, window)
 
 
 def test_immediate_hover_and_menu_retention(player_scene):  # noqa: F811
@@ -30,6 +119,18 @@ def test_immediate_hover_and_menu_retention(player_scene):  # noqa: F811
     overlay.setProperty("menuOpen", False)
     flush(app)
     assert not overlay.isVisible()
+    # A menu opened over the video can be dismissed beyond its edge. If
+    # hover never returns, the controls must still be able to hide.
+    QTest.mouseMove(floating, QPoint(130, 100))
+    flush(app)
+    assert overlay.property("surfaceHovered")
+    overlay.setProperty("menuOpen", True)
+    QTest.mouseMove(floating, QPoint(-20, -20))
+    flush(app)
+    assert not overlay.property("surfaceHovered")
+    overlay.setProperty("menuOpen", False)
+    QTest.qWait(300)
+    assert not overlay.isVisible()
     seek = overlay.findChild(QObject, "playerOverlaySeek")
     seek.forceActiveFocus()
     flush(app)
@@ -48,6 +149,51 @@ def test_minimum_size_keeps_control_hit_rows_disjoint(player_scene, width):  # n
     assert floating.width() >= overlay.property("minimumControlsWidth")
     assert left.x() + left.width() + 12 <= right.x()
     assert floating.height() >= overlay.height()
+
+
+def test_player_clock_preserves_hours_and_floating_geometry(player_scene):  # noqa: F811
+    from PySide6.QtCore import Property, Signal
+
+    class Timeline(QObject):
+        moved = Signal()
+        milliseconds = 0
+        duration = Property(int, lambda self: 96305000, constant=True)
+        position = Property(int, lambda self: self.milliseconds, notify=moved)
+        playbackState = Property(int, lambda self: 2, constant=True)
+
+    app, _, scene, floating = player_scene
+    scene.setProperty("presentationMode", "floating")
+    flush(app)
+    overlay = floating.findChild(QObject, "presentationPlayerOverlay")
+    timeline = Timeline()
+    overlay.setProperty("player", timeline)
+    overlay.setProperty("surfaceHovered", True)
+    left = overlay.findChild(QObject, "playerOverlayLeftActions")
+    right = overlay.findChild(QObject, "playerOverlayRightActions")
+    clock = overlay.findChild(QObject, "playerOverlayTime")
+    for width in (502, 660, 850):
+        floating.resize(width, 345)
+        flush(app)
+        start = (floating.width(), floating.minimumWidth(), left.x(), right.x())
+        for seconds, stamp in [(0, "0:00"), (3671, "1:01:11"), (96303, "26:45:03")]:
+            timeline.milliseconds = seconds * 1000
+            timeline.moved.emit()
+            overlay.setProperty("hoverSeconds", seconds)
+            flush(app)
+            assert start == (
+                floating.width(),
+                floating.minimumWidth(),
+                left.x(),
+                right.x(),
+            )
+            assert left.x() + left.width() + 12 <= right.x() + 0.01
+            assert clock.property("text") == stamp + (
+                " / 26:45:05" if width >= 660 else ""
+            )
+            assert not clock.property("truncated")
+            assert clock.property("contentWidth") <= clock.width() + 1
+            hint = overlay.findChild(QObject, "playerHoverTime")
+            assert hint.property("text") == stamp
 
 
 def test_chapter_segments_titles_and_continuous_seek(player_scene):  # noqa: F811

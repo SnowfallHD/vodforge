@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QGuiApplication
 
@@ -54,7 +55,7 @@ def test_qt_relink_requires_review_and_preserves_failed_or_stale_history(tmp_pat
         assert not session.accept(rows)
         _settle(session)
         assert session.phase == "preview"
-        assert session.eligible
+        assert session.eligible and "no saved checksum" in session.status
         assert not session.accept([{**rows[0], "title": "Changed"}])
         assert session.phase == "stale"
         # Telemetry gets the cause; relink failures used to read "unknown".
@@ -246,8 +247,112 @@ def test_qt_missing_media_can_prepare_forge_without_changing_default(
         bridge.close()
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        "standalone",
+        "playlist",
+        "same_scope",
+        "changed_settings",
+        "reappeared",
+        "other_owner",
+        "other_item",
+    ],
+)
+def test_selected_redownload_retires_only_the_missing_copy_at_commit(
+    tmp_path, monkeypatch, case
+):
+    from dataclasses import replace
+
+    from yt_downloader.history import history_annotation_owner
+    from yt_downloader.library_media_recovery import LibraryMediaRecoveryOwner
+    from yt_downloader.qt_quick.runtime import DownloadPreferences, DownloadRuntime
+    from yt_downloader.run_identity import annotate_job_metadata
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    root = tmp_path / "exports"
+    root.mkdir()
+    original_path = root / "prior.mp4"
+    source = (
+        "https://www.youtube.com/playlist?list=PL-saved"
+        if case == "playlist"
+        else "https://example.com/Waterfall.m3u8"
+    )
+    runtime = DownloadRuntime()
+    try:
+        saved = runtime.prepare_job(
+            source,
+            root,
+            "MP4",
+            "Everyday",
+            preferences=DownloadPreferences(single_video_only=case == "same_scope"),
+        )
+        item = {
+            "id": "abcdefghijk",
+            "title": "Waterfall",
+            "original_url": source,
+            "webpage_url": source,
+            "vodforge_output_type": "MP4",
+            "vodforge_output_dir": str(root),
+            "vodforge_output_path": str(original_path),
+        }
+        if case == "playlist":
+            item.update(playlist_id="PL-saved", playlist_title="Rivers")
+        saved.preview_info = dict(item)
+        row = annotate_job_metadata(saved, item)
+        row.update(
+            vodforge_run_id=saved.run_id,
+            vodforge_retry_job=serialize_download_job(saved),
+        )
+        # A second copy with the same settings belongs to another run.
+        sibling = {
+            **row,
+            "vodforge_run_id": "other",
+            "vodforge_output_path": str(root / "other.mp4"),
+        }
+        runtime.history = save_history(runtime.history_path, [row, sibling])
+        existing = load_history(runtime.history_path)
+        plan = LibraryMediaRecoveryOwner().plan(existing[0])
+        assert plan.job is not None
+        job = replace(
+            plan.job,
+            recovery_reason="missing_media",
+            annotation_source_owner=plan.previous_annotation_owner,
+        )
+        if case == "changed_settings":
+            job.write_thumbnail = not job.write_thumbnail
+        elif case == "other_owner":
+            job.annotation_source_owner = "run:unrelated"
+        elif case == "other_item":
+            item["id"] = "different"
+        elif case == "reappeared":
+            original_path.write_bytes(b"restored before completion")
+        runtime.active_job = job
+        fresh = root / "replacement.mp4"
+        fresh.write_bytes(b"replacement")
+        info = annotate_job_metadata(job, {**item, "vodforge_output_path": str(fresh)})
+        assert load_history(runtime.history_path) == existing
+        runtime._record_history({"job": job, "info": info, "output_dir": root})
+        after = load_history(runtime.history_path)
+        assert after == runtime.history
+        assert after[0]["vodforge_run_id"] == job.run_id
+        assert after[-1] == existing[1]
+        if case in {"standalone", "playlist", "same_scope"}:
+            assert after[1:] == existing[1:]
+            assert history_annotation_owner(after[0]) == history_annotation_owner(
+                existing[0]
+            )
+        else:
+            assert after[1:] == existing
+    finally:
+        runtime.active_job = None
+        runtime.close()
+
+
+@pytest.mark.parametrize("queued", [False, True])
 def test_qt_missing_media_redownload_keeps_card_until_replacement_commits(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, queued
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -279,25 +384,87 @@ def test_qt_missing_media_redownload_keeps_card_until_replacement_commits(
     baseline = bridge._runtime.history
     prepared = []
     bridge.sourcePrepared.connect(prepared.append)
-    admitted = []
+    runtime = bridge._runtime
+    # Only the worker is replaced. Keep the real admission and deck projection.
     monkeypatch.setattr(
-        bridge._runtime,
-        "start_job",
-        lambda recovered: admitted.append(recovered) or recovered,
+        runtime, "_make_worker", lambda j: setattr(runtime, "active_job", j)
     )
+    if queued:
+        runtime.active_job = runtime.prepare_job(
+            "https://example.com/earlier", root, "MP4", "Everyday"
+        )
+    shown = []
+    bridge.runDeckChanged.connect(lambda: shown.append(bridge.forgeSelection))
     try:
+        assert bridge.selectRunRecord("saved:" + history_archive_owner(baseline[0]))
         assert not bridge.openLibraryItem(0)
+        assert bridge.missingMedia["title"] == "Missing"
         assert bridge.missingMedia["primaryAction"] == "redownload"
         assert bridge.openMissingInForge()
         assert prepared == [source]
         assert not bridge.openLibraryItem(0)
+        shown.clear()
         assert bridge.redownloadMissingTo()
-        assert len(admitted) == 1
-        assert admitted[0].recovery_reason == "missing_media"
-        assert admitted[0].urls == [source]
+        admitted = runtime.queued[0] if queued else runtime.active_job
+        assert admitted.recovery_reason == "missing_media"
+        assert admitted.urls == [source]
+        assert shown and shown[-1]["runId"] == admitted.run_id
+        assert shown[-1]["kind"] == ("queued" if queued else "active")
+        if queued:
+            runtime.active_job = runtime.queued.pop()
+            assert bridge.forgeSelection["selectionKey"] == "active:" + admitted.run_id
+        assert bridge.selection == "Forge"
         assert bridge._runtime.history == baseline
         persisted = load_history(bridge._runtime.history_path)
         assert len(persisted) == 1
         assert history_identity(persisted[0]) == history_identity(baseline[0])
     finally:
+        runtime.active_job = None
+        runtime.queued.clear()
         bridge.close()
+
+
+def test_relink_with_a_saved_receipt_requires_matching_bytes_twice(tmp_path):
+    import os
+    from pathlib import Path
+
+    from tests.test_playlist_review import fixture_job, save_file
+
+    row = save_file(fixture_job(tmp_path / "previous"), 1, body=b"original")
+    source = Path(row["vodforge_output_path"])
+    candidate = tmp_path / "returned" / source.name
+    candidate.parent.mkdir()
+    source.rename(candidate)
+    history = tmp_path / "history.json"
+    rows = save_history(history, [row])
+    before = history.read_bytes()
+    owner = history_archive_owner(rows[0])
+    session = QtRelinkSession(history)
+    try:
+        candidate.write_bytes(b"replaced")
+        assert session.begin(owner, candidate, rows)
+        _settle(session)
+        assert session.phase == "error" and not session.eligible
+        assert "does not match" in session.status and not session.accept(rows)
+        assert history.read_bytes() == before
+        candidate.write_bytes(b"original")
+        assert session.begin(owner, candidate, rows)
+        _settle(session)
+        assert session.eligible and "SHA-256" in session.status
+        seen = candidate.stat()
+        candidate.write_bytes(b"replaced")
+        os.utime(candidate, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+        assert session.accept(rows)
+        _settle(session)
+        assert session.phase == "error" and history.read_bytes() == before
+        assert candidate.read_bytes() == b"replaced"
+        candidate.write_bytes(b"original")
+        assert session.begin(owner, candidate, rows)
+        _settle(session)
+        assert session.accept(rows)
+        _settle(session)
+        assert session.phase == "done"
+        assert load_history(history)[0]["vodforge_output_path"] == str(candidate)
+        assert candidate.read_bytes() == b"original"
+    finally:
+        session.close()

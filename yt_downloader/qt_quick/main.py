@@ -11,8 +11,9 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import asdict, fields, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from subprocess import SubprocessError  # nosec B404 - exception type only
 from typing import Any, Literal, TypedDict, cast, overload
@@ -25,7 +26,6 @@ from PySide6.QtCore import (
     Property,
     QCoreApplication,
     QEvent,
-    QLocale,
     QObject,
     QPointF,
     QProcess,
@@ -74,11 +74,13 @@ from yt_downloader.archive_observations import (
 from yt_downloader.archive_paths import ArchivePath
 from yt_downloader.archive_relink import record_fingerprint
 from yt_downloader.archive_work import ArchiveWorkOwner
+from yt_downloader.audio_tracks import track_label
 from yt_downloader.button_metrics import BUTTON_METRICS
 from yt_downloader.caption_languages import (
     PROVIDER_SUBTITLE_LANGUAGES,
     translated_subtitle_language,
 )
+from yt_downloader.channel_review import saved_channel_source
 from yt_downloader.cloud_funnel import (
     InstallationIdentityError,
     cloud_page_url,
@@ -91,9 +93,13 @@ from yt_downloader.cloud_funnel import (
 from yt_downloader.cookie_inputs import (
     available_cookie_browsers,
     browser_cookie_value,
-    cookie_inputs_for_source,
 )
-from yt_downloader.download_error_presentation import download_error_message
+from yt_downloader.download_error_presentation import (
+    caption_retry_choices,
+    download_error_message,
+    retry_action_label,
+    saved_failure_message,
+)
 from yt_downloader.download_service import (
     ACTIVITY_LOG_RENDER_CHARS,
     DIAGNOSTICS_LOG_PATH,
@@ -102,13 +108,18 @@ from yt_downloader.download_service import (
     append_activity_log,
     canonical_youtube_url,
     close_activity_log,
+    download_link_error,
     iter_video_infos,
     load_activity_log_tail,
     prepare_activity_log,
     retry_url_for_item,
     runtime_smoke,
 )
-from yt_downloader.engagement_state import WELCOME_SLIDES, EngagementState
+from yt_downloader.engagement_state import (
+    WELCOME_INTRO,
+    WELCOME_SLIDES,
+    EngagementState,
+)
 from yt_downloader.export_inputs import (
     MP3_CHANNEL_OPTIONS,
     MP3_COVER_ART_OPTIONS,
@@ -135,6 +146,7 @@ from yt_downloader.history import (
     HISTORY_MEDIA_MISSING,
     HistoryError,
     application_data_dir,
+    history_activity_owner_keys,
     history_annotation_owner,
     history_archive_owner,
     history_identity,
@@ -165,7 +177,7 @@ from yt_downloader.library_media_recovery import (
     LibraryMediaRecoveryPlan,
 )
 from yt_downloader.library_media_recovery_prompt import library_media_recovery_prompt
-from yt_downloader.library_scene_facts import library_detail_facts
+from yt_downloader.library_scene_facts import library_detail_facts, saved_media_summary
 from yt_downloader.library_search import (
     LIBRARY_ALL_CATEGORIES,
     LIBRARY_ALL_MEDIA,
@@ -218,21 +230,36 @@ from yt_downloader.playback_backend import PlaybackSnapshot, PlaybackStatus
 from yt_downloader.playback_progress import PlaybackProgressOwner
 from yt_downloader.playback_progress_binding import PlaybackProgressBinding
 from yt_downloader.player_related import player_related_plan
-from yt_downloader.playlist_selection import PlaylistSelection, picker_playlist_id
+from yt_downloader.playlist_review import paused_playlist_progress
+from yt_downloader.playlist_selection import (
+    MAX_PICKER_ITEMS,
+    PlaylistSelection,
+    picker_playlist_id,
+    youtube_link,
+)
 from yt_downloader.product_telemetry import BoundProductOperation, product_output_kind
 from yt_downloader.product_theme import (
     CUSTOM_THEME_NAME,
+    DEFAULT_CUSTOM_ACCENT,
     DEFAULT_THEME_NAME,
     FONT_MONO_FAMILY,
     FONT_UI_FAMILY,
     THEME,
+    THEME_MOTIFS,
     THEME_NAMES,
     ThemeRenderOwner,
+    ThemeSelection,
     apply_theme_selection,
+    preview_palette,
     theme_motif,
 )
 from yt_downloader.qt_quick.analytics import QtAnalyticsSession
-from yt_downloader.qt_quick.artwork import QtArtwork, ThumbnailReductionProvider
+from yt_downloader.qt_quick.artwork import (
+    ArtworkSettings,
+    QtArtwork,
+    ThumbnailReductionProvider,
+)
+from yt_downloader.qt_quick.file_review import FileReview
 from yt_downloader.qt_quick.help_observations import QtHelpObservations
 from yt_downloader.qt_quick.library_files import (
     QtLibraryFiles,
@@ -248,7 +275,13 @@ from yt_downloader.qt_quick.mac_windowing import (
     integrate_qt_main_window,
     watch_presentation_retirement,
 )
-from yt_downloader.qt_quick.metadata_preview import QtMetadataPreview, QtPlaylistPicker
+from yt_downloader.qt_quick.metadata_preview import (
+    QtMetadataPreview,
+    QtPlaylistPicker,
+    language_label,
+    preview_source_facts,
+)
+from yt_downloader.qt_quick.output_config_facts import job_output_label
 from yt_downloader.qt_quick.presentation import QtPresentationProbe
 from yt_downloader.qt_quick.previews import QtPreviewSession
 from yt_downloader.qt_quick.relink import QtRelinkSession
@@ -261,6 +294,7 @@ from yt_downloader.qt_quick.runtime import (
 from yt_downloader.qt_quick.scene_projection import (
     collection_picker,
     library_scene,
+    saved_playlist_context,
     watch_progress,
     watch_scene,
 )
@@ -350,13 +384,6 @@ def qt_image(source: Image.Image) -> QImage:
     ).copy()
 
 
-def _subtitle_language_label(code: str) -> str:
-    language = QLocale(code).language()
-    return (
-        QLocale.languageToString(language) if language != QLocale.Language.C else code
-    )
-
-
 class Materials(QQuickImageProvider):
     """Adapter for the existing VODForge material and artwork owners."""
 
@@ -371,9 +398,15 @@ class Materials(QQuickImageProvider):
             parts = image_id.split("/")
             if len(parts) > 1 and re.fullmatch(r"r\d+", parts[-1]):
                 parts.pop()
-            if parts[0] == "backdrop" and len(parts) == 1:
+            if parts[0] == "backdrop" and (
+                len(parts) == 1
+                or (len(parts) == 2 and parts[1] in THEME_MOTIFS.values())
+            ):
                 source = backdrop_pixels(
-                    theme_motif(), THEME["bg"], THEME["accent"], (1920, 1200)
+                    theme_motif() if len(parts) == 1 else parts[1],
+                    THEME["bg"],
+                    THEME["accent"],
+                    (1920, 1200),
                 )
             elif parts[0] == "watch-welcome" and len(parts) == 1:
                 from yt_downloader.visual_chrome import watch_welcome_emblem
@@ -493,6 +526,7 @@ class Bridge(QObject):
     outputPathChanged = Signal()
     selectionChanged = Signal()
     issueRetrySettingsRequested = Signal()
+    issueReviewRequested = Signal(str)
     progressChanged = Signal()
     runningChanged = Signal()
     historyChanged = Signal()
@@ -550,7 +584,6 @@ class Bridge(QObject):
     failureReportRequested = Signal(str)
     editorialChanged = Signal()
     editorialRequested = Signal()
-    socialInvitationRequested = Signal()
     noticeChanged = Signal()
     noticeRequested = Signal()
 
@@ -606,8 +639,7 @@ class Bridge(QObject):
         self._cloud_work = ArchiveWorkOwner()
         self._cloud_seen_attempted = False
         self._cloud_seen_install_id = ""
-        self._social_invitation_open = False
-        self._social_idle_since = time.monotonic()
+        self._notice_idle_since = time.monotonic()
         self._notices: list[AppNotice] = []
         self._notice: AppNotice | None = None
         self._notice_open = False
@@ -622,8 +654,7 @@ class Bridge(QObject):
         self._forge_run_id = ""
         self._forge_technical = ""
         self._append_activity_line(
-            "Session started "
-            + datetime.now(timezone.utc).isoformat(timespec="seconds")
+            "Session started " + datetime.now(UTC).isoformat(timespec="seconds")
         )
         self._analytics_allowed = self._analytics.allowed
         self._analytics_snapshot_sent = False
@@ -678,6 +709,8 @@ class Bridge(QObject):
         )
         self._metadata = QtMetadataPreview(provider)
         self._playlist_picker = QtPlaylistPicker(provider)
+        self._file_review = FileReview(lambda: self._runtime.history)
+        self._file_review.measurementsFinished.connect(self._measurements_finished)
         self.cookieAccessChanged.connect(self.dismissPlaylistChoices)
         self._metadata.product_telemetry = self._analytics.telemetry
         self._metadata_preview_record: dict[str, Any] = {}
@@ -703,6 +736,7 @@ class Bridge(QObject):
         self._library_detail_origin: tuple[str, str, str] | None = None
         self._pending_library_removal: tuple[str, str] | None = None
         self._annotation_values: dict[str, Any] = {
+            "title": "",
             "note": "",
             "tags": "",
             "category": "",
@@ -751,7 +785,8 @@ class Bridge(QObject):
             self._settings = {}
             self._settings_writable = False
         self._automatic_updates = (
-            self._settings_writable
+            not self._updates.local_preview
+            and self._settings_writable
             and self._settings.get("automatic_updates", True) is True
         )
         self._automatic_download_requested = False
@@ -763,17 +798,22 @@ class Bridge(QObject):
         # update (or its failure) be seen without delaying anyone's update.
         self._launch_check_done = False
         self._launch_check_unrecorded = False
-        self._automatic_updates_supported = True
-        selection = apply_theme_selection(
+        self._automatic_updates_supported = not self._updates.local_preview
+        self._appearance = apply_theme_selection(
             self._settings.get("appearance_theme", DEFAULT_THEME_NAME),
-            self._settings.get("custom_accent", "#7170ff"),
+            self._settings.get("custom_accent", DEFAULT_CUSTOM_ACCENT),
+            light=self._settings.get("appearance_mode") == "light",
         )
-        self._appearance_theme = selection.name
-        self._custom_accent = selection.custom_accent
         self._theme_revision = 0
         self._theme_engine: QQmlApplicationEngine | None = None
         self._theme_materials: Materials | None = None
         self._theme_owner = ThemeRenderOwner(self._render_theme)
+        self._artwork_settings = ArtworkSettings(
+            self._settings_path.parent,
+            self._settings.get("appearance_artwork"),
+            writable=self._settings_writable,
+        )
+        self._artwork_settings.committed.connect(self._schedule_preferences_save)
         defaults = DownloadPreferences()
         self._nvenc_available = False
         self._saved_nvenc_preference = self._settings.get("use_nvenc") is True
@@ -883,6 +923,7 @@ class Bridge(QObject):
         self._folder_browser = ArchiveBrowserModel()
         self._detail_versions: list[dict[str, str]] = []
         self._library_sort = "recent"
+        self._library_playlist_sort = "playlist"
         self._library_group_key = ""
         self._library_group_kind = ""
         self._watch_scene_route = "home"
@@ -974,6 +1015,10 @@ class Bridge(QObject):
     def analyticsAllowed(self) -> bool:
         return self._analytics.allowed
 
+    @Property(str, constant=True)
+    def localPreviewVersion(self) -> str:
+        return self._updates.current_version if self._updates.local_preview else ""
+
     @Property(bool, notify=updateChanged)
     def automaticUpdates(self) -> bool:
         return self._automatic_updates
@@ -985,6 +1030,8 @@ class Bridge(QObject):
     @Slot(bool)
     def setAutomaticUpdates(self, enabled: bool) -> None:
         # Persist before granting automatic work. Failed persistence fails closed.
+        if self._updates.local_preview:
+            return
         self._automatic_updates = False
         try:
             if not self._settings_writable or (
@@ -1150,16 +1197,40 @@ class Bridge(QObject):
         return dict(self._missing_media)
 
     @Property(_QVARIANT_MAP, notify=relinkChanged)
-    def relinkInfo(self) -> dict[str, str | bool | int]:
+    def relinkInfo(self) -> dict[str, Any]:
         return {
             "phase": self._relink.phase,
             "status": self._relink.status,
             "owner": self._relink.owner,
             "destination": self._relink.destination,
             "eligible": self._relink.eligible,
+            "fromFolder": self._relink.from_folder,
+            "ready": len(self._relink.ready_indices),
+            "files": self._relink.file_rows(),
         }
 
-    def _can_begin_relink(self) -> bool:
+    def _follow_relocated_owners(
+        self, previous: list[dict[str, Any]], actual: list[dict[str, Any]]
+    ) -> None:
+        relocated = relocated_owner_map(previous, actual)
+        for attribute in (
+            "_library_detail_owner",
+            "_folder_inspector_owner",
+            "_folder_inspector_key",
+        ):
+            owner = getattr(self, attribute)
+            if owner in relocated:
+                setattr(self, attribute, relocated[owner])
+        for versions in (
+            self._detail_versions,
+            self._folder_inspector_versions,
+        ):
+            for version in versions:
+                owner = version["owner"]
+                if owner in relocated:
+                    version["owner"] = relocated[owner]
+
+    def _can_update_library_files(self) -> bool:
         if (
             self._runtime.active_job is not None
             or self._runtime.busy
@@ -1171,18 +1242,56 @@ class Bridge(QObject):
             or self._files.busy
             or self._runtime.recovery_notice
         ):
-            self._status = "Finish active work before changing saved locations."
+            self._status = "Finish active work before changing your Library."
             self.statusChanged.emit()
             return False
         return True
 
     @Slot(str, QUrl, result=bool)
     def beginRelink(self, owner: str, url: QUrl) -> bool:
-        if not url.isLocalFile() or not self._can_begin_relink():
+        if not url.isLocalFile() or not self._can_update_library_files():
             return False
         started = self._relink.begin(
             owner, Path(url.toLocalFile()), self._runtime.history
         )
+        return self._relink_started(started)
+
+    @Slot(QUrl, result=bool)
+    def locateCheckedFolder(self, url: QUrl) -> bool:
+        report = self._file_review.relocation
+        if (
+            report is None
+            or not self._can_update_library_files()
+            or not url.isLocalFile()
+            or url.hasQuery()
+            or url.hasFragment()
+            or url.host()
+        ):
+            return False
+        started = self._relink.begin_folder(
+            report, Path(url.toLocalFile()), self._runtime.history
+        )
+        return self._relink_started(started)
+
+    @Slot(result=bool)
+    def rememberCheckedFiles(self) -> bool:
+        if (
+            self._relink.active
+            or self._files.pending
+            or not self._can_update_library_files()
+            or not self._file_review.remember(self._runtime.history_path)
+        ):
+            return False
+        self._file_action_busy = True
+        return True
+
+    def _measurements_finished(self, updated: list[dict[str, Any]] | None) -> None:
+        self._file_action_busy = self._files.uncertain
+        if updated is not None:
+            self._runtime.history = updated
+            self.historyChanged.emit()
+
+    def _relink_started(self, started: bool) -> bool:
         if started:
             self._relink_operation = bind_operation(
                 self._analytics.telemetry,
@@ -1194,7 +1303,10 @@ class Bridge(QObject):
                 "archive_relink_operation",
                 "requested",
                 self._relink_operation,
-                {"relink_mode": "file", "item_count": "1"},
+                {
+                    "relink_mode": "folder" if self._relink.from_folder else "file",
+                    "item_count": str(self._relink.count),
+                },
             )
             self.relinkChanged.emit()
         return started
@@ -1473,7 +1585,13 @@ class Bridge(QObject):
             )
         # Keep the missing Library card until a replacement has been committed.
         # The history owner's record_file removes it atomically on success.
-        self._status = "Redownloading this saved video with its output profile."
+        self._focus_admitted_run(job)
+        self._status_text = (
+            "Redownloading this saved video with its output profile."
+            if job is self._runtime.active_job
+            else "Added to download queue."
+        )
+        self.historyChanged.emit()
         self.select("Forge")
         self.runningChanged.emit()
         self._emit_activity()
@@ -1695,6 +1813,8 @@ class Bridge(QObject):
         self.updateOfferRequested.emit()
 
     def _auto_check_updates(self) -> None:
+        if self._updates.local_preview:
+            return
         if self._updates.busy:
             QTimer.singleShot(30 * 1000, self._auto_check_updates)
             return
@@ -1904,17 +2024,11 @@ class Bridge(QObject):
                 "No data has been deleted by opening this page."
             )
 
-    @Slot(str)
-    def openSocialAccount(self, source: str = "header") -> None:
-        """Open the X account; ``source`` is header, welcome or invitation."""
+    @Slot()
+    def openSocialAccount(self) -> None:
+        """An explicit toolbar action is the sole entry point."""
         QDesktopServices.openUrl(QUrl("https://x.com/VODForge"))
-        action = {
-            "header": "header_opened",
-            "welcome": "welcome_opened",
-            "invitation": "invitation_followed",
-        }.get(source)
-        if action is not None:
-            self._record_update_feature("social", action)
+        self._record_update_feature("social", "header_opened")
 
     @Property(str, notify=outputPathChanged)
     def outputPath(self) -> str:
@@ -1976,6 +2090,10 @@ class Bridge(QObject):
         return self._playback_url
 
     @Property(QObject, constant=True)
+    def fileReview(self) -> QObject:
+        return self._file_review
+
+    @Property(QObject, constant=True)
     def playbackCaptions(self) -> QObject:
         return self._subtitles
 
@@ -2025,10 +2143,11 @@ class Bridge(QObject):
                 for video in videos
             ]
 
-        source, output = library_detail_facts(current)
+        source, output = library_detail_facts(current, language_name=language_label)
         return {
             "owner": history_archive_owner(current),
             "title": str(current.get("title") or "Saved media"),
+            "playlistTitle": saved_playlist_context(current).get("title", ""),
             "artwork": self._artwork.request(current, (244, 138), "media"),
             "creator": str(
                 current.get("channel") or current.get("uploader") or "Unknown creator"
@@ -2138,7 +2257,7 @@ class Bridge(QObject):
             ""
             if self._library_category == LIBRARY_ALL_CATEGORIES
             else self._library_category,
-            self._library_sort,
+            self.librarySort,
             media_type=self._library_type,
             defer_media_artwork=True,
             defer_group_artwork=True,
@@ -2547,7 +2666,7 @@ class Bridge(QObject):
     def editorialHeading(self) -> str:
         return {
             "welcome": "Welcome to VODForge",
-            "welcome-tour": "Welcome to VODForge",
+            "welcome-tour": "Welcome tour",
             "whats-new": "What’s new",
             "did-you-know": "Did you know?",
         }.get(self._editorial_kind, "")
@@ -2571,12 +2690,14 @@ class Bridge(QObject):
     def compactWelcome(self) -> bool:
         return self._editorial_kind == "welcome"
 
+    @Property(bool, notify=editorialChanged)
+    def welcomeTour(self) -> bool:
+        return self._editorial_kind == "welcome-tour"
+
     @Property(str, notify=editorialChanged)
     def editorialFinishLabel(self) -> str:
         if self._editorial_kind == "welcome":
             return "Get started"
-        if self._editorial_kind == "welcome-tour":
-            return "Start using VODForge"
         if self._editorial_kind == "did-you-know" or (
             len(self._editorial_slides) == 1
             and self._editorial_slides[0].key == "output-settings"
@@ -2592,9 +2713,10 @@ class Bridge(QObject):
                 "title": slide.title,
                 "description": slide.description,
                 "preview": slide.preview.value,
+                "mediaFolder": slide.media_folder,
                 "recording": slide.recording,
                 "poster": slide.poster,
-                "playLabel": slide.play_label,
+                "still": slide.still,
                 "note": slide.note,
             }
             for slide in self._editorial_slides
@@ -2638,8 +2760,10 @@ class Bridge(QObject):
                     "exactItemRetry": exact_retry,
                     "retryUnavailable": exact_retry
                     and not self._issue_settings.get("source"),
-                    "issueMessage": str(row.get("vodforge_terminal_message") or "")
-                    if exact_retry
+                    "issueMessage": saved_failure_message(
+                        str(row.get("vodforge_terminal_message") or "")
+                    )
+                    if job and job.terminal_status
                     else "",
                     "keepLabel": str(row.get("vodforge_optional_keep_label") or ""),
                     "title": str(row.get("title") or "Interrupted download"),
@@ -2797,7 +2921,7 @@ class Bridge(QObject):
         )
         if row is None:
             return {}
-        source, output = library_detail_facts(row)
+        source, output = library_detail_facts(row, language_name=language_label)
         return {
             "owner": owner,
             "title": str(row.get("title") or "Saved media"),
@@ -2866,8 +2990,13 @@ class Bridge(QObject):
     def libraryCategory(self) -> str:
         return self._library_category
 
-    @Property(str, notify=librarySortChanged)
+    @Property(str, notify=libraryViewChanged)
     def librarySort(self) -> str:
+        if (
+            self._library_scene_route == "group"
+            and self._library_group_kind == "playlist"
+        ):
+            return self._library_playlist_sort
         return self._library_sort
 
     @Property(bool, notify=importBusyChanged)
@@ -2964,7 +3093,7 @@ class Bridge(QObject):
         return [LIBRARY_ALL_CATEGORIES, *library_categories(self._projected_library())]
 
     @Property(_QVARIANT_MAP, notify=annotationChanged)
-    def annotationValues(self) -> dict[str, str]:
+    def annotationValues(self) -> dict[str, Any]:
         return dict(self._annotation_values)
 
     @Property(str, notify=librarySearchChanged)
@@ -3006,7 +3135,7 @@ class Bridge(QObject):
     @Property(str, notify=downloadOptionsChanged)
     def translatedSubtitleLabel(self) -> str:
         code = self._translated_subtitle_language
-        return _subtitle_language_label(code) if code else "Off"
+        return language_label(code) if code else "Off"
 
     @Property(_QVARIANT_LIST, constant=True)
     def subtitleLanguageChoices(self) -> list[dict[str, str]]:
@@ -3014,7 +3143,7 @@ class Bridge(QObject):
         languages = [
             {
                 "code": code,
-                "label": _subtitle_language_label(code) + f" ({code})",
+                "label": language_label(code) + f" ({code})",
             }
             for code in PROVIDER_SUBTITLE_LANGUAGES
         ]
@@ -3159,11 +3288,27 @@ class Bridge(QObject):
 
     @Property(str, notify=appearanceChanged)
     def appearanceTheme(self) -> str:
-        return self._appearance_theme
+        return self._appearance.name
+
+    @Property(bool, notify=appearanceChanged)
+    def lightMode(self) -> bool:
+        return self._appearance.light
 
     @Property(str, notify=appearanceChanged)
     def customAccent(self) -> str:
-        return self._custom_accent
+        return self._appearance.custom_accent
+
+    @Property(str, constant=True)
+    def defaultAccent(self) -> str:
+        return DEFAULT_CUSTOM_ACCENT
+
+    @Property(QObject, constant=True)
+    def artworkSettings(self) -> ArtworkSettings:
+        return self._artwork_settings
+
+    @Slot(str, str, bool, result=_QVARIANT_MAP)
+    def previewPalette(self, name: str, color: str, light: bool) -> dict[str, str]:
+        return preview_palette(name, color, light=light)
 
     @Property(_QVARIANT_LIST, constant=True)
     def appearanceThemes(self) -> list[str]:
@@ -3187,8 +3332,8 @@ class Bridge(QObject):
                 "changed",
                 dimensions={
                     "theme": "custom"
-                    if self._appearance_theme == CUSTOM_THEME_NAME
-                    else self._appearance_theme.lower()
+                    if self._appearance.name == CUSTOM_THEME_NAME
+                    else self._appearance.name.lower()
                 },
             )
 
@@ -3198,14 +3343,24 @@ class Bridge(QObject):
             self._status = "Choose a theme and use a #RRGGBB custom accent."
             self.statusChanged.emit()
             return False
-        if (name, accent.lower()) == (self._appearance_theme, self._custom_accent):
-            return True
-        self._appearance_theme = name
-        self._custom_accent = accent.lower()
-        self._theme_owner.request(name, accent)
+        self._set_appearance(
+            ThemeSelection(name, accent.lower(), self._appearance.light)
+        )
+        return True
+
+    @Slot(bool)
+    def setLightMode(self, light: bool) -> None:
+        self._set_appearance(replace(self._appearance, light=light))
+
+    def _set_appearance(self, selection: ThemeSelection) -> None:
+        if selection == self._appearance:
+            return
+        self._appearance = selection
+        self._theme_owner.request(
+            selection.name, selection.custom_accent, light=selection.light
+        )
         self.appearanceChanged.emit()
         self._schedule_preferences_save()
-        return True
 
     @Slot(str, result=bool)
     def setExtraTags(self, value: str) -> bool:
@@ -3226,6 +3381,20 @@ class Bridge(QObject):
             and job.terminal_status == "Paused"
             for job in self._runtime.recovered
         )
+
+    @Property(_QVARIANT_MAP, notify=batchListChanged)
+    def pausedOutput(self) -> dict[str, str]:
+        for job in self._runtime.recovered:
+            if (
+                job.run_id == self._composer_resume_run_id
+                and job.terminal_status == "Paused"
+            ):
+                return {
+                    "label": job_output_label(job),
+                    "format": job.output_type.value,
+                    "folder": str(job.output_dir),
+                }
+        return {}
 
     @Slot()
     def restorePausedComposer(self) -> None:
@@ -3334,8 +3503,15 @@ class Bridge(QObject):
                 else str(selection.get("status") or "")
             )
             return {
-                "friendly": friendly_saved_activity(
-                    status, lines, job.terminal_message if job is not None else ""
+                "friendly": (
+                    "The original selection and playlist order are saved.\n"
+                    "Resume checks saved files before downloading any remaining videos."
+                    if selection.get("pausedSelection")
+                    else friendly_saved_activity(
+                        status,
+                        lines,
+                        saved_failure_message(job.terminal_message) if job else "",
+                    )
                 ),
                 "technical": technical or "No technical activity for this run yet.",
             }
@@ -3393,6 +3569,31 @@ class Bridge(QObject):
                 is_metadata_preview(info) and record.get("phase") == "complete"
             ),
         }
+
+    @Slot(str, str, result=_QVARIANT_MAP)
+    def previewMedia(self, quality: str, mode: str) -> dict[str, Any]:
+        info = self._metadata_preview_info
+        if (
+            not is_metadata_preview(info)
+            or self._metadata_preview_record.get("phase") != "complete"
+        ):
+            return {}
+        return preview_source_facts(info, self._metadata_preview_record, quality, mode)
+
+    @Slot(str, str, result=bool)
+    def choosePreviewAudio(self, owner: str, code: str) -> bool:
+        facts = self.previewMedia(self.quality, self.exportMode)
+        if (
+            not owner
+            or owner != facts.get("owner")
+            or self.forgeSelection.get("owner") != owner
+        ):
+            return False
+        if code not in {row["code"] for row in facts["choices"]}:
+            return False
+        self._metadata_preview_record["audioTrack"] = code
+        self.forgePreviewChanged.emit()
+        return True
 
     @Property(_QVARIANT_LIST, notify=runDeckChanged)
     def runControls(self) -> list[dict[str, str]]:
@@ -3458,22 +3659,30 @@ class Bridge(QObject):
                     "controls": self.runControls,
                     "kind": "active",
                     "title": job_display_title(active),
-                    "detail": str(
-                        preview.get("uploader") or preview.get("channel") or ""
-                    ),
+                    "detail": str(preview.get("title") or "")
+                    if active.playlist_selection
+                    else str(preview.get("uploader") or preview.get("channel") or ""),
                     "status": self._runtime.active_status,
                     "type": active.output_type.value,
+                    "outputLabel": job_output_label(active),
                     "progress": self._runtime.active_progress,
                     "duration": format_duration(preview.get("duration")),
                     "_artwork_info": preview,
                 }
             )
+        paused = paused_playlist_progress(
+            self._runtime.recovered, self._runtime.history
+        )
         for kind, jobs in (
             ("queued", self._runtime.queued),
             ("terminal", self._runtime.recovered),
         ):
             for job in jobs:
                 preview = job.preview_info or {}
+                hint = job.retry_hint
+                if hint == "update" and self.localPreviewVersion:
+                    hint = ""
+                captions = caption_retry_choices(job)
                 records.append(
                     {
                         "runId": job.run_id,
@@ -3485,18 +3694,28 @@ class Bridge(QObject):
                         "detail": str(
                             preview.get("uploader")
                             or preview.get("channel")
-                            or job.terminal_message
+                            or saved_failure_message(job.terminal_message)
                             or ""
                         ),
                         "status": job.terminal_status or "Queued",
                         "type": job.output_type.value,
+                        "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
+                        "captionRetries": captions,
+                        "captionLanguage": language_label(
+                            job.translated_subtitle_language
+                        )
+                        if captions and job.translated_subtitle_language
+                        else "",
+                        "recoveryHint": hint,
+                        "reviewLabel": retry_action_label(hint),
                         "progress": 100
                         * job.completed_batch_items
                         / max(1, len(job.urls)),
                         "duration": format_duration(preview.get("duration")),
                         "_artwork_info": preview,
+                        **paused.get(job.run_id, {}),
                     }
                 )
         for record in records:
@@ -3706,16 +3925,24 @@ class Bridge(QObject):
 
     @Property(_QVARIANT_MAP, notify=runDeckChanged)
     def forgeSelection(self) -> dict[str, Any]:
-        records = self.runDeck["records"]
+        records: list[dict[str, Any]] = self.runDeck["records"]
+        # A queued recovery keeps its identity when the worker picks it up.
+        selection = self._selected_run_key
+        active = self._runtime.active_job
+        if active is not None and selection == "queued:" + active.run_id:
+            selection = "active:" + active.run_id
         selected = next(
-            (
-                record
-                for record in records
-                if record["selectionKey"] == self._selected_run_key
-            ),
+            (record for record in records if record["selectionKey"] == selection),
             None,
         )
-        selected = selected or (records[0] if records else {})
+        # Transient previews stay in Library after leaving their draft. They
+        # must never replace a different source, job or selected saved file.
+        if selected is None:
+            selected = next(
+                (row for row in records if row.get("kind") != "preview"), None
+            )
+        if selected is None:
+            return {}
         if selected and not selected.get("artwork"):
             source: dict[str, Any] | None = None
             kind = str(selected.get("kind") or "")
@@ -3784,7 +4011,9 @@ class Bridge(QObject):
             owner = str(selected.get("owner") or "")
             item = self._saved_item_for_owner(owner)
             if item is not None:
-                _source, output = library_detail_facts(item)
+                _source, output = library_detail_facts(
+                    item, language_name=language_label
+                )
                 from .output_config_facts import (
                     chosen_config_facts,
                     job_config,
@@ -3814,6 +4043,15 @@ class Bridge(QObject):
                 )
                 return {
                     "heading": "Saved output — measured facts",
+                    "captionResult": next(
+                        (value for label, value, _ in output if label == "Captions"), ""
+                    )
+                    if (item.get("vodforge_output_config_display") or {}).get(
+                        "translated_subtitle_language"
+                    )
+                    else "",
+                    "summary": saved_media_summary(item),
+                    "playlistTitle": saved_playlist_context(item).get("title", ""),
                     "rows": [
                         {"label": label, "value": value}
                         for label, value, _icon in output
@@ -3846,6 +4084,11 @@ class Bridge(QObject):
             "rows": chosen_config_facts(config, nvenc_available=self.nvencAvailable),
         }
 
+    def _focus_admitted_run(self, job: DownloadJob) -> None:
+        """Set the foreground handoff before historyChanged refreshes the deck."""
+        kind = "active" if job is self._runtime.active_job else "queued"
+        self._selected_run_key = kind + ":" + job.run_id
+
     @Slot(str, result=bool)
     def selectRunRecord(self, selection_key: str) -> bool:
         if not selection_key or not any(
@@ -3853,6 +4096,12 @@ class Bridge(QObject):
             for record in self.runDeck["records"]
         ):
             return False
+        if selection_key.startswith(
+            "saved:preview:"
+        ) and selection_key != "saved:" + str(
+            (self._metadata_preview_info or {}).get(PROJECTION_OWNER_KEY) or ""
+        ):
+            return self.openPreviewOwner(selection_key.removeprefix("saved:"))
         self._selected_run_key = selection_key
         paused = next(
             (
@@ -3905,13 +4154,12 @@ class Bridge(QObject):
             self.setLibrarySearch("")
             if self._library_scene_route != "home" or self._library_history:
                 self.navigateLibrary("home")
-        elif name == "Watch":
-            if (
-                self._watch_scene_route != "home"
-                or self._watch_search
-                or self._watch_history
-            ):
-                self.navigateWatch("home")
+        elif name == "Watch" and (
+            self._watch_scene_route != "home"
+            or self._watch_search
+            or self._watch_history
+        ):
+            self.navigateWatch("home")
         self.select(name)
 
     def _remember_library_route(self) -> None:
@@ -4083,6 +4331,25 @@ class Bridge(QObject):
             self._queue_folder_listing()
             self.libraryViewChanged.emit()
 
+    @Slot(str, result=bool)
+    def openSavedPlaylist(self, owner: str) -> bool:
+        item = self._saved_item_for_owner(owner)
+        playlist = saved_playlist_context(item) if item else {}
+        if not playlist:
+            self._set_status("The saved playlist changed. Select the file again.")
+            return False
+        # Arrive at the complete local group, even from an unrelated search.
+        # Rechecking the provider listing is a separate, explicit action.
+        if self._library_scene_route == "detail":
+            self.returnLibraryDetails()
+        self.setLibrarySearch("")
+        self.setLibraryType(LIBRARY_ALL_MEDIA)
+        if self._library_category != LIBRARY_ALL_CATEGORIES:
+            self.setLibraryCategory(LIBRARY_ALL_CATEGORIES)
+        self.navigateLibraryGroup("playlist", playlist["key"])
+        self.select("Library")
+        return True
+
     @Slot(str, str)
     def navigateLibraryGroup(self, kind: str, key: str) -> None:
         if kind not in {"channel", "playlist", "collection"} or not key:
@@ -4245,23 +4512,20 @@ class Bridge(QObject):
     ) -> dict[str, Any]:
         return {
             "source": source,
-            "source_editable": not bool(source) and not job.exact_item_retry,
+            "source_editable": not bool(source)
+            and not job.exact_item_retry
+            and not job.batch_mode,
+            "batch_count": len(job.urls) if job.batch_mode else 0,
+            "suggested_quality": job.retry_hint
+            if job.retry_hint in QUALITY_OPTIONS
+            else "",
+            "audio_track": track_label(job.audio_track) if job.audio_track else "",
             "output_dir": output_dir,
             "output_url": QUrl.fromLocalFile(output_dir).toString(),
             "output_type": job.output_type.value,
             "translated_subtitle_language": job.translated_subtitle_language or "",
             "include_captions": job.include_captions,
-            "caption_failure": job.output_type is OutputType.MP4
-            and job.include_captions
-            and job.terminal_status in {"Failed", "Partial"}
-            and job.terminal_message.startswith(
-                (
-                    "The site rate-limited the selected subtitles",
-                    "Selected translated subtitles",
-                    "Original-language captions could not",
-                    "Selected subtitle language could not",
-                )
-            ),
+            "captionRetries": caption_retry_choices(job),
             "export_mode": job.export_mode.value,
             "quality": job.quality_label
             if job.quality_label in QUALITY_OPTIONS
@@ -4389,7 +4653,7 @@ class Bridge(QObject):
         if (
             key == "single_video_only"
             and (job := self._issue_job(self._issue_run_id)) is not None
-            and job.exact_item_retry
+            and (job.exact_item_retry or job.audio_track)
         ):
             return
         self._issue_settings[key] = value
@@ -4484,13 +4748,6 @@ class Bridge(QObject):
                 and config["export_mode"] == ExportMode.MANUAL_OVERRIDE.value
                 else job.manual_settings
             )
-            access = (
-                CookieSource.FILE
-                if job.use_cookies and job.cookie_file is not None
-                else CookieSource.BROWSER
-                if job.use_cookies and job.cookie_browser
-                else CookieSource.PUBLIC
-            )
             prepared = self._runtime.prepare_job(
                 previous_source,
                 Path(config["output_dir"]),
@@ -4513,18 +4770,21 @@ class Bridge(QObject):
                 ),
                 manual_settings,
                 job.mp3_settings,
-                urls=[previous_source],
-                batch_mode=False,
+                urls=job.urls if job.batch_mode else [previous_source],
+                batch_mode=job.batch_mode,
+                batch_list_path=job.batch_list_path,
+                existing_folder=True,
                 playlist_selection=job.playlist_selection,
-                cookie_source=access,
+                tags=job.tags,
+                cookie_source=self._cookie_source,
                 translated_subtitle_language=(
                     config.get("translated_subtitle_language") or None
                 )
                 if selected_type == OutputType.MP4
+                and config.get("include_captions", True)
                 else None,
-                cookie_file=job.cookie_file,
-                cookie_browser=job.cookie_browser,
-                tags=job.tags,
+                cookie_file=self._cookie_file,
+                cookie_browser=self._cookie_browser,
                 nvenc_applicable=self.nvencAvailable,
             )
             prepared.preview_info = {"vodforge_issue_retry": True}
@@ -4598,6 +4858,8 @@ class Bridge(QObject):
                 )
             }
             flags["single_video_only"] = True
+            if config["export_mode"] == ExportMode.SOURCE_COPY.value:
+                flags["use_nvenc"] = False
             flags["include_captions"] = selected_type == OutputType.MP4 and config.get(
                 "include_captions", True
             )
@@ -5187,17 +5449,12 @@ class Bridge(QObject):
         content = window.contentItem() if window is not None else None
         if content is None:
             return False
-        for layer in content.childItems():
-            # Page-level surfaces that float over content (notices) say so.
-            if (
-                layer.property("shieldsPointer") is True
-                and not layer.isAncestorOf(item)
-                and layer.contains(layer.mapFromGlobal(cursor))
-            ):
-                return True
-        for overlay in content.childItems():
+        layers = content.childItems()
+        in_overlay = False
+        for overlay in layers:
             if overlay.metaObject().className() != "QQuickOverlay":
                 continue
+            in_overlay = overlay.isAncestorOf(item)
             for layer in overlay.childItems():
                 if (
                     not layer.isVisible()
@@ -5208,7 +5465,15 @@ class Bridge(QObject):
                     continue
                 if layer.contains(layer.mapFromGlobal(cursor)):
                     return True
-        return False
+        # The mini player and notices cover page controls. An open popup
+        # still owns the portion of its frame drawn above either surface.
+        return not in_overlay and any(
+            layer.property("shieldsPointer") is True
+            and layer is not item
+            and not layer.isAncestorOf(item)
+            and layer.contains(layer.mapFromGlobal(cursor))
+            for layer in layers
+        )
 
     @Slot(QObject, result=bool)
     def isPointerOverItem(self, item: QObject) -> bool:
@@ -5258,7 +5523,7 @@ class Bridge(QObject):
                 QEvent.Type.KeyPress,
                 QEvent.Type.Wheel,
             }:
-                self._social_idle_since = time.monotonic()
+                self._notice_idle_since = time.monotonic()
             if event.type() == QEvent.Type.MouseMove and watched is self._window:
                 position = cast(Any, event).globalPosition().toPoint()
                 if position != getattr(self, "_hover_pointer_position", None):
@@ -5435,37 +5700,35 @@ class Bridge(QObject):
     def openWelcomeTour(self) -> bool:
         return self._open_welcome(compact=False)
 
+    @Slot()
+    def startWelcomeTour(self) -> None:
+        """Continue inside the first-run dialog without opening another modal."""
+        if not self.compactWelcome:
+            return
+        self._editorial_kind = "welcome-tour"
+        self._editorial_slides = WELCOME_SLIDES
+        self.editorialChanged.emit()
+
     @Slot(result=bool)
     def openWelcome(self) -> bool:
         return self._open_welcome(compact=True)
 
     def _open_welcome(self, *, compact: bool) -> bool:
         bound = self._help_observations.begin(self._analytics.telemetry, "welcome")
-        if self._editorial_kind or self._support.kind or self._social_invitation_open:
+        if self._editorial_kind or self._support.kind:
             self._help_observations.blocked(bound, "welcome")
             return False
         self._help_observations.ready(bound, "welcome")
         self._editorial_kind = "welcome" if compact else "welcome-tour"
-        self._editorial_slides = (
-            (
-                replace(
-                    WELCOME_SLIDES[0],
-                    title="Your videos. Ready when you are.",
-                    description="Download, organize and watch in one place.",
-                ),
-            )
-            if compact
-            else WELCOME_SLIDES
-        )
-        try:
-            self._engagement.presented_welcome()
-        except (OSError, ValueError):
-            pass
-        self._settings["whats_new_seen"] = SHOWCASE_ID
+        self._editorial_slides = (WELCOME_INTRO,) if compact else WELCOME_SLIDES
+        # A replay from Help must not consume a pending release announcement.
         if compact:
-            # This screen already includes the optional invitation.
-            self._settings["social_invitation_dismissed"] = True
-        self._schedule_preferences_save()
+            try:
+                self._engagement.presented_welcome()
+            except (OSError, ValueError):
+                pass
+            self._settings["whats_new_seen"] = SHOWCASE_ID
+            self._schedule_preferences_save()
         self.editorialChanged.emit()
         self.editorialRequested.emit()
         return True
@@ -5482,7 +5745,6 @@ class Bridge(QObject):
             not (ui_ready or (empty_composer_ready and report is not None))
             or not self._analytics.settled
             or self._editorial_kind
-            or self._social_invitation_open
             or self._notice_open
             or self._support.kind
             or self._runtime.active_job is not None
@@ -5490,7 +5752,7 @@ class Bridge(QObject):
             or self._runtime.queued
             or self._playback_binding is not None
         ):
-            self._social_idle_since = time.monotonic()
+            self._notice_idle_since = time.monotonic()
             return
         if report is not None:
             if not self.isPointerPressed() and not self.localRunning:
@@ -5523,20 +5785,13 @@ class Bridge(QObject):
                 self.editorialRequested.emit()
                 self._record_update_feature("announcement", "shown")
                 return
-        if (
-            self._settings.get("social_invitation_dismissed") is not True
-            and time.monotonic() - self._social_idle_since >= 8
-            and not self.isPointerPressed()
-        ):
-            self._social_invitation_open = True
-            self.socialInvitationRequested.emit()
-            self._record_update_feature("social", "invitation_shown")
-            return
         self._offer_notice()
 
     # Server notices ------------------------------------------------------
     def _refresh_notices(self) -> None:
         """Read the published notices off the UI thread, then every 6 hours."""
+        if self._updates.local_preview:
+            return
         QTimer.singleShot(6 * 60 * 60 * 1000, self._refresh_notices)
         if self._notice_fetching:
             return
@@ -5553,7 +5808,7 @@ class Bridge(QObject):
     def _offer_notice(self) -> None:
         if (
             self._notice_open
-            or time.monotonic() - self._social_idle_since < 8
+            or time.monotonic() - self._notice_idle_since < 8
             or self.isPointerPressed()
         ):
             return
@@ -5599,18 +5854,6 @@ class Bridge(QObject):
             self._record_update_feature("notice", "opened")
         else:
             self._record_update_feature("notice", "closed")
-
-    @Slot(bool)
-    def dismissSocialInvitation(self, follow: bool) -> None:
-        if not self._social_invitation_open:
-            return
-        self._social_invitation_open = False
-        self._settings["social_invitation_dismissed"] = True
-        self._schedule_preferences_save()
-        if follow:
-            self.openSocialAccount("invitation")
-        else:
-            self._record_update_feature("social", "invitation_dismissed")
 
     @Slot(bool)
     def dismissEditorial(self, try_it: bool) -> None:
@@ -5754,7 +5997,12 @@ class Bridge(QObject):
                     return []
                 owners.extend(group["owners"])
         resolved = list(dict.fromkeys(owners))
-        if any(self._saved_item_for_owner(owner) is None for owner in resolved):
+        # The selection can include the entire Library. Resolve uniqueness
+        # once, without a full history pass for every selected item.
+        occurrences = Counter(
+            history_archive_owner(row) for row in self._runtime.history
+        )
+        if any(occurrences[owner] != 1 for owner in resolved):
             return []
         return resolved
 
@@ -5866,9 +6114,18 @@ class Bridge(QObject):
 
     @Slot(str)
     def setLibrarySort(self, value: str) -> None:
-        if value not in {"recent", "title"} or value == self._library_sort:
+        playlist = (
+            self._library_scene_route == "group"
+            and self._library_group_kind == "playlist"
+        )
+        if value == self.librarySort or (
+            value not in {"recent", "title"} and not (playlist and value == "playlist")
+        ):
             return
-        self._library_sort = value
+        if playlist:
+            self._library_playlist_sort = value
+        else:
+            self._library_sort = value
         self.librarySortChanged.emit()
         self.libraryViewChanged.emit()
         self.playerSceneChanged.emit()
@@ -5892,6 +6149,7 @@ class Bridge(QObject):
         annotation = self._annotations.annotation_for(self._annotation_owner)
         self._annotation_edit_base = annotation
         self._annotation_values = {
+            "title": str(rows[index].get("title") or "Saved media"),
             "note": annotation.note,
             "tags": ", ".join(annotation.tags),
             "category": annotation.category,
@@ -5962,7 +6220,7 @@ class Bridge(QObject):
         row = self._saved_item_for_owner(owner)
         if row is None:
             return None
-        source, output = library_detail_facts(row)
+        source, output = library_detail_facts(row, language_name=language_label)
         fields = {"source": source, "output": output}.get(section)
         if fields is None:
             return None
@@ -6379,10 +6637,41 @@ class Bridge(QObject):
         self._local_progress = "Stopping local conversion…"
         self.localChanged.emit()
 
+    @Slot(result=str)
+    def pasteLink(self) -> str:
+        """Inspect the clipboard only on a deliberate paste. Never submit it here."""
+        clipboard = QGuiApplication.clipboard()
+        value = clipboard.text().strip() if clipboard else ""
+        if self.sourceProblem(value):
+            self.operationFeedback.emit(
+                "Copy one video or playlist link, then choose Paste link."
+            )
+            return ""
+        return value
+
+    @Slot(str, result=str)
+    def sourceProblem(self, value: str) -> str:
+        return download_link_error(value, single_video_only=False) or ""
+
+    @Slot()
+    def dismissSourcePreview(self) -> None:
+        if not self._metadata_preview_record:
+            return
+        pending = "preview:" + str(self._metadata_preview_record.get("runId") or "")
+        owner = (self._metadata_preview_info or {}).get(PROJECTION_OWNER_KEY)
+        if self._selected_run_key in {pending, f"saved:{owner}"}:
+            self._selected_run_key = ""
+        self._metadata_preview_info = None
+        self._metadata_preview_record = {}
+        self.forgePreviewChanged.emit()
+        self._emit_run_deck()
+
     @Slot(str)
     def sourceInputChanged(self, value: str) -> None:
         """A reviewed recovery draft expires as soon as its source is edited."""
         candidate = value.strip()
+        if candidate != self._metadata_preview_record.get("source"):
+            self.dismissSourcePreview()
         if self._playlist_picker.source and self._playlist_picker.source != candidate:
             self.dismissPlaylistChoices()
         paused = next(
@@ -6485,6 +6774,12 @@ class Bridge(QObject):
         if value not in {item.value for item in OutputType}:
             return
         self._output_format = value
+        if (
+            self._metadata_preview_record
+            and self._metadata_preview_record.get("type") != value
+        ):
+            self._metadata_preview_record["type"] = value
+            self.forgePreviewChanged.emit()
         self.outputFormatChanged.emit()
         self._schedule_preferences_save()
 
@@ -6507,8 +6802,10 @@ class Bridge(QObject):
             "output_type": self._output_format,
             "quality": self._quality,
             "export_mode": self._export_mode,
-            "appearance_theme": self._appearance_theme,
-            "custom_accent": self._custom_accent,
+            "appearance_theme": self._appearance.name,
+            "appearance_mode": "light" if self._appearance.light else "dark",
+            "appearance_artwork": self._artwork_settings.choice,
+            "custom_accent": self._appearance.custom_accent,
             "translated_subtitle_language": self._translated_subtitle_language,
             **self.downloadOptions,
             **self._manual_values,
@@ -6584,6 +6881,7 @@ class Bridge(QObject):
             self._missing_fingerprint = record_fingerprint(record)
             self._missing_media = {
                 "owner": history_archive_owner(record),
+                "title": str(record.get("title") or ""),
                 "heading": prompt.heading,
                 "message": prompt.message,
                 "detail": prompt.detail,
@@ -6594,7 +6892,8 @@ class Bridge(QObject):
             }
             self.missingMediaChanged.emit()
             self.missingMediaRequested.emit()
-            self._status = prompt.heading
+            # The modal already explains this action. Do not toast over it.
+            self._status_text = prompt.heading
             self.statusChanged.emit()
             self._record_update_feature(
                 "missing_media", "offered", {"input_kind": "single"}
@@ -7108,7 +7407,14 @@ class Bridge(QObject):
             (margins.left(), margins.top(), margins.right(), margins.bottom()),
             (width, height),
         )
-        return {"width": width, "height": height, "x": x, "y": y, "overflow": overflow}
+        return {
+            "width": width,
+            "height": height,
+            "x": x,
+            "y": y,
+            "overflow": overflow,
+            "frameTop": margins.top(),
+        }
 
     def _owned_playback_sink(self, surface: QObject, owner: str) -> QVideoSink | None:
         window = self._window
@@ -7128,15 +7434,18 @@ class Bridge(QObject):
         if window.findChild(QObject, surface.objectName()) is not surface:
             return None
         sink = surface.property("videoSink")
-        player = window.findChild(QMediaPlayer, "watchMediaPlayer")
-        if (
-            not isinstance(sink, QVideoSink)
-            or player is None
-            or player.videoSink() is not sink
-            or player.source() != self._playback_url
-        ):
+        # Loader can retain a previous object until DeferredDelete. Only the
+        # current player can own frames, even if a title is opened twice.
+        if not isinstance(sink, QVideoSink):
             return None
-        return sink
+        for player in window.findChildren(QMediaPlayer, "watchMediaPlayer"):
+            if (
+                player.property("generation") == self._playback_generation
+                and player.videoSink() is sink
+                and player.source() == self._playback_url
+            ):
+                return sink
+        return None
 
     @Slot(QObject, str)
     def retainPlaybackFrame(self, surface: QObject, owner: str) -> None:
@@ -7165,8 +7474,8 @@ class Bridge(QObject):
         # Re-present one retained decoded frame, without advancing/restarting audio.
         sink.setVideoFrame(self._playback_retained_frame)
 
-    @Slot(QObject, QObject)
-    def syncPresentationWindow(self, presentation: QObject, scene: QObject) -> None:
+    @Slot(QObject, QObject, result=bool)
+    def syncPresentationWindow(self, presentation: QObject, scene: QObject) -> bool:
         window = self._window
         if (
             self._closed
@@ -7174,13 +7483,14 @@ class Bridge(QObject):
             or window.findChild(QObject, "watchPresentationWindow") is not presentation
             or window.findChild(QObject, "watchPlayerScene") is not scene
         ):
-            return
-        owner: QObject = window  # Not None here; the closure keeps this exact window.
+            return False
 
         def allowed() -> bool:
+            owner = self._window
             return bool(
                 not self._closed
-                and owner is self._window
+                and owner is not None
+                and owner is window
                 and owner.findChild(QObject, "watchPresentationWindow") is presentation
                 and owner.findChild(QObject, "watchPlayerScene") is scene
                 and scene.property("presentationMode") == "embedded"
@@ -7191,7 +7501,13 @@ class Bridge(QObject):
                 presentation, allowed
             )
         if self._presentation_retirement is not None:
-            self._presentation_retirement.retire()
+            return bool(self._presentation_retirement.retire())
+        # Without a native window observer Qt is the only source of truth.
+        # Do not interpret that absence as a rejected request to enter.
+        return (
+            isinstance(presentation, QWindow)
+            and presentation.visibility() == QWindow.Visibility.FullScreen
+        )
 
     @Slot(str)
     def recordPresentation(self, action: str) -> None:
@@ -7336,6 +7652,13 @@ class Bridge(QObject):
     def retryTerminal(self, run_id: str) -> bool:
         return self._admit_retry(run_id)
 
+    @Slot(str, str, result=bool)
+    def retryCaptions(self, run_id: str, choice: str) -> bool:
+        job = next((j for j in self._runtime.recovered if j.run_id == run_id), None)
+        if job is None or choice not in caption_retry_choices(job):
+            return False
+        return self._admit_retry(run_id, caption_choice=choice)
+
     @Slot()
     def dismissFileActionReview(self) -> None:
         if not self._files.busy and self._files.phase not in {"checking", "working"}:
@@ -7399,8 +7722,33 @@ class Bridge(QObject):
                 == run_id
                 for index in component.indices
             ):
-                return self.selectLibraryFolderComponent(component.key)
+                if self.selectLibraryFolderComponent(component.key):
+                    self.issueReviewRequested.emit(component.key)
+                    return True
+                return False
         return False
+
+    @Slot(str, str, result=bool)
+    def reviewFailedTrack(self, run_id: str, draft: str) -> bool:
+        job = self._issue_job(run_id)
+        if (
+            job is None
+            or job.terminal_status != "Failed"
+            or job.retry_hint != "preview"
+            or not job.audio_track
+            or job.batch_mode
+            or job.playlist_selection
+            or not job.url
+            or self.composerResume
+            or self.batchLoaded
+            or self._recovery_source_url
+            or (draft.strip() and draft.strip() != job.url)
+        ):
+            self.operationFeedback.emit(
+                "Keep your current draft. Open Issues & Recovery to copy the source link."
+            )
+            return False
+        return self.previewMetadata(job.url, job.output_type.value)
 
     @Slot(str, result=bool)
     def openRunRetrySettings(self, run_id: str) -> bool:
@@ -7522,6 +7870,7 @@ class Bridge(QObject):
         current_job: Any = None,
         stay_in_issues: bool = False,
         quiet: bool = False,
+        caption_choice: str = "",
     ) -> bool:
         try:
             if self._closed:
@@ -7583,25 +7932,40 @@ class Bridge(QObject):
                     raise SettingsError(
                         "Settings need attention before a retry can start."
                     )
-                selected_type = OutputType(self._output_format)
-                manual, mp3 = self._current_export_inputs(selected_type)
+                if job is None:
+                    raise ValueError("Select the interrupted download again.")
+                # Same output settings belong to the failed run. Credentials
+                # are never recovered from a history or journal record.
                 current_job = self._runtime.prepare_job(
                     url,
-                    Path(self._output_path),
-                    selected_type.value,
-                    self._export_mode,
-                    self._quality,
-                    self._download_preferences,
-                    manual,
-                    mp3,
-                    urls=[url],
-                    batch_mode=False,
-                    playlist_selection=job.playlist_selection if job else None,
+                    job.output_dir,
+                    job.output_type.value,
+                    job.export_mode.value,
+                    job.quality_label,
+                    DownloadPreferences(
+                        single_video_only=job.single_video_only,
+                        use_nvenc=job.use_nvenc,
+                        embed_thumbnail=job.embed_thumbnail,
+                        write_thumbnail=job.write_thumbnail,
+                        embed_metadata=job.embed_metadata,
+                        write_info_json=job.write_info_json,
+                        include_captions=job.include_captions
+                        and caption_choice != "none",
+                    ),
+                    job.manual_settings,
+                    job.mp3_settings,
+                    urls=job.urls if job.batch_mode else [url],
+                    batch_mode=job.batch_mode,
+                    batch_list_path=job.batch_list_path,
+                    existing_folder=True,
+                    playlist_selection=job.playlist_selection,
                     cookie_source=self._cookie_source,
                     cookie_file=self._cookie_file,
                     cookie_browser=self._cookie_browser,
-                    tags=self._current_extra_tags(),
-                    translated_subtitle_language=self._translated_subtitle_language,
+                    tags=job.tags,
+                    translated_subtitle_language=None
+                    if caption_choice
+                    else job.translated_subtitle_language,
                     nvenc_applicable=self.nvencAvailable,
                 )
             retry = self._runtime.retry_terminal(run_id, current_job=current_job)
@@ -7623,6 +7987,8 @@ class Bridge(QObject):
         if stay_in_issues or self._issue_run_id == run_id:
             self._issue_run_id = retry.run_id
             self._folder_inspector_key = f"run:{retry.run_id}"
+        if not stay_in_issues and not quiet:
+            self._focus_admitted_run(retry)
         self._emit_activity()
         self.historyChanged.emit()
         self.runningChanged.emit()
@@ -7694,6 +8060,8 @@ class Bridge(QObject):
             return
         if self._playlist_picker.poll():
             self.playlistChoicesChanged.emit()
+        self._file_review.poll()
+        self._artwork_settings.poll()
         repaired = self._sidecar_work.poll()
         if repaired is not None:
             target = self._sidecar_target
@@ -7855,7 +8223,17 @@ class Bridge(QObject):
                 metadata_record["phase"] = "failed"
                 metadata_record["status"] = self._metadata.message
             if is_current_preview:
-                self._set_status(str(metadata_record["status"]))
+                if (
+                    self._metadata_preview_info is not None
+                    and self._selected_run_key == "preview:" + pending_run_id
+                ):
+                    self._selected_run_key = "saved:" + str(
+                        self._metadata_preview_info[PROJECTION_OWNER_KEY]
+                    )
+                # The selected preview presents this state. A second, floating
+                # notice would obscure the title in a compact window.
+                self._status_text = str(metadata_record["status"])
+                self.statusChanged.emit()
                 self.forgePreviewChanged.emit()
             self._emit_run_deck()
             self.historyChanged.emit()
@@ -7907,20 +8285,23 @@ class Bridge(QObject):
             actual = self._relink.updated_history
             if actual is not None:
                 self._relink.updated_history = None
-                previous_owner = self._relink.owner
+                previous = self._runtime.history
                 self._runtime.history = actual
-                if 0 <= self._relink.index < len(actual):
-                    next_owner = history_archive_owner(actual[self._relink.index])
-                    if self._library_detail_owner == previous_owner:
-                        self._library_detail_owner = next_owner
-                    if previous_owner:
-                        self._missing_files.pop(previous_owner, None)
-                        if self._missing_issue_owner == previous_owner:
-                            self._missing_issue_owner = ""
-                            self._folder_inspector_key = ""
-                        self._queue_availability_scan(
-                            [dict(actual[self._relink.index])], full=False
-                        )
+                self._follow_relocated_owners(previous, actual)
+                owners = {
+                    history_archive_owner(self._relink.records[index])
+                    for index in self._relink.ready_indices
+                }
+                for owner in owners:
+                    self._missing_files.pop(owner, None)
+                if self._missing_issue_owner in owners:
+                    self._missing_issue_owner = ""
+                    self._folder_inspector_key = ""
+                keys = history_activity_owner_keys(owners)
+                self._queue_availability_scan(
+                    [dict(row) for row in actual if history_archive_owner(row) in keys],
+                    full=False,
+                )
                 self.historyChanged.emit()
             self.relinkChanged.emit()
         if self._previews.poll():
@@ -8029,23 +8410,7 @@ class Bridge(QObject):
             if actual is not None:
                 previous = self._runtime.history
                 self._runtime.history = actual
-                relocated = relocated_owner_map(previous, actual)
-                for attribute in (
-                    "_library_detail_owner",
-                    "_folder_inspector_owner",
-                    "_folder_inspector_key",
-                ):
-                    owner = getattr(self, attribute)
-                    if owner in relocated:
-                        setattr(self, attribute, relocated[owner])
-                for versions in (
-                    self._detail_versions,
-                    self._folder_inspector_versions,
-                ):
-                    for version in versions:
-                        owner = version["owner"]
-                        if owner in relocated:
-                            version["owner"] = relocated[owner]
+                self._follow_relocated_owners(previous, actual)
                 current_annotations = referenced_annotation_owners(
                     actual,
                     [
@@ -8217,7 +8582,8 @@ class Bridge(QObject):
                     else:
                         self._queue_availability_scan([dict(old_row)], full=False)
                 if kind in {"done", "partial"}:
-                    self._selected_run_key = ""
+                    if self._selected_run_key.startswith("active:"):
+                        self._selected_run_key = ""
                     self._recent_interrupted_run_id = ""
                     if (
                         active_job_before is not None
@@ -8332,6 +8698,7 @@ class Bridge(QObject):
         self._playback_frame_url = ""
         self._previews.close()
         self._playlist_picker.close()
+        self._file_review.close()
         self._metadata.close()
         if self._import_pending:
             operation(
@@ -8341,6 +8708,7 @@ class Bridge(QObject):
                 self._import_operation,
             )
         self._import_work.close()
+        self._artwork_settings.close()
         self._availability_work.close()
         self._sidecar_work.close()
         self._cloud_work.close()
@@ -8433,6 +8801,7 @@ class Bridge(QObject):
             return False
         run_id = f"preview:{uuid.uuid4().hex}"
         self._metadata_pending_run_id = run_id
+        self._selected_run_key = "preview:" + run_id
         self._metadata_preview_info = None
         self._metadata_preview_record = {
             "runId": run_id,
@@ -8442,7 +8811,8 @@ class Bridge(QObject):
             "status": "Fetching title, creator, and thumbnail",
             "type": selected_type.value,
         }
-        self._set_status("Fetching metadata preview…")
+        self._status_text = "Fetching metadata preview…"
+        self.statusChanged.emit()
         self.forgePreviewChanged.emit()
         self._emit_run_deck()
         self.select("Forge")
@@ -8460,6 +8830,7 @@ class Bridge(QObject):
         )
         if info is None:
             return False
+        self._selected_run_key = "saved:" + owner
         self._metadata_preview_info = info
         self._metadata_preview_record = {
             "runId": str(info.get("vodforge_preview_run_id") or ""),
@@ -8470,14 +8841,22 @@ class Bridge(QObject):
             "type": metadata_output_type(info).value,
         }
         self.forgePreviewChanged.emit()
+        self._emit_run_deck()
         self.select("Forge")
         return True
 
     @Slot(result=bool)
     def startPreviewDownload(self) -> bool:
         info = self._metadata_preview_info
-        if info is None or not is_metadata_preview(info):
+        if (
+            info is None
+            or not is_metadata_preview(info)
+            or self.forgeSelection.get("owner") != info.get(PROJECTION_OWNER_KEY)
+        ):
             self._set_status("Choose a completed metadata preview first.")
+            return False
+        if self.batchLoaded or self.composerResume:
+            self._set_status("Finish or clear the current list before using a preview.")
             return False
         fallback = str(self._metadata_preview_record.get("source") or "")
         source = retry_url_for_item(info, fallback)
@@ -8490,9 +8869,30 @@ class Bridge(QObject):
         finally:
             self._preview_download_info = None
 
+    @Slot(str, result=str)
+    def playlistScope(self, source: str) -> str:
+        if not picker_playlist_id(source):
+            return ""
+        return "video" if youtube_link(source).video else "list"
+
+    @Slot(str, str, result=bool)
+    def submitThisVideo(self, source: str, output_format: str) -> bool:
+        if (
+            self.batchLoaded
+            or self.composerResume
+            or self.playlistScope(source) != "video"
+        ):
+            return False
+        return self._submit(source, output_format, this_video=True)
+
     @Slot(str, result=bool)
-    def canChoosePlaylist(self, source: str) -> bool:
-        return bool(picker_playlist_id(source))
+    def previewPlaylistReport(self, source: str) -> bool:
+        picker = self._playlist_picker
+        return bool(
+            source
+            and picker.source == source
+            and self._file_review.present_listing(picker.report)
+        )
 
     @Property(_QVARIANT_MAP, notify=playlistChoicesChanged)
     def playlistChoices(self) -> dict[str, Any]:
@@ -8502,18 +8902,113 @@ class Bridge(QObject):
             "title": picker.title,
             "rows": picker.rows,
             "message": picker.message,
+            "summary": picker.summary,
+            "channel": picker.channel,
+            "insideChannel": picker.inside_channel,
+            "loadingMore": picker.loading_more,
+            "selectionLimit": MAX_PICKER_ITEMS,
+            "busy": bool(picker.work and picker.work.busy),
         }
 
+    def _forge_inputs(
+        self,
+        value: str,
+        output_format: str,
+        *,
+        this_video: bool = False,
+    ) -> tuple[
+        tuple[
+            str,
+            Path,
+            str,
+            str,
+            str,
+            DownloadPreferences,
+            ManualExportSettings | None,
+            Mp3ExportSettings | None,
+        ],
+        _SubmitJobOptions,
+    ]:
+        selected_type = OutputType(output_format)
+        manual, mp3 = self._current_export_inputs(selected_type)
+        job_arguments = (
+            value,
+            Path(
+                self._media_recovery.destination_for(value, self._output_path)
+                if self._recovery_source_url
+                else self._output_path
+            ),
+            output_format,
+            self.exportMode,
+            self._quality,
+            replace(self._download_preferences, single_video_only=True)
+            if this_video
+            else self._download_preferences,
+            manual,
+            mp3,
+        )
+        job_options: _SubmitJobOptions = {
+            "urls": self._batch_urls if self._batch_urls else None,
+            "batch_mode": bool(self._batch_urls),
+            "batch_list_path": self._batch_path,
+            "cookie_source": self._cookie_source,
+            "cookie_file": self._cookie_file,
+            "cookie_browser": self._cookie_browser,
+            "tags": self._current_extra_tags(),
+            "nvenc_applicable": self.nvencAvailable,
+            "translated_subtitle_language": self._translated_subtitle_language,
+        }
+        return job_arguments, job_options
+
+    @Slot(str, bool, result=bool)
+    def openPlaylistChoices(self, source: str, from_library: bool = False) -> bool:
+        return self._open_choices(source, from_library)
+
     @Slot(str, result=bool)
-    def openPlaylistChoices(self, source: str) -> bool:
+    def openChannelChoices(self, owner: str) -> bool:
+        item = self._saved_item_for_owner(owner)
+        source = saved_channel_source(item) if item else ""
+        if not source:
+            self._set_status("The saved channel changed. Select it again in Library.")
+            return False
+        return self._open_choices(source, True, channel=True)
+
+    @Slot(result=bool)
+    def backToChannelChoices(self) -> bool:
+        if not self._playlist_picker.back_to_channel():
+            return False
+        self.playlistChoicesChanged.emit()
+        return True
+
+    @Slot(str, result=bool)
+    def loadMoreChannelItems(self, kind: str) -> bool:
+        return not self._closed and self._playlist_picker.load_more(kind)
+
+    def _open_choices(
+        self, source: str, from_library: bool, *, channel: bool = False
+    ) -> bool:
         if self.batchLoaded or self.composerResume or self._closed:
+            self._set_status("Finish the current list or resume draft in Forge first.")
+            return False
+        if from_library and self._recovery_source_url:
+            self._set_status("Finish the saved-file recovery in Forge first.")
             return False
         try:
-            cookies = cookie_inputs_for_source(
-                self._cookie_source, self._cookie_file, self._cookie_browser
+            args, options = self._forge_inputs(source, self.outputFormat)
+            job = self._runtime.prepare_job(
+                *args,
+                **options,
+                for_playlist_review=not channel,
+                for_channel_review=channel,
             )
             self._playlist_picker.begin(
-                source, cookies, DownloadWorkerCore._find_deno()
+                source,
+                (job.use_cookies, job.cookie_file, job.cookie_browser),
+                DownloadWorkerCore._find_deno(),
+                job=job,
+                history=tuple(self._runtime.history),
+                from_library=from_library,
+                channel=channel,
             )
         except (ValueError, OSError, RuntimeError) as exc:
             self._set_status(str(exc))
@@ -8532,11 +9027,18 @@ class Bridge(QObject):
         self, source: str, output_format: str, positions: list[Any]
     ) -> bool:
         try:
+            if self.batchLoaded or self.composerResume:
+                raise ValueError("The active draft changed. Review the playlist again.")
             selection = self._playlist_picker.selection(source, positions)
         except ValueError as exc:
             self._set_status(str(exc))
-            return False
-        return self._submit(source, output_format, playlist_selection=selection)
+            accepted = False
+        else:
+            accepted = self._submit(source, output_format, playlist_selection=selection)
+        if not accepted:
+            self._playlist_picker.message = self._status
+            self.playlistChoicesChanged.emit()
+        return accepted
 
     @Slot(str, str, result=bool)
     def submit(self, value: str, output_format: str) -> bool:
@@ -8548,6 +9050,7 @@ class Bridge(QObject):
         output_format: str,
         *,
         playlist_selection: PlaylistSelection | None = None,
+        this_video: bool = False,
     ) -> bool:
         if not self._check_batch_list_file():
             return False
@@ -8573,41 +9076,21 @@ class Bridge(QObject):
                 raise SettingsError(
                     "Settings need attention before a download can start."
                 )
-            selected_type = OutputType(output_format)
-            manual, mp3 = self._current_export_inputs(selected_type)
-            job_arguments = (
-                value,
-                Path(
-                    self._media_recovery.destination_for(value, self._output_path)
-                    if self._recovery_source_url
-                    else self._output_path
-                ),
-                output_format,
-                self.exportMode,
-                self._quality,
-                self._download_preferences,
-                manual,
-                mp3,
+            job_arguments, job_options = self._forge_inputs(
+                value, output_format, this_video=this_video
             )
-            job_options: _SubmitJobOptions = {
-                "urls": self._batch_urls if self._batch_urls else None,
-                "batch_mode": bool(self._batch_urls),
-                "batch_list_path": self._batch_path,
-                "cookie_source": self._cookie_source,
-                "cookie_file": self._cookie_file,
-                "cookie_browser": self._cookie_browser,
-                "tags": self._current_extra_tags(),
-                "nvenc_applicable": self.nvencAvailable,
-                "translated_subtitle_language": self._translated_subtitle_language,
-            }
             preview = self._preview_download_info
             if (
                 preview is None
                 and not self._batch_urls
                 and value.strip() == self._metadata_preview_record.get("source")
-                and output_format == self._metadata_preview_record.get("type")
             ):
-                preview = self._metadata_preview_info
+                if output_format == self._metadata_preview_record.get("type"):
+                    preview = self._metadata_preview_info
+                elif self._metadata_preview_record.get("audioTrack"):
+                    raise ValueError(
+                        "The output format changed. Preview the link again."
+                    )
             subject = None
             if (
                 playlist_selection is None
@@ -8620,6 +9103,21 @@ class Bridge(QObject):
                     raise RuntimeError(
                         "The preview changed. Fetch it again before downloading."
                     )
+                track = self._metadata_preview_record.get("audioTrack")
+                if track:
+                    facts = self.previewMedia(self.quality, self.exportMode)
+                    if (
+                        not facts.get("usable")
+                        or output_format != self._metadata_preview_record.get("type")
+                        or facts.get("owner") != subject
+                        or youtube_link(job.url).video != preview.get("id")
+                        or job.batch_mode
+                    ):
+                        raise ValueError(
+                            "Choose a compatible audio track for this video in Preview."
+                        )
+                    job.single_video_only = True
+                    job.audio_track = str(track)
                 job.preview_info = dict(preview)
                 job.preview_info.pop("vodforge_preview_complete", None)
                 job.preview_info.pop("vodforge_preview_run_id", None)
@@ -8636,6 +9134,7 @@ class Bridge(QObject):
                         **job_options,
                         playlist_selection=playlist_selection,
                     )
+                    self._playlist_picker.check_output(job)
                     self._runtime.start_job(job)
                 else:
                     job = self._runtime.start(*job_arguments, **job_options)
@@ -8659,8 +9158,11 @@ class Bridge(QObject):
                 self._recovery_source_url = ""
                 self.outputPathChanged.emit()
                 self.exportModeChanged.emit()
-            self._reset_batch_composer()
-            self.sourceAccepted.emit()
+            if playlist_selection is None or not self._playlist_picker.from_library:
+                self._reset_batch_composer()
+                self.sourceAccepted.emit()
+            if job is self._runtime.active_job:
+                self._focus_admitted_run(job)
             self.historyChanged.emit()
             self._progress = 0.0
             self.progressChanged.emit()
@@ -8694,7 +9196,9 @@ def create_engine(
     engine = QQmlApplicationEngine()
     materials = Materials()
     engine.addImageProvider("vodforge", materials)
-    engine.addImageProvider("vodforge-thumbnails", ThumbnailReductionProvider())
+    thumbnails = ThumbnailReductionProvider(engine)
+    engine.addImageProvider("vodforge-thumbnails", thumbnails)
+    engine.rootContext().setContextProperty("thumbnailReductions", thumbnails)
     bridge._theme_engine = engine
     bridge._theme_materials = materials
     engine.addImageProvider("vodforge-previews", bridge._previews.images)
@@ -8942,7 +9446,13 @@ def main() -> int:
             )
 
         QTimer.singleShot(300, record_ready)
-    return application.exec()
+    try:
+        return application.exec()
+    finally:
+        # aboutToQuit closes the workers. Retire the QML views while their
+        # Python context objects still exist, before interpreter teardown.
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(engine, cast(Any, QEvent).DeferredDelete)
 
 
 if __name__ == "__main__":

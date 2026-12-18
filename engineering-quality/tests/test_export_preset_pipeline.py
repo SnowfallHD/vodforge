@@ -80,7 +80,7 @@ def test_preset_commits_and_reuses_real_valid_media(
         "webpage_url": "https://www.youtube.com/watch?v=abc123",
         "formats": [
             {
-                "format_id": "v",
+                "format_id": "134",
                 "vcodec": "avc1",
                 "acodec": "none",
                 "height": 360,
@@ -90,7 +90,9 @@ def test_preset_commits_and_reuses_real_valid_media(
                 "ext": "mp4",
             },
             {
-                "format_id": "a",
+                "format_id": "140",
+                "asr": 48000,
+                "audio_channels": 1,
                 "vcodec": "none",
                 "acodec": "mp4a.40.2",
                 "abr": 130,
@@ -124,6 +126,11 @@ def test_preset_commits_and_reuses_real_valid_media(
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
             downloads.append(target)
+            if preset == "Source copy":
+                # A copy requires both the exact request and the provider's
+                # confirmation. Keep the returned ID independent of the request.
+                assert self.options["format"] == "134+140"
+                return dict(selected, format_id="134+140")
             return dict(selected)
 
     from types import SimpleNamespace
@@ -184,11 +191,31 @@ def test_preset_commits_and_reuses_real_valid_media(
     outcome = application._download_worker_single(job)
     assert outcome.success_count == 1
     assert outcome.failure_count == 0
-    if use_nvenc and preset != "Custom quality":
+    if preset == "Source copy":
+        assert not any(
+            "NVIDIA NVENC GPU" in str(event) for event in application.events.queue
+        )
+    elif use_nvenc and preset != "Custom quality":
         events = list(application.events.queue)
         assert any("NVIDIA NVENC GPU" in str(event) for event in events)
     media = list(tmp_path.rglob("*.mp4"))
     assert len(media) == 1
+    if preset == "Source copy":
+        from tests.test_source_copy import packets
+        from yt_downloader.history import sanitize_history_record
+
+        # Matching codecs alone never prove the prior file was a source copy.
+        # Publish the first worker's receipt as the Library does before retry.
+        [receipt] = [
+            event[1]
+            for event in application.events.queue
+            if event[0] == "history_record"
+        ]
+        record = sanitize_history_record(receipt["info"], receipt["output_dir"])
+        assert record["vodforge_output_integrity"]
+        application.download_history.append(record)
+        for stream in ("v:0", "a:0"):
+            assert packets(path, stream) == packets(media[0], stream)
     subprocess.run(
         [ffmpeg, "-v", "error", "-xerror", "-i", str(media[0]), "-f", "null", "-"],
         check=True,

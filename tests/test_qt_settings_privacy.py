@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
-from tests.test_qt_scene_port import qt_app
+from tests.test_qt_scene_port import qt_app, select_settings_section
 from yt_downloader.qt_quick import main
 
 
@@ -18,7 +18,7 @@ def test_privacy_has_truthful_body_and_scroll_reachability(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    _app = qt_app()
     bridge = main.Bridge(None)
     assert bridge._analytics.owner is None and bridge._analytics.telemetry is None
     # Inert owner states render the normal availability branches; they do not
@@ -31,15 +31,9 @@ def test_privacy_has_truthful_body_and_scroll_reachability(
         window.resize(820, height)
         popup = window.findChild(QObject, "downloadSettingsPopup")
         popup.open()
-        for _ in range(5):
-            app.processEvents()
+        select_settings_section(window, "privacy")
         body = window.findChild(QObject, "settingsBodyViewport")
-        view = body.property("contentItem")
-        view.setProperty(
-            "contentY", max(0, view.property("contentHeight") - view.height())
-        )
-        for _ in range(3):
-            app.processEvents()
+        assert body.property("contentItem").property("contentY") == 0
         heading = window.findChild(QObject, "settingsPrivacyHeading")
         row = window.findChild(QObject, "settingsAnalyticsRow")
         toggle = window.findChild(QObject, "settingsAnalyticsToggle")
@@ -102,12 +96,7 @@ def test_single_settings_toggle_saves_both_choices_without_network(
         window.show()
         popup = window.findChild(QObject, "downloadSettingsPopup")
         popup.open()
-        app.processEvents()
-        body = window.findChild(QObject, "settingsBodyViewport").property("contentItem")
-        body.setProperty(
-            "contentY", max(0, body.property("contentHeight") - body.height())
-        )
-        app.processEvents()
+        select_settings_section(window, "privacy")
         toggle = window.findChild(QObject, "settingsAnalyticsToggle")
         for enabled in (True, False):
             point = toggle.mapToScene(

@@ -65,8 +65,13 @@ def referenced_annotation_owners(
     return owners
 
 
-def _bounded_text(value: Any, limit: int) -> str:
-    return str(value or "").strip()[:limit]
+def _bounded_text(
+    value: Any, limit: int, field: str = "the item identifier", *, trim: bool = True
+) -> str:
+    text = str(value or "").strip() if trim else str(value)
+    if len(text) > limit:
+        raise LibraryAnnotationsError(f"Use up to {limit:,} characters for {field}.")
+    return text
 
 
 def _clean_tags(value: Any) -> tuple[str, ...]:
@@ -79,25 +84,29 @@ def _clean_tags(value: Any) -> tuple[str, ...]:
     result: list[str] = []
     seen: set[str] = set()
     for raw in values:
-        tag = _bounded_text(raw, MAX_TAG_CHARS)
+        tag = _bounded_text(raw, MAX_TAG_CHARS, "each tag")
         folded = tag.casefold()
         if not tag or folded in seen:
             continue
+        if len(result) >= MAX_TAGS:
+            raise LibraryAnnotationsError(f"Use up to {MAX_TAGS} different tags.")
         result.append(tag)
         seen.add(folded)
-        if len(result) >= MAX_TAGS:
-            break
     return tuple(result)
 
 
 def sanitize_library_annotation(value: Any) -> LibraryAnnotation:
     source = value if isinstance(value, Mapping) else {}
     return LibraryAnnotation(
-        note=_bounded_text(source.get("note"), MAX_NOTE_CHARS),
+        note=_bounded_text(source.get("note"), MAX_NOTE_CHARS, "the note"),
         tags=_clean_tags(source.get("tags")),
-        category=_bounded_text(source.get("category"), MAX_CATEGORY_CHARS),
+        category=_bounded_text(
+            source.get("category"), MAX_CATEGORY_CHARS, "the category"
+        ),
         description=(
-            str(source["description"])[:MAX_NOTE_CHARS]
+            _bounded_text(
+                source["description"], MAX_NOTE_CHARS, "the description", trim=False
+            )
             if source.get("description") is not None
             else None
         ),
@@ -150,11 +159,14 @@ def save_library_annotations(
 ) -> None:
     """Atomically persist the bounded, non-provider Library annotation ledger."""
 
-    items = {
-        _bounded_text(owner, 512): asdict(annotation)
-        for owner, annotation in annotations.items()
-        if _bounded_text(owner, 512) and not annotation.empty
-    }
+    items = {}
+    for owner, annotation in annotations.items():
+        key = _bounded_text(owner, 512)
+        if not key or annotation.empty:
+            continue
+        cleaned = sanitize_library_annotation(asdict(annotation))
+        if not cleaned.empty:
+            items[key] = asdict(cleaned)
     if len(items) > MAX_ANNOTATIONS:
         raise LibraryAnnotationsError(
             "The collection exceeds the Library annotation limit."

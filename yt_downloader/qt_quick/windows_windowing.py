@@ -28,6 +28,34 @@ def frame_hit_test(
     return 1
 
 
+def maximize_hover_change(message: int, hit: int) -> bool | None:
+    """Whether a native mouse message enters or leaves the maximize button.
+
+    Windows sends nonclient messages over HTMAXBUTTON, so Qt only sees some of
+    the movement there. None means the message says nothing about hover.
+    """
+    if message == 0x00A0:  # WM_NCMOUSEMOVE
+        return hit == 9
+    if message in (0x0200, 0x02A2):  # WM_MOUSEMOVE, WM_NCMOUSELEAVE
+        return False
+    # WM_MOUSELEAVE is ignored: leaving the page can be reported after the
+    # pointer has already reached the button.
+    return None
+
+
+def show_maximize_hover(window: Any, hovered: bool) -> bool:
+    """Light the maximize button in this window's own title bar."""
+    from PySide6.QtCore import QObject
+
+    # The player window is a child of the main one, so match the owner. The
+    # button itself is a repeated delegate, which findChildren cannot reach.
+    for frame in window.findChildren(QObject, "windowsFrame"):
+        if frame.property("appWindow") == window:
+            frame.setProperty("maximizeHover", hovered)
+            return True
+    return False
+
+
 def integrate_windows_frames(engine: Any) -> Any:
     if sys.platform != "win32":
         return None
@@ -80,6 +108,15 @@ def integrate_windows_frames(engine: Any) -> Any:
             ("flags", w.DWORD),
         ]
 
+    class TrackMouse(ctypes.Structure):
+        _fields_ = [
+            ("size", w.DWORD),
+            ("flags", w.DWORD),
+            ("window", w.HWND),
+            ("hover_time", w.DWORD),
+        ]
+
+    api.TrackMouseEvent.argtypes = [ctypes.POINTER(TrackMouse)]
     api.GetMonitorInfoW.argtypes = [w.HANDLE, ctypes.POINTER(MonitorInfo)]
 
     class Frames(QAbstractNativeEventFilter):
@@ -93,6 +130,9 @@ def integrate_windows_frames(engine: Any) -> Any:
             # a hidden player window and recursively enter this callback.
             self.handles = {int(window.winId()): window for window in self.windows}
             self.max_pressed = None
+            self.max_hovered: dict[int, bool] = {}
+            for window in self.windows:
+                show_maximize_hover(window, False)
             for window in self.windows:
                 window.visibilityChanged.connect(
                     lambda _state, owner=window: QTimer.singleShot(
@@ -115,12 +155,25 @@ def integrate_windows_frames(engine: Any) -> Any:
                 hwnd, None, 0, 0, 0, 0, 0x0037
             )  # frame changed, no move/size/activate/z-order
 
+        def hover_maximize(self, hwnd: int, window: Any, hovered: bool) -> None:
+            if hovered:
+                # Windows reports leaving only once per request.
+                request = TrackMouse(ctypes.sizeof(TrackMouse), 0x12, hwnd, 0)
+                api.TrackMouseEvent(ctypes.byref(request))
+            if self.max_hovered.get(hwnd, False) == hovered:
+                return
+            self.max_hovered[hwnd] = hovered
+            show_maximize_hover(window, hovered)
+
         def nativeEventFilter(self, _event_type: Any, message: int) -> tuple[bool, int]:
             msg = w.MSG.from_address(int(message))
             window = self.handles.get(msg.hWnd)
             if window is None:
                 return False, 0
             fullscreen = window.visibility() == QWindow.Visibility.FullScreen
+            hovered = maximize_hover_change(msg.message, msg.wParam)
+            if hovered is not None:
+                self.hover_maximize(msg.hWnd, window, hovered and not fullscreen)
             # Qt's frameless mouse adapter consumes nonclient button events.
             # Keep HTMAXBUTTON for the shell's hover flyout, but queue the same
             # maximize/restore action as the QML button outside native dispatch.
@@ -138,6 +191,8 @@ def integrate_windows_frames(engine: Any) -> Any:
                             or window.visibility() == QWindow.Visibility.FullScreen
                         ):
                             return
+                        # The button moves away from a still pointer.
+                        self.hover_maximize(int(window.winId()), window, False)
                         if window.visibility() == QWindow.Visibility.Maximized:
                             window.showNormal()
                         else:

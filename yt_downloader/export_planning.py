@@ -115,14 +115,15 @@ def export_mode_description(mode: ExportMode | str) -> str:
             "It cannot add detail missing from the YouTube source."
         )
     descriptions = {
-        ExportMode.EVERYDAY: "Recommended for general use. Balances detail and file size, adapting bitrate to the pictures. Uses your selected CPU or NVIDIA encoder.",
-        ExportMode.STREAMING: "Prepare local clips for livestreams and reactions. Clear detail, consistent frame timing and two-second keyframes. Uses your selected CPU or NVIDIA encoder.",
-        ExportMode.EDITING: "Preserve detail for another export, with one-second keyframes for easier seeking. Larger MP4 files; uses your selected CPU or NVIDIA encoder.",
-        ExportMode.SHARING: "Create smaller MP4 files for sending and uploading, accepting some detail loss. Keeps your resolution ceiling; uses your selected CPU or NVIDIA encoder.",
+        ExportMode.EVERYDAY: "Balance detail and file size for everyday playback. The bitrate adapts to each scene.",
+        ExportMode.STREAMING: "Prepare clips for livestreams with steady frame timing and two-second keyframes.",
+        ExportMode.EDITING: "Keep more detail for editing. One-second keyframes make seeking easier. Expect larger files.",
+        ExportMode.SHARING: "Make a smaller file for sending or posting. Compression trades some detail for size.",
+        ExportMode.SOURCE_COPY: "Keep the selected SDR video and audio in MP4 without re-encoding. Some players may need Everyday instead.",
     }
     return descriptions.get(
         parsed,
-        "Choose video quality or CBR bitrate, audio settings and encoding speed below. Quality mode uses CPU encoding.",
+        "Choose video quality or CBR bitrate, audio settings and encoding speed. Quality mode uses the CPU.",
     )
 
 
@@ -891,7 +892,9 @@ def _derive_auto_encode_targets(
         evidence.effective_audio_kbps,
     )
     warnings: list[str] = []
-    if video_quality_tier(selection.video) < max_height:
+    # Consumer presets describe a ceiling. A known lower source is normal.
+    tier = video_quality_tier(selection.video)
+    if tier < max_height and (not tier or mode not in QUALITY_PRESETS):
         warnings.append(
             f"This video is not available in {max_height}p. VODForge will export the best available lower-quality tier."
         )
@@ -950,6 +953,88 @@ def _auto_plan_summary(
     return f"CTV selected the best available {height or 'unknown'}p source and targets {video_bitrate_kbps / 1000:g} Mbps CBR without upscaling."
 
 
+class SourceCopyUnavailable(SourceSelectionError):
+    """The chosen streams cannot be copied into a supported MP4."""
+
+    message = (
+        "Source copy can't preserve these streams in MP4. No conversion was made. "
+        "Choose another quality or switch to Everyday to create a compatible MP4."
+    )
+
+
+def _copy_plan(
+    selection: _AutoSourceSelection, formats: list[dict[str, Any]]
+) -> ExportPlan:
+    """Use an exact selector and a known MP4 codec pair, or stop before transfer."""
+    video = selection.video
+    audio = selection.audio or {}
+    video_codec = str(video.get("vcodec") or "").casefold().partition(".")[0]
+    audio_codec = str(audio.get("acodec") or "").casefold()
+    video_name = {
+        "h264": "h264",
+        "avc": "h264",
+        "avc1": "h264",
+        "vp9": "vp9",
+        "vp09": "vp9",
+        "av1": "av1",
+        "av01": "av1",
+    }.get(video_codec)
+    audio_name = {"mp4a.40.2": "aac", "aac": "aac", "opus": "opus"}.get(audio_codec)
+    width = video.get("width")
+    height = video.get("height")
+    # The selector must consist only of unique provider format identifiers.
+    # Never let a fallback selector choose a different rendition or language.
+    if (
+        not video_name
+        or not audio_name
+        or _is_hdr_format(video)
+        or type(width) is not int
+        or width <= 0
+        or type(height) is not int
+        or height <= 0
+        or any(
+            not identifier
+            or not re.fullmatch(r"[0-9][0-9a-zA-Z_-]{0,63}", identifier)
+            or sum(str(fmt.get("format_id")) == identifier for fmt in formats) != 1
+            for identifier in {selection.video_id, selection.audio_id}
+        )
+    ):
+        raise SourceCopyUnavailable(
+            SourceCopyUnavailable.message,
+            formats,
+            selection_dimensions=selection.dimensions,
+        )
+
+    def optional_integer(raw: Any) -> str:
+        number = _num(raw)
+        return str(int(number)) if 0 < number <= 768000 and number.is_integer() else ""
+
+    video_kbps = _format_video_kbps(video)
+    audio_kbps = _format_audio_kbps(audio)
+    return ExportPlan(
+        mode=ExportMode.SOURCE_COPY,
+        video_format_id=selection.video_id,
+        audio_format_id=selection.audio_id,
+        format_selector=selection.selector,
+        output_width=width,
+        output_height=height,
+        source_video_kbps=video_kbps,
+        effective_video_kbps=video_kbps,
+        video_bitrate_kbps=0,
+        source_audio_kbps=audio_kbps,
+        effective_audio_kbps=audio_kbps,
+        audio_bitrate_kbps=0,
+        audio_sample_rate=optional_integer(audio.get("asr")),
+        audio_channels=optional_integer(audio.get("audio_channels")),
+        fps=_num(video.get("fps")) or None,
+        video_codec=video_name,
+        audio_codec=audio_name,
+        source_quality_tier=video_quality_tier(video),
+        summary=f"Copy {video_name.upper()} video and {audio_name.upper()} audio to MP4 without re-encoding.",
+        selection_dimensions=selection.dimensions,
+    )
+
+
 def build_auto_export_plan(
     info: dict[str, Any],
     mode: ExportMode | str = ExportMode.AUTO_CBR,
@@ -960,6 +1045,8 @@ def build_auto_export_plan(
     mode = export_mode_from_display_name(mode)
     formats = source_format_rows(info)
     selection = _select_auto_sources(formats, max_height)
+    if mode is ExportMode.SOURCE_COPY:
+        return _copy_plan(selection, formats)
     video = selection.video
     audio = selection.audio
     if _is_hdr_format(video):

@@ -5,67 +5,79 @@ Item {
     property bool collections: false
     property string collectionKind: "collections"
     property bool filtered: false
-    property bool actions: true
+    property bool importing: false
     signal forgeRequested()
     signal importRequested()
     signal clearRequested()
-    height: actions ? 232 : 188
+    height: message.height + 66
 
-    StoneField { anchors.fill: parent }
-    Rectangle {
-        x: (parent.width - 70) / 2
-        y: 20
-        width: 70; height: 70; radius: 35
-        color: theme.panel
-        SceneIcon {
-            anchors.centerIn: parent
-            name: panel.collections ? "folder" : "download"
-            tone: theme.muted
-            width: 28; height: 28
+    Column {
+        id: message
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 20, 510)
+        spacing: 14
+        Rectangle {
+            width: 72; height: 72; radius: 23
+            anchors.horizontalCenter: parent.horizontalCenter
+            color: theme.accent_surface
+            SceneIcon {
+                anchors.centerIn: parent
+                name: panel.filtered ? "search" : "folder"
+                tone: theme.accent
+                width: 33; height: 33
+            }
         }
-    }
-    Text {
-        x: 0; y: 103; width: parent.width
-        text: panel.filtered ? "No matching media" : panel.collections ? "No " + panel.collectionKind + " yet" : "No downloads yet"
-        color: theme.text
-        font.pixelSize: 21
-        font.bold: true
-        horizontalAlignment: Text.AlignHCenter
-    }
-    Text {
-        x: 20; y: 137; width: parent.width - 40
-        text: panel.filtered ? "Try a different search or clear your filters." :
-            panel.collections ? "Your " + panel.collectionKind + " will appear here once you start downloading content from Forge." :
-            "Downloads from Forge will appear here automatically."
-        color: theme.muted
-        font.pixelSize: 14
-        horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
-    }
-    StoneButton {
-        objectName: "libraryEmptyClearFilters"
-        visible: panel.filtered
-        x: (parent.width - 168) / 2; y: 173
-        width: 168; height: 44
-        label: "Clear filters"
-        onActivated: panel.clearRequested()
-    }
-    Row {
-        visible: panel.actions && !panel.filtered
-        x: (parent.width - 376) / 2; y: 173
-        spacing: 16
-        StoneButton {
-            objectName: "libraryEmptyGoForge"
-            width: 177; height: 44
-            label: "Go to Forge"
-            emphasized: true
-            onActivated: panel.forgeRequested()
+        Text {
+            width: parent.width
+            text: panel.filtered ? "No matches" : panel.collections ? "No " + panel.collectionKind + " yet" : "Start your library"
+            color: theme.text
+            font.pixelSize: 26
+            font.bold: true
+            horizontalAlignment: Text.AlignHCenter
         }
+        Text {
+            width: parent.width
+            text: panel.filtered ? "Try another search or clear your filters." :
+                panel.collections ? (panel.collectionKind === "collections" ?
+                    "Select saved media in your library to create a collection." :
+                    "Save media from a source with " + (panel.collectionKind === "channels" ? "a channel" : "a playlist") + " to group it here.") :
+                "Add video and audio without moving your files. Downloads from Forge appear here automatically."
+            color: theme.muted
+            font.pixelSize: 15
+            lineHeight: 1.28
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+        }
+        Item { width: 1; height: 2 }
         StoneButton {
-            objectName: "libraryEmptyImportMedia"
-            width: 183; height: 44
-            label: "Import Media"
-            onActivated: panel.importRequested()
+            objectName: "libraryEmptyClearFilters"
+            visible: panel.filtered
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 168; height: 48
+            primary: true
+            label: "Clear filters"
+            onActivated: panel.clearRequested()
+        }
+        Row {
+            visible: !panel.filtered
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 10
+            StoneButton {
+                objectName: "libraryEmptyImportMedia"
+                width: 172; height: 48
+                label: panel.importing ? "Importing…" : "Import media"
+                sceneIcon: "folder"
+                primary: true
+                enabled: !panel.importing
+                onActivated: panel.importRequested()
+            }
+            StoneButton {
+                objectName: "libraryEmptyGoForge"
+                width: 192; height: 48
+                label: "Download a video"
+                sceneIcon: "download"
+                onActivated: panel.forgeRequested()
+            }
         }
     }
 }

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import re
-import urllib.parse
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -18,6 +17,7 @@ from .history import (
     history_annotation_owner,
     history_is_local_media,
     history_media_file_state,
+    history_media_identity,
     history_output_dir,
 )
 from .library_state import (
@@ -28,11 +28,14 @@ from .library_state import (
     RUN_STATUS_KEY,
 )
 from .models import DownloadJob, ExportMode, OutputType
+from .playlist_selection import YouTubeLink, youtube_link
 from .run_identity import (
     OUTPUT_PROFILE_KEY,
+    OUTPUT_VARIANT_KEY,
     annotate_job_metadata,
     job_attempt_signature,
     job_output_profile,
+    job_output_variant,
     metadata_attempt_signature,
 )
 from .run_state import RunStateError, deserialize_download_job
@@ -63,24 +66,73 @@ def _selected_item_url(info: Mapping[str, Any], saved_job: DownloadJob) -> str |
     video_id = str(info.get("id") or "").strip()
     if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", video_id) is None:
         return None
-    # A single-item source may not have a provider watch URL at all. Reuse its
-    # validated saved input only when the committed row and preview both bind
-    # that input to this exact item. Playlist and batch recovery still targets
-    # the selected video below.
+    link = youtube_link(saved_job.url)
+    if link.invalid:
+        return None
+    playlist_id = str(info.get("playlist_id") or "").strip()
+    if link.video or link.playlist:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", playlist_id):
+            playlist_id = ""
+        return YouTubeLink(video=video_id, playlist=playlist_id).public_url()
+
+    # The former Ignore playlists preference does not identify the provider.
+    # For a standalone source, require the exact submitted URL and saved item.
+    # Never turn a different provider's ID into a YouTube watch link.
     if (
-        saved_job.single_video_only
+        not playlist_id
         and not saved_job.batch_mode
-        and len(saved_job.urls or [saved_job.url]) == 1
+        and (saved_job.urls or [saved_job.url]) == [saved_job.url]
         and saved_job.url
         == str(info.get("original_url") or info.get("webpage_url") or "").strip()
         and str((saved_job.preview_info or {}).get("id") or "").strip() == video_id
     ):
         return saved_job.url
-    query = {"v": video_id}
-    playlist_id = str(info.get("playlist_id") or "").strip()
-    if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", playlist_id):
-        query["list"] = playlist_id
-    return "https://www.youtube.com/watch?" + urllib.parse.urlencode(query)
+    return None
+
+
+def retain_other_exports(
+    history: list[dict[str, Any]], job: DownloadJob, replacement: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Retire only the selected missing copy as part of publishing its replacement."""
+    if (
+        not job.annotation_source_owner
+        or not job.single_video_only
+        or job.batch_mode
+        or history_media_file_state(replacement) != HISTORY_MEDIA_PRESENT
+    ):
+        return history
+    identity = history_media_identity(replacement)
+    matches = [
+        row
+        for row in history
+        if history_annotation_owner(row) == job.annotation_source_owner
+        and history_media_identity(row) == identity
+    ]
+    if len(matches) != 1:
+        return history
+    prior = matches[0]
+    if history_media_file_state(prior) != HISTORY_MEDIA_MISSING:
+        return history
+    # The variant includes the original link scope. Recovering one item
+    # changes those flags even when every media setting stays identical.
+    if prior.get(OUTPUT_VARIANT_KEY) != replacement.get(OUTPUT_VARIANT_KEY):
+        payload = prior.get(RETRY_JOB_METADATA_KEY)
+        if not isinstance(payload, Mapping):
+            return history
+        try:
+            saved = deserialize_download_job(payload)
+        except RunStateError:
+            return history
+        scoped = replace(
+            job, single_video_only=saved.single_video_only, batch_mode=saved.batch_mode
+        )
+        if (
+            _selected_item_url(prior, saved) != job.url
+            or job_output_variant(scoped) != prior.get(OUTPUT_VARIANT_KEY)
+            or job_output_variant(job) != replacement.get(OUTPUT_VARIANT_KEY)
+        ):
+            return history
+    return [row for row in history if row is not prior]
 
 
 def _redownload_export_mode(job: DownloadJob, info: Mapping[str, Any]) -> ExportMode:

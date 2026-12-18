@@ -47,6 +47,30 @@ def test_custom_remains_in_shared_form_and_keeps_dialog_centered(run_scene):  # 
     assert popup.property("height") <= window.height() - popup.property("y")
 
 
+def test_reselecting_custom_shows_the_top_of_its_own_column(run_scene):  # noqa: F811
+    _app, bridge, window, _button, _popup = run_scene
+    window.resize(window.minimumWidth(), window.minimumHeight())
+    bridge.setExportMode("Manual Override")
+    popup = window.findChild(QObject, "optionsMenu")
+    popup.open()
+    QTest.qWait(330)
+    column = window.findChild(QObject, "composerManualMp4")
+    column.findChild(QObject, "manualPresetButton").activated.emit()
+    wait_for_reveal(column.findChild(QObject, "manualPresetSelector"), 1)
+    QTest.qWait(40)
+    manual = window.findChild(QObject, "composerManualScroll").property("contentItem")
+    manual.setProperty("contentY", manual.property("contentHeight") - manual.height())
+    assert manual.property("contentY") > 0
+    custom = next(
+        item
+        for item in descendants(popup.property("contentItem"))
+        if item.property("label") == "Custom"
+    )
+    custom.activated.emit()
+    assert manual.property("contentY") == manual.property("originY")
+    assert popup.property("visible") and bridge.exportMode == "Manual Override"
+
+
 @pytest.fixture
 def motion_scene(monkeypatch, request):
     from yt_downloader.qt_quick import main
@@ -243,7 +267,9 @@ def test_quick_custom_surface_morphs_without_opening_settings(motion_scene):
         assert any(0 < value < 1 for value in values)
         if final_height > initial_height:
             assert any(initial_height < height < final_height for height in heights)
-    assert len(set(map(str, shadow_sources))) <= 2, shadow_sources
+    # One size per settled layout, never one per frame. Wider fonts can wrap a
+    # line once the panel has its final width, which adds a third size.
+    assert len(set(map(str, shadow_sources))) <= 3, shadow_sources
     bridge.setExportMode("Everyday")
     wait_for_reveal(popup, 0, "customReveal")
     assert popup.property("width") == pytest.approx(initial_width)

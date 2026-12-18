@@ -4,6 +4,8 @@ Canvas {
     id: icon
     property string name: ""
     property color tone: theme.icon
+    property bool prominent: false
+    onProminentChanged: requestPaint()
     width: 22
     height: 22
     onNameChanged: requestPaint()
@@ -15,6 +17,9 @@ Canvas {
         const c = getContext("2d")
         c.clearRect(0, 0, width, height)
         const s = Math.min(width, height)
+        // A paint queued while the transport was visible can arrive after
+        // it collapses. There is no glyph or valid font at that size.
+        if (s < 2) return
         c.strokeStyle = tone
         c.fillStyle = tone
         c.lineWidth = 2
@@ -36,6 +41,14 @@ Canvas {
             c.strokeRect(.1 * s, .1 * s, .8 * s, .8 * s)
             if (name === "checkbox-checked")
                 line([[.25, .49], [.43, .68], [.76, .32]])
+        } else if (name === "check") {
+            line([[.12,.53],[.39,.79],[.89,.21]])
+        } else if (name === "close") {
+            // Diagonals through pixel centers stay crisp at standard density.
+            const inset = (Math.round(s * .2) + .5) / s
+            c.lineWidth = Math.max(1.5, s * .085)
+            line([[inset,inset],[1-inset,1-inset]])
+            line([[1-inset,inset],[inset,1-inset]])
         } else if (name === "x") {
             c.beginPath()
             for (const [i, p] of [[.08,.08],[.31,.08],[.92,.92],[.69,.92],[.08,.08]].entries()) {
@@ -69,6 +82,9 @@ Canvas {
             line([[.65, .06], [.65, .29], [.88, .29]])
             line([[.32, .53], [.72, .53]])
             line([[.32, .70], [.72, .70]])
+        } else if (name === "search") {
+            oval(.09, .09, .58, .58, false)
+            line([[.6,.6],[.92,.92]])
         } else if (name === "download") {
             line([[.5, 0], [.5, .70]])
             line([[.25, .45], [.5, .70], [.75, .45]])
@@ -102,26 +118,55 @@ Canvas {
             line([[0, .5], [1, .5]])
         } else if (name === "chevron") {
             line([[.35, .15], [.70, .5], [.35, .85]])
+        } else if (name === "play" && prominent) {
+            c.beginPath()
+            c.moveTo(.27*s, .12*s)
+            c.lineTo(.86*s, .50*s)
+            c.lineTo(.27*s, .88*s)
+            c.closePath()
+            c.fill()
         } else if (name === "play") {
             line([[.25, .12], [.82, .5], [.25, .88], [.25, .12]])
+        } else if (name === "stop") {
+            c.fillRect(s * .18, s * .18, s * .64, s * .64)
         } else if (name === "pause") {
+            if (prominent) c.lineWidth = s * .14
             line([[.28, .14], [.28, .86]])
             line([[.72, .14], [.72, .86]])
-        } else if (name === "backward" || name === "forward") {
-            // Both directions share a continuous arc/arrow junction; mirror
-            // only the arrow, keeping the number upright and centered.
+        } else if (name === "info") {
+            c.lineWidth = Math.max(1.5, s * .085)
+            oval(.10, .10, .80, .80, false)
+            oval(.45, .26, .10, .10, true)
+            line([[.5, .48], [.5, .70]])
+        } else if (name === "replay" || name === "backward" || name === "forward") {
+            // Keep the arrow clear of the hub, with the head tangent to the
+            // return stroke. A mirrored path leaves the numeral upright.
+            c.lineWidth = Math.max(1.5, s * .088)
             c.save()
             if (name === "forward") { c.translate(s, 0); c.scale(-1, 1) }
             c.beginPath()
-            c.moveTo(.66 * s, .06 * s)
-            c.lineTo(.50 * s, .19 * s)
-            c.lineTo(.66 * s, .32 * s)
-            c.moveTo(.50 * s, .19 * s)
-            c.arc(.50 * s, .55 * s, .36 * s, -Math.PI / 2, Math.PI)
+            c.moveTo(.13 * s, .11 * s)
+            c.lineTo(.13 * s, .35 * s)
+            c.lineTo(.37 * s, .35 * s)
+            c.moveTo(.13 * s, .35 * s)
+            c.bezierCurveTo(.22*s, .20*s, .34*s, .12*s, .51*s, .12*s)
+            c.bezierCurveTo(.73*s, .12*s, .90*s, .30*s, .90*s, .52*s)
+            c.bezierCurveTo(.90*s, .74*s, .72*s, .91*s, .51*s, .91*s)
+            c.bezierCurveTo(.32*s, .91*s, .17*s, .79*s, .12*s, .61*s)
             c.stroke()
             c.restore()
-            c.font = "bold " + Math.round(s * .38) + "px sans-serif"
-            c.textAlign = "center"; c.fillText("10", .50 * s, .68 * s)
+            if (name === "replay") {
+                c.beginPath()
+                c.moveTo(.43 * s, .37 * s)
+                c.lineTo(.69 * s, .53 * s)
+                c.lineTo(.43 * s, .69 * s)
+                c.closePath()
+                c.fill()
+            } else {
+                c.font = "bold " + Math.round(s * .4) + "px sans-serif"
+                c.textAlign = "center"
+                c.fillText("10", .51 * s, .70 * s)
+            }
         } else if (name === "volume" || name === "muted") {
             line([[.06, .37], [.27, .37], [.51, .14], [.51, .86], [.27, .63], [.06, .63], [.06, .37]])
             if (name === "muted") {
@@ -139,6 +184,15 @@ Canvas {
             line([[.63, .08], [.92, .08], [.92, .37]])
             line([[.08, .63], [.08, .92], [.37, .92]])
             line([[.63, .92], [.92, .92], [.92, .63]])
+        } else if (name === "exit-fullscreen") {
+            line([[.08, .36], [.36, .36], [.36, .08]])
+            line([[.64, .08], [.64, .36], [.92, .36]])
+            line([[.08, .64], [.36, .64], [.36, .92]])
+            line([[.64, .92], [.64, .64], [.92, .64]])
+        } else if (name === "dock") {
+            c.strokeRect(.08 * s, .15 * s, .84 * s, .70 * s)
+            line([[.64, .66], [.35, .36], [.60, .36]])
+            line([[.35, .36], [.35, .61]])
         } else if (name === "floating") {
             c.strokeRect(.08 * s, .15 * s, .84 * s, .70 * s)
             c.fillRect(.47 * s, .49 * s, .37 * s, .28 * s)
@@ -152,6 +206,38 @@ Canvas {
             line([[.44,.81],[.44,.44]])
             line([[.72,.81],[.72,.22]])
             line([[.14,.39],[.72,.08],[.72,.22]])
+        } else if (name === "picture") {
+            c.beginPath()
+            c.roundedRect(.10*s, .14*s, .80*s, .72*s, .11*s, .11*s)
+            c.stroke()
+            line([[.18,.83],[.55,.48],[.88,.78]])
+            oval(.25,.29,.16,.16,true)
+        } else if (name === "sun") {
+            c.lineWidth = s * .09
+            oval(.30,.30,.40,.40,false)
+            for (let ray = 0; ray < 8; ++ray) {
+                const dx = Math.cos(ray * Math.PI / 4)
+                const dy = Math.sin(ray * Math.PI / 4)
+                line([[.5+.34*dx,.5+.34*dy],[.5+.44*dx,.5+.44*dy]])
+            }
+        } else if (name === "moon") {
+            c.lineWidth = s * .09
+            c.beginPath()
+            c.moveTo(.43*s,.1*s)
+            c.bezierCurveTo(.09*s,.16*s,.00*s,.56*s,.22*s,.78*s)
+            c.bezierCurveTo(.44*s,1.00*s,.84*s,.91*s,.90*s,.57*s)
+            c.bezierCurveTo(.58*s,.68*s,.32*s,.42*s,.43*s,.10*s)
+            c.closePath(); c.stroke()
+        } else if (name === "palette") {
+            c.beginPath()
+            c.moveTo(.5*s,.1*s)
+            c.bezierCurveTo(.24*s,.1*s,.09*s,.28*s,.09*s,.5*s)
+            c.bezierCurveTo(.09*s,.75*s,.28*s,.91*s,.47*s,.91*s)
+            c.bezierCurveTo(.69*s,.91*s,.42*s,.63*s,.67*s,.63*s)
+            c.bezierCurveTo(.99*s,.66*s,1.01*s,.16*s,.5*s,.1*s)
+            c.stroke()
+            for (const [x,y] of [[.27,.50],[.42,.31],[.66,.36]])
+                oval(x-.065,y-.065,.13,.13,true)
         } else if (name === "sliders") {
             for (const [y, x] of [[.25,.33],[.50,.67],[.75,.44]]) {
                 line([[.11,y],[x-.09,y]])

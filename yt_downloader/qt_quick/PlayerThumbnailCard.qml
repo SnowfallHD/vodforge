@@ -1,7 +1,8 @@
 import QtQuick
 
-StoneButton {
+MediaCard {
     id: card
+    required property bool hintsEnabled
     required property var modelData
     property var appBridge
     width: 207
@@ -19,13 +20,13 @@ StoneButton {
             card.appBridge.sizedMediaArtworkState(card.modelData.owner, 244, 138) === "pending"
         inset: 0
     }
-    Text {
+    CardCaption {
+        hintsEnabled: card.hintsEnabled
         x: 9
         y: 117
         width: parent.width - 18
         text: card.modelData.title
         color: theme.text
         font.pixelSize: 13
-        elide: Text.ElideRight
     }
 }

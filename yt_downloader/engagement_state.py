@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,47 +12,74 @@ from .cloud_funnel import (
     record_rating_success,
     update_onboarding,
 )
-from .whats_new import FeatureHighlight, NativePreview
+from .whats_new import COLLECTIONS, PLAYLIST_REVIEW, FeatureHighlight, NativePreview
 
+WELCOME_INTRO = FeatureHighlight(
+    "welcome",
+    "Welcome to VODForge",
+    "Paste a link in Forge or import your own files.\n"
+    "Organize them in Library and play them offline in Watch.",
+    NativePreview.WELCOME,
+)
 WELCOME_SLIDES = (
     FeatureHighlight(
-        "welcome",
-        "Welcome to VODForge",
-        "Paste a YouTube link, choose your output, and start your download. Your media saves locally.",
-        NativePreview.ACTIVITY,
+        "first-download",
+        "Save your first video",
+        "Paste a link in Forge and choose Download.\n"
+        "When it’s ready, select Show in Library to find your video.",
+        NativePreview.FIRST_DOWNLOAD,
+        recording="first-download.mp4",
+        poster="first-download.jpg",
+        still="first-download-still.jpg",
+        media_folder="onboarding",
     ),
     FeatureHighlight(
-        "outputs",
-        "Your media, your format",
-        "Choose MP4, MP3, or Original audio. Settings controls quality and your default save folder.",
-        NativePreview.ORIGINAL_AUDIO,
+        "audio-format",
+        "Save just the audio",
+        "Choose MP3 from the MP4 menu in Forge.\n"
+        "Open Options to set the audio quality.",
+        NativePreview.AUDIO_FORMAT,
+        recording="audio-format.mp4",
+        poster="audio-format.jpg",
+        still="audio-format-still.jpg",
+        note="Choose Original audio to keep the source format.",
+        media_folder="onboarding",
     ),
-    FeatureHighlight(
-        "detail",
-        "Friendly or technical",
-        "Try the happy/frowny slider: friendly progress or technical detail. It changes the view, not your download quality.",
-        NativePreview.WELCOME_ACTIVITY,
-    ),
-    FeatureHighlight(
-        "library",
-        "Find it in Library",
-        "Play and organize saved media in Library. Recent items appear in Run Deck. Support is available from the Help menu.",
-        NativePreview.LIBRARY,
-    ),
-    FeatureHighlight(
-        "playlists",
-        "Download full playlists",
-        "In Settings, turn off Ignore playlists. Paste a video link connected to "
-        "a playlist, or paste a playlist link directly, to download the full playlist.",
-        NativePreview.PLAYLISTS,
+    replace(
+        PLAYLIST_REVIEW,
+        title="Pick videos from a playlist",
+        description=(
+            "Paste a playlist link and choose Review playlist.\n"
+            "New and missing videos are already checked."
+        ),
     ),
     FeatureHighlight(
         "youtube-access",
-        "Age Restricted Content",
-        "In Settings → YouTube access, try Browser and select your browser where "
-        "YouTube is signed in. Your computer may ask for a password — "
-        "cookies.txt is a manual alternative.",
+        "Use your YouTube sign-in",
+        "In Options → YouTube access, choose Browser.\n"
+        "Select the browser where you’re signed in to YouTube.",
         NativePreview.YOUTUBE_ACCESS,
+        recording="youtube-access.mp4",
+        poster="youtube-access.jpg",
+        still="youtube-access-still.jpg",
+        note=(
+            "On Windows, use Firefox or choose a cookies.txt file."
+            if sys.platform == "win32"
+            else "Your computer may ask for a password. You can also use cookies.txt."
+        ),
+        media_folder="onboarding",
+    ),
+    COLLECTIONS,
+    FeatureHighlight(
+        "mini-player",
+        "Keep watching while you browse",
+        "Play a video in Watch, then switch to Library.\n"
+        "Use the arrow on the mini player to return to Watch.",
+        NativePreview.MINI_PLAYER,
+        recording="mini-player.mp4",
+        poster="mini-player.jpg",
+        still="mini-player-still.jpg",
+        media_folder="onboarding",
     ),
 )
 

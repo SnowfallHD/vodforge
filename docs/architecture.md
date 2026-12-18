@@ -22,12 +22,18 @@ a second download pipeline, history writer or settings store.
 
 | State | Owner |
 | --- | --- |
+| Video and playlist identity, frozen positions | `playlist_selection.py`, with picker state in `qt_quick/metadata_preview.py` |
+| Playlist comparison and restart evidence | `playlist_review.py` derives facts from history and run identity |
+| Original and dubbed audio choices | `audio_tracks.py` checks the requested track against the current formats |
 | Download execution, queue, cancel/skip | `download_service.py`, adapted for Qt by `qt_quick/runtime.py` (`DownloadRuntime`) |
+| Optional MP4 captions | `download_service.py` defers subtitle requests until the media arrives, checks for readable text, and verifies embedded streams. `history.py` preserves the actual track list. `library_scene_facts.py` compares it with the saved language choice. |
 | Interrupted-run recovery journal, including Paused runs and their Resume | `run_state.py`; Qt run controls in `qt_quick/run_controls.py` |
 | Completed-output history (the only writer) | `history.py`, with startup recovery and durable publication in `library_history.py` |
 | Library rows | `library_state.py` derives them from history, active/queued runs and annotations; `qt_quick/scene_projection.py` and `library_window_model.py` present them |
 | Notes, tags, categories | `library_annotations.py` |
 | File move, delete and relink | `archive_file_operations.py`, `archive_relink.py`, `archive_work.py`; Qt handoff in `qt_quick/library_files.py` and `relink.py` |
+| File verification and portable reports | `library_verification.py` through `qt_quick/file_review.py` and the shared `ArchiveWorkOwner` |
+| Embedded caption search | `subtitle_cues.py` through `qt_quick/subtitle_session.py`, scoped to the active playback generation |
 | Watch catalog and playback queue | `watch_library.py`, `watch_queue.py` |
 | Playback | Qt Multimedia in `PlayerScene.qml`; progress in `playback_progress.py` |
 | Settings | `settings_store.py` (`settings.json`) |
@@ -52,7 +58,10 @@ Rules that keep this working:
 
 ## From link to saved file
 
-1. Forge submits a `DownloadJob` with a snapshot of the settings.
+1. Explicit selection records the playlist, positions and video IDs in the
+   `DownloadJob` alongside the settings. A later listing cannot edit that job.
+   On Resume a prior result must match the requested identity, profile and
+   recorded bytes before the worker skips a transfer.
 2. The worker expands playlists, analyzes each item and builds an `ExportPlan` or
    `AudioExportPlan` from real source formats (`export_planning.py`,
    `original_audio.py`, `source_selection.py`).

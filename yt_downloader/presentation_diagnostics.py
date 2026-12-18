@@ -167,10 +167,14 @@ class PresentationObservations:
                 )
                 self._sampled()
             self.fault = fault
-        elif not fault and self.normal_count < 2 and self.ordinary_admitted:
-            if self.normal_count == 0 or (not pending and previous != self.last):
-                self.normal_count += 1
-                self._emit("observed", self.last)
+        elif (
+            not fault
+            and self.normal_count < 2
+            and self.ordinary_admitted
+            and (self.normal_count == 0 or (not pending and previous != self.last))
+        ):
+            self.normal_count += 1
+            self._emit("observed", self.last)
         if not pending and not fault:
             self.finish("settled")
 

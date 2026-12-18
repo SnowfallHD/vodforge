@@ -7,7 +7,7 @@ import re
 import stat
 import sys
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast, overload
 
@@ -422,7 +422,7 @@ def write_quality_e2e_qt_library_visibility_receipt(
         "library_projection_invariants_clean": projection_clean,
         "verified": verified,
         "recorded_at": recorded_at
-        or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        or datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
     if footer_bounds is not None:
         payload.update(
@@ -579,7 +579,7 @@ def write_quality_e2e_startup_attestation(
         "output_root": str(output_root),
         "tmp_dir": str(tmp_path),
         "recorded_at": recorded_at
-        or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        or datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
     _write_exclusive_private_json(attestation_path, payload)
     return attestation_path

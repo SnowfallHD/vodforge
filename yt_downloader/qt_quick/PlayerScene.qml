@@ -1,22 +1,25 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Effects
 import QtMultimedia
 
 Item {
     id: scene
     property var appBridge
-    function chapterTimestamp(seconds) {
-        const total = Math.max(0, Math.floor(seconds))
-        const tail = ("0" + (total % 60)).slice(-2)
-        return total >= 3600 ? Math.floor(total / 3600) + ":" +
-            ("0" + Math.floor((total % 3600) / 60)).slice(-2) + ":" + tail :
-            Math.floor(total / 60) + ":" + tail
-    }
+    MediaTime { id: mediaTime }
     property var player
+    readonly property var playbackAction: {
+        if (player?.error > MediaPlayer.NoError) return {icon: "replay", label: "Retry playback"}
+        if (player?.mediaStatus === MediaPlayer.EndOfMedia) return {icon: "replay", label: "Replay"}
+        if (player?.playbackState === MediaPlayer.PlayingState) return {icon: "pause", label: "Pause"}
+        return {icon: "play", label: "Play"}
+    }
+    property bool allowShortcuts: false
+    property bool nativePanelOpen: false
     signal retryRequested(int generation)
     property real volume: 0.8
+    property real lastAudibleVolume: 0.8
+    onVolumeChanged: if (volume > 0) lastAudibleVolume = volume
     property alias videoSurface: videoSurface
     property string presentationMode: "embedded"
     property bool videoFill: false
@@ -29,13 +32,118 @@ Item {
     property bool restoreFillAfterCaptions: false
     property int requestedCaptionTrack: -2
     readonly property var subtitleSession: appBridge.playbackCaptions || null
-    readonly property var captionState: subtitleSession ? subtitleSession.state : ({originalAvailable: false, originalEnabled: false, translations: [], translationIndex: -1, message: "No saved captions available"})
-    readonly property bool captionsActive: captionState.originalEnabled || captionState.translationIndex >= 0
+    readonly property var captionState: subtitleSession ? subtitleSession.state : ({originalAvailable: false, originalEnabled: false, subtitleTracks: [], subtitleIndex: -1, message: "No saved captions available"})
+    readonly property bool captionsActive: captionState.originalEnabled || captionState.subtitleIndex >= 0
     readonly property var captionText: {
         const state = captionState
         return subtitleSession ? subtitleSession.textAt(player ? player.position : 0) : ({original: "", translation: ""})
     }
+    component PlaybackControls: PlayerOverlay {
+        required property CaptionTracks trackMenu
+        anchors.bottom: parent.bottom
+        menuOpen: playerOptions.visible || trackMenu.visible
+        chapters: scene.appBridge.playbackChapters
+        player: scene.player
+        playbackAction: scene.playbackAction
+        volume: scene.volume
+        previews: scene.appBridge.playbackPreviews
+        fallbackArtwork: scene.projection.artwork || ""
+        onPlayPauseRequested: scene.togglePlayback()
+        onSeekRequested: function(seconds) { scene.seekTo(seconds) }
+        onVolumeRequested: function(value) { scene.volumeRequested(value) }
+        onMuteRequested: scene.volumeRequested(scene.volume > 0 ? 0 : scene.lastAudibleVolume)
+        onFullscreenRequested: fullscreen ? scene.exitPresentation() : scene.setPresentation("fullscreen")
+        onFloatingRequested: scene.setPresentation(floating ? "embedded" : "floating")
+        onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
+        originalCaptionsAvailable: scene.captionState.originalAvailable
+        originalCaptionsEnabled: scene.captionState.originalEnabled
+        subtitleTracks: scene.captionState.subtitleTracks
+        subtitleIndex: scene.captionState.subtitleIndex
+        captionStatus: scene.captionState.message
+        onCaptionsRequested: scene.toggleOriginalCaptions()
+        onSubtitlesRequested: function(anchor) {
+            trackMenu.anchorItem = anchor
+            trackMenu.toggleFrom(anchor)
+        }
+        onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
+        onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
+    }
+    component TrackMenu: CaptionTracks {
+        playbackGeneration: scene.captionState.generation ?? -1
+        tracks: scene.captionState.subtitleTracks
+        selectedIndex: scene.captionState.subtitleIndex
+        onTrackRequested: function(index) { scene.selectCaption(index) }
+    }
+    // The video surface already owns click/tap and the transport owns keyboard
+    // playback. Mirror its next action without introducing a second hit target.
+    component PlaybackCue: Rectangle {
+        required property Item transport
+        required property real viewportHeight
+        objectName: transport.controlPrefix + "CenterCue"
+        anchors.centerIn: parent
+        width: Math.round(Math.min(76, Math.max(40, viewportHeight * .115)))
+        height: width
+        radius: width / 2
+        color: "#a6100e17"
+        border.color: "#48ffffff"
+        border.width: 1
+        Accessible.ignored: true
+        visible: opacity > 0 && transport.presentationAvailable
+        opacity: transport.showCenterAction ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation { duration: motion.fade; easing.type: Easing.OutCubic }
+        }
+        SceneIcon {
+            anchors.centerIn: parent
+            width: Math.round(parent.width * .50)
+            height: width
+            tone: "white"
+            name: scene.playbackAction.icon
+            prominent: true
+        }
+    }
+    component PlayerCaptions: Text {
+        required property Item transport
+        required property real viewportHeight
+        property real letterboxOffset: 0
+        property real clearance: transport.controlsShown ? transport.height + 6 :
+            Math.max(14, Math.round(viewportHeight * 0.045))
+        Behavior on clearance {
+            enabled: visible
+            NumberAnimation { duration: motion.fade; easing.type: Easing.OutCubic }
+        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: letterboxOffset + clearance
+        width: Math.max(1, transport.width - 32)
+        height: Math.max(1, viewportHeight - clearance - 8)
+        text: [scene.captionText.original, scene.captionText.translation]
+            .filter(function(value) { return value.length > 0 }).join("\n\n")
+        textFormat: Text.PlainText
+        visible: transport.presentationAvailable && !!text
+        color: "white"
+        style: Text.Outline
+        styleColor: "#09090d"
+        font.pixelSize: Math.min(34, Math.max(18, Math.round(width / 52)))
+        font.weight: Font.Medium
+        minimumPixelSize: 13
+        fontSizeMode: Text.Fit
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignBottom
+        elide: Text.ElideRight
+    }
     onCaptionsActiveChanged: captionTrackChanged()
+    readonly property alias transcriptDialog: transcript
+    onVisibleChanged: if (!visible && transcript.visible) transcript.close()
+    TranscriptDialog {
+        id: transcript
+        session: scene.subtitleSession
+        captions: scene.captionState
+        timeLabel: mediaTime.stamp
+        canSeek: !!scene.player && scene.player.seekable && scene.player.duration > 0
+        onSeekRequested: function(seconds) { scene.seekTo(seconds) }
+    }
 
     readonly property var activeVideoSurface: presentationMode === "embedded" ? videoSurface : presentationVideo
     readonly property string activeSurfaceName: activeVideoSurface.objectName
@@ -72,6 +180,7 @@ Item {
     }
     readonly property real stageMaxHeight: Math.max(180, height - 145)
     readonly property real stageHeightLimit: stageMaxHeight
+    readonly property real stageWidthLimit: stageHeightLimit * Math.max(16 / 9, videoAspect)
     function eligibleCards(rows) {
         const seen = {}
         return (rows || []).filter(function(row) {
@@ -112,6 +221,18 @@ Item {
             appBridge.recordPresentation(fullscreenReturnMode === "embedded" ? "returned" : "floating")
         } else setPresentation("embedded")
     }
+    function handleTransitionShortcut(escapeOnly) {
+        // During a Space transition this event arrives before Qt can give
+        // the open menu first refusal. Preserve ordinary popup behavior.
+        const menu = presentationCaptionMenu.visible ? presentationCaptionMenu :
+            playerOptions.visible ? playerOptions : null
+        if (menu) {
+            if (escapeOnly) menu.close()
+            return
+        }
+        if (presentationMode === "fullscreen") exitPresentation()
+        else if (!escapeOnly && appBridge.playbackUrl.toString().length) setPresentation("fullscreen")
+    }
     function scheduleNativeFullscreenExit() {
         const epoch = presentationEpoch
         const owner = displayedOwner
@@ -119,8 +240,14 @@ Item {
         Qt.callLater(function() {
             if (scene.presentationEpoch === epoch && scene.displayedOwner === owner &&
                     scene.presentationMode === "fullscreen" &&
-                    presentationWindow.visibility === Window.Windowed)
-                scene.exitPresentation()
+                    presentationWindow.visibility === Window.Windowed) {
+                if (presentationWindow.pendingSpaceEntry) {
+                    // A fast F during native exit made Qt report fullscreen
+                    // before AppKit could accept it. Retry once after exit.
+                    presentationWindow.pendingSpaceEntry = false
+                    presentationWindow.showFullScreen()
+                } else scene.exitPresentation()
+            }
         })
     }
     function scheduleEmbeddedRetirement() {
@@ -137,10 +264,11 @@ Item {
     function scheduleRetainedFrame() {
         const epoch = presentationEpoch
         const owner = displayedOwner
-        const surface = activeVideoSurface
+        const surface = player?.videoOutput
+        if (!surface) return
         Qt.callLater(function() {
             if (scene.presentationEpoch === epoch && scene.displayedOwner === owner &&
-                    scene.activeVideoSurface === surface)
+                    scene.player?.videoOutput === surface)
                 scene.appBridge.restorePlaybackFrame(surface, owner)
         })
     }
@@ -162,7 +290,7 @@ Item {
         if (subtitleSession) subtitleSession.toggleOriginal()
     }
     function selectCaption(index) {
-        if (subtitleSession) subtitleSession.selectTranslation(index)
+        if (subtitleSession) subtitleSession.selectSubtitle(index)
     }
     function toggleFill() {
         if (!videoFill && captionsActive) {
@@ -189,27 +317,32 @@ Item {
     }
     onPresentationModeChanged: {
         presentationEpoch += 1
-        if (presentationMode === "fullscreen") {
+        const leavingFullscreen = previousPresentationMode === "fullscreen"
+        if (presentationMode === "fullscreen")
             fullscreenReturnMode = previousPresentationMode === "floating" ? "floating" : "embedded"
-            fullscreenEntered = false
-        } else fullscreenEntered = false
+        fullscreenEntered = presentationMode === "fullscreen" && presentationWindow.visibility === Window.FullScreen
         previousPresentationMode = presentationMode
         playerOptions.close()
         captionsMenu.close()
+        transcript.close()
         presentationCaptionMenu.close()
-        // Register native completion before requesting an asynchronous Space exit.
-        appBridge.syncPresentationWindow(presentationWindow, scene)
         changingPresentationWindow = true
-        if (presentationMode === "embedded") {
-            if (presentationWindow.visibility === Window.FullScreen)
-                presentationWindow.showNormal()
-            presentationWindow.hide()
-            scheduleEmbeddedRetirement()
-        } else if (presentationMode === "fullscreen") presentationWindow.showFullScreen()
-        else {
-            presentationWindow.naturalSizePending = !videoFill
-            presentationWindow.showNormal()
-            Qt.callLater(presentationWindow.applyNaturalInitialSize)
+        presentationWindow.pendingSpaceExit = false
+        presentationWindow.pendingSpaceEntry = false
+        if (presentationMode !== "embedded") presentationWindow.opacity = 1
+        if (presentationMode === "fullscreen") {
+            appBridge.syncPresentationWindow(presentationWindow, scene)
+            if (fullscreenReturnMode === "embedded" && Qt.platform.pluginName === "cocoa")
+                presentationWindow.alignWithStage()
+            if (!fullscreenEntered) {
+                presentationWindow.showFullScreen()
+                if (Qt.platform.pluginName === "cocoa")
+                    presentationWindow.pendingSpaceEntry = !appBridge.syncPresentationWindow(presentationWindow, scene)
+            }
+        } else {
+            if (presentationMode === "floating")
+                presentationWindow.naturalSizePending = !videoFill && !(leavingFullscreen && fullscreenReturnMode === "floating")
+            presentationWindow.returnFromPresentation(leavingFullscreen)
         }
         changingPresentationWindow = false
         scheduleRetainedFrame()
@@ -236,8 +369,88 @@ Item {
         width: 780
         height: 480
         minimumWidth: Math.ceil(presentationOverlay.minimumControlsWidth)
-        minimumHeight: presentationOverlay.height + playerFrame.headerHeight
+        minimumHeight: presentationOverlay.height + playerFrame.headerHeight +
+            (scene.captionsActive ? 114 : 0)
         readonly property int integratedHeaderHeight: playerFrame.headerHeight
+        property bool pendingSpaceExit: false
+        property bool pendingSpaceEntry: false
+        // A transient window and its owner can both be active. Only one
+        // content item has keyboard focus. Accept an immediate Escape at the
+        // origin while a new presentation is still waiting for that focus.
+        property bool awaitingFocus: false
+        Connections {
+            target: presentationWindow.contentItem
+            function onActiveFocusChanged() {
+                if (!presentationWindow.contentItem.activeFocus) return
+                presentationWindow.awaitingFocus = false
+                if (presentationWindow.coversPopup) Qt.callLater(presentationWindow.raisePopupOwner)
+            }
+        }
+        property int frameTop: 0
+        // Popups live in the main window's overlay, below a separate pinned
+        // window. Yield only where they intersect. A tooltip (no focus) or a
+        // menu next to the video must not make the picture disappear.
+        readonly property bool coversPopup: {
+            if (scene.presentationMode !== "floating" || !visible || visibility === Window.Minimized)
+                return false
+            // Native sheets are outside the Qt overlay. Only the system
+            // knows their final bounds, so defer to them until they close.
+            if (scene.nativePanelOpen) return true
+            const owner = scene.Window.window
+            const overlay = scene.Overlay.overlay
+            if (!owner || !overlay || !overlay.visible) return false
+            const left = x - owner.x
+            const top = y - owner.y
+            const items = overlay.visibleChildren
+            for (let i = 0; i < items.length; ++i) {
+                const panel = items[i]
+                if (panel.focus && panel.width > 0 && panel.height > 0 &&
+                        left < panel.x + panel.width && left + width > panel.x &&
+                        top - frameTop < panel.y + panel.height && top + height > panel.y)
+                    return true
+            }
+            return false
+        }
+        onCoversPopupChanged: if (coversPopup) Qt.callLater(raisePopupOwner)
+        function raisePopupOwner() {
+            const owner = scene.Window.window
+            if (!coversPopup || !owner) return
+            if (scene.nativePanelOpen) { lower(); return }
+            if (Qt.application.state !== Qt.ApplicationActive) return
+            // Changing the level alone preserves the old front-to-back order.
+            owner.raise()
+            owner.requestActivate()
+        }
+        function returnFromPresentation(leavingFullscreen) {
+            if (pendingSpaceExit || visibility === Window.FullScreen || scene.presentationMode === "floating")
+                showNormal()
+            // During entry, AppKit can refuse showNormal() even though Qt
+            // immediately says Windowed. Keep drawing until the late entry
+            // signal, then ask again on the next turn of the event loop.
+            const stillFullscreen = scene.appBridge.syncPresentationWindow(presentationWindow, scene)
+            pendingSpaceExit = leavingFullscreen && stillFullscreen
+            if (pendingSpaceExit) return
+            if (scene.presentationMode === "embedded") {
+                // AppKit captured the outgoing video in showNormal(). It can
+                // order this window back in briefly after Qt has hidden it.
+                if (leavingFullscreen && Qt.platform.pluginName === "cocoa") opacity = 0
+                hide()
+                scene.scheduleEmbeddedRetirement()
+            } else Qt.callLater(applyNaturalInitialSize)
+        }
+        function finishSpaceExit() {
+            if (pendingSpaceExit && scene.presentationMode !== "fullscreen")
+                returnFromPresentation(true)
+        }
+        function alignWithStage() {
+            // The Space animation returns to the window's pre-fullscreen frame.
+            if (visible || !stageViewport.visible || stageViewport.width < 1 || stageViewport.height < 1) return
+            const center = stageViewport.mapToGlobal(stageViewport.width / 2, stageViewport.height / 2)
+            width = Math.max(minimumWidth, Math.round(stageViewport.width))
+            height = Math.max(minimumHeight, Math.round(stageViewport.height))
+            x = Math.round(center.x - width / 2)
+            y = Math.round(center.y - height / 2)
+        }
         function enforceMinimumSize() {
             if (width < minimumWidth) width = minimumWidth
             if (height < minimumHeight) height = minimumHeight
@@ -260,11 +473,12 @@ Item {
             onTriggered: presentationWindow.settleNaturalInitialSize()
         }
         function settleNaturalInitialSize() {
-            if (!visible || scene.presentationMode !== "floating" || scene.videoFill ||
+            if (!visible || pendingSpaceExit || scene.presentationMode !== "floating" || scene.videoFill ||
                     !naturalSizePending || presentationVideo.sourceRect.width <= 0) return
             naturalSizePending = false
             const geometry = scene.appBridge.initialPlayerGeometry(presentationWindow, displayedAspect)
             if (geometry.width > 0 && geometry.height > 0) {
+                frameTop = geometry.frameTop || 0
                 naturalSizeLimited = geometry.overflow
                 width = geometry.width
                 height = geometry.height
@@ -277,11 +491,29 @@ Item {
             }
         }
         onVisibleChanged: {
-            if (visible && scene.presentationMode === "embedded") scene.scheduleEmbeddedRetirement()
+            awaitingFocus = visible && !contentItem.activeFocus
+            if (visible && !pendingSpaceExit && !scene.changingPresentationWindow && scene.presentationMode === "embedded")
+                scene.scheduleEmbeddedRetirement()
+        }
+        Connections {
+            target: presentationWindow
+            function onWindowStateChanged(state) {
+                // Window state is delivered even when the close button has
+                // already hidden this window and visibility cannot change.
+                if (presentationWindow.pendingSpaceExit && (state & Qt.WindowFullScreen))
+                    Qt.callLater(presentationWindow.finishSpaceExit)
+            }
         }
         onVisibilityChanged: function(visibility) {
+            if (pendingSpaceExit) return
             if (scene.presentationMode === "embedded") {
-                if (visible) scene.scheduleEmbeddedRetirement()
+                if (visible && !scene.changingPresentationWindow) scene.scheduleEmbeddedRetirement()
+                return
+            }
+            if (scene.presentationMode === "floating" && visibility === Window.FullScreen &&
+                    !scene.changingPresentationWindow) {
+                // The native green button entered fullscreen from a pop-out.
+                scene.setPresentation("fullscreen")
                 return
             }
             if (scene.presentationMode !== "fullscreen") return
@@ -300,12 +532,14 @@ Item {
                Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint |
                Qt.WindowCloseButtonHint |
                (Qt.platform.os === "windows" ? Qt.FramelessWindowHint : 0) |
-               (scene.presentationMode === "floating" ? Qt.WindowStaysOnTopHint : 0)
+               (scene.presentationMode === "floating" && !coversPopup ? Qt.WindowStaysOnTopHint : 0)
         WindowsFrame { id: playerFrame; appWindow: presentationWindow }
         onClosing: scene.setPresentation("embedded")
         Shortcut {
             sequence: "Escape"
-            enabled: presentationWindow.visible
+            autoRepeat: false
+            enabled: presentationWindow.visible && (presentationWindow.contentItem.activeFocus ||
+                (presentationWindow.awaitingFocus && !scene.Overlay.overlay.visible))
             onActivated: scene.exitPresentation()
         }
         VideoOutput {
@@ -320,63 +554,51 @@ Item {
                 target: presentationVideo.videoSink
                 function onVideoFrameChanged() { Qt.callLater(presentationWindow.applyNaturalInitialSize) }
             }
-            TapHandler { onTapped: scene.togglePlayback() }
+            PlaybackCue {
+                transport: presentationOverlay
+                viewportHeight: presentationVideo.height
+            }
+            TapHandler {
+                enabled: scene.presentationMode !== "embedded"
+                onTapped: {
+                    presentationWindow.contentItem.forceActiveFocus(Qt.MouseFocusReason)
+                    scene.togglePlayback()
+                }
+            }
         }
-        HoverHandler { id: presentationHover }
-        Text {
+        HoverHandler {
+            id: presentationHover
+            property point lastPosition: Qt.point(-1, -1)
+            cursorShape: presentationOverlay.idle ? Qt.BlankCursor : undefined
+            onHoveredChanged: if (hovered && presentationOverlay.fullscreen) presentationOverlay.reveal()
+            onPointChanged: {
+                // Qt also updates the hover point when video frames repaint.
+                if (lastPosition.x === point.position.x && lastPosition.y === point.position.y) return
+                lastPosition = point.position
+                if (hovered && presentationOverlay.fullscreen) presentationOverlay.reveal()
+            }
+        }
+        PlayerCaptions {
             objectName: "presentationCaptionText"
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 68
-            width: parent.width - 36
-            text: [scene.captionText.original, scene.captionText.translation].filter(function(value) { return value.length > 0 }).join("\n\n")
-            textFormat: Text.PlainText
-            visible: text.length > 0
-            color: "white"
-            style: Text.Outline
-            styleColor: "#09090d"
-            font.pixelSize: 18
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            transport: presentationOverlay
+            viewportHeight: presentationWindow.height - playerFrame.headerHeight
         }
-        PlayerOverlay {
+        PlaybackControls {
             id: presentationOverlay
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
             controlPrefix: "presentation"
+            presentationAvailable: scene.presentationMode !== "embedded"
+            allowShortcuts: presentationWindow.contentItem.activeFocus && !presentationWindow.pendingSpaceExit
             surfaceHovered: presentationHover.hovered
-            menuOpen: playerOptions.visible || presentationCaptionMenu.visible
-            chapters: scene.appBridge.playbackChapters
-            player: scene.player
-            volume: scene.volume
-            previews: scene.appBridge.playbackPreviews
-            fallbackArtwork: scene.projection.artwork || ""
+            trackMenu: presentationCaptionMenu
             fullscreen: scene.presentationMode === "fullscreen"
             floating: scene.presentationMode === "floating"
-            onPlayPauseRequested: scene.togglePlayback()
-            onSeekRequested: function(seconds) { scene.seekTo(seconds) }
-            onVolumeRequested: function(value) { scene.volumeRequested(value) }
-            onFullscreenRequested: scene.presentationMode === "fullscreen" ? scene.exitPresentation() : scene.setPresentation("fullscreen")
-            onFloatingRequested: scene.setPresentation(scene.presentationMode === "floating" ? "embedded" : "floating")
-            onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
-            originalCaptionsAvailable: scene.captionState.originalAvailable
-            originalCaptionsEnabled: scene.captionState.originalEnabled
-            translatedSubtitlesAvailable: scene.captionState.translations.length > 0
-            translatedSubtitlesEnabled: scene.captionState.translationIndex >= 0
-            captionStatus: scene.captionState.message
-            onCaptionsRequested: scene.toggleOriginalCaptions()
-            onSubtitlesRequested: function(anchor) { presentationCaptionMenu.anchorItem = anchor; presentationCaptionMenu.toggleFrom(anchor) }
-            onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
-            onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
         }
-        CaptionTracks {
+        TrackMenu {
             id: presentationCaptionMenu
             objectName: "presentationCaptionsMenu"
             parent: presentationWindow.contentItem
-            tracks: scene.captionState.translations
-            selectedIndex: scene.captionState.translationIndex
-            onTrackRequested: function(index) { scene.selectCaption(index) }
         }
     }
 
@@ -425,6 +647,25 @@ Item {
                     }
                 }
                 StoneButton {
+                    objectName: "playerOpenPlaylist"
+                    visible: !!scene.projection.playlistTitle
+                    sceneIcon: "list"
+                    label: scene.width < 995 ? "" : "Playlist"
+                    accessibilityLabel: "Open saved playlist " + (scene.projection.playlistTitle || "")
+                    size: "compact"
+                    onActivated: scene.appBridge.openSavedPlaylist(scene.projection.owner)
+                    LiquidToolTip { visible: parent.hovered; text: parent.accessibilityLabel }
+                }
+                StoneButton {
+                    objectName: "playerOpenTranscript"
+                    visible: !!scene.captionState.readable?.length && scene.presentationMode === "embedded"
+                    label: "Transcript"
+                    sceneIcon: "search"
+                    size: "compact"
+                    Layout.preferredWidth: 133
+                    onActivated: transcript.open()
+                }
+                StoneButton {
                     label: "View in Library"
                     size: "inline"
                     Layout.preferredWidth: 150
@@ -433,8 +674,8 @@ Item {
             }
 
             RowLayout {
-                width: Math.min(parent.width, scene.stageHeightLimit * scene.videoAspect +
-                                scene.relatedSideWidth + spacing)
+                // A tall source keeps its own aspect inside a wider transport.
+                width: Math.min(parent.width, scene.stageWidthLimit + scene.relatedSideWidth + spacing)
                 x: 0
                 spacing: 24
                 Column {
@@ -446,100 +687,97 @@ Item {
                     Layout.minimumWidth: 0
                     spacing: 10
 
-                    Item {
-                        id: mediaStage
-                        objectName: "playerMediaStage"
-                        height: Math.max(1, Math.min(scene.stageHeightLimit, parent.width / scene.videoAspect))
-                        width: Math.min(parent.width, height * scene.videoAspect)
-                        x: 0
-                        clip: true
-                        layer.enabled: true
-                        layer.effect: MultiEffect {
-                            maskEnabled: true
-                            maskSource: ShaderEffectSource {
-                                sourceItem: Rectangle {
-                                    width: mediaStage.width
-                                    height: mediaStage.height
-                                    radius: 11
-                                    color: "white"
-                                }
-                            }
-                        }
+                    RoundedViewport {
+                        id: stageViewport
+                        objectName: "playerStageViewport"
+                        width: Math.min(parent.width, scene.stageWidthLimit)
+                        height: Math.max(1, Math.min(scene.stageHeightLimit, width / Math.min(scene.videoAspect, 16 / 9)))
                         Rectangle { anchors.fill: parent; color: "#09090d" }
-                        VideoOutput {
-                            id: videoSurface
-                            objectName: "watchVideoSurface"
-                            visible: scene.presentationMode === "embedded"
-                            endOfStreamPolicy: VideoOutput.KeepLastFrame
-                            anchors.fill: parent
-                            fillMode: scene.videoFill ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
-                        }
                         HoverHandler { id: embeddedHover }
                         MouseArea {
-                            anchors.fill: videoSurface
-                            enabled: scene.presentationMode === "embedded"
-                            onClicked: scene.togglePlayback()
-                        }
-                        Text {
-                            objectName: "embeddedCaptionText"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 110
-                            width: parent.width - 28
-                            text: [scene.captionText.original, scene.captionText.translation].filter(function(value) { return value.length > 0 }).join("\n\n")
-                            textFormat: Text.PlainText
-                            visible: scene.presentationMode === "embedded" && text.length > 0
-                            color: "white"
-                            style: Text.Outline
-                            styleColor: "#09090d"
-                            font.pixelSize: 18
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                        }
-                        Rectangle {
-                            objectName: "inlinePlaybackElsewhere"
                             anchors.fill: parent
-                            visible: scene.presentationMode !== "embedded"
-                            color: "#b309090d"
-                            StoneButton {
-                                objectName: "inlinePlaybackReturn"
-                                anchors.centerIn: parent
-                                width: Math.min(parent.width - 24, 240)
-                                height: 42
-                                label: scene.presentationMode === "fullscreen" && scene.fullscreenReturnMode === "embedded"
-                                    ? "Exit fullscreen" : "Exit external player"
-                                accessibilityLabel: label + "; return playback to Watch"
-                                onActivated: scene.setPresentation("embedded")
+                            enabled: scene.presentationMode === "embedded"
+                            onClicked: {
+                                scene.Window.window.contentItem.forceActiveFocus(Qt.MouseFocusReason)
+                                scene.togglePlayback()
                             }
                         }
-                        PlayerOverlay {
-                            id: embeddedOverlay
-                            presentationAvailable: scene.presentationMode === "embedded"
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            surfaceHovered: embeddedHover.hovered
-                            menuOpen: playerOptions.visible || captionsMenu.visible
-                            chapters: scene.appBridge.playbackChapters
-                            player: scene.player
-                            volume: scene.volume
-                            previews: scene.appBridge.playbackPreviews
-                            fallbackArtwork: scene.projection.artwork || ""
-                            onPlayPauseRequested: scene.togglePlayback()
-                            onSeekRequested: function(seconds) { scene.seekTo(seconds) }
-                            onVolumeRequested: function(value) { scene.volumeRequested(value) }
-                            onFullscreenRequested: scene.setPresentation("fullscreen")
-                            onFloatingRequested: scene.setPresentation("floating")
-                            onOptionsRequested: function(anchor) { scene.showOptions(anchor) }
-                            originalCaptionsAvailable: scene.captionState.originalAvailable
-                            originalCaptionsEnabled: scene.captionState.originalEnabled
-                            translatedSubtitlesAvailable: scene.captionState.translations.length > 0
-                            translatedSubtitlesEnabled: scene.captionState.translationIndex >= 0
-                            captionStatus: scene.captionState.message
-                            onCaptionsRequested: scene.toggleOriginalCaptions()
-                            onSubtitlesRequested: function(anchor) { captionsMenu.anchorItem = anchor; captionsMenu.toggleFrom(anchor) }
-                            onPreviewRequested: function(seconds) { scene.appBridge.hoverPlaybackPreview(seconds) }
-                            onPreviewPresented: function(image, available) { scene.appBridge.playbackPreviewPresented(image, available) }
+                        Item {
+                            id: mediaStage
+                            objectName: "playerMediaStage"
+                            x: (parent.width - width) / 2
+                            y: (parent.height - height) / 2
+                            height: Math.min(parent.height, parent.width / scene.videoAspect)
+                            width: scene.videoAspect >= 16 / 9 || parent.width / scene.videoAspect <= parent.height
+                                ? parent.width : parent.height * scene.videoAspect
+                            // The picture can be narrower than the controls or shorter
+                            // than the captions. Only the outer viewport clips them.
+                            readonly property real letterbox: (height - parent.height) / 2
+                            // AppKit can reveal the main window's last painted
+                            // frame before Qt draws the return from fullscreen.
+                            // Keep that frame in place under the moving video.
+                            // A visit to Watch in a separate Space still offers
+                            // the return button. Only one sink receives frames.
+                            readonly property bool behindFullscreen: Qt.platform.pluginName === "cocoa" &&
+                                scene.presentationMode === "fullscreen" && scene.fullscreenReturnMode === "embedded" &&
+                                (scene.changingPresentationWindow || presentationWindow.contentItem.activeFocus) &&
+                                videoSurface.sourceRect.width > 0
+                            VideoOutput {
+                                id: videoSurface
+                                objectName: "watchVideoSurface"
+                                visible: scene.presentationMode === "embedded" || mediaStage.behindFullscreen
+                                endOfStreamPolicy: VideoOutput.KeepLastFrame
+                                x: (parent.width - width) / 2
+                                y: (parent.height - height) / 2
+                                width: stageViewport.width
+                                height: stageViewport.height
+                                fillMode: scene.videoFill ? VideoOutput.PreserveAspectCrop : VideoOutput.PreserveAspectFit
+                            }
+                            PlaybackCue {
+                                transport: embeddedOverlay
+                                viewportHeight: stageViewport.height
+                            }
+                            PlayerCaptions {
+                                objectName: "embeddedCaptionText"
+                                transport: embeddedOverlay
+                                viewportHeight: stageViewport.height
+                                letterboxOffset: mediaStage.letterbox
+                            }
+                            Rectangle {
+                                objectName: "inlinePlaybackElsewhere"
+                                anchors.centerIn: parent
+                                width: stageViewport.width
+                                height: stageViewport.height
+                                visible: scene.presentationMode !== "embedded" && !mediaStage.behindFullscreen
+                                color: "#09090d"
+                                ArtworkImage {
+                                    anchors.fill: parent
+                                    source: parent.visible ? (scene.projection.artwork || "") : ""
+                                    cover: true
+                                    inset: 0
+                                    opacity: 0.54
+                                }
+                                StoneButton {
+                                    objectName: "inlinePlaybackReturn"
+                                    anchors.centerIn: parent
+                                    width: Math.min(parent.width - 24, 240)
+                                    height: 42
+                                    label: scene.presentationMode === "fullscreen" && scene.fullscreenReturnMode === "embedded"
+                                        ? "Exit fullscreen" : "Exit external player"
+                                    accessibilityLabel: label + "; return playback to Watch"
+                                    onActivated: scene.setPresentation("embedded")
+                                }
+                            }
+                            PlaybackControls {
+                                id: embeddedOverlay
+                                presentationAvailable: scene.presentationMode === "embedded" && scene.visible
+                                allowShortcuts: scene.allowShortcuts
+                                width: stageViewport.width
+                                x: (parent.width - width) / 2
+                                anchors.bottomMargin: mediaStage.letterbox
+                                surfaceHovered: embeddedHover.hovered
+                                trackMenu: captionsMenu
+                            }
                         }
                     }
                     Text {
@@ -574,11 +812,10 @@ Item {
                         spacing: 10
                         Repeater {
                             objectName: "playerSidePlaceholderRepeater"
-                            model: 2
+                            model: scene.relatedLoading ? 2 : 0
                             WatchPlaceholderCard {
                                 width: relatedSide.width
                                 height: width * 9 / 16 + 34
-                                sectionTitle: "Recently Added"
                             }
                         }
                         Text {
@@ -606,46 +843,77 @@ Item {
                     }
                     Repeater {
                         model: scene.relatedCards.slice(0, 4)
-                        StoneField {
+                        MediaCard {
+                            id: relatedCard
                             required property var modelData
+                            required property int index
+                            objectName: "playerRelatedCard_" + index
+                            width: relatedSide.width
+                            height: 83
+                            accessibilityLabel: "Play " + modelData.title
+                            onActivated: scene.appBridge.playPlayerRelated(modelData.owner)
+                            readonly property bool allowHints: scene.allowShortcuts && !viewport.contentItem.moving &&
+                                !playerOptions.visible && !captionsMenu.visible
                             function observeRelated() {
                                 if (visible && scene.visible && scene.projection.owner)
                                     scene.appBridge.recordRelatedShown(scene.projection.owner)
                             }
                             Component.onCompleted: Qt.callLater(observeRelated)
                             onVisibleChanged: Qt.callLater(observeRelated)
-                            width: relatedSide.width
-                            height: 83
+
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 7
-                                spacing: 8
-                                ArtworkImage {
-                                    source: modelData.artwork || ""
-                                    pending: source.toString().length === 0 &&
-                                        scene.appBridge.sizedMediaArtworkState(modelData.owner, 244, 138) === "pending"
-                                    Layout.preferredWidth: 92
-                                    Layout.preferredHeight: 92 * 9 / 16
-                                    inset: 0
+                                anchors.margins: relatedCard.artworkFaceInset
+                                spacing: 9
+                                Item {
+                                    Layout.preferredWidth: Math.min(102, Math.round(relatedCard.width * 0.30))
+                                    Layout.preferredHeight: Math.round(width * 9 / 16)
+                                    ArtworkImage {
+                                        anchors.fill: parent
+                                        source: relatedCard.modelData.artwork || ""
+                                        pending: source.toString().length === 0 &&
+                                            scene.appBridge.sizedMediaArtworkState(relatedCard.modelData.owner, 244, 138) === "pending"
+                                        inset: 0
+                                    }
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 27; height: width; radius: width / 2
+                                        color: "#ba121019"
+                                        opacity: (relatedCard.hovered && !details.hovered) || relatedCard.activeFocus ? 1 : 0
+                                        Behavior on opacity { NumberAnimation { duration: motion.fade } }
+                                        SceneIcon { anchors.centerIn: parent; width: 14; height: 14; name: "play"; tone: "white" }
+                                    }
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    Text { text: modelData.title; color: theme.text; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: modelData.creator; color: theme.muted; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    RowLayout {
-                                        spacing: 4
-                                        StoneButton {
-                                            label: "Play"
-                                            size: "inline"
-                                            Layout.preferredWidth: 65
-                                            onActivated: scene.appBridge.playPlayerRelated(modelData.owner)
-                                        }
-                                        StoneButton {
-                                            label: "Details"
-                                            size: "inline"
-                                            Layout.preferredWidth: 75
-                                            onActivated: scene.appBridge.detailsPlayerRelated(modelData.owner)
-                                        }
+                                    Layout.minimumWidth: 0
+                                    spacing: 4
+                                    CardCaption {
+                                        hintsEnabled: relatedCard.allowHints
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: relatedCard.modelData.title
+                                        color: theme.text; font.pixelSize: 13; font.bold: true
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                    }
+                                    CardCaption {
+                                        hintsEnabled: relatedCard.allowHints
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: relatedCard.modelData.creator
+                                        color: theme.muted; font.pixelSize: 12
+                                    }
+                                }
+                                StoneButton {
+                                    id: details
+                                    objectName: "playerRelatedDetails_" + relatedCard.index
+                                    Layout.preferredWidth: 36; Layout.preferredHeight: 36
+                                    flat: true
+                                    sceneIcon: "info"
+                                    accessibilityLabel: "Details for " + relatedCard.modelData.title
+                                    onActivated: scene.appBridge.detailsPlayerRelated(relatedCard.modelData.owner)
+                                    LiquidToolTip {
+                                        visible: details.hovered && !details.pressed && relatedCard.allowHints
+                                        text: "View in Library"
                                     }
                                 }
                             }
@@ -656,7 +924,7 @@ Item {
 
             Column {
                 objectName: "playerRecentRail"
-                visible: scene.recentCards.length > 0 || scene.relatedCards.length === 0
+                visible: scene.recentCards.length > 0
                 width: parent.width
                 spacing: 8
                 Text { text: "RECENTLY ADDED"; color: theme.muted; font.pixelSize: 12; font.bold: true }
@@ -676,15 +944,10 @@ Item {
                         Repeater {
                             objectName: "playerRecentRepeater"
                             model: scene.recentCards.slice(0, 8)
-                            PlayerThumbnailCard { appBridge: scene.appBridge }
-                        }
-                        Repeater {
-                            objectName: "playerBottomPlaceholderRepeater"
-                            model: scene.recentCards.length === 0 ? Math.max(1, Math.ceil(recentRail.width / 220)) : 0
-                            WatchPlaceholderCard {
-                                width: 207
-                                height: 150
-                                sectionTitle: "Recently Added"
+                            PlayerThumbnailCard {
+                                appBridge: scene.appBridge
+                                hintsEnabled: scene.allowShortcuts && !viewport.contentItem.moving &&
+                                    !recentRail.contentItem.moving && !playerOptions.visible && !captionsMenu.visible
                             }
                         }
                     }
@@ -729,7 +992,7 @@ Item {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 10
                                     SelectableText {
                                         objectName: "playerChapterText_" + parent.parent.index
-                                        text: scene.chapterTimestamp(modelData.start_time) +
+                                        text: mediaTime.stamp(modelData.start_time) +
                                             "  " + (modelData.title || "Untitled chapter")
                                         color: theme.text; font.pixelSize: 14
                                         Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -851,17 +1114,16 @@ Item {
             Item { width: 1; height: 14 }
         }
     }
-    CaptionTracks {
+    TrackMenu {
         id: captionsMenu
         objectName: "playerCaptionsMenu"
         parent: scene
         scrollViewport: viewport
-        tracks: scene.captionState.translations
-        selectedIndex: scene.captionState.translationIndex
-        onTrackRequested: function(index) { scene.selectCaption(index) }
     }
     AnchoredPopup {
         id: playerOptions
+        property bool showFitReason: false
+        onAboutToShow: showFitReason = false
         objectName: "playerOptionsMenu"
         parent: scene.presentationMode === "embedded" ? scene : presentationWindow.contentItem
         scrollViewport: scene.presentationMode === "embedded" ? viewport : null
@@ -886,7 +1148,21 @@ Item {
                 label: "Fill frame (crop)"
                 selected: scene.videoFill
                 enabled: !scene.player || scene.player.activeSubtitleTrack < 0
-                onActivated: { if (!scene.videoFill) scene.toggleFill(); playerOptions.close() }
+                onActivated: {
+                    if (!scene.videoFill) scene.toggleFill()
+                    if (scene.captionsActive) playerOptions.showFitReason = true
+                    else playerOptions.close()
+                }
+            }
+            Text {
+                objectName: "playerFitExplanation"
+                visible: playerOptions.showFitReason && scene.captionsActive
+                width: parent.width
+                padding: 5
+                text: "Turn off captions and subtitles to crop the video."
+                font.pixelSize: 13
+                color: theme.text
+                wrapMode: Text.WordWrap
             }
         }
     }

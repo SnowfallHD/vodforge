@@ -209,7 +209,30 @@ def test_release_builds_pin_yt_dlp_with_matching_ejs_scripts():
     assert not any(line.startswith("yt-dlp>=") for line in requirements)
     # The packaged smoke check refuses any other yt-dlp than the pinned one.
     assert f'PINNED_YTDLP_VERSION = "{pins[0]}"' in app_source
-    assert 'PINNED_YTDLP_EJS_VERSION = "0.8.0"' in app_source
+    solvers = [
+        line.split("==", 1)[1]
+        for line in requirements
+        if line.startswith("yt-dlp-ejs==")
+    ]
+    assert len(solvers) == 1
+    assert f'PINNED_YTDLP_EJS_VERSION = "{solvers[0]}"' in app_source
+
+
+def test_mac_qa_drivers_use_the_application_framework_versions():
+    app = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    version = re.search(r"pyobjc-framework-Cocoa==([\d.]+);", app)
+    assert version is not None
+    quartz = "pyobjc-framework-Quartz==" + version[1]
+    services = "pyobjc-framework-ApplicationServices==" + version[1]
+    assert quartz + ";" in app
+    for path in (
+        "engineering-quality/requirements.txt",
+        "engineering-quality/runners/mac-remote-journey.sh",
+    ):
+        contents = (ROOT / path).read_text(encoding="utf-8")
+        assert quartz in contents and services in contents
+    workflow = ROOT / ".github/workflows/macos-candidate-startup.yml"
+    assert quartz in workflow.read_text(encoding="utf-8")
 
 
 def test_packaged_apps_receive_the_requested_operating_system_version_metadata():
@@ -268,6 +291,88 @@ def test_qt_player_runtime_is_collected_without_legacy_widget_dependencies(tmp_p
         assert "tkinter" in source and "PIL.ImageTk" in source
         assert "libvlc.dll" not in source and "vlc_plugins" not in source
     assert not (ROOT / ".github/workflows/playback-windows-e2e.yml").exists()
+
+
+def test_desktop_packages_include_each_illustrated_forge_still(tmp_path):
+    qml = ROOT / "yt_downloader/qt_quick/ForgeIntroduction.qml"
+    images = re.findall(r'\bimage:\s*"([^"]+)"', qml.read_text(encoding="utf-8"))
+    assert len(set(images)) >= 3
+    mac = _option_values(_macos_package_options(tmp_path), "--add-data")
+    windows = (ROOT / "build_windows.ps1").read_text(encoding="utf-8")
+    destination = "assets/preview_thumbnails"
+    missing = []
+    for name in images:
+        relative = f"{destination}/{name}.jpg"
+        with Image.open(ROOT / relative) as still:
+            still.verify()
+        if f"{ROOT / relative}:{destination}" not in mac:
+            missing.append(("macOS", name))
+        if f'"--add-data", "{relative};{destination}"' not in windows:
+            missing.append(("Windows", name))
+    assert not missing, missing
+
+
+def test_desktop_builds_use_the_shared_qml_hook(tmp_path):
+    hook_dir = ROOT / "scripts" / "pyinstaller_hooks"
+    assert (hook_dir / "hook-PySide6.QtQml.py").is_file()
+    assert str(hook_dir) in _option_values(
+        _macos_package_options(tmp_path), "--additional-hooks-dir"
+    )
+    windows = (ROOT / "build_windows.ps1").read_text(encoding="utf-8")
+    assert '--additional-hooks-dir "scripts/pyinstaller_hooks"' in windows
+    # Reassess packaging if the desktop ever grows an embedded web view.
+    for path in (ROOT / "yt_downloader").rglob("*"):
+        if path.suffix in {".qml", ".py"}:
+            assert not re.search(
+                r"\b(?:QtWeb(?:Engine|View)\w*|WebEngineView|WebView)\b",
+                path.read_text(encoding="utf-8"),
+            ), path
+
+
+@pytest.mark.parametrize(
+    "prefix", ["PySide6/Qt/qml/", "PySide6/qml/", "PySide6\\qml\\"]
+)
+def test_qml_hook_removes_only_browser_plugin_families(prefix, monkeypatch):
+    import runpy
+    from types import SimpleNamespace
+
+    from PyInstaller.utils.hooks import qt
+
+    hook = ROOT / "scripts" / "pyinstaller_hooks" / "hook-PySide6.QtQml.py"
+    required = [
+        "QtQuick",
+        "QtQuick/Dialogs",
+        "QtMultimedia",
+        "QtQml",
+        "QtWebChannel",
+        "QtWebSockets",
+        "QtQuick/QtWebEngine",
+        "QtWebEngineExtras",
+    ]
+    browser = ["QtWebView", "QtWebEngine", "QtWebEngine/ControlsDelegates"]
+
+    def collect(kind, names):
+        return [(name + kind, prefix + name) for name in names]
+
+    def normal_dependencies(path):
+        assert Path(path) == hook
+        return ["PySide6.QtCore"], [("qt", ".")], [("locale", ".")]
+
+    monkeypatch.setattr(qt, "add_qt6_dependencies", normal_dependencies)
+    monkeypatch.setattr(
+        qt,
+        "pyside6_library_info",
+        SimpleNamespace(
+            collect_qtqml_files=lambda: (
+                collect(".plugin", required + browser),
+                collect("/qmldir", required + browser),
+            )
+        ),
+    )
+    result = runpy.run_path(str(hook))
+    assert result["hiddenimports"] == ["PySide6.QtCore"]
+    assert result["binaries"] == [("qt", "."), *collect(".plugin", required)]
+    assert result["datas"] == [("locale", "."), *collect("/qmldir", required)]
 
 
 def test_live_qt_playback_uses_one_media_player_and_native_video_outputs():

@@ -1,6 +1,7 @@
 """Read-only offscreen fixture trace; no handler-property writes or native GUI."""
 
 import importlib.util
+from importlib.metadata import version
 import json
 import os
 import platform
@@ -14,7 +15,6 @@ output = Path(sys.argv[2]).resolve()
 sys.path.insert(0, str(source))
 os.chdir(source)
 import pytest
-from PySide6 import __version__ as qt_binding
 from PySide6.QtCore import QEvent, QObject, QPointF, QTimer
 from PySide6.QtGui import QGuiApplication
 
@@ -155,7 +155,7 @@ output.write_text(
             "error": error,
             "platform": platform.platform(),
             "machine": platform.machine(),
-            "qt_binding": qt_binding,
+            "qt_binding": version("PySide6"),
             "qpa": app.platformName(),
             "events": events,
             "samples": samples,

@@ -68,9 +68,8 @@ def test_group_tile_geometry_matches_viewport_stride(
             assert art.width() == art.height()
             scale = max(1, min(2, card.width() / 260))
             assert card.height() == pytest.approx(82 * scale)
-            assert art.width() == pytest.approx(
-                (64 - (card.property("artworkFaceInset") - 7) * 2) * scale
-            )
+            assert art.width() == pytest.approx(64 * scale)
+            assert art.x() == art.y() == pytest.approx(9 * scale)
             texts = [
                 item for item in card.childItems() if item.property("text") is not None
             ]

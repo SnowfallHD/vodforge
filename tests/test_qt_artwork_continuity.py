@@ -54,8 +54,8 @@ def test_pending_artwork_retains_only_the_same_owner(tmp_path, change_owner, res
 
 
 def probe(root: Path, change_owner: bool, resize: bool):
+    import threading
     import time
-    from urllib.parse import parse_qs, urlencode
 
     started = time.monotonic()
 
@@ -72,44 +72,39 @@ def probe(root: Path, change_owner: bool, resize: bool):
 
     checkpoint("imports complete")
 
+    entered = threading.Event()
+    release = threading.Event()
+
     class DelayedProvider(ThumbnailReductionProvider):
-        def requestImage(self, identifier, size, requested_size):
-            # The fixture deliberately uses a provider URL as an owner source.
-            # Resize reduction can wrap that synthetic URL; production owner
-            # sources are local files. Resolve fixture wrappers while retaining
-            # the outer requested geometry and the delayed-load condition.
-            params = parse_qs(identifier)
-            delayed_request = params.get("delay") == ["1"]
-            source = params["source"][0]
-            prefix = "image://vodforge-thumbnails/"
-            while source.startswith(prefix):
-                nested = parse_qs(source[len(prefix) :])
-                delayed_request |= nested.get("delay") == ["1"]
-                source = nested["source"][0]
-            params["source"] = [source]
-            if delayed_request:
-                time.sleep(0.35)
-            return super().requestImage(
-                urlencode(params, doseq=True), size, requested_size
-            )
+        delay = False
+
+        def _reduce(self, *args):
+            if self.delay:
+                entered.set()
+                assert release.wait(5)
+            return super()._reduce(*args)
 
     checkpoint("before application creation")
     app = QGuiApplication([])
     view = QQuickView()
-    view.engine().addImageProvider("vodforge-thumbnails", DelayedProvider())
+    provider = DelayedProvider(view.engine())
+    view.engine().addImageProvider("vodforge-thumbnails", provider)
+    view.engine().rootContext().setContextProperty("thumbnailReductions", provider)
 
     def settle(ms):
         loop = QEventLoop()
         QTimer.singleShot(ms, loop.quit)
         loop.exec()
 
+    def until(condition):
+        deadline = time.monotonic() + 2
+        while not condition():
+            assert time.monotonic() < deadline
+            settle(10)
+
     red = QUrl.fromLocalFile(str(root / "red.png")).toString()
-    target = QUrl.fromLocalFile(
-        str(root / ("blue.png" if change_owner else "red.png"))
-    ).toString()
-    delayed = "image://vodforge-thumbnails/" + urlencode(
-        {"source": target, "w": 120, "h": 72, "delay": 1}
-    )
+    blue = QUrl.fromLocalFile(str(root / "blue.png")).toString()
+    change = f'art.source="{blue}"' if change_owner else "art.artworkDpr=2"
     component = Path(__file__).resolve().parents[1] / "yt_downloader/qt_quick"
     if os.environ.get("VODFORGE_TEST_CLEAR_PENDING") == "1":
         # Negative control edits only a disposable component, restoring the
@@ -117,11 +112,12 @@ def probe(root: Path, change_owner: bool, resize: bool):
         copied = root / "fault-component"
         copied.mkdir()
         code = (component / "ArtworkImage.qml").read_text()
-        marker = "const drawSource = fresh ? artwork.presentedSource : paintedSource"
+        marker = "visible: artwork.preparedReady"
         assert marker in code
         (copied / "ArtworkImage.qml").write_text(
             code.replace(
-                marker, 'const drawSource = fresh ? artwork.presentedSource : ""'
+                marker,
+                marker + " && !reductionDebounce.running && !artwork.reductionRequest",
             )
         )
         component = copied
@@ -130,8 +126,12 @@ def probe(root: Path, change_owner: bool, resize: bool):
     qml.write_text(f'''import QtQuick
 import "{component.as_uri()}"
 Rectangle {{ id:frame; width:120;height:72;color:"#202020"
- ArtworkImage {{ id:art; anchors.fill:parent; inset:0; source:"{red}" }}
- Timer {{ id:trigger; interval:0; onTriggered: {{ {"frame.width=140; frame.height=84;" if resize else ""} art.{"source" if change_owner else "adoptedSource"}="{delayed}" }} }}
+ readonly property url current: art.adoptedSource
+ readonly property bool prepared: art.preparedReady
+ readonly property int request: art.reductionRequest
+ function startOldRequest() {{ art.artworkDpr=1.5 }}
+ ArtworkImage {{ id:art; artworkDpr:1; anchors.fill:parent; inset:0; source:"{red}" }}
+ Timer {{ id:trigger; interval:0; onTriggered: {{ {"frame.width=140; frame.height=84;" if resize else ""} {change} }} }}
  function startPending() {{ trigger.start() }}
 }}''')
     checkpoint("before QML load")
@@ -142,7 +142,19 @@ Rectangle {{ id:frame; width:120;height:72;color:"#202020"
     before = view.grabWindow()
     checkpoint("initial frame captured")
     assert before.pixelColor(60, 36).red() == 200
-    QMetaObject.invokeMethod(view.rootObject(), "startPending")
+    frame = view.rootObject()
+    assert frame.property("prepared")
+    previous = frame.property("current")
+    provider.delay = True
+    deliveries = []
+    provider.ready.connect(lambda token, _url: deliveries.append(token))
+    retired = 0
+    if change_owner:
+        QMetaObject.invokeMethod(frame, "startOldRequest")
+        until(entered.is_set)
+        retired = frame.property("request")
+        assert retired
+    QMetaObject.invokeMethod(frame, "startPending")
     settle(50)
     pending = view.grabWindow()
     pending.save(str(root / "pending.png"))
@@ -154,20 +166,32 @@ Rectangle {{ id:frame; width:120;height:72;color:"#202020"
         assert pixel.red() == 200 and pixel.blue() == 50, (
             "same-owner artwork cleared while derivative pending"
         )
-    # Asynchronous consumers can queue behind the delayed provider. Await the
-    # asserted result with a bound; the pending-frame check stays at 50 ms.
+    # Check again after debounce, during the worker's actual decode.
+    until(lambda: entered.is_set() and frame.property("request") > retired)
+    current = frame.property("request")
+    assert provider._worker.busy
+    mid = view.grabWindow()
+    assert (mid.pixelColor(60, 36).red() == 200) != change_owner
+    if not change_owner:
+        assert frame.property("prepared") and frame.property("current") == previous
+    release.set()
+    # Wait for new pixels, not just a still-red retained image.
     expected_blue = 200 if change_owner else 50
     deadline = time.monotonic() + 4
     while True:
         settle(50)
         final = view.grabWindow()
         if (
-            final.pixelColor(final.width() // 2, final.height() // 2).blue()
+            frame.property("prepared")
+            and frame.property("current") != previous
+            and final.pixelColor(final.width() // 2, final.height() // 2).blue()
             == expected_blue
         ):
             break
         if time.monotonic() >= deadline:
             break
+    assert frame.property("prepared") and frame.property("current") != previous
+    assert deliveries == [current], deliveries
     checkpoint("final frame captured")
     final.save(str(root / "final.png"))
     assert (

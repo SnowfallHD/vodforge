@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
@@ -59,7 +60,7 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
 
         def start(self, *arguments: Any, **options: Any) -> object:
             self.submitted.append((arguments, options))
-            self.active_job = object()
+            self.active_job = SimpleNamespace(run_id="accepted-batch")
             return self.active_job
 
         def close(self) -> None:
@@ -117,6 +118,7 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
         accepted = QSignalSpy(bridge.sourceAccepted)
         bridge.submit("https://example.com/watch?v=example", "MP4")
         assert bridge.status == "Preparing download…"
+        assert bridge._selected_run_key == "active:accepted-batch"
         assert bridge._runtime.submitted[0][0][6].video_bitrate_kbps == 10000
         assert bridge._runtime.submitted[0][1]["urls"] == [
             "https://example.com/one",
@@ -143,6 +145,7 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
         assert "Saved" in reopened.libraryCategories
         assert reopened.openAnnotation(1)
         assert reopened.annotationValues == {
+            "title": "Research audio",
             "note": "Private note",
             "tags": "serendipity, audio",
             "category": "Saved",

@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QUrl
 from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_qt_scene_port import qt_app, saved, visual_item
@@ -209,6 +209,47 @@ def test_saved_inspector_remove_reviews_and_trashes_only_selected_file(
         assert operation_ids[0] != operation_ids[2]
         assert observed[-1]["dimensions"]["committed_count"] == "1"
         assert observed[-1]["dimensions"]["skipped_count"] == "0"
+
+
+def test_issue_menu_captures_the_invoking_row_before_its_first_frame(scene, tmp_path):
+    app, bridge, window = scene
+    for index in (1, 2):
+        job = replace(make_job(tmp_path), run_id=f"issue-{index}")
+        bridge._runtime.recovery.terminal_attempt(job, "Failed", "Fixture failure")
+    bridge._runtime.recovered = bridge._runtime.recovery.store.load_terminal_jobs()
+    window.show()
+    window.requestActivate()
+    bridge.select("Library")
+    bridge.navigateLibraryFolders("issues")
+    app.processEvents()
+    QTest.qWait(120)
+    first, second = bridge.libraryFolders["components"]
+    menu = window.findChild(QObject, "libraryIssueContextMenu")
+
+    def row(component):
+        name = "libraryFolderComponent_" + component["key"]
+        return visual_item(window.contentItem(), name)
+
+    first_item = row(first)
+    position = first_item.mapToScene(first_item.boundingRect().center()).toPoint()
+    QTest.mouseClick(window, Qt.RightButton, pos=position)
+    assert menu.property("visible") and menu.property("capturedKey") == first["key"]
+    menu.close()
+    QTest.qWait(180)
+    row(second).forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_F10, Qt.ShiftModifier)
+    assert menu.property("visible") and menu.property("capturedKey") == second["key"]
+    QTest.qWait(210)
+    assert menu.property("anchorItem") == row(second)
+    assert menu.property("anchorPoint") is None
+    action = menu.findChild(QObject, "issueContextRemoval")
+    assert action.property("label") == "Remove run"
+    action.activated.emit()
+    app.processEvents()
+    assert bridge._remove_run_request[0].run_id == second["key"].removeprefix("run:")
+    assert len(bridge._runtime.recovered) == 2
+    window.findChild(QObject, "libraryFileActionPopup").close()
+    assert not bridge.confirmFileAction()
 
 
 def test_stale_inspector_key_cannot_open_or_request_removal(

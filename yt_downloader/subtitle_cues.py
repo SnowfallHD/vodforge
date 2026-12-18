@@ -11,6 +11,7 @@ import subprocess  # nosec B404 - local decoder argv, no shell; call is bounded.
 import tempfile
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -68,22 +69,38 @@ def sanitize_subtitle_tracks(value: Any) -> list[dict[str, str]]:
     return result
 
 
-def saved_subtitle_catalog(data: dict[str, Any], summary: Any = None) -> dict[str, Any]:
-    """Never classify an unlabeled track as original merely by its position."""
+def _text_streams(data: dict[str, Any]) -> list[dict[str, Any]]:
     streams = data.get("streams", [])
     if not isinstance(streams, list) or len(streams) > 128:
-        return {"original": None, "translations": []}
-    proven = sanitize_caption_summary(summary)
-    rows: list[dict[str, Any]] = []
+        return []
+    indices: set[int] = set()
+    supported = []
     for stream in streams:
         if not isinstance(stream, dict) or stream.get("codec_type") != "subtitle":
             continue
-        if stream.get("codec_name") not in TEXT_CODECS:
+        if str(stream.get("codec_name") or "") not in TEXT_CODECS:
             continue
         index = stream.get("index")
-        tags = stream.get("tags", {})
-        if not isinstance(index, int) or index < 0 or not isinstance(tags, dict):
+        if (
+            type(index) is not int
+            or not 0 <= index < 128
+            or not isinstance(stream.get("tags", {}), dict)
+        ):
             continue
+        if index in indices:
+            return []
+        indices.add(index)
+        supported.append(stream)
+    return supported
+
+
+def saved_subtitle_catalog(data: dict[str, Any], summary: Any = None) -> dict[str, Any]:
+    """Never classify an unlabeled track as original merely by its position."""
+    proven = sanitize_caption_summary(summary)
+    rows: list[dict[str, Any]] = []
+    for stream in _text_streams(data):
+        index = stream["index"]
+        tags = stream.get("tags", {})
         language = language_code(tags.get("language"))
         if not language:
             continue
@@ -121,7 +138,8 @@ def parse_srt(data: str) -> tuple[Cue, ...]:
         raise ValueError("Subtitle text exceeds the read limit")
     cues = []
     pattern = re.compile(r"(\d{1,3}):(\d{2}):(\d{2})[,.](\d{3})")
-    for block in re.split(r"\n\s*\n", data.replace("\r\n", "\n").lstrip("\ufeff")):
+    blocks = re.split(r"\n\s*\n", data.replace("\r\n", "\n").lstrip("\ufeff"))
+    for index, block in enumerate(blocks):
         lines = block.splitlines()
         timing = next((i for i, line in enumerate(lines[:2]) if "-->" in line), -1)
         if timing < 0:
@@ -137,9 +155,14 @@ def parse_srt(data: str) -> tuple[Cue, ...]:
             int(p[1]) >= 60 or int(p[2]) >= 60 for p in parts
         ):
             continue
-        text = html.unescape(
-            re.sub(r"<[^>]*>|\{\\[^}]*\}", "", "\n".join(lines[timing + 1 :]))
-        )
+        body = lines[timing + 1 :]
+        if not body and index + 1 < len(blocks):
+            # A rolling caption can start on the second display line. FFmpeg
+            # then emits a blank line between the timestamp and its text.
+            following = blocks[index + 1].splitlines()
+            if not any("-->" in line for line in following[:2]):
+                body = following
+        text = html.unescape(re.sub(r"<[^>]*>|\{\\[^}]*\}", "", "\n".join(body)))
         text = "".join(c for c in text if c in "\n\t" or ord(c) >= 32)[:4000].strip()
         if text:
             cues.append(Cue(times[0], times[1], text))
@@ -220,6 +243,8 @@ def probe_saved_subtitles(
             ffprobe,
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-show_entries",
             "stream=index,codec_type,codec_name:stream_tags=language,title,handler_name",
             "-of",
@@ -232,7 +257,17 @@ def probe_saved_subtitles(
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise TypeError("Invalid saved subtitle catalog")
-    return saved_subtitle_catalog(data, summary)
+    catalog = saved_subtitle_catalog(data, summary)
+    # Imported media may include valid tracks with no proof of original language.
+    # Reading or displaying one by stream index does not assign it a language role.
+    catalog["readable"] = [
+        {
+            "index": row["index"],
+            "language": language_code(row.get("tags", {}).get("language")),
+        }
+        for row in _text_streams(data)
+    ]
+    return catalog
 
 
 def extract_saved_cues(
@@ -244,6 +279,8 @@ def extract_saved_cues(
             "-nostdin",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             str(path),
             "-map",
@@ -259,3 +296,112 @@ def extract_saved_cues(
         cancel,
     )
     return parse_srt(raw.decode("utf-8", errors="replace"))
+
+
+def _new_caption_text(cues: tuple[Cue, ...], index: int) -> str:
+    """Return the lines introduced by this display update, for search only."""
+    cue = cues[index]
+    if not index or cues[index - 1].end_ms != cue.start_ms:
+        return cue.text
+
+    previous = cues[index - 1].text
+    if cue.text == previous:
+        # A roll can briefly redraw the first line alone (typically 10 ms)
+        # before adding a second line. Keep independently timed repetitions.
+        if (
+            cue.end_ms - cue.start_ms <= 50
+            and index + 1 < len(cues)
+            and cues[index + 1].start_ms == cue.end_ms
+            and cues[index + 1].text.startswith(cue.text + "\n")
+        ):
+            return ""
+        return cue.text
+
+    # A line can move up, stay alone, then acquire a new line below it.
+    # Only complete lines carried across the boundary have an earlier clock.
+    old = previous.splitlines()
+    new = cue.text.splitlines()
+    for count in range(min(len(old), len(new)), 0, -1):
+        if old[-count:] == new[:count]:
+            return "\n".join(new[count:])
+    return cue.text
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """One local text stream and ranges of original cues matching a phrase."""
+
+    cues: tuple[Cue, ...]
+    matches: tuple[tuple[int, int], ...]
+    phrase: str
+
+    def page(self, first: int, limit: int) -> list[dict[str, int | str]]:
+        rows: list[dict[str, int | str]] = []
+        for position, (start, end) in enumerate(
+            self.matches[first : first + limit], first
+        ):
+            cue = self.cues[start]
+            # Show all keeps the original display cues. Search and copy use
+            # the same sequence of lines that supplied the match.
+            text = cue.text
+            if self.phrase:
+                text = " ".join(
+                    _new_caption_text(self.cues, i) for i in range(start, end + 1)
+                )
+            text = " ".join(text.split())
+            rows.append({"number": position, "startMs": cue.start_ms, "text": text})
+        return rows
+
+    @classmethod
+    def search(
+        cls, cues: tuple[Cue, ...], phrase: str, cancel: threading.Event
+    ) -> Transcript:
+        """Match across consecutive cues but never bridge an unrelated long pause."""
+
+        def folded(value: str) -> str:
+            text = unicodedata.normalize("NFC", " ".join(value.split()))
+            return text.casefold().replace("’", "'")
+
+        clean = " ".join(phrase.split())
+        if len(clean) > 160:
+            raise ValueError("Caption search phrase too long")
+        key = folded(clean)
+        if not key:
+            return cls(cues, tuple((i, i) for i in range(len(cues))), "")
+        offsets: list[int] = []
+        owners: list[int] = []
+        words: list[str] = []
+        length = 0
+        for i, cue in enumerate(cues):
+            if cancel.is_set():
+                raise InterruptedError("Caption search cancelled")
+            value = folded(_new_caption_text(cues, i))
+            if not value:
+                continue
+            # Let a typed phrase omit contractions' apostrophes and commas
+            # at word boundaries. Keep punctuation the user explicitly typed.
+            if " " in key and "'" not in key:
+                value = re.sub(r"(?<=[^\W\d_])'(?=[^\W\d_])", "", value)
+            if " " in key and "," not in key:
+                value = re.sub(r"(?<=[^\W\d_]),(?=\s|$)", "", value)
+            if words:
+                words.append("\n" if cue.start_ms - cues[i - 1].end_ms > 1500 else " ")
+                length += 1
+            offsets.append(length)
+            owners.append(i)
+            words.append(value)
+            length += len(value)
+        haystack = "".join(words)
+        matches = []
+        position = 0
+        while (position := haystack.find(key, position)) >= 0:
+            if cancel.is_set():
+                raise InterruptedError("Caption search cancelled")
+            start = bisect.bisect_right(offsets, position) - 1
+            end = bisect.bisect_right(offsets, position + len(key) - 1) - 1
+            matches.append((owners[start], owners[end]))
+            # One jump per starting cue, even for a repeated word.
+            if start + 1 >= len(offsets):
+                break
+            position = offsets[start + 1]
+        return cls(cues, tuple(matches), clean)

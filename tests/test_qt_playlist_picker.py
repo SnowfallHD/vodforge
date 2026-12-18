@@ -10,6 +10,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.test_qt_interaction_invariants import _close
 from tests.test_qt_scene_port import polish_scene, qt_app, visual_item
 from tests.test_run_identity import make_job
 from yt_downloader import download_service as service
@@ -144,10 +145,7 @@ def test_only_checked_rows_reach_worker_after_reorder_and_restart(
         assert calls == [URL]
         assert not bridge._runtime.history
     finally:
-        bridge.close()
-        window.close()
-        engine.deleteLater()
-        app.processEvents()
+        _close(bridge, engine, window)
 
 
 def test_late_provider_result_cannot_submit_after_source_change(monkeypatch):
@@ -171,6 +169,92 @@ def test_late_provider_result_cannot_submit_after_source_change(monkeypatch):
     finally:
         release.set()
         picker.close()
+
+
+def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    (tmp_path / "Downloads").mkdir()
+    app = qt_app()
+    monkeypatch.setattr(
+        metadata_preview,
+        "fetch_metadata_preview",
+        lambda *_a, **_kw: {
+            "id": "PLfixture",
+            "entries": [entry(0), None, entry(1), dict(entry(2), playlist_index=7)],
+        },
+    )
+    bridge = qt_main.Bridge(None)
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    window.resize(820, 584)
+    window.show()
+    recorded = []
+    monkeypatch.setattr(
+        bridge._runtime, "start_job", lambda job: recorded.append(job) or job
+    )
+
+    def ui(name):
+        return window.findChild(QObject, name)
+
+    try:
+        QTest.qWait(60)
+        prefs = bridge.downloadOptions.copy()
+        primary = ui("forgeDownloadButton")
+        original_bounds = (primary.x(), primary.width(), ui("forgeUrlField").width())
+        ui("forgeUrlInput").setProperty("text", URL)
+        app.processEvents()
+        polish_scene(window.contentItem())
+        assert primary.property("label") == "Review playlist"
+        assert not visual_item(primary, "stoneButtonCaption").property("truncated")
+        assert original_bounds == (
+            primary.x(),
+            primary.width(),
+            ui("forgeUrlField").width(),
+        )
+        ui("forgeUrlInput").accepted.emit()
+        for _ in range(100):
+            bridge._pump()
+            QTest.qWait(10)
+            if bridge.playlistChoices["rows"]:
+                break
+        assert not recorded
+        QTest.qWait(120)
+        polish_scene(window.contentItem())
+        count = ui("playlistSelectionCount")
+        assert "3 of 3 selected" in count.property(
+            "text"
+        ) and "4 unavailable" in count.property("text")
+        hole = visual_item(window.contentItem(), "playlistChoice2")
+        assert hole.isVisible() and not hole.isEnabled()
+        assert not bridge.submitPlaylistChoices(URL, "MP4", [1, 2, 3])
+        ui("submitPlaylistChoices").activated.emit()
+        QTest.qWait(130)
+        assert recorded[0].playlist_selection.items == (
+            (1, IDS[0]),
+            (3, IDS[1]),
+            (7, IDS[2]),
+        )
+        assert prefs == bridge.downloadOptions
+        share = f"https://youtube.com/shorts/{IDS[0]}?list=PLfixture"
+        bridge.setDownloadOption("single_video_only", False)
+        ui("forgeUrlInput").setProperty("text", share)
+        app.processEvents()
+        alternate = ui("forgeAlternateScope")
+        assert (
+            alternate.property("visible")
+            and alternate.property("label") == "This video"
+        )
+        alternate.activated.emit()
+        app.processEvents()
+        assert len(recorded) == 2 and recorded[1].single_video_only
+        assert recorded[1].url == share
+        assert not bridge.downloadOptions["single_video_only"]
+    finally:
+        _close(bridge, engine, window)
 
 
 @pytest.mark.parametrize(
@@ -211,10 +295,12 @@ def test_picker_requires_matching_playlist_and_verified_item_ids():
         },
         URL,
     )
-    assert [(r["id"], r["position"], r["duration"]) for r in result] == [
+    assert [r["position"] for r in result] == list(range(1, 8))
+    assert [(r["id"], r["position"], r["duration"]) for r in result if r["id"]] == [
         (IDS[1], 2, 61),
         (IDS[2], 7, 62),
     ]
+    assert all(r["title"] and not r["duration"] for r in result if not r["id"])
     with pytest.raises(ValueError):
         service.playlist_choice_rows({"id": "PLother", "entries": [entry(0)]}, URL)
     with pytest.raises(ValueError):
@@ -224,8 +310,44 @@ def test_picker_requires_matching_playlist_and_verified_item_ids():
         )
 
 
+@pytest.mark.parametrize("prefix", ["RD", "RDMM", "RDAMVM", "PL"])
+def test_mix_lookup_preserves_only_the_verified_seed_and_public_list(
+    monkeypatch, prefix
+):
+    playlist = prefix + IDS[0]
+    source = f"https://music.youtube.com/watch?list={playlist}&v={IDS[0]}&si=private"
+    calls = []
+
+    def fetch(url, *_args, **options):
+        calls.append(url)
+        return {"id": playlist, "entries": [entry(0), None, entry(1)]}
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    picker = metadata_preview.QtPlaylistPicker(service.ProviderNetworkCoordinator())
+    try:
+        picker.begin(source, (False, None, None), None)
+        for _ in range(100):
+            if picker.poll():
+                break
+            time.sleep(0.01)
+        path = (
+            f"watch?v={IDS[0]}&list={playlist}"
+            if prefix.startswith("RD")
+            else f"playlist?list={playlist}"
+        )
+        assert calls == ["https://www.youtube.com/" + path]
+        assert [r["position"] for r in picker.rows] == [1, 2, 3]
+        assert not picker.rows[1]["id"]
+        with pytest.raises(ValueError):
+            picker.selection(source, [1, 2, 3])
+        assert picker.selection(source, [3, 1]).items == ((1, IDS[0]), (3, IDS[1]))
+    finally:
+        picker.close()
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
 def test_selected_items_transfer_decode_and_reopen_in_the_library(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, interrupt
 ):
     """Only the provider's watch-page metadata is simulated; file transfer and export are real."""
     import shutil
@@ -282,10 +404,20 @@ def test_selected_items_transfer_decode_and_reopen_in_the_library(
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     analyzed = []
+    blocked, release = Event(), Event()
 
     def analyze(_ydl, _opts, _cookies, source, _label, **_kwargs):
         video_id = service.youtube_url_video_id(source)
         assert video_id in {IDS[0], IDS[2]}
+        if interrupt and video_id == IDS[2] and not blocked.is_set():
+            blocked.set()
+            assert release.wait(20)
+            raise service._DownloadControlRequestError(
+                service._DownloadControlKind.CANCEL_RUN
+            )
+        if blocked.is_set() and video_id == IDS[0]:
+            analyzed.append(video_id)
+            raise RuntimeError("This recording is no longer online.")
         analyzed.append(video_id)
         fmt = {
             "format_id": "140",
@@ -315,13 +447,41 @@ def test_selected_items_transfer_decode_and_reopen_in_the_library(
     runtime = DownloadRuntime()
     try:
         runtime.start(URL, output, "MP3", "Everyday", playlist_selection=selection)
+        if interrupt:
+            assert blocked.wait(20)
+            runtime.poll()
+            assert len(runtime.history) == 1
+            first = next(output.rglob("*.mp3"))
+            initial_bytes = first.read_bytes()
+            first_written = first.stat().st_mtime_ns
+            runtime.begin_shutdown()
+            release.set()
+            runtime.worker.join(20)
+            runtime.close()
+            runtime = DownloadRuntime()
+            parent = next(r for r in runtime.recovered if r.playlist_selection)
+            assert (
+                parent.terminal_status == "Paused"
+                and parent.playlist_selection == selection
+            )
+            runtime.retry_terminal(parent.run_id)
         runtime.worker.join(40)
         assert not runtime.worker.is_alive()
         events = runtime.poll()
         assert any(k == "done" for k, _ in events), [
             p for k, p in events if k in {"error", "partial"}
         ]
+        if interrupt:
+            assert (
+                initial_bytes == first.read_bytes()
+                and first_written == first.stat().st_mtime_ns
+            )
+            assert not any(
+                k == "history_record" and p["info"]["id"] == IDS[0] for k, p in events
+            )
+            assert len(runtime.history) == 2
     finally:
+        release.set()
         runtime.close()
         server.shutdown()
         server.server_close()
@@ -454,3 +614,207 @@ def test_queued_retry_keeps_exact_selection_after_cold_start(
         assert queued.urls == [URL]
     finally:
         runtime.close()
+
+
+def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    from tests.test_playlist_review import URL as saved_url
+    from tests.test_playlist_review import save_file, video
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    (tmp_path / "Downloads").mkdir()
+    app = qt_app()
+    bridge = qt_main.Bridge(None)
+    args, options = bridge._forge_inputs(saved_url, bridge.outputFormat)
+    job = bridge._runtime.prepare_job(*args, **options, for_playlist_review=True)
+    original = replace(job, output_dir=tmp_path / "archive", single_video_only=True)
+    history = [dict(save_file(original, i), channel=f"Band {i}") for i in (1, 2, 3, 5)]
+    Path(history[1]["vodforge_output_path"]).unlink()
+    Path(history[2]["vodforge_output_path"]).write_bytes(b"a local edit")
+    history[1].pop("vodforge_output_variant")
+    history[1].pop("vodforge_output_integrity")
+    bridge._runtime.history = history
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    window.resize(820, 584)
+    window.show()
+    recorded, calls = [], []
+
+    def fetch(url, *_args, **_kwargs):
+        calls.append(url)
+        return {
+            "id": "PLreview",
+            "playlist_count": 6,
+            "title": "Session",
+            "entries": [
+                dict(entry(0), id=video(n), url=video(n), title=f"Part {n}")
+                for n in (1, 4, 3, 2, 4)
+            ],
+        }
+
+    monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    monkeypatch.setattr(
+        bridge._runtime, "start_job", lambda job: recorded.append(job) or job
+    )
+
+    def ui(name):
+        return window.findChild(QObject, name)
+
+    try:
+        draft = "https://www.youtube.com/watch?v=firstvid001"
+        ui("forgeUrlInput").setProperty("text", draft)
+        bridge.select("Library")
+        bridge.navigateLibrary("playlists")
+        [group] = bridge.libraryScene["groups"]
+        assert group["count"] == 4 and bridge.libraryScene["counts"]["channels"] == 4
+        bridge.navigateLibraryGroup("playlist", group["key"])
+        QTest.qWait(100)
+        assert ui("checkSavedPlaylist").property("visible")
+        assert ui("checkSavedPlaylist").property("label") == "Find new videos"
+        assert not calls
+        ui("checkSavedPlaylist").activated.emit()
+        for _ in range(100):
+            bridge._pump()
+            QTest.qWait(10)
+            if bridge.playlistChoices["rows"]:
+                break
+        QTest.qWait(100)
+        assert calls == [saved_url]
+        assert "1 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert ui("playlistPicker").property("selectedPositions").toVariant() == [2]
+        ui("playlistOnlyNeeded").activated.emit()
+        app.processEvents()
+        assert "2 of 5 selected" in ui("playlistSelectionCount").property("text")
+        ui("playlistNewOnly").activated.emit()
+        app.processEvents()
+        assert ui("playlistPicker").property("selectedPositions").toVariant() == [2]
+        assert "1 verified" in ui("playlistReviewSummary").property("text")
+        assert "1 saved but absent here" in ui("playlistReviewSummary").property("text")
+        assert [row["state"] for row in bridge.playlistChoices["rows"]] == [
+            "verified",
+            "new",
+            "changed",
+            "missing",
+            "new",
+            "unavailable",
+        ]
+        ui("playlistClear").activated.emit()
+        ui("playlistSearch").setProperty("text", "2-4")
+        app.processEvents()
+        ui("playlistSelectAll").activated.emit()
+        app.processEvents()
+        assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        from PySide6.QtCore import QUrl
+
+        assert not bridge.previewPlaylistReport("wrong-source")
+        button = ui("playlistOpenReport")
+        point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
+        hint = ui("playlistReportHint")
+        hint.setProperty("delay", 0)
+        QTest.mouseMove(window, point.toPoint())
+        QTest.qWait(200)
+        assert hint.property("visible")
+        QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        QTest.qWait(260)
+        assert ui("fileReviewDialog").property("visible")
+        assert not hint.property("visible")
+        assert not button.isEnabled()
+        assert ui("fileReviewDialog").property("playlist")
+        report = bridge.fileReview
+        assert (
+            report.absentCount == 1
+            and report.playlistCount == 1
+            and len(report.files) == 6
+        )
+        assert report.files[4]["repeatedFrom"] == 2
+        assert report.files[3]["previousPosition"] == 2
+        assert report.files[5]["state"] == "unavailable"
+        assert not ui("fileReviewOfferFiles").isVisible()
+        assert ui("fileReviewSavePlaylist").isEnabled()
+        assert "1 verified" in ui("fileReviewSummary").property("text")
+        assert not bridge.previewPlaylistReport(saved_url)
+        target = tmp_path / "All positions.json"
+        report.save(QUrl.fromLocalFile(str(target)), "json")
+        deadline = time.monotonic() + 20
+        while report.phase == "saving" and time.monotonic() < deadline:
+            bridge._pump()
+            QTest.qWait(10)
+        document = json.loads(target.read_text(encoding="utf-8"))
+        assert len(document["files"]) == 6
+        assert document["notListed"] == 1
+        assert (
+            document["files"][0]["sha256"]
+            == history[0]["vodforge_output_integrity"]["sha256"]
+        )
+        assert document["files"][-1] == {
+            "order": 6,
+            "position": 6,
+            "status": "unavailable",
+        }
+        assert report.phase == "ready"
+        playlist = original.output_dir / "Verified.m3u8"
+        report.save(QUrl.fromLocalFile(str(playlist)), "m3u8")
+        deadline = time.monotonic() + 20
+        while report.phase == "saving" and time.monotonic() < deadline:
+            bridge._pump()
+            QTest.qWait(10)
+        assert report.phase == "ready"
+        assert playlist.read_text(encoding="utf-8").splitlines() == [
+            "#EXTM3U",
+            f"./Series/{video(1)}.mp4",
+        ]
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        QTest.qWait(260)
+        assert not ui("fileReviewDialog").property("visible")
+        assert ui("playlistPicker").property("visible")
+        assert button.isEnabled()
+        assert not report.files and not recorded and calls == [saved_url]
+        assert ui("playlistSearch").property("text") == "2-4"
+        assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert not ui("playlistOnlyNeeded").isVisible()
+        assert not ui("playlistNewOnly").isVisible()
+        assert ui("playlistSelectAll").property("label") == "Add shown"
+        clear = ui("playlistClearSearch")
+        point = clear.mapToScene(QPointF(clear.width() / 2, clear.height() / 2))
+        QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
+        QTest.qWait(60)
+        assert ui("playlistSearch").property("text") == ""
+        assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
+        assert ui("playlistOnlyNeeded").isVisible() and not clear.isVisible()
+        ui("playlistOnlyNeeded").activated.emit()
+        app.processEvents()
+        ui("submitPlaylistChoices").activated.emit()
+        QTest.qWait(120)
+        assert ui("forgeUrlInput").property("text") == draft
+        assert len(recorded) == 1 and recorded[0].playlist_selection.items == (
+            (2, video(4)),
+            (4, video(2)),
+        )
+        assert recorded[0].output_dir == job.output_dir
+        assert Path(history[2]["vodforge_output_path"]).read_bytes() == b"a local edit"
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_picker_handles_reported_tail_and_rejects_impossible_counts():
+    payload = {"id": "PLfixture", "playlist_count": 3, "entries": [entry(0)]}
+    rows = service.playlist_choice_rows(payload, URL)
+    assert [row["id"] for row in rows] == [IDS[0], "", ""]
+    with pytest.raises(ValueError, match="limit"):
+        service.playlist_choice_rows(dict(payload, playlist_count=5001), URL)
+
+
+def test_destination_is_short_only_within_the_home_directory(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    home = tmp_path / "Sample"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    label = metadata_preview.playlist_destination_label
+    assert label(home / "Music") == str(Path("~") / "Music")
+    assert label(tmp_path / "Sample two") == str(tmp_path / "Sample two")
+    assert label(home / ".." / "External") == str(home / ".." / "External")

@@ -41,7 +41,8 @@ jobs:
         python-version: ["3.11", "3.13"]
     runs-on: ${{ matrix.os }}
     # Bound each matrix job independently if a renderer or updater stalls.
-    timeout-minutes: 75
+    # Windows runners alone need about an hour for the Qt component tests.
+    timeout-minutes: 120
     env:
       QT_QUICK_BACKEND: software
       QT_QUICK_CONTROLS_STYLE: Basic

@@ -15,7 +15,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Q
 from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QGuiApplication
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick.main import SHOWCASE_ID, Bridge, create_engine
@@ -135,7 +135,8 @@ def test_stone_buttons_expose_named_press_actions_and_hide_other_views(
     try:
         assert engine.rootObjects()
         application.processEvents()
-        window = QAccessible.queryAccessibleInterface(engine.rootObjects()[0])
+        root = engine.rootObjects()[0]
+        window = QAccessible.queryAccessibleInterface(root)
         assert window is not None
         # Basic controls may expose nested accessible wrappers. Find the real
         # named buttons recursively; prefer a visible instance over a hidden alias.
@@ -146,16 +147,39 @@ def test_stone_buttons_expose_named_press_actions_and_hide_other_views(
             name = child.text(QAccessible.Name)
             if name not in buttons or buttons[name].state().invisible:
                 buttons[name] = child
-        for label in ("Forge", "Library", "Watch", "Activity", "Settings", "Download"):
+        for label in (
+            "Forge",
+            "Library",
+            "Watch",
+            "Activity",
+            "Settings",
+            "Paste link",
+        ):
             assert label in buttons
             assert not buttons[label].state().invisible
             actions = buttons[label].actionInterface()
             assert actions is not None
             assert QAccessibleActionInterface.pressAction() in actions.actionNames()
         assert "Play" not in buttons or buttons["Play"].state().invisible
-        # The Run Deck replaced the old idle "Ready" button with status text;
-        # Download remains the reachable idle action.
-        assert not buttons["Download"].state().disabled
+        assert not buttons["Paste link"].state().disabled
+        # The paste action becomes Download only after a usable link is present.
+        field = root.findChild(QObject, "forgeUrlInput")
+        field.setProperty("text", "https://www.youtube.com/watch?v=abcdefghijk")
+        application.processEvents()
+        download = next(
+            child
+            for child in accessible_descendants(window)
+            if child.role() == QAccessible.Button
+            and child.text(QAccessible.Name) == "Download"
+            and not child.state().invisible
+        )
+        assert not download.state().disabled
+        assert (
+            QAccessibleActionInterface.pressAction()
+            in download.actionInterface().actionNames()
+        )
+        field.setProperty("text", "")
+        application.processEvents()
         buttons["Settings"].actionInterface().doAction(
             QAccessibleActionInterface.pressAction()
         )
@@ -332,7 +356,7 @@ def test_compact_header_and_player_transport_stay_inside_minimum_window(
         bridge.runDeckChanged.emit()
         for _ in range(5):
             application.processEvents()
-        assert inside(visible_button("All 2 runs"))
+        assert inside(visible_button("All 2 items"))
         bridge._runtime.active_job = None
         bridge.runDeckChanged.emit()
         assert bridge.openLibraryItem(0)
@@ -348,7 +372,12 @@ def test_compact_header_and_player_transport_stay_inside_minimum_window(
             application.processEvents()
         assert inside(visible_button("← Back"))
         hover_embedded_video(window_object)
-        assert inside(visible_button("Play"))
+        retry = visible_button("Retry playback")
+        assert inside(retry)
+        requests = QSignalSpy(bridge.playbackRequested)
+        retry.actionInterface().doAction(QAccessibleActionInterface.pressAction())
+        assert requests.count() == 1
+        assert Path(bridge.playbackUrl.toLocalFile()) == media
     finally:
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

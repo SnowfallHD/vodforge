@@ -30,6 +30,16 @@ class WatchedProgress:
     def fraction(self) -> float:
         return min(1.0, self.position / self.duration) if self.duration > 0 else 0.0
 
+    def can_resume(self, duration: float = 0) -> bool:
+        # A window can close between the final position update and EndOfMedia.
+        # Ignore that tail on a new open without inventing a completion event.
+        end = min(duration, self.duration) if duration > 0 else self.duration
+        return (
+            not self.completed
+            and self.position >= 1
+            and end - self.position > min(3.0, end * 0.1)
+        )
+
 
 def progress_key(record: Mapping[str, Any]) -> str:
     preserved = record.get("vodforge_progress_key")
@@ -111,11 +121,11 @@ class PlaybackProgressOwner:
 
     def resume_position(self, record: Mapping[str, Any], duration: float = 0) -> float:
         item = self.for_record(record)
-        if item is None or item.completed or item.position < 1:
+        if item is None or not item.can_resume(duration):
             return 0.0
         if duration > 0 and abs(duration - item.duration) > max(5, duration * 0.02):
             return 0.0
-        return min(item.position, duration if duration > 0 else item.duration)
+        return item.position
 
     def begin(self, record: Mapping[str, Any], *, resume: bool = False) -> int:
         self.flush()

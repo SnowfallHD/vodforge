@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -107,8 +107,8 @@ class TelemetryCredentialOwner:
                 return None
             if not SECRET_RE.fullmatch(url[len(prefix) :]):
                 return None
-            expires = datetime.fromisoformat(value["expires_at"].replace("Z", "+00:00"))
-            remaining = (expires - datetime.now(timezone.utc)).total_seconds()
+            expires = datetime.fromisoformat(value["expires_at"])
+            remaining = (expires - datetime.now(UTC)).total_seconds()
             if not 0 < remaining <= 16 * 60:
                 return None
             from .telemetry_policy import telemetry_site_origin

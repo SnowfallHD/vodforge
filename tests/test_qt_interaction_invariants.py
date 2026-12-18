@@ -12,7 +12,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF,
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QSignalSpy, QTest
 
-from tests.test_qt_scene_port import qt_app, saved
+from tests.test_qt_scene_port import qt_app, saved, select_settings_section
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick import main as qt_main
 
@@ -25,11 +25,9 @@ def _launch(tmp_path, monkeypatch, records):
     app = qt_app()
     bridge = qt_main.Bridge(None)
     bridge._runtime.history = records
-    # The compact welcome includes the social invitation. These journeys start
-    # after both have been seen, including when a slow renderer is idle at launch.
+    # Start after onboarding so an idle renderer cannot interrupt the journey.
     bridge._engagement.presented_welcome()
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._settings["social_invitation_dismissed"] = True
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     # As main() does: pointer-motion admission listens on this window.
@@ -93,6 +91,12 @@ def test_collection_picker_separates_single_media_from_playlist_batches(
             if item.objectName() == "collectionPickerCard"
         ]
         assert dialog.property("visible") is True
+        name = window.findChild(QObject, "collectionNameInput")
+        search = window.findChild(QObject, "collectionPickerSearch")
+        assert name is not None and name.hasActiveFocus()
+        for field in (name, search):
+            hint = field.property("placeholderTextColor")
+            assert hint.alpha() >= 220 and hint.lightness() > 90
         assert len(cards) == 2, (
             picker_list.property("count"),
             picker_list.width(),
@@ -280,6 +284,7 @@ def test_settings_quality_output_and_help_have_own_button_menus(tmp_path, monkey
         app.processEvents()
         settings = window.findChild(QObject, "downloadSettingsPopup")
         assert settings.property("visible") is True
+        select_settings_section(window, "output")
         quality_button = window.findChild(QObject, "settingsQualityButton")
         output_button = window.findChild(QObject, "settingsOutputModeButton")
         quality = window.findChild(QObject, "settingsQualityMenu")
@@ -348,6 +353,125 @@ def test_current_folder_opens_its_selected_location_without_relink_controls(
         _close(bridge, engine, window)
 
 
+@pytest.mark.parametrize("route", ["all", "playlists", "channels"])
+def test_library_card_hover_crosses_captions_and_nested_controls(
+    route, tmp_path, monkeypatch
+):
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
+
+    record = saved(tmp_path, "A long caption that needs the full title hint", "MP4")
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        bridge.selectHome("Library")
+        bridge.navigateLibrary(route)
+        wait_for_scene_frame(window)
+        scene = window.findChild(QObject, "libraryBrowseScene")
+        media = route == "all"
+        prefix = "libraryMedia" if media else "libraryGroup"
+
+        def move(item, x=None, y=None):
+            point = item.mapToScene(
+                QPointF(
+                    item.width() / 2 if x is None else x,
+                    item.height() / 2 if y is None else y,
+                )
+            )
+            QTest.mouseMove(window, point.toPoint())
+
+        for selecting in (False, True):
+            if selecting:
+                scene.startSelection("media" if media else "groups")
+                wait_for_scene_frame(window)
+            image = visual_item(scene, prefix + "ArtworkImage")
+            card = image.parentItem()
+            assert card.isVisible() and not card.hasActiveFocus()
+            captions = [
+                item
+                for item in _visual_descendants(card)
+                if item.property("text")
+                in (record["title"], record["channel"], record["playlist_title"])
+            ]
+            assert len(captions) == (2 if media else 1)
+            move(card, -4, 40)
+            movement = [
+                QSignalSpy(signal)
+                for signal in (
+                    image.xChanged,
+                    image.yChanged,
+                    image.widthChanged,
+                    image.heightChanged,
+                )
+            ]
+            move(card, 6, 40)
+            assert card.property("hovered")
+            transitions = QSignalSpy(card.hoveredChanged)
+            for caption in captions:
+                move(caption)
+                assert card.property("activeFace"), caption.property("text")
+            targets = ["Play", "More"] if media else ["More"]
+            if selecting:
+                targets = ["SelectionCheckbox"]
+            for target in targets:
+                button = visual_item(card, prefix + target)
+                assert button.isVisible()
+                move(button)
+                assert button.property("hovered"), target
+                assert card.property("activeFace"), target
+                move(button, -2, button.height() / 2)
+                assert not button.property("hovered")
+            move(card, 6, 40)
+            assert not transitions.count(), "card hover changed inside its bounds"
+            move(card, -4, 40)
+            assert not card.property("hovered") and transitions.count() == 1
+            assert not any(spy.count() for spy in movement), "artwork moved on hover"
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize("page", ["Library", "Watch"])
+def test_card_hints_wait_for_dwell_and_yield_to_menus(page, tmp_path, monkeypatch):
+    from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
+
+    record = saved(tmp_path, "A very long title with a <b>literal</b> tag " * 3, "MP4")
+    record["channel"] = "A long creator name that will not fit on one line " * 2
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        bridge.selectHome(page)
+        if page == "Watch":
+            bridge.navigateWatch("videos")
+        else:
+            bridge.navigateLibrary("all")
+        wait_for_scene_frame(window)
+        scene = window.findChild(QObject, page.lower() + "BrowseScene")
+        card = visual_item(scene, page.lower() + "MediaArtworkImage").parentItem()
+        titles = [
+            item.parentItem()
+            for item in _visual_descendants(card)
+            if item.objectName() == "cardCaptionHint"
+        ]
+        assert len(titles) == 2
+        title, creator = titles
+        first, second = [visual_item(item, "cardCaptionHint") for item in titles]
+        QTest.mouseMove(
+            window, title.mapToScene(title.boundingRect().center()).toPoint()
+        )
+        assert title.property("wantsHint") and not first.property("active")
+        transitions = QSignalSpy(card.hoveredChanged)
+        QTest.mouseMove(
+            window, creator.mapToScene(creator.boundingRect().center()).toPoint()
+        )
+        assert creator.property("wantsHint")
+        QTest.qWait(600)
+        assert first.property("item") is None
+        assert second.property("item").property("text") == record["channel"]
+        assert card.property("hovered") and not transitions.count()
+        assert scene.setProperty("hintsEnabled", False)
+        assert second.property("item") is None
+        assert card.property("hovered") and not transitions.count()
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
     app, bridge, engine, window = _launch(
         tmp_path, monkeypatch, [saved(tmp_path, "Stored", "MP4")]
@@ -368,8 +492,9 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
             for item in _visual_descendants(card)
             if item.objectName() == "libraryMediaArtworkImage"
         )
-        assert card.property("artworkFaceInset") == 7
-        assert artwork.x() == 7
+        assert card.property("artworkFaceInset") == 9
+        assert artwork.x() == 9
+        resized = QSignalSpy(artwork.widthChanged)
         assert card.isVisible()
         # Bulk selection also uses the recessed face and must carry its artwork.
         assert card.setProperty("selected", True)
@@ -379,7 +504,7 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
         assert artwork.x() == 9
         assert card.setProperty("selected", False)
         app.processEvents()
-        assert card.property("artworkFaceInset") == 7
+        assert card.property("artworkFaceInset") == 9
         # Keyboard focus uses the same recessed material face as pointer hover.
         # This drives the rendered face deterministically on offscreen runners.
         card.forceActiveFocus()
@@ -389,6 +514,7 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
         assert card.property("artworkFaceInset") == 9
         assert artwork.x() == 9
         assert artwork.width() == card.width() - 18
+        assert not resized.count()
     finally:
         _close(bridge, engine, window)
 
@@ -813,6 +939,100 @@ def test_all_media_loads_more_by_scrolling_without_losing_selected_item(
             for item in _visual_descendants(window.contentItem())
             if item.isVisible()
         )
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_existing_collection_choice_is_a_draft_until_apply(tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    records = [saved(tmp_path, "Lake", "MP4"), saved(tmp_path, "Trail", "MP4")]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.resize(820, 584)
+        bridge.selectHome("Library")
+        owners = [row["owner"] for row in bridge.collectionCandidates]
+        assert bridge.createCollection("Coast", [owners[0]])
+        forest = "Forest " + "photography and field recordings " * 2 + "2026"
+        assert bridge.createCollection(forest, [owners[1]])
+        before = bridge._annotations.snapshot
+        dialog = window.findChild(QObject, "libraryCollectionTargetPopup")
+        apply = window.findChild(QObject, "collectionTargetApply")
+        choices = window.findChild(QObject, "collectionTargetList")
+        dialog.setProperty("selectedOwners", owners)
+        for confirm in (False, True):
+            dialog.open()
+            QTest.qWait(120)
+            assert dialog.property("height") < 350 and not apply.isEnabled()
+            assert dialog.property("destination") == ""
+            row = next(
+                candidate
+                for candidate in _visual_descendants(choices)
+                if candidate.property("label") == forest
+            )
+            point = row.mapToScene(row.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, pos=point)
+            app.processEvents()
+            assert row.property("selected") and apply.isEnabled()
+            caption = row.findChild(QObject, "stoneButtonCaption")
+            mark = row.findChild(QObject, "outputChoiceCheck")
+            assert caption.property("truncated")
+            assert caption.mapToItem(row, 0, 0).x() + caption.width() <= mark.x() - 7
+            assert dialog.property("visible") and bridge._annotations.snapshot == before
+            if confirm:
+                apply.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key_Return)
+            else:
+                QTest.keyClick(window, Qt.Key_Escape)
+                assert bridge._annotations.snapshot == before
+            assert not dialog.property("visible")
+        assert all(
+            bridge._annotations.annotation_for(owner).category == forest
+            for owner in owners
+        )
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_empty_library_can_clear_both_filters_and_show_matching_media(
+    tmp_path, monkeypatch
+):
+    records = [saved(tmp_path, "Ocean", "MP4"), saved(tmp_path, "Desert", "MP4")]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        assert bridge.createCollection(
+            "Coast", [bridge.collectionCandidates[0]["owner"]]
+        )
+        bridge.selectHome("Library")
+        bridge.setLibrarySearch("Ocean")
+        bridge.setLibraryType("Audio")
+        bridge.setLibraryCategory("Coast")
+        app.processEvents()
+        empty = window.findChild(QObject, "libraryMediaEmptyPanel")
+        clear = empty.findChild(QObject, "libraryEmptyClearFilters")
+        assert clear.isVisible() and not bridge.libraryScene["media"]
+        clear.activated.emit()
+        app.processEvents()
+        assert bridge.libraryType == "All"
+        assert bridge.libraryCategory == "All categories" and not bridge.librarySearch
+        assert len(bridge.libraryScene["media"]) == 2 and not empty.isVisible()
+        filter_button = window.findChild(QObject, "libraryFilterButton")
+        bridge.setLibraryCategory("Coast")
+        app.processEvents()
+        assert filter_button.property("selected")
+        assert "Coast" in filter_button.property("accessibilityLabel")
+        filter_button.activated.emit()
+        app.processEvents()
+        reset = window.findChild(QObject, "libraryResetMediaFilters")
+        assert reset.isVisible()
+        reset.activated.emit()
+        app.processEvents()
+        assert not filter_button.property("selected")
+        assert len(bridge.libraryScene["media"]) == 2
+        bridge.navigateLibrary("channels")
+        app.processEvents()
+        assert not filter_button.isVisible()
+        assert not window.findChild(QObject, "librarySortButton").isVisible()
     finally:
         _close(bridge, engine, window)
 

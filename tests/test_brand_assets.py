@@ -67,3 +67,35 @@ def test_icns_representations_preserve_export_pixels():
             expected = master.resize(decoded.size, Image.Resampling.BICUBIC)
             difference = ImageChops.difference(decoded, expected)
             assert all(channel.getextrema() == (0, 0) for channel in difference.split())
+
+
+def test_mark_shadow_is_opaque_where_the_letters_meet():
+    """A light page showed through the shadow as specks and a ragged seam."""
+    for name, points in (
+        ("vf-mark.png", ((219, 250), (206, 280), (300, 112), (318, 228))),
+        ("vf-mark-light.png", ((219, 250), (206, 280), (300, 112), (318, 228))),
+        ("vf-wordmark.png", ((108, 122), (102, 136), (146, 57))),
+    ):
+        with Image.open(ROOT / "assets/brand" / name) as raw:
+            image = raw.convert("RGBA")
+        for point in points:
+            red, green, blue, alpha = image.getpixel(point)
+            assert alpha > 250 and max(red, green, blue) < 110, (name, point)
+    # The open slot in the F stays open.
+    with Image.open(ROOT / "assets/brand/vf-mark.png") as raw:
+        assert raw.getpixel((400, 122))[3] < 12
+
+
+def test_light_page_mark_keeps_the_brand_color_and_gains_an_edge():
+    with Image.open(ROOT / "assets/brand/vf-mark.png") as raw:
+        mark = raw.convert("RGBA")
+    with Image.open(ROOT / "assets/brand/vf-mark-light.png") as raw:
+        light = raw.convert("RGBA")
+    assert light.getchannel("A").tobytes() == mark.getchannel("A").tobytes()
+    # The middle of each face is untouched approved artwork.
+    for point in ((60, 60), (330, 45), (350, 170), (210, 340)):
+        assert light.getpixel(point) == mark.getpixel(point), point
+    # The pale top edges of the V and F now separate from the page.
+    for point in ((60, 5), (330, 5)):
+        assert sum(light.getpixel(point)[:3]) / 3 < 90, point
+        assert sum(mark.getpixel((point[0], 12))[:3]) / 3 > 120, point

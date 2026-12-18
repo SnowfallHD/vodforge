@@ -1,6 +1,7 @@
 """Card lifetime and viewport admission regressions, not visual certification."""
 
 import math
+import time
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
@@ -27,6 +28,65 @@ def visual_descendants(item):
     yield item
     for child in item.childItems():
         yield from visual_descendants(child)
+
+
+@pytest.mark.parametrize("page", ["Library", "Watch"])
+def test_history_refresh_retains_navigation_and_scroll(tmp_path, monkeypatch, page):
+    from PySide6.QtTest import QTest
+
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_scene_port import visual_item
+
+    records = [
+        dict(
+            saved(tmp_path, f"Video {i}", "MP4"),
+            playlist_id=f"list-{i}",
+            playlist_title=f"Collection {i}",
+        )
+        for i in range(12)
+    ]
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, records)
+    try:
+        window.requestActivate()
+        bridge.selectHome(page)
+        QTest.qWait(150)
+        root = window.contentItem()
+        name = (
+            "librarySidebarButton_videos"
+            if page == "Library"
+            else "watchHomeSeeAll_playlists"
+        )
+        button = visual_item(root, name)
+        button.forceActiveFocus()
+        if page == "Watch":
+            rail = visual_item(root, "watchHomeRail_playlists")
+            view = rail.property("contentItem")
+            view.setProperty("contentX", 588)
+            QTest.qWait(80)
+            assert view.property("contentX") == 588
+        else:
+            assert button.property("accessibilityLabel") == "Videos, 12"
+        assert button.hasActiveFocus()
+        bridge._runtime.history.pop()
+        bridge.historyChanged.emit()
+        QTest.qWait(150)
+        assert visual_item(root, name) is button
+        assert button.hasActiveFocus()
+        if page == "Library":
+            assert button.property("accessibilityLabel") == "Videos, 11"
+        else:
+            assert visual_item(root, "watchHomeRail_playlists") is rail
+            assert view.property("contentX") == 588
+            assert (
+                view.property("contentWidth") == 11 * rail.property("cardStride") - 12
+            )
+            del bridge._runtime.history[2:]
+            bridge.historyChanged.emit()
+            QTest.qWait(350)
+            assert view.property("contentX") == 0
+            assert visual_item(rail, "watchHomeGroupRepeater").property("count") == 2
+    finally:
+        _close(bridge, engine, window)
 
 
 def test_window_model_edges_reorder_updates_and_ambiguous_owner(monkeypatch):
@@ -228,13 +288,83 @@ def test_library_home_admits_only_rows_near_the_visible_media_section(
         viewport = window.findChild(QObject, "libraryViewport")
         flow = window.findChild(QObject, "libraryMediaFlow")
         repeater = window.findChild(QObject, "libraryMediaRepeater")
-        below_fold = flow.y() - viewport.height()
-        assert below_fold > 0
-        assert repeater.property("count") <= flow.property("columns")
-        viewport.property("contentItem").setProperty("contentY", flow.y())
+        assert flow.y() + flow.height() <= viewport.height()
+        assert repeater.property("count") == flow.property("columns")
+        window.findChild(QObject, "librarySeeAllMedia").activated.emit()
         for _ in range(5):
             app.processEvents()
         assert repeater.property("count") > flow.property("columns")
+        assert repeater.property("count") <= flow.property("columns") * (
+            flow.property("visibleRows") + 4
+        )
         assert len(cards(engine, repeater)) == repeater.property("count")
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize(
+    "route,flow_name",
+    [
+        ("Library", "libraryMediaFlow"),
+        ("Library", "libraryGroupFlow"),
+        ("Watch", "watchMediaFlow"),
+    ],
+)
+def test_home_grid_never_wraps_a_card_into_the_next_section(
+    tmp_path, monkeypatch, route, flow_name
+):
+    from PySide6.QtTest import QTest
+
+    from tests.test_qt_interaction_invariants import _close, _launch
+
+    rows = [
+        dict(
+            saved(tmp_path, f"Item {i}", "MP4"),
+            playlist_id=f"PL{i}",
+            playlist_title=f"Trip {i}",
+        )
+        for i in range(9)
+    ]
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
+    try:
+        bridge.selectHome(route)
+        flow = window.findChild(QObject, flow_name)
+        # 773 points split across three columns used to move the last card
+        # onto an unaccounted row under the Collections heading.
+        for width in [1060, 1063, 820, 827, 946, 1100, 1292, 1293, 1294]:
+            window.resize(width, 680)
+
+            def placed():
+                columns = flow.property("columns")
+                cards = [
+                    c
+                    for c in flow.childItems()
+                    if c.isVisible() and c.width() == flow.property("cardWidth")
+                ]
+                stride = flow.property("rowStride")
+                return len(cards) >= columns and all(
+                    c.y() == pytest.approx((i // columns) * stride)
+                    for i, c in enumerate(cards)
+                )
+
+            # A busy machine can need more than a few turns to lay out the grid.
+            deadline = time.monotonic() + 2
+            for _ in range(8):
+                app.processEvents()
+            while not placed() and time.monotonic() < deadline:
+                QTest.qWait(10)
+            columns = flow.property("columns")
+            cards = [
+                c
+                for c in flow.childItems()
+                if c.isVisible() and c.width() == flow.property("cardWidth")
+            ]
+            assert len(cards) >= columns
+            for i, c in enumerate(cards):
+                assert c.y() == pytest.approx(
+                    (i // columns) * flow.property("rowStride")
+                ), (width, i)
+                assert c.y() + c.height() <= flow.height() + 0.01
+                assert c.x() + c.width() <= flow.width() + 0.01
     finally:
         _close(bridge, engine, window)

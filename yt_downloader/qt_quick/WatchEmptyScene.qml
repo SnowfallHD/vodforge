@@ -1,117 +1,60 @@
 import QtQuick
 
-Column {
+Item {
     id: empty
     objectName: "watchEmptyScene"
-    property var appBridge
-    width: parent.width
-    spacing: 0
-
-    Item {
-        width: parent.width
-        height: 415
-        StoneField { anchors.left: parent.left; anchors.right: parent.right; height: 394 }
-        Text {
-            x: 36; y: 31
-            text: "W E L C O M E   T O   V O D F O R G E"
-            color: theme.muted
-            font.pixelSize: 11
-        }
-        Text {
-            objectName: "watchEmptyTitle"
-            x: 36; y: 58
-            text: "Nothing to watch yet"
-            color: theme.text
-            font.pixelSize: 40
-            font.bold: true
-        }
-        Text {
-            x: 36; y: 116
-            width: Math.min(560, parent.width - 72)
-            text: "Your downloaded videos and audio will appear here\nand be turned into a beautiful, streaming-like\nviewing experience automatically."
-            color: theme.muted
-            font.pixelSize: 21
-            lineHeight: 1.15
-        }
-        StoneButton {
-            objectName: "watchEmptyGoForge"
-            x: 36; y: 219; width: 217; height: 44
-            label: "Go to Forge"
-            emphasized: true
-            onActivated: empty.appBridge.select("Forge")
-        }
-        StoneButton {
-            objectName: "watchEmptyOpenLibrary"
-            x: 270; y: 219; width: 225; height: 44
-            label: "Open Library"
-            onActivated: empty.appBridge.select("Library")
-        }
-        Rectangle { x: 36; y: 306; width: 459; height: 1; color: theme.border }
-        Text {
-            x: 48; y: 328; text: "ⓘ"
-            color: theme.muted; font.pixelSize: 22
-        }
-        Text {
-            x: 82; y: 328
-            width: Math.min(475, parent.width - 118)
-            text: "Download a video in Forge or import media in Library\nto get started. It will show up here automatically."
-            color: theme.muted
-            font.pixelSize: 16
-        }
+    required property var appBridge
+    signal importRequested()
+    Column {
+        anchors.centerIn: parent
+        spacing: 13
+        width: Math.min(520, parent.width - 48)
         Image {
-            visible: parent.width >= 1000
-            x: parent.width * .73 - 128; y: 42
-            width: 256; height: 218
-            source: "image://vodforge/watch-welcome/r" + empty.appBridge.themeRevision
+            anchors.horizontalCenter: parent.horizontalCenter
+            source: empty.visible ? "image://vodforge/watch-welcome/r" + empty.appBridge.themeRevision : ""
+            width: Math.min(236, empty.height * 0.34)
+            height: width * 218 / 256
             fillMode: Image.PreserveAspectFit
         }
         Text {
-            visible: parent.width >= 1000
-            x: parent.width * .73 - 174; y: 272
-            text: "Download. Organize. Watch Anywhere."
-            color: theme.muted; font.pixelSize: 18
+            objectName: "watchEmptyTitle"
+            width: parent.width
+            text: "Watch and listen offline"
+            color: theme.text
+            font.pixelSize: empty.width > 940 ? 39 : 32
+            font.bold: true
+            horizontalAlignment: Text.AlignHCenter
         }
         Text {
-            visible: parent.width >= 1000
-            x: parent.width * .73 - 112; y: 307
-            text: "Y O U R   M E D I A .   Y O U R   W A Y."
-            color: theme.muted; font.pixelSize: 11
+            width: parent.width
+            text: "Save a video or add files from your computer. Pick up where you left off the next time you play them."
+            color: theme.muted
+            font.pixelSize: 16
+            lineHeight: 1.3
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
         }
-    }
-
-    Repeater {
-        model: [
-            { title: "Recently Added", cardHeight: 132 },
-            { title: "Playlists", cardHeight: 100 },
-            { title: "Channels", cardHeight: 96 }
-        ]
-        Column {
-            id: section
-            required property var modelData
-            width: empty.width
-            spacing: 0
-            Text {
-                height: 41
-                text: section.modelData.title
-                color: theme.text
-                font.pixelSize: 23
-                font.bold: true
+        Item { height: 4; width: 1 }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 12
+            StoneButton {
+                objectName: "watchEmptyGoForge"
+                width: 170; height: 48
+                label: "Go to Forge"
+                sceneIcon: "download"
+                primary: true
+                onActivated: empty.appBridge.select("Forge")
             }
-            Row {
-                width: parent.width
-                spacing: 14
-                readonly property int columns: Math.max(1, Math.min(4, Math.floor((width + spacing) / 280)))
-                readonly property real tileWidth: (width - spacing * (columns - 1)) / columns
-                Repeater {
-                    model: parent.columns
-                    WatchPlaceholderCard {
-                        width: parent.tileWidth
-                        height: section.modelData.cardHeight
-                        sectionTitle: section.modelData.title
-                    }
-                }
+            StoneButton {
+                objectName: "watchEmptyImportMedia"
+                width: 174; height: 48
+                label: empty.appBridge.importBusy ? "Importing…" : "Import media"
+                sceneIcon: "folder"
+                enabled: !empty.appBridge.importBusy
+                onActivated: empty.importRequested()
             }
-            Item { width: 1; height: 27 }
         }
+        Item { height: empty.height * 0.075; width: 1 }
     }
 }

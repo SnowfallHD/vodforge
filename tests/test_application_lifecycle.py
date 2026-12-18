@@ -267,3 +267,54 @@ def test_screen_companion_preserves_custom_event_and_closed_route(tmp_path):
         == requests[0]["properties"]["$session_id"]
     )
     assert requests[1]["uuid"] != requests[0]["uuid"]
+
+
+def test_heartbeat_cadence_skips_catch_up_and_coalesces_only_pending_events(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from yt_downloader import application_lifecycle
+
+    delivered = []
+    offline = True
+
+    def receive(event):
+        if offline:
+            return False
+        delivered.append(event)
+        return True
+
+    now = 0
+    monkeypatch.setattr(
+        application_lifecycle, "time", SimpleNamespace(monotonic=lambda: now)
+    )
+    consent, owner, _sink = setup_owner(tmp_path, recorder=receive)
+    lifecycle = ApplicationLifecycle(owner, tmp_path)
+    path = tmp_path / "events.json"
+
+    def tick(at):
+        nonlocal now
+        now = at
+        lifecycle.tick()
+        assert owner.shutdown(3)
+        return [r for r in _load_outbox(path) if r.action == "heartbeat"]
+
+    assert tick(299) == []
+    (first,) = tick(300)
+    assert tick(600) == [first]
+    assert tick(2100) == [first]
+    assert tick(20_000) == [first]
+    offline = False
+    assert tick(21_800) == []
+    assert [e.event_id for e in delivered if e.action == "heartbeat"] == [
+        first.event_id
+    ]
+    assert tick(23_600) == []
+    assert len([e for e in delivered if e.action == "heartbeat"]) == 2
+    offline = True
+    assert len(tick(25_400)) == 1
+    consent.choose(False)
+    owner.set_enabled(False)
+    assert tick(27_200) == [] and not path.exists()
+    lifecycle.close()

@@ -804,7 +804,6 @@ def test_rendered_watch_scroll_reports_input_movement_not_layout_restoration(
     # The 700 ms editorial timer otherwise steals input on slower builders.
     bridge._engagement.presented_welcome()
     bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
-    bridge._settings["social_invitation_dismissed"] = True
     for i in range(18):
         record = saved(tmp_path, f"PRIVATE {i}", "MP4")
         record["playlist_id"] = f"PRIVATE playlist-{i}"
@@ -820,6 +819,13 @@ def test_rendered_watch_scroll_reports_input_movement_not_layout_restoration(
         page = window.findChild(QObject, "watchViewport").property("contentItem")
         horizontal = rail.property("contentItem")
         horizontal.setProperty("contentX", 40)
+        # The featured video can put the playlist rail below the fold.
+        # Restore both axes without input, leaving room for a vertical wheel.
+        rail_point = rail.mapToScene(QPointF(120, 60))
+        page.setProperty(
+            "contentY",
+            page.property("contentY") + max(0, rail_point.y() - window.height() * 0.75),
+        )
         for _ in range(5):
             app.processEvents()
         from PySide6.QtCore import QEventLoop, QTimer

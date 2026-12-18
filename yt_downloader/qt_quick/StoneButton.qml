@@ -1,56 +1,59 @@
 import QtQuick
 import QtQuick.Window
 
-Item {
+ActionItem {
     id: control
     property string label: ""
-    property string accessibilityLabel: label
+    accessibilityLabel: label
     property string icon: ""
     property string sceneIcon: ""
-    property color sceneIconTone: control.primary ? theme.accent : control.emphasized ? theme.action : theme.icon
+    property color sceneIconTone: control.primary ? theme.primary_text : control.emphasized ? theme.action : theme.icon
     property bool selected: false
     property bool pressedWhenSelected: false
     property int labelFontWeight: control.primary || control.selected ? Font.DemiBold : Font.Normal
-    property color labelTone: control.primary || control.selected ? theme.accent : control.emphasized ? theme.action :
+    property bool destructive: false
+    property color labelTone: control.primary ? theme.primary_text : control.destructive ? theme.danger :
+        control.selected ? theme.accent : control.emphasized ? theme.action :
         control.quiet && !control.hovered && !control.activeFocus ? theme.muted : theme.text
     property bool emphasized: false
-    // Main actions retain the shared contour with an opaque accent outline.
+    // Keep the primary fill legible even with translucent secondary controls.
     property bool primary: false
+    property bool flat: false
     property bool transientMaterial: true
     property bool hoverMaterial: true
     // Keyboard focus can remain distinct from a latched selected material.
     property bool persistentMaterial: true
     property bool deepHover: false
-    property bool interactive: true
     property bool doubleActivationEnabled: false
     property bool quiet: false
+    property bool leftAligned: quiet
+    property int quietInset: 8
+    property int trailingInset: 0
     // An illustrated control can supply its face and keep the shared input and accessibility behavior.
     property bool customFace: false
     property string size: "default"
     readonly property bool overflowGlyph: !icon.length && !sceneIcon.length &&
             ["⋯", "⋮", "…"].indexOf(label) >= 0
-    readonly property bool hovered: mouse.containsMouse
-    readonly property bool pressed: mouse.pressed
+    // A composite button can track the entire surface, including child controls.
+    // Windows owns pointer tracking over its maximize area. When the frame
+    // reports hover there, use only that; undefined means ordinary tracking.
+    property var nativeHover: undefined
+    property bool hovered: nativeHover === undefined ? mouse.containsMouse : nativeHover
+    readonly property bool labelTruncated: caption.truncated
+    readonly property bool pressed: mouse.pressed || keyPressed
     readonly property bool activeFace: (hoverMaterial && hovered) ||
             (persistentMaterial && (activeFocus || selected)) || (pressedWhenSelected && selected)
-    // Artwork cards keep their content inside the same inset face in every state.
-    readonly property int artworkFaceInset: 7 + (activeFace && transientMaterial ? 2 : 0)
-    signal activated()
+    // Reserve the recessed edge even at rest. Highlight changes must never
+    // move a thumbnail or request a different reduction.
+    readonly property int artworkFaceInset: 9
     signal doubleActivated()
     implicitWidth: Math.max(2 * buttonMetrics[size].horizontalPadding + caption.implicitWidth
                             + ((icon.length || sceneIcon.length) ? buttonMetrics[size].iconPixels + (label.length ? 8 : 0) : 0), 44)
     implicitHeight: buttonMetrics[size].height
     opacity: control.enabled ? 1 : 0.5
-    activeFocusOnTab: control.interactive && control.enabled
     Accessible.role: control.interactive ? Accessible.Button : Accessible.StaticText
-    Accessible.name: control.accessibilityLabel
     Accessible.ignored: !control.interactive && control.accessibilityLabel.length === 0
-    Accessible.focusable: control.interactive && control.enabled
-    Accessible.focused: control.activeFocus
     Accessible.selected: control.selected
-    Accessible.onPressAction: {
-        if (control.interactive && control.enabled) control.activated()
-    }
 
     BorderImage {
         // All bevel and shadow detail is inside the outer 32 pixels. Share one
@@ -61,16 +64,16 @@ Item {
         border.right: border.left
         border.top: faceHeight === 65 ? 32 : 0
         border.bottom: border.top
-        opacity: Window.window && Window.window.glassControlOpacity !== undefined
+        opacity: control.primary ? 1 : Window.window && Window.window.glassControlOpacity !== undefined
                  ? Window.window.glassControlOpacity : 1.0
         property string presentationRole: "control"
         anchors.fill: parent
-        visible: !control.customFace && (!control.quiet || mouse.pressed || mouse.containsMouse || control.activeFocus || (control.pressedWhenSelected && control.selected))
-        source: control.customFace ? "" : "image://vodforge/button/" + faceWidth
+        visible: !control.customFace && (!(control.quiet || control.flat) || control.pressed || control.hovered || control.activeFocus || (control.pressedWhenSelected && control.selected))
+        source: control.customFace || !bridge ? "" : "image://vodforge/button/" + faceWidth
                 + "/" + faceHeight + "/"
-                + (!control.transientMaterial || !control.enabled ? "normal" : mouse.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
+                + (!control.transientMaterial || !control.enabled ? "normal" : control.pressed || (control.pressedWhenSelected && control.selected) ? "pressed" : (control.activeFace ? (control.deepHover ? "pressed" : "hover") : "normal"))
                 + "/" + (!control.primary && control.emphasized ? "1" : "0")
-                + (control.primary ? "/outlined" : "")
+                + (control.primary ? "/primary" : "")
                 + "/r" + bridge.themeRevision
         cache: true
         smooth: true
@@ -78,18 +81,18 @@ Item {
     Rectangle {
         objectName: "stoneKeyboardFocusRing"
         anchors.fill: parent
-        anchors.margins: 5
-        radius: 8
+        anchors.margins: 2
+        radius: 9
         color: "transparent"
-        border.width: 1
-        border.color: theme.accent
-        visible: !control.customFace && !control.persistentMaterial && control.activeFocus
+        border.width: 2
+        border.color: theme.focus
+        visible: !control.customFace && control.activeFocus
     }
     Row {
         visible: !control.customFace
-        anchors.centerIn: control.quiet ? undefined : parent
-        anchors.left: control.quiet ? parent.left : undefined
-        anchors.leftMargin: control.quiet ? 8 : 0
+        anchors.centerIn: control.leftAligned ? undefined : parent
+        anchors.left: control.leftAligned ? parent.left : undefined
+        anchors.leftMargin: control.leftAligned ? control.quietInset : 0
         anchors.verticalCenter: parent.verticalCenter
         spacing: 8
         Image {
@@ -115,9 +118,10 @@ Item {
             objectName: "stoneButtonCaption"
             visible: control.label.length > 0 && !control.overflowGlyph
             text: control.label
-            readonly property real availableWidth: Math.max(0, control.width
+            textFormat: Text.PlainText
+            readonly property real availableWidth: Math.max(0, control.width - control.trailingInset
                     - ((control.icon.length || control.sceneIcon.length) ? buttonMetrics[control.size].iconPixels + (control.label.length ? 8 : 0) : 0))
-            readonly property real sidePadding: Math.min(
+            readonly property real sidePadding: control.leftAligned ? control.quietInset : Math.min(
                     buttonMetrics[control.size].horizontalPadding,
                     Math.max(8, (availableWidth - implicitWidth) / 2))
             width: Math.min(implicitWidth, Math.max(0, availableWidth - 2 * sidePadding))
@@ -169,6 +173,4 @@ Item {
         target: control.doubleActivationEnabled ? mouse : null
         function onDoubleClicked(event) { control.doubleActivated() }
     }
-    Keys.onReturnPressed: { if (control.interactive && control.enabled) control.activated() }
-    Keys.onSpacePressed: { if (control.interactive && control.enabled) control.activated() }
 }

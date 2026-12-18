@@ -284,3 +284,36 @@ def test_redraw_policy_precedes_first_gui_application(platform, monkeypatch):
     monkeypatch.setattr(qt_main, "QGuiApplication", create_application)
     with pytest.raises(ReachedApplication):
         qt_main.main()
+
+
+def test_native_hover_lights_only_its_own_maximize_button(tmp_path, monkeypatch):
+    """The native signal must reach the button, which a Repeater creates."""
+    from PySide6.QtCore import QObject
+    from PySide6.QtGui import QWindow
+
+    from tests.test_qt_interaction_invariants import _close, _launch
+    from tests.test_qt_scene_port import visual_item
+    from yt_downloader.qt_quick.windows_windowing import show_maximize_hover
+
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        player = window.findChild(QWindow, "watchPresentationWindow")
+
+        def button(owner, name="windowMaximize"):
+            frames = owner.findChildren(QObject, "windowsFrame")
+            frame = next(f for f in frames if f.property("appWindow") == owner)
+            return visual_item(frame, name)
+
+        main_button, player_button = button(window), button(player)
+        assert main_button is not None and player_button is not None
+        for owner, lit, dark in (
+            (window, main_button, player_button),
+            (player, player_button, main_button),
+        ):
+            assert show_maximize_hover(owner, True)
+            assert lit.property("hovered") and not dark.property("hovered")
+            assert not button(owner, "windowClose").property("hovered")
+            assert show_maximize_hover(owner, False)
+            assert not lit.property("hovered")
+    finally:
+        _close(bridge, engine, window)

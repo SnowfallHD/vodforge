@@ -22,6 +22,7 @@ from PIL import Image
 from .platform_services import hidden_window_subprocess_kwargs
 from .private_files import write_private_bytes
 from .thumbnail_network import validated_channel_url
+from .version import is_local_preview
 
 PROFILE_TTL = 7 * 24 * 60 * 60
 PROFILE_LIMIT = 128
@@ -130,7 +131,7 @@ class ChannelArtworkOwner:
                     )
                 except (KeyError, TypeError, ValueError, OverflowError):
                     pass
-            if not fresh and self._retry.get(key, 0) <= now:
+            if not fresh and not is_local_preview() and self._retry.get(key, 0) <= now:
                 self._retry[key] = now + 300
                 self._retry.move_to_end(key)
                 while len(self._retry) > PROFILE_LIMIT:

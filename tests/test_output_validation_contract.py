@@ -587,3 +587,27 @@ def test_aac_invalid_or_excessive_bitrate_still_fails(bitrate):
         "measured audio bitrate" in issue
         for issue in output_artifact_plan_mismatches(probe, _mp4_plan())
     )
+
+
+def test_failed_decode_names_the_check_without_the_file_path(tmp_path):
+    from types import SimpleNamespace
+
+    from yt_downloader.output_validation import decode_output_streams
+
+    path = tmp_path / "Private title.mp4"
+    result = SimpleNamespace(
+        returncode=1,
+        stderr=f"Error opening {path}: Invalid data\n" + "x" * 900,
+        stdout="out_time_us=N/A\nprogress=continue\n",
+    )
+    probe = {
+        "format": {"duration": "2"},
+        "streams": [{"index": 0, "codec_type": "video", "duration": "2"}],
+    }
+    with pytest.raises(RuntimeError) as failure:
+        decode_output_streams("ffmpeg", path, probe, lambda *_args: result)
+    message = str(failure.value)
+    assert "could not be decoded through its end. (exit 1, progress continue" in message
+    assert "Invalid data" in message
+    assert "Private title" not in message and str(tmp_path) not in message
+    assert len(message) < 420

@@ -77,17 +77,27 @@ Paths in this table are under `yt_downloader/qt_quick/` unless otherwise shown.
 | --- | --- | --- |
 | Palette and foreground meaning | `../product_theme.py` | Semantic role, never a local palette copy |
 | Button sizes/type/padding | `../button_metrics.py`, `main.py` context `buttonMetrics` | Named variant and content width |
-| Action/navigation material and activation | `StoneButton.qml` | Label, icon, selected state and scoped action |
-| Boolean consent/preference | `StoneCheckBox.qml` | Plain label, checked/enabled state and scoped toggle |
+| Action/navigation material and activation | `StoneButton.qml` and `ActionItem.qml` | Label, icon, selected state and scoped action. Accept Space, Return and keypad Enter once per press |
+| Consent | `StoneCheckBox.qml` | Plain label, checked/enabled state and scoped toggle |
+| Output preferences | `PreferenceSwitch.qml`, `OutputChoice.qml`, `OutputChoiceMenu.qml`, `Mp3Options.qml` | Current values and a scoped change handler |
 | Recessed field/panel paint | `StoneField.qml`, `main.py:Materials`, `../visual_chrome.py`, `../visual_materials.py` | Geometry; native editing stays in its existing control |
-| Floating surface elevation and trigger intent | `StonePopup.qml`, `../visual_chrome.py` | Content, modality, dismissal policy and trigger |
+| Floating surface elevation and trigger intent | `FloatingSurface.qml`, `StonePopup.qml`, `../visual_chrome.py` | Content, modality, dismissal policy and trigger |
 | Anchor/viewport tracking | `AnchoredPopup.qml` | Trigger and enclosing scrolling viewport |
 | Persistent inline choices | `InlineSelector.qml`, `ManualMp4Settings.qml` | Options/current value; reuse Custom controls |
 | Symbols | `SceneIcon.qml` and approved high-resolution assets | Semantic name/tone and logical bounds |
 | Artwork | `ArtworkImage.qml`, `artwork.py` | Owner identity, source, fit/crop policy and explicit size |
+| Saved media | `MediaCard.qml`, `CardCaption.qml` | Whole-card hover, stable content bounds, delayed hints for truncated text |
 | Run card/status/progress | `RunDeckCard.qml`, `RunStatusTone.qml`, `RunProgress.qml`, `ActivityLines.qml` | Existing run projection; preserve delegate identity during progress |
 | Catalogs, files and inspector | `LibraryScene.qml`, `LibraryFolders.qml`, `LibraryFolderInspector.qml`, `WatchScene.qml` | Scoped projection and retained navigation/selection |
-| Player transport | `PlayerScene.qml`, `PlayerOverlay.qml`, `PlayerTrack.qml` | Existing playback owner and return origin |
+| Settings | `SettingsPanel.qml`, `AppearanceSettings.qml`, `ColorModeSwitch.qml`, `AccentDialog.qml` | Section and focus stay local to the panel. Existing download preferences, theme and artwork owners persist changes. |
+| Playback cue | `PlaybackCue` in `PlayerScene.qml` and `SceneIcon.qml` | Show the next action over the picture and leave the pointer with the video surface. |
+| Playlist channel | `ChannelShortcut.qml` | Open a channel only if the full saved group identifies one channel. |
+| Playlist review | `PlaylistPicker.qml` and `metadata_preview.py` | Validated link, captured profile and current history |
+| File check | `FileReviewDialog.qml` and `file_review.py` | Captured selection and ordered history rows |
+| Update saved locations | `RelinkDialog.qml` and `relink.py` | A single chosen file or prior checksums from the reviewed folder, with history revalidated at confirmation |
+| Transcript | `TranscriptDialog.qml` with `subtitle_session.py` | Active playback generation and local text track |
+| Player transport | `PlayerScene.qml`, `PlayerOverlay.qml`, `PlayerTrack.qml`, `MiniPlayer.qml` | Existing playback owner and return origin |
+| Edit a saved item | `OrganizeDialog.qml`, `NoteEditor.qml`, `LibraryDetail.qml` | One collection, personal tags and a private note for the displayed item |
 | Durable state and execution | `main.py` bridge and the existing runtime/archive owners | Captured current owner; UI must not invent a second source of truth |
 
 Use the shared component, not a copy of its appearance. Keep mutable selection,
@@ -122,6 +132,9 @@ pickers remain platform-owned.
 - Popups fit their visible contents up to the window limit. Scroll only the body
   when needed; keep primary/Cancel actions reachable. Hidden fields release their
   height. Do not use a stretch spacer to turn a short form into a tall empty one.
+- Use `PageScrollView` in forms so keyboard focus stays visible across Tab,
+  Shift-Tab and menu navigation. On long forms, `persistentScrollBar` reserves
+  a thumb lane and keeps the focused field in view when columns restack.
 - Floating menus use `menuMetrics` from `main.py`: 40 px compact-button rows,
   2 px gaps and a 4 px inset. Let a menu take its height from its rows; never
   hand-compute a height (`rowsHeight(count)` exists for scrolling lists). A
@@ -133,9 +146,19 @@ pickers remain platform-owned.
   8 px inside the window (not inside a page that sits within it), and snaps to
   device pixels. Right-click menus open on press, at the pointer, through
   `anchorPoint`.
-- `LiquidToolTip` measures where its item is each time it opens; never map a
-  position in a binding, which runs before layouts place the item. Give a
-  wide item's tip `pointerX` so it opens at the pointer, not the item's middle.
+- Only the focused menu responds to arrows, Home and End. Skip unavailable
+  actions, keep focus inside a scrolling list and leave the page behind it
+  still. Give the current choice focus as soon as its rows exist. Once layout
+  settles, scroll the focused row into view without resetting early keyboard
+  input. Right enters the collections submenu and Left returns to the parent.
+  Escape closes one layer at a time. Virtual lists own their current index.
+- Wait 400 ms for ordinary pointer hints. A successful copy can confirm
+  immediately. Keep card hover stable across decorative and nested items.
+  `LiquidToolTip` measures its item on opening and follows layout changes
+  while visible. Keep tips clear of the integrated header. Use `preferAbove`
+  on player controls and `pointerX` to anchor a wide item's tip at the pointer.
+  Wrap whole words when possible. Leave the trigger clear, limit ordinary
+  hints to 12 lines and preserve the full scrollable destination path.
 - Picking an output format never opens Options by itself; Options sits beside
   the format menu. Options shows only choices that change the file: Original
   audio is a stream copy, so it lists what gets saved instead of controls, and
@@ -143,7 +166,14 @@ pickers remain platform-owned.
 - Motion comes from the shared `motion` table: menus 150 ms in / 100 ms out,
   tooltips 120 / 80, expanding sections 180, all ease-out and all instant
   with Reduce Motion. A reveal shapes its surface first and shows text only
-  once the surface is whole.
+  once the surface is whole. Hinge a side menu on its triggering row. Modal
+  content eases in over 120 ms on an opaque, stationary face. Focus and
+  dismissal are immediate. Include each new dialog in the window's shared
+  navigation and update check.
+- When a destination changes, its content reaches full contrast in place
+  over the same short fade. Keep the header steady and the new view usable
+  immediately. Skip the entrance on initial launch, while playing video and
+  for updates to the same page, including typing into search.
 - Moving around a view refreshes only that view. Library routes emit
   `libraryViewChanged`, Watch routes `watchSceneChanged`; `historyChanged` is
   for a change to saved history, which every view shows. Read a bridge
@@ -156,6 +186,16 @@ pickers remain platform-owned.
 
 ### Material, icons, artwork and text
 
+The sun and moon control in Appearance is a native Qt switch. It supports
+click, drag, Space and the arrow keys. Left selects light and right selects
+dark. Its accessible name stays **Dark mode**, with checked meaning dark.
+The mode belongs to the theme selection. Missing or unknown modes open in
+dark. Preserve the custom hex value and the artwork choice across mode
+changes. A change refreshes the shared colors, materials, previews and native
+toolbar together. Keep text legible over the darkest and lightest allowed
+backgrounds. Video controls drawn directly on darkened footage retain their
+high-contrast track colors in either mode.
+
 Use the continuous smooth matte substrate and one shared lighting convention.
 Actions rest softly raised; hover/pressed/selected use shared concavity. Fields
 and preview wells are recessed; passive labels have no control face. Checkbox and
@@ -163,10 +203,32 @@ radio indicators retain their own plain choice shape. Keyboard focus stays
 visible through the shared focus treatment; never invent a screen-local bright
 border, underline or hover glow.
 
-Floating surfaces use `StonePopup`'s shared diffuse outer shadow. Embedded fields
+Give secondary actions such as See all and Show log a visible button face at
+rest. Name repeated actions for their specific shelf or item. An informational
+line should never be the only way to open an editor. Library details keep
+Play, Organize, Show in Folder and More alongside the cover through the minimum
+window width. Organize starts with any current note draft for that item and
+Cancel preserves the draft. The notes and description panels share one row.
+Picking a replacement collection stages a choice until Apply. Explain that an
+item belongs to one collection at a time. Reserve both text insets and the
+selection mark in a choice row. Reveal truncated labels in full on hover.
+An action that can move media to Trash or the Recycle Bin says so in the menu,
+including for a whole collection. Keep its danger color through overflow and
+review. Removing a Library card leaves the original media in place.
+
+Floating surfaces use `StonePopup`'s opaque face and diffuse outer shadow. A
+showcase with its own opaque background can suppress that face. Embedded fields
 keep their inset material. Elevation must extend beyond the face without changing
 its hit area or clipping against the surrounding content. Never add an individual
 menu shadow or wrap the popup in another visual system.
+
+Keep anchored menus inside the window below the toolbar, including during
+resize and fullscreen changes. Follow the trigger on rendered frames and close
+when it scrolls away. When neither vertical space fits, place the menu beside
+its button if possible. Submenus open beside the parent row and flip sides at
+the window edge. Reserve the header and a bottom inset for modal actions too.
+On Mac fullscreen, floating surfaces leave room for AppKit to reveal the
+system menu bar above the toolbar. Keep the page still while it moves.
 
 The analytics consent surface retains four passive privacy summaries from
 `ANALYTICS_BENEFITS`: violet vector emblems above short, single-line labels.
@@ -180,7 +242,6 @@ unchecked plain checkboxes for diagnostics, YouTube source link and output folde
 The folder checkbox requires diagnostics; disabling it suppresses that attachment
 without silently enabling diagnostics. The review and submitted attachment use
 one projection so only selected evidence appears in both.
-
 
 `StonePopup` distinguishes an explicit trigger close from Qt's automatic outside
 press dismissal. Only automatic dismissal over the trigger consumes that same
@@ -210,6 +271,12 @@ metadata shows a file emblem inside its concave preview container. A delayed ima
 cannot become a permanent busy indicator after the run has finished. Loading,
 unavailable and intentionally empty artwork are different states.
 
+Display the original local image while a worker prepares the rounded thumbnail.
+Keep the last painted image through a resize and clear it when its owner changes.
+Qt's asynchronous image reader must never call a Python image provider. It can
+hold the pixmap queue while a model update on the UI thread holds the Python
+lock. Pass completed thumbnails directly to the synchronous image control.
+
 Text must fit its role. Breadcrumbs stay on one line, emphasize the current folder,
 truncate long components and expose hidden ancestors through the shared popup.
 Compact Back sits below the trail; Open this folder belongs to the folder inspector.
@@ -217,6 +284,64 @@ A path is navigation, not a stack of wrapping buttons. Long card names elide; pr
 and facts wrap in a bounded document. Copy/accessibility retain full values.
 Truncation for display must never alter saved paths or source URLs. File-system
 naming/length budgets belong to the existing path planner, not the UI renderer.
+
+### Player windows
+
+The View menu and the application shortcut restore the same window state.
+During a macOS Space animation keep the most recent requested state until
+AppKit finishes its transition. A repeated Escape remains a request to exit.
+When a menu is open it receives Escape first.
+
+Keep one media player across Watch, the floating window and fullscreen. Escape
+closes open menus first. Exiting fullscreen restores its origin, including a
+manually sized pop-out. The system fullscreen control and the player button use
+the same return path. On macOS a change to Windowed may precede Space entry.
+Reconcile the exact presentation window on the native state change, keep the
+outgoing frame through the handoff and retire it transparently. Test dismissal
+during entry as well as after it settles, with both paused and playing video.
+A return to fullscreen can also arrive during exit. Retry once only if the
+system rejected that entry and the same player still wants it. A later
+system exit always wins.
+
+On Mac, pass fullscreen shortcuts for the moving key window through the Qt
+native event filter. AppKit can consume them during the Space animation.
+Let the foreground menu take the first Escape. Verify with a native event
+as well as a Qt key press.
+
+Keep the pop-out above the main window except where it covers an interactive
+popup or a native picker is open. Restore its level without changing playback,
+size or position. Check both windows together. A screenshot of the main
+window alone can show a dialog that the floating video actually obscures.
+
+An explicit pop-out keeps its video while the main window browses. Docking
+returns to the current page, using the mini-player when away from the player.
+View in Library keeps playback available until Back returns to Watch. Preserve
+the paused frame and the last audible volume through these transitions.
+Keep mini-player buttons visible below the picture and in the tab order.
+The whole mini-player shields the page beneath it, including the All runs
+hover trigger. An exposed part of the button remains usable. A list opened
+there takes pointer input over the video until the list closes.
+Use the shared elevation below dialogs. Snap on drag release with the shared
+expansion timing. A live resize or a new drag must interrupt that animation.
+
+Center the picture inside a single playback surface. Portrait, rotated and
+ultrawide video keep their displayed aspect with Fit. The controls, captions
+and their hit areas use the whole viewport, including the side bars. Fill
+crops to that viewport. Captions return to Fit so the whole frame stays visible.
+
+Show playback controls on pointer movement, keyboard use and while menus are
+open. When a menu closes over the video, keep the controls and caption baseline
+steady until the video receives hover again. A dismissal outside the player
+must still let the controls hide. In fullscreen, hide the controls and pointer together after 2.4 seconds
+of playing without interaction. Keep them visible while paused, dragging,
+focused or hovering over a control. Respect Reduce Motion for fades and sizing.
+With focus on the video, Space toggles playback, the left and right arrows
+seek ten seconds, M toggles mute and F toggles fullscreen. Editors, sliders
+and dialogs retain their own keys.
+
+CC toggles a known original track. Sub offers translations when the original
+is known, or readable text tracks by name when it is unknown. Transcript
+search and playback use the same stream identities.
 
 ### Interaction, accessibility and state contract
 
@@ -246,9 +371,8 @@ main view; contextual Back returns to the preceding view.
 
 ### Empty, loading, partial and recovery states
 
-Each region owns its empty state. An empty Playlists section keeps its approved
-placeholders even when Videos has content; See All is inactive until that section
-has at least one item. Placeholders never impersonate real items. Loading preserves
+Watch shows only populated rails. An empty Library or Watch home offers direct
+actions for adding media. Keep empty groups out of the keyboard order. Loading preserves
 known content and geometry, defers brief transient messages, and shows truthful
 feedback when a wait persists. Verified empty/error results replace stale content.
 
@@ -257,6 +381,30 @@ canceled, failed, skipped, partial and paused. A Paused run (interrupted when
 VODForge closed) offers Resume; other unfinished runs offer Retry. Issues & Recovery
 represents unresolved problems; normal downloads do not become issues. A retry
 stays visible there with its live state until success. Removed queued items are removed, not mislabeled as stopped.
+Mark the card that owns the details above the deck. Compact cards may abbreviate
+a completed file as Saved. Keep the full name, outcome and any warning in the
+accessible name and hover hint.
+Leave room for the mini player when it docks at the bottom of Forge. Keep
+the active and selected cards in view and the complete list available from
+All items. Dragging the player over a control blocks its hover and clicks.
+
+Starting a foreground redownload selects the accepted run in Forge. Match the
+run ID even when another saved title was selected first. Keep the earlier
+selection if the request was cancelled or refused.
+Use the saved source and item identity to recover one video regardless of
+the current playlist preference. Retain the original entry until the file is
+saved. Replacing a missing copy must preserve other versions and their notes.
+
+An unavailable caption track leaves a valid MP4 **Completed**. File details
+shows the recorded languages or **No captions found** in ordinary text.
+Leave caption facts out when an older or imported file has no recorded
+result. If a translation was requested, include the result beside the
+selected video's details. Use the choice saved with that run, even after a
+settings change. Missing captions alone never create an issue or a warning.
+
+For a previously interrupted subtitle download, the Retry menu shows
+the saved language. Omit the original-only shortcut when the site
+specifically refused the original. Caption changes apply to one retry.
 
 My Files uses recognizable filled vector folder icons in its list. The current
 folder inspector shows a larger unframed folder emblem with its name below; actual
@@ -319,10 +467,17 @@ filenames and SHA-256 hashes for these scene mockups. The brand source,
 that the running application has passed a usability review. Earlier application
 screenshots are regression observations, not replacement design specifications.
 
-Preserve the approved Library category cards, sidebar, collections and recent
-downloads composition. The mockup explicitly includes the local media search row.
-Restraint means coherent hierarchy and contextual actions within this design;
-it is not permission to remove approved structure based on a generic preference.
+Library uses the sidebar for category navigation, leaving room for recent saves
+and collections. Library, Watch and recent saves use the whole card as a
+single hover target. Keep its artwork and captions still when crossing buttons
+and selection marks. Give each nested control its own click target and feedback.
+In Library and Watch, reveal a truncated title or creator after 450 ms over that
+label. Suppress the hint while scrolling or while an overlay covers it. In selection
+mode, give the entire card one keyboard stop, a check mark and an accessible
+checked state. Keep individual file menus and playback controls out of this mode.
+The action bar applies to the checked items in its section.
+Keep local search available. The current [product guide](current-design.md)
+describes the opening screens and playback behavior.
 
 Later explicit user instructions supersede conflicting reference details:
 the earlier Library texture omission is superseded by the matte material contract
@@ -345,3 +500,29 @@ A cropped scene screenshot or a single polished button cannot establish parity.
 The header includes a quiet, accessible X link to `https://x.com/VODForge`, beside
 Settings. External social links open in the system browser without sending media
 or installation context. Keep utility width in the shared responsive budget.
+Forge fills the window like the other tabs. On wide or tall windows its artwork
+grows and the recent row shows up to eight items. Opening the log keeps the
+artwork's size when both fit, and shrinks it only in shorter windows.
+
+In light mode, cards and controls are near-white on a deeper page. Keep that step
+in tone, with firmer edges and shadows than dark mode, rather than relying on an
+outline. A pale wash over a picture hides far more than a dark one, so keep it to
+the text it protects.
+
+Windows owns pointer tracking over the maximize button so its snap menu works.
+Its highlight follows the native nonclient messages, not Qt hover.
+
+Center dialogs on whole pixels with `Math.round`. Half-pixel positions blur icons
+and video on standard-density displays. What's New and the welcome tour show their
+1280 by 720 recordings unscaled when the window has room. Check these screens at
+100% display scaling, because high-density displays hide the blur.
+
+AppKit can move the toolbar's search field into overflow using its old width and
+leave it hidden after the field shrinks to fit. The header checks again after each
+resize and whenever search appears. Test the first narrowing of a new window,
+because later resizes can hide this failure.
+
+The Mac toolbar reserves a 40-point square for Settings and centers the X mark
+inside its hover target. Delay the two labels until the pointer settles. A
+modal must clear the hint and block the control underneath. Holding an
+activation key must not open the same destination repeatedly.

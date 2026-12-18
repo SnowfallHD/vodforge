@@ -28,7 +28,6 @@ def test_description_keyboard_moves_its_viewport(
     direction,
 ):
     app, bridge, owner, _engine, window = detail
-    bridge._settings["social_invitation_dismissed"] = True
     assert bridge.saveLibraryDescription(owner, "Description line.\n" * 100)
     app.processEvents()
     scroll = window.findChild(QObject, "libraryDescriptionScroll")

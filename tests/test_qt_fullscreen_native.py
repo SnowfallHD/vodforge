@@ -7,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
@@ -45,11 +46,41 @@ def source_window_control_library(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def bind_source_window_control_library(source_window_control_library, monkeypatch):
     from yt_downloader.platforms.macos import window_controls
+    from yt_downloader.qt_quick import mac_toolbar_header
 
     window_controls._library.cache_clear()
+    mac_toolbar_header._library.cache_clear()
     monkeypatch.setattr(window_controls, "_LIBRARY", source_window_control_library)
+    monkeypatch.setattr(mac_toolbar_header, "_LIBRARY", source_window_control_library)
     yield
     window_controls._library.cache_clear()
+    mac_toolbar_header._library.cache_clear()
+
+
+def _post_escape(native):
+    from AppKit import NSApp, NSEvent, NSEventTypeKeyDown, NSEventTypeKeyUp
+
+    # Deliver a held key to this application's real native queue. QTest.keyClick
+    # alone bypasses AppKit's filtering while switching Spaces.
+    key_event = NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_
+    for kind, repeat in (
+        (NSEventTypeKeyDown, False),
+        (NSEventTypeKeyDown, True),
+        (NSEventTypeKeyUp, False),
+    ):
+        event = key_event(
+            kind,
+            (0, 0),
+            0,
+            time.monotonic(),
+            native.windowNumber(),
+            None,
+            "\x1b",
+            "\x1b",
+            repeat,
+            53,
+        )
+        NSApp.postEvent_atStart_(event, False)
 
 
 def test_main_header_covers_native_frame_across_fullscreen_and_escape(
@@ -122,9 +153,31 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
     try:
         assert qt_main.integrate_qt_main_window(window)
         native = objc.objc_object(c_void_p=int(window.winId())).window()
+        bridge.selectHome("Library")
+        window.resize(820, 584)
         window.requestActivate()
-        QTest.qWait(250)
+        # Before the first exposed frame, AppKit still lists the wide
+        # toolbar items and moves the rightmost controls into overflow.
+        assert QTest.qWaitForWindowExposed(window, 5000)
         assert_header(native)
+        utilities = {
+            item.view().accessibilityLabel(): item.view()
+            for item in native.toolbar().visibleItems()
+            if item.view() and hasattr(item.view(), "face")
+        }
+        assert {"Forge", "Library", "Watch", "Activity", "VODForge on X"} <= set(
+            utilities
+        )
+        assert any(
+            item.itemIdentifier().endswith(".search")
+            for item in native.toolbar().visibleItems()
+        )
+        gear = utilities["Settings"]
+        face = gear.face()
+        assert face.size.width == face.size.height == 40
+        for x in (face.origin.x + 1, face.origin.x + 39):
+            pt = gear.convertPoint_toView_((x, 20), gear.superview())
+            assert gear.hitTest_(pt) == gear
         window.showFullScreen()
         assert until(
             lambda: (
@@ -190,6 +243,23 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         assert exited
         QTest.qWait(400)
         assert_header(native)
+        header = window._native_window_controls
+        assert until(lambda: not header.chromeState()["transition"])
+        original = window.geometry()
+        routed = QSignalSpy(header.fullscreenShortcut)
+        window.toggleApplicationFullscreen()
+        assert until(lambda: window.visibility() == QWindow.Visibility.FullScreen)
+        assert native.isKeyWindow()
+        _post_escape(native)
+        assert until(
+            lambda: (
+                window.visibility() == QWindow.Visibility.Windowed
+                and not header.chromeState()["transition"]
+            )
+        )
+        assert routed.count() == 1 and routed.at(0) == [False, True]
+        assert window.geometry() == original
+        assert_header(native)
     finally:
         app.removeEventFilter(trace)
         window.showNormal()
@@ -200,13 +270,56 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         bridge.close()
 
 
+def _check_settings_in_front_of_floating_video(window, presentation, player):
+    import objc
+    import Quartz
+
+    from tests.test_qt_transcript import until
+
+    main = objc.objc_object(c_void_p=int(window.winId())).window()
+    video = objc.objc_object(c_void_p=int(presentation.winId())).window()
+    main_id, video_id = main.windowNumber(), video.windowNumber()
+
+    def front_window():
+        # A capture of just the Qt scene can look correct while a second
+        # window obscures the entire dialog. Inspect actual compositor order.
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly, 0
+        )
+        ours = [
+            item["kCGWindowNumber"]
+            for item in windows
+            if item["kCGWindowNumber"] in (main_id, video_id)
+        ]
+        return ours[0] if len(ours) == 2 else None
+
+    settings = window.findChild(QObject, "downloadSettingsPopup")
+    presentation.setGeometry(window.x() + 60, window.y() + 110, 640, 360)
+    presentation.requestActivate()
+    until(lambda: video.isKeyWindow() and front_window() == video_id)
+    geometry = presentation.geometry()
+    position = player.property("position")
+    settings.open()
+    until(lambda: main.isKeyWindow() and front_window() == main_id)
+    assert settings.property("opened")
+    _post_escape(main)
+    until(lambda: not settings.property("visible") and front_window() == video_id)
+    assert presentation.geometry() == geometry
+    assert player.property("position") == position
+    assert player.videoSink().videoFrame().isValid()
+
+
 @pytest.mark.parametrize("destination", ["embedded", "floating"])
 @pytest.mark.parametrize("playing", [True, False])
 def test_retiring_fullscreen_exits_native_space(
     tmp_path, monkeypatch, destination, playing
 ):
     import objc
-    from AppKit import NSWindowStyleMaskFullScreen
+    from AppKit import (
+        NSNotificationCenter,
+        NSWindowDidExitFullScreenNotification,
+        NSWindowStyleMaskFullScreen,
+    )
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -263,12 +376,34 @@ def test_retiring_fullscreen_exits_native_space(
         QTest.qWait(1800)
         native = objc.objc_object(c_void_p=int(presentation.winId())).window()
         assert native.styleMask() & NSWindowStyleMaskFullScreen
-        if destination == "embedded":
-            # This is the actual Back route, including its mode retirement.
-            scene.closeRequested.emit()
-        else:
-            scene.setPresentation("floating")
-        QTest.qWait(1800)
+        assert native.alphaValue() == 1
+        # The main window is revealed before the return frame arrives. It
+        # must still show the picture, not the "playing elsewhere" overlay.
+        inline = window.findChild(QObject, "watchVideoSurface")
+        elsewhere = window.findChild(QObject, "inlinePlaybackElsewhere")
+        assert inline.isVisible() and not elsewhere.isVisible()
+        assert inline.property("videoSink").videoFrame().isValid()
+        assert scene.property("activeSurfaceName") == "watchPresentationVideoSurface"
+        center = NSNotificationCenter.defaultCenter()
+        at_exit = []
+        observer = center.addObserverForName_object_queue_usingBlock_(
+            NSWindowDidExitFullScreenNotification,
+            native,
+            None,
+            lambda note: at_exit.append(note.object().alphaValue()),
+        )
+        try:
+            if destination == "embedded":
+                # This is the actual Back route, including its mode retirement.
+                scene.closeRequested.emit()
+            else:
+                scene.setPresentation("floating")
+            QTest.qWait(1800)
+        finally:
+            center.removeObserver_(observer)
+        # AppKit can show the old window again before the next Qt event.
+        # Eventual invisibility alone would miss a dark flash over Watch.
+        assert at_exit == [0 if destination == "embedded" else 1]
         assert not native.styleMask() & NSWindowStyleMaskFullScreen
         assert presentation.isVisible() is (destination == "floating")
         assert scene.property("presentationMode") == destination
@@ -281,10 +416,137 @@ def test_retiring_fullscreen_exits_native_space(
             assert player.property("position") > position
         else:
             assert bridge.playbackUrl.isEmpty() is (destination == "embedded")
+            if destination == "floating":
+                _check_settings_in_front_of_floating_video(window, presentation, player)
     finally:
         presentation.showNormal()
         QTest.qWait(1200)
         presentation.close()
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        bridge.close()
+
+
+def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
+    import objc
+    from AppKit import (
+        NSNotificationCenter,
+        NSWindowDidEnterFullScreenNotification,
+        NSWindowDidExitFullScreenNotification,
+        NSWindowStyleMaskFullScreen,
+        NSWindowZoomButton,
+    )
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
+    assert qt_app().platformName() == "cocoa"
+    bridge = qt_main.Bridge(None)
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
+    bridge._playback_record = saved(tmp_path, "Returning video", "MP4")
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    bridge._window = window
+    scene = window.findChild(QObject, "watchPlayerScene")
+    external = window.findChild(QObject, "watchPresentationWindow")
+    native = objc.objc_object(c_void_p=int(external.winId())).window()
+
+    def wait_for(predicate):
+        for _ in range(100):
+            QTest.qWait(50)
+            if predicate():
+                return
+        pytest.fail("The native player did not settle at the requested destination")
+
+    def in_space():
+        return bool(native.styleMask() & NSWindowStyleMaskFullScreen)
+
+    entries, exits = [], []
+    center = NSNotificationCenter.defaultCenter()
+    entry_observer = center.addObserverForName_object_queue_usingBlock_(
+        NSWindowDidEnterFullScreenNotification,
+        native,
+        None,
+        lambda _: entries.append(True),
+    )
+    observer = center.addObserverForName_object_queue_usingBlock_(
+        NSWindowDidExitFullScreenNotification,
+        native,
+        None,
+        lambda _: exits.append(True),
+    )
+    try:
+        scene.setPresentation("fullscreen")
+        wait_for(in_space)
+        # Dismiss while AppKit is entering, before waiting for entry completion.
+        QTest.keyClick(external, Qt.Key_Escape)
+        wait_for(lambda: len(exits) == 1 and not in_space() and not native.isVisible())
+        assert scene.property("presentationMode") == "embedded"
+        assert not external.isVisible()
+        assert not external.property("pendingSpaceExit")
+        assert native.alphaValue() == 0
+        scene.setPresentation("floating")
+        wait_for(
+            lambda: (
+                external.isVisible()
+                and native.isOnActiveSpace()
+                and native.alphaValue() == 1
+            )
+        )
+        external.setGeometry(130, 160, 620, 360)
+        QTest.qWait(150)
+        original = external.geometry()
+        # Exercise the system button path, independently of the Qt command.
+        native.standardWindowButton_(NSWindowZoomButton).performClick_(None)
+        wait_for(
+            lambda: in_space() and scene.property("presentationMode") == "fullscreen"
+        )
+        assert scene.property("fullscreenReturnMode") == "floating"
+        native.toggleFullScreen_(None)
+        wait_for(
+            lambda: not in_space() and scene.property("presentationMode") == "floating"
+        )
+        assert external.isVisible() and external.geometry() == original
+        assert native.alphaValue() == 1
+        scene.setPresentation("fullscreen")
+        wait_for(in_space)
+        scene.exitPresentation()
+        wait_for(
+            lambda: (
+                len(exits) == 3 and not in_space() and external.geometry() == original
+            )
+        )
+        assert scene.property("presentationMode") == "floating"
+        assert not external.property("pendingSpaceExit")
+        for origin in ("floating", "embedded"):
+            scene.setPresentation(origin)
+            QTest.qWait(200)
+            start = len(entries)
+            scene.setPresentation("fullscreen")
+            wait_for(lambda start=start: len(entries) == start + 1)
+            scene.exitPresentation()
+            # Request another entry while AppKit is still restoring the window.
+            scene.setPresentation("fullscreen")
+            wait_for(lambda start=start: len(entries) == start + 2)
+            assert in_space() and not external.property("pendingSpaceEntry")
+            assert scene.property("presentationMode") == "fullscreen"
+            assert scene.property("fullscreenReturnMode") == origin
+            # A subsequent system exit must still be respected.
+            native.toggleFullScreen_(None)
+            wait_for(lambda origin=origin: scene.property("presentationMode") == origin)
+            if origin == "floating":
+                assert external.geometry() == original
+            else:
+                wait_for(lambda: not native.isVisible())
+    finally:
+        center.removeObserver_(entry_observer)
+        center.removeObserver_(observer)
+        if in_space():
+            external.showNormal()
+        QTest.qWait(1200)
+        external.close()
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

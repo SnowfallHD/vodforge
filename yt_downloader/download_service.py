@@ -33,6 +33,7 @@ from yt_dlp.utils import ISO639Utils
 
 from . import export_planning as _export_planning
 from . import platform_services as _platform_services
+from .audio_tracks import audio_facts, track_formats
 from .caption_languages import (
     translated_subtitle_language as validate_translation_language,
 )
@@ -44,6 +45,7 @@ from .download_error_presentation import (
     YouTubeAccessMessage,
     is_youtube_access_challenge,
     known_youtube_cause_message,
+    recovery_hint,
     technical_download_error,
     youtube_access_message,
 )
@@ -53,16 +55,19 @@ from .export_inputs import (
 from .export_planning import (
     DEFAULT_MAX_HEIGHT,
     QUALITY_OPTIONS,
+    QUALITY_PRESETS,
     _is_hdr_format,
     _is_none_codec,
     apply_manual_export_settings,
     build_auto_export_plan,
     build_mp3_export_plan,
     export_mode_display_name,
+    video_quality_tier,
 )
 from .failure_diagnostics import (
     DownloadArtifactError,
     FailureDiagnostic,
+    QuietLogger,
     SourceSelectionError,
     capture_failure,
     extractor_warning_code,
@@ -70,6 +75,7 @@ from .failure_diagnostics import (
 from .history import (
     application_data_dir,
     history_is_local_media,
+    history_output_path,
     observed_output_namespace,
     sanitize_chapters,
     sanitize_durable_text,
@@ -82,6 +88,7 @@ from .library_state import (
     metadata_output_type,
     metadata_run_key,
 )
+from .library_verification import saved_file_state
 from .models import (
     AUDIO_CHANNELS,
     AUDIO_SAMPLE_RATE,
@@ -93,6 +100,7 @@ from .models import (
     ExportMode,
     ExportPlan,
     ManualAudioCodec,
+    Mp3ExportSettings,
     OutputType,
 )
 from .original_audio import (
@@ -118,7 +126,13 @@ from .platform_services import (
     is_windows,
     probe_runtime_version,
 )
-from .playlist_selection import MAX_PICKER_ITEMS, picker_playlist_id
+from .playlist_review import selection_result_text, selection_retry_candidates
+from .playlist_selection import (
+    MAX_PICKER_ITEMS,
+    YOUTUBE_HOSTS,
+    picker_playlist_id,
+    youtube_link,
+)
 from .private_files import (
     open_private_text_file,
     replace_file,
@@ -242,9 +256,9 @@ def load_yt_dlp() -> Any | None:
 
 APP_NAME = "VODForge"
 
-PINNED_YTDLP_VERSION = "2026.11.23"
+PINNED_YTDLP_VERSION = "2026.12.12"
 
-PINNED_YTDLP_EJS_VERSION = "0.8.0"
+PINNED_YTDLP_EJS_VERSION = "0.9.0"
 
 YTDLP_EJS_SOLVER_RESOURCES = ("core.min.js", "lib.min.js")
 
@@ -374,9 +388,8 @@ def write_diagnostic(message: str) -> None:
                     _DIAGNOSTICS_LOG_HANDLE.close()
                 _DIAGNOSTICS_LOG_HANDLE = open_private_text_file(DIAGNOSTICS_LOG_PATH)
                 _DIAGNOSTICS_LOG_HANDLE_PATH = DIAGNOSTICS_LOG_PATH
-            timestamp = datetime.now().isoformat(  # noqa: DTZ005 - local wall-clock receipt
-                timespec="milliseconds"
-            )
+            # The local diagnostic log uses wall-clock timestamps.
+            timestamp = datetime.now().isoformat(timespec="milliseconds")
             _DIAGNOSTICS_LOG_HANDLE.write(
                 f"[{timestamp}] {sanitize_durable_text(message)}\n"
             )
@@ -542,9 +555,8 @@ def reset_batch_failure_report(path: Path | None = None) -> None:
 
 
 def append_batch_failure_report(path: Path, url: str, issue: Any) -> None:
-    timestamp = datetime.now().isoformat(  # noqa: DTZ005 - local wall-clock receipt
-        timespec="seconds"
-    )
+    # Match the local diagnostic log's wall clock.
+    timestamp = datetime.now().isoformat(timespec="seconds")
     safe_url = (
         sanitize_durable_url(url, preserve_youtube_context=True)
         or "[redacted invalid URL]"
@@ -963,6 +975,7 @@ def fetch_metadata_preview(
     coordinator: ProviderNetworkCoordinator,
     should_abort: Callable[[], bool],
     flat_playlist: bool = False,
+    channel_page: Callable[[str, Any, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Fetch one metadata-only preview through the shared provider gate.
 
@@ -983,6 +996,9 @@ def fetch_metadata_preview(
     apply_ytdlp_network_retry_policy(opts, source_analysis=True)
     if flat_playlist:
         opts["playlistend"] = MAX_PICKER_ITEMS + 1
+        if ignore_playlists:
+            # A legacy channel lookup needs the video owner, not a playable format.
+            opts["ignore_no_formats_error"] = True
     use_cookies, cookie_file, cookie_browser = cookie_inputs
     apply_ytdlp_cookie_options(
         opts,
@@ -1000,6 +1016,8 @@ def fetch_metadata_preview(
 
     def extract_metadata() -> Any:
         def extract() -> Any:
+            if channel_page is not None and flat_playlist:
+                return channel_page(url, ytdlp_module.YoutubeDL, opts)
             with ytdlp_module.YoutubeDL(opts) as ydl:
                 return ydl.extract_info(url, download=False)
 
@@ -1112,6 +1130,8 @@ def _hdr_status(fmt: dict[str, Any]) -> str:
 
 
 def _source_selection_reason(plan: ExportPlan) -> str:
+    if plan.mode is ExportMode.SOURCE_COPY:
+        return "Selected video and audio streams for MP4 without re-encoding"
     reasons: list[str] = []
     if plan.output_height == 1080:
         reasons.append("true 1080p available")
@@ -1127,6 +1147,21 @@ def _source_selection_reason(plan: ExportPlan) -> str:
     return "; ".join(reasons)
 
 
+def _planned_transfer_size(video: dict[str, Any], audio: dict[str, Any]) -> str:
+    """Sum only selected media streams. Never count a combined file twice."""
+    total = 0.0
+    estimated = False
+    for stream in [audio] if video is audio else [video, audio]:
+        size = _float_or_none(stream.get("filesize"))
+        if not size:
+            size = _float_or_none(stream.get("filesize_approx"))
+            if not size:
+                return "Unknown"
+            estimated = True
+        total += size
+    return ("About " if estimated else "") + _format_bytes(total)
+
+
 def build_encoding_summary_metadata(
     info: dict[str, Any],
     plan: ExportPlan | AudioExportPlan,
@@ -1140,6 +1175,7 @@ def build_encoding_summary_metadata(
     if isinstance(plan, AudioExportPlan):
         audio_fmt = _selected_format(info, plan.audio_format_id)
         source = {
+            **audio_facts(audio_fmt),
             "Source format selector used": _display_value(
                 plan.format_selector, "Not available"
             ),
@@ -1155,13 +1191,11 @@ def build_encoding_summary_metadata(
             "Source audio channels": _display_value(
                 plan.source_channels, "Not available"
             ),
-            "File size estimate": _format_bytes(
-                audio_fmt.get("filesize") or audio_fmt.get("filesize_approx")
-            ),
+            "File size estimate": _planned_transfer_size(audio_fmt, audio_fmt),
             "Effective MP3-equivalent audio bitrate": _format_kbps(
                 plan.effective_audio_kbps
             ),
-            "Reason selected": "highest-quality available audio-only source",
+            "Reason selected": "best eligible audio source for this track",
         }
         output = _planned_output_summary(plan, output_path)
         if ffprobe_data:
@@ -1184,6 +1218,7 @@ def build_encoding_summary_metadata(
         else _selected_format(info, plan.audio_format_id)
     )
     source = {
+        **audio_facts(audio_fmt),
         "Source format selector used": _display_value(
             plan.format_selector, "Not available"
         ),
@@ -1210,12 +1245,7 @@ def build_encoding_summary_metadata(
             "Not available",
         ),
         "HDR/SDR status": _hdr_status(video_fmt),
-        "File size estimate": _format_bytes(
-            video_fmt.get("filesize")
-            or video_fmt.get("filesize_approx")
-            or audio_fmt.get("filesize")
-            or audio_fmt.get("filesize_approx")
-        ),
+        "File size estimate": _planned_transfer_size(video_fmt, audio_fmt),
         "Effective H.264-equivalent video bitrate": _format_kbps(
             plan.effective_video_kbps
         ),
@@ -1225,8 +1255,13 @@ def build_encoding_summary_metadata(
         "Reason selected": _source_selection_reason(plan),
     }
     output = _planned_output_summary(plan, output_path)
+    if plan.mode is ExportMode.SOURCE_COPY:
+        source.pop("Effective H.264-equivalent video bitrate", None)
+        source.pop("Effective AAC-equivalent audio bitrate", None)
     if ffprobe_data:
         output.update(_ffprobe_output_summary(ffprobe_data, output_path))
+        if plan.mode is ExportMode.SOURCE_COPY and plan.video_codec != "h264":
+            output["Video profile"] = output.pop("H.264 profile", "Unknown")
         output["Validation status"] = validation_status or "Validated"
     elif validation_status:
         output["Validation status"] = validation_status
@@ -1328,6 +1363,23 @@ def _planned_output_summary(
             "Output duration": "Pending",
             "Validation status": "Pending",
         }
+    if plan.mode is ExportMode.SOURCE_COPY:
+        return {
+            "Output status": "Planned Output",
+            "Output file path": str(output_path) if output_path else "Pending",
+            "Output container": "mp4",
+            "Output resolution": f"{plan.output_width}x{plan.output_height}",
+            "Output frame rate": _format_fractional_fps(plan.fps),
+            "Output video codec": plan.video_codec,
+            "Output rate-control mode": plan.mode.value,
+            "Video rate control": "No re-encoding",
+            "Output audio codec": plan.audio_codec,
+            "Audio sample rate": plan.audio_sample_rate or "Preserve source",
+            "Audio channels": plan.audio_channels or "Preserve source",
+            "Output file size": "Pending",
+            "Output duration": "Pending",
+            "Validation status": "Pending",
+        }
     return {
         "Output status": "Planned Output",
         "Output file path": str(output_path) if output_path else "Pending",
@@ -1388,7 +1440,13 @@ def _ffprobe_output_summary(
         if isinstance(stream, dict)
     ]
     video = next(
-        (stream for stream in streams if stream.get("codec_type") == "video"), {}
+        (
+            stream
+            for stream in streams
+            if stream.get("codec_type") == "video"
+            and not int((stream.get("disposition") or {}).get("attached_pic") or 0)
+        ),
+        {},
     )
     audio = next(
         (stream for stream in streams if stream.get("codec_type") == "audio"), {}
@@ -1584,7 +1642,7 @@ def _windows_safe_component(
 
 
 SINGLE_VIDEO_PLAYLIST_ERROR = (
-    "This link is a playlist. Turn off ‘Ignore playlists’ to download every item."
+    "This link is a playlist. Use Choose videos or Review playlist in Forge."
 )
 
 PLAYLIST_CONTEXT_QUERY_KEYS = {"list", "index", "start_radio"}
@@ -1597,31 +1655,38 @@ def _url_query_pairs(
     return parsed, urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
 
 
-def youtube_url_has_video_id(url: str) -> bool:
-    parsed, query = _url_query_pairs(url)
-    if any(key.lower() == "v" and value.strip() for key, value in query):
-        return True
-    host = parsed.netloc.lower().removeprefix("www.")
-    path_parts = [part for part in parsed.path.split("/") if part]
-    return host == "youtu.be" and bool(path_parts and path_parts[0].strip())
-
-
-def single_video_url_requires_video_id_error(url: str) -> str | None:
-    parsed, query = _url_query_pairs(url)
-    has_playlist_context = any(
-        key.lower() == "list" and value.strip() for key, value in query
-    )
-    if has_playlist_context and not youtube_url_has_video_id(
-        urllib.parse.urlunsplit(parsed)
-    ):
+def download_link_error(url: str, *, single_video_only: bool = True) -> str | None:
+    source = url.strip()
+    try:
+        parsed = urllib.parse.urlsplit(source)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.port == 0
+            or "\\" in parsed.netloc
+            or any(c.isspace() or ord(c) < 32 for c in source)
+        ):
+            return "Paste a complete video URL first."
+        if parsed.username is not None or parsed.password is not None:
+            return "Use a link without a username or password."
+    except ValueError:
+        return "Paste a complete video URL first."
+    link = youtube_link(source)
+    if link.invalid:
+        return "This link has an invalid or conflicting video or playlist ID. Copy a fresh link."
+    if single_video_only and link.playlist and not link.video:
         return SINGLE_VIDEO_PLAYLIST_ERROR
     return None
 
 
 def clean_single_video_url(url: str) -> str:
-    if not youtube_url_has_video_id(url):
-        return url.strip()
     parsed, query = _url_query_pairs(url)
+    # The extractor can supply a relative watch link.
+    identity = url.strip()
+    if not parsed.netloc and not parsed.scheme and parsed.path.lstrip("/") == "watch":
+        identity = "https://www.youtube.com/" + identity.lstrip("/")
+    if not youtube_url_video_id(identity):
+        return url.strip()
     filtered = [
         (key, value)
         for key, value in query
@@ -1639,23 +1704,11 @@ def clean_single_video_url(url: str) -> str:
 
 
 def youtube_url_video_id(url: str) -> str | None:
-    parsed, query = _url_query_pairs(url)
-    for key, value in query:
-        if key.lower() == "v" and value.strip():
-            return value.strip()
-    host = parsed.netloc.lower().removeprefix("www.")
-    path_parts = [part for part in parsed.path.split("/") if part]
-    if host == "youtu.be" and path_parts:
-        return path_parts[0].strip() or None
-    return None
+    return youtube_link(url).video or None
 
 
 def youtube_url_playlist_id(url: str) -> str | None:
-    _parsed, query = _url_query_pairs(url)
-    for key, value in query:
-        if key.lower() == "list" and value.strip():
-            return value.strip()
-    return None
+    return youtube_link(url).playlist or None
 
 
 def prepare_batch_item_url(url: str) -> tuple[str, bool]:
@@ -1667,17 +1720,18 @@ def prepare_batch_item_url(url: str) -> tuple[str, bool]:
     identity stays intact so output location and later playlist deduplication use
     one canonical path. Real playlist-only URLs remain playlist jobs.
     """
-    if youtube_url_has_video_id(url):
-        return url.strip(), True
-    return url.strip(), False
+    if error := download_link_error(url, single_video_only=False):
+        raise ValueError(error)
+    return url.strip(), bool(youtube_url_video_id(url))
 
 
 def retry_url_for_item(info: dict[str, Any], fallback_url: str) -> str:
     """Preserve a terminal item's playlist identity when creating a fresh retry run."""
-    video_id = str(info.get("id") or youtube_url_video_id(fallback_url) or "").strip()
-    playlist_id = str(
-        info.get("playlist_id") or youtube_url_playlist_id(fallback_url) or ""
-    ).strip()
+    link = youtube_link(fallback_url)
+    if not (link.video or link.playlist):
+        return fallback_url.strip()
+    video_id = str(info.get("id") or link.video).strip()
+    playlist_id = str(info.get("playlist_id") or link.playlist).strip()
     if video_id and playlist_id:
         return "https://www.youtube.com/watch?" + urllib.parse.urlencode(
             {"v": video_id, "list": playlist_id}
@@ -1695,21 +1749,22 @@ def canonical_youtube_url(info: dict[str, Any], fallback_url: str = "") -> str |
         str(info.get("url") or "").strip(),
         str(fallback_url or "").strip(),
     ]
+    # Older history can hold only a video ID. An explicit source from another
+    # provider takes precedence over that legacy assumption.
+    source = next((value for value in candidates if value), "")
+    if source:
+        try:
+            host = urllib.parse.urlsplit(source).hostname
+        except ValueError:
+            return None
+        if host and host not in YOUTUBE_HOSTS:
+            return None
     video_id = str(info.get("id") or "").strip()
     playlist_id = str(info.get("playlist_id") or "").strip()
     for candidate in candidates:
-        parsed = urllib.parse.urlsplit(candidate)
-        host = parsed.netloc.casefold().removeprefix("www.")
-        if parsed.scheme not in {"http", "https"} or host not in {
-            "youtube.com",
-            "m.youtube.com",
-            "youtu.be",
-        }:
-            continue
-        video_id = video_id or str(youtube_url_video_id(candidate) or "").strip()
-        playlist_id = (
-            playlist_id or str(youtube_url_playlist_id(candidate) or "").strip()
-        )
+        identity = youtube_link(candidate)
+        video_id = video_id or identity.video
+        playlist_id = playlist_id or identity.playlist
     if video_id:
         query: dict[str, str] = {"v": video_id}
         if playlist_id:
@@ -1720,13 +1775,13 @@ def canonical_youtube_url(info: dict[str, Any], fallback_url: str = "") -> str |
             {"list": playlist_id}
         )
     for candidate in candidates:
+        if youtube_link(candidate).invalid:
+            continue
         parsed = urllib.parse.urlsplit(candidate)
-        host = parsed.netloc.casefold().removeprefix("www.")
-        if parsed.scheme in {"http", "https"} and host in {
-            "youtube.com",
-            "m.youtube.com",
-            "youtu.be",
-        }:
+        if (
+            parsed.scheme in {"http", "https"}
+            and parsed.netloc.casefold() in YOUTUBE_HOSTS
+        ):
             return urllib.parse.urlunsplit(
                 (parsed.scheme, parsed.netloc, parsed.path, "", "")
             )
@@ -2148,6 +2203,15 @@ def _validate_existing_output_candidate(
     on_rejection: Callable[[str, FailureDiagnostic | None], None] | None = None,
 ) -> dict[str, Any] | None:
     """Return probe data only when one candidate satisfies the reuse contract."""
+    # Codec names alone cannot distinguish a copied track from an encode.
+    # Require the matching job's original signed-off bytes for source reuse.
+    if (
+        isinstance(requirements.plan, ExportPlan)
+        and requirements.plan.mode is ExportMode.SOURCE_COPY
+        and not saved_output_integrity((requirements.integrity_by_path or {}).get(path))
+    ):
+        _report_reuse_rejection(on_rejection, "plan_mismatch")
+        return None
     try:
         probe_data = validate_output_artifact(
             path,
@@ -2332,7 +2396,7 @@ def create_staging_dir(output_dir: Path) -> Path:
     return create_private_staging_directory(output_dir)
 
 
-def validate_output_directory_access(output_dir: Path) -> None:
+def validate_output_directory_access(output_dir: Path, *, create: bool = True) -> None:
     """Confirm the selected destination supports the write/remove cycle a run needs.
 
     VODForge stages media beside the final destination so the validated artifact can
@@ -2341,7 +2405,12 @@ def validate_output_directory_access(output_dir: Path) -> None:
     errors appear while the user is intentionally starting the run, rather than later
     during a skip or cleanup operation.
     """
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if create:
+        output_dir.mkdir(parents=True, exist_ok=True)
+    elif not output_dir.is_dir():
+        raise ValueError(
+            "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
+        )
     probe_path = output_dir / f".vodforge-access-{uuid.uuid4().hex}.tmp"
     descriptor: int | None = None
     try:
@@ -2484,6 +2553,8 @@ def write_compact_video_metadata(
     *,
     output_root: Path | None = None,
     on_result: Callable[[str], None] | None = None,
+    replace_existing: bool = True,
+    control_check: Callable[[], None] | None = None,
 ) -> Path:
     data = (
         json.dumps(
@@ -2497,6 +2568,8 @@ def write_compact_video_metadata(
         output_root if output_root is not None else output_dir,
         destination,
         lambda staged: staged.write_text(data, encoding="utf-8"),
+        replace_existing=replace_existing,
+        control_check=control_check,
     )
     _report_sidecar_result(on_result, _sidecar_write_result(before))
     return written
@@ -2909,6 +2982,10 @@ def build_vod_ffmpeg_command(
         "-i",
         str(source),
         *map_args,
+        # Convert the picture samples, including full-range H.264 (yuvj420p).
+        # Only filter the main video. Attached cover art stays byte-for-byte.
+        "-filter:v:0",
+        "scale=out_range=tv",
         *video_args,
         *software_output_args,
         "-movflags",
@@ -3384,6 +3461,135 @@ def _bind_staged_metadata_retry(ydl, lifetime, staging, control_check):
             lifetime.callback(delattr, processor, "run")
 
 
+def _has_caption_text(
+    ffmpeg: str, path: Path, control_check: Callable[[], None]
+) -> bool:
+    """An HTTP 200 or an empty mov_text stream is not evidence of captions."""
+    from .subtitle_cues import parse_srt
+
+    try:
+        result = run_cancellable_process_capture(
+            [
+                ffmpeg,
+                "-nostdin",
+                "-v",
+                "quiet",
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                "webvtt,srt,ass,ttml,sami,subviewer,microdvd",
+                "-i",
+                str(path),
+                "-map",
+                "0:s:0",
+                "-frames:s",
+                "8",
+                "-fs",
+                "65536",
+                "-f",
+                "srt",
+                "pipe:1",
+            ],
+            timeout_seconds=10,
+            control_check=control_check,
+            **hidden_window_subprocess_kwargs(),
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    if result.returncode:
+        return False
+    try:
+        return bool(parse_srt(result.stdout))
+    except ValueError:
+        return False
+
+
+def _bind_optional_captions(
+    ydl: Any,
+    lifetime: ExitStack,
+    staging: Path,
+    tracks: list[dict[str, str]],
+    control_check: Callable[[], None],
+) -> None:
+    """Keep failures local to the caption requests on this one downloader."""
+    from yt_dlp.postprocessor.ffmpeg import (
+        FFmpegEmbedSubtitlePP,
+        FFmpegPostProcessorError,
+    )
+    from yt_dlp.utils import DownloadError, prepend_extension
+
+    processor = next(
+        pp for pp in ydl._pps["post_process"] if type(pp) is FFmpegEmbedSubtitlePP
+    )
+    embed = processor.run
+    write = ydl._write_subtitles
+
+    def fetch_and_embed(info):
+        requested = info.get("requested_subtitles") or {}
+        kept = {}
+        delay = ydl.params.get("sleep_interval_subtitles", 0)
+        for track in tracks:
+            control_check()
+            language = track["language"]
+            selected = requested.get(language)
+            if not selected:
+                break
+            single = {**info, "requested_subtitles": {language: selected}}
+            ydl.params["sleep_interval_subtitles"] = delay if kept else 0
+            try:
+                written = write(single, info["filepath"])
+            except DownloadError:
+                # Never request a translation after a refused original.
+                control_check()
+                break
+            if not written or not selected.get("filepath"):
+                break
+            path = Path(selected["filepath"])
+            if not is_regular_file_beneath(staging, path) or not _has_caption_text(
+                processor.executable, path, control_check
+            ):
+                break
+            kept[language] = selected
+        info["requested_subtitles"] = kept
+        del tracks[len(kept) :]
+        # The processor only replaces the media on success. Don't let a
+        # failed mux leave a partial MP4 eligible for staged file selection.
+        temporary = Path(prepend_extension(info["filepath"], "temp"))
+        while tracks:
+            control_check()
+            try:
+                return embed(info)
+            except FFmpegPostProcessorError:
+                control_check()
+                if is_regular_file_beneath(staging, temporary):
+                    temporary.unlink()
+                kept.pop(tracks.pop()["language"])
+        return [], info
+
+    def embed_tracks(info):
+        params, hooks = ydl.params, ydl._progress_hooks
+        try:
+            # Keep caption requests out of the media progress, access logs
+            # and retry budget. Preserve cookies and the original session.
+            ydl.params = {
+                **params,
+                "logger": QuietLogger(),
+                "retries": 0,
+                "fragment_retries": 0,
+            }
+            ydl._progress_hooks = [lambda _progress: control_check()]
+            return fetch_and_embed(info)
+        finally:
+            ydl.params, ydl._progress_hooks = params, hooks
+
+    # Defer the pinned extractor's early subtitle write to its final embedding
+    # pass. No sidecars are published and media failures never fetch captions.
+    ydl._write_subtitles = lambda _info, _filename: []
+    lifetime.callback(delattr, ydl, "_write_subtitles")
+    processor.run = embed_tracks
+    lifetime.callback(delattr, processor, "run")
+
+
 def _download_preflight_result_step(
     ytdlp_module: Any,
     ydl_options: dict[str, Any],
@@ -3399,6 +3605,13 @@ def _download_preflight_result_step(
         ydl_options = {**ydl_options, "concurrent_fragment_downloads": 1}
     with ytdlp_module.YoutubeDL(ydl_options) as ydl, ExitStack() as lifetime:
         staging = (ydl_options.get("paths") or {}).get("home")
+        captions = sanitized_subtitle_tracks(
+            preflight_info.get("vodforge_subtitle_tracks")
+        )
+        if captions and staging and ydl_options.get("subtitleslangs"):
+            _bind_optional_captions(
+                ydl, lifetime, Path(staging), captions, control_check
+            )
         if sys.platform == "win32" and staging:
             _bind_staged_metadata_retry(ydl, lifetime, staging, control_check)
         if (
@@ -3415,6 +3628,8 @@ def _download_preflight_result_step(
             control_check=control_check,
             fragment_resume=fragment_resume if not session_cookies else None,
         )
+        if isinstance(downloaded_info, dict) and ydl_options.get("subtitleslangs"):
+            downloaded_info["vodforge_subtitle_tracks"] = captions
         return downloaded_info, snapshot_ytdlp_session_cookies(ydl)
 
 
@@ -4379,6 +4594,7 @@ class _DownloadSourceContext:
     provider_network: ProviderNetworkCoordinator
     playlist_info: dict[str, Any]
     max_height: int
+    retry_copies: dict[tuple[int, str], list[dict[str, Any]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -4396,6 +4612,10 @@ class _DownloadItemResult:
     # Consecutive items YouTube blocked with its bot check, and the last one.
     access_block_streak: int = 0
     access_block_index: int = 0
+    # One successful position can write multiple outputs. Reuse also counts
+    # an item even when a previous attempt already saved its Library record.
+    saved_items: int = 0
+    reused_items: int = 0
 
 
 # Stop a playlist after this many videos in a row hit YouTube's bot check:
@@ -4542,26 +4762,7 @@ def _verified_youtube_playlist_item_id(entry: dict[str, Any]) -> str:
     if not candidate or candidate == reported_id:
         video_id = reported_id if extractor == "Youtube" else ""
     else:
-        try:
-            parsed, query = _url_query_pairs(candidate)
-        except ValueError:
-            return ""
-        if parsed.scheme not in {"http", "https"}:
-            return ""
-        host = parsed.netloc.casefold().removeprefix("www.")
-        parts = parsed.path.strip("/").split("/")
-        if host == "youtu.be" and len(parts) == 1:
-            video_id = parts[0]
-        elif host in {"youtube.com", "m.youtube.com", "music.youtube.com"}:
-            if parts == ["watch"]:
-                video_ids = [value for key, value in query if key == "v"]
-                video_id = video_ids[0] if len(video_ids) == 1 else ""
-            elif len(parts) == 2 and parts[0] in {"shorts", "live", "embed"}:
-                video_id = parts[1]
-            else:
-                return ""
-        else:
-            return ""
+        video_id = youtube_link(candidate).video
     if reported_id and reported_id != video_id:
         return ""
     return video_id if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) else ""
@@ -4581,28 +4782,46 @@ def playlist_choice_rows(info: dict[str, Any], url: str) -> list[dict[str, Any]]
             f"This playlist exceeds the picker limit of {MAX_PICKER_ITEMS:,} entries."
         )
     rows: list[dict[str, Any]] = []
-    for position, entry in enumerate(entries, 1):
-        if not isinstance(entry, dict) or not (
-            video_id := _verified_youtube_playlist_item_id(entry)
-        ):
-            continue
-        index = entry.get("playlist_index") or position
-        if (
-            type(index) is not int
-            or index < 1
-            or (rows and index <= rows[-1]["position"])
-        ):
+
+    def unavailable(position: int) -> dict[str, Any]:
+        return {
+            "position": position,
+            "id": "",
+            "title": "Unavailable · no verified video ID",
+            "duration": 0,
+        }
+
+    for raw in entries:
+        entry = raw if isinstance(raw, dict) else {}
+        index = entry.get("playlist_index")
+        if index is None:
+            index = len(rows) + 1
+        if type(index) is not int or index <= len(rows) or index > MAX_PICKER_ITEMS:
             raise ValueError("The provider returned conflicting playlist positions.")
+        # Positions cannot be renumbered when a provider omits a row, and a
+        # hole must never create a guessed ID, download, or retry.
+        rows.extend(unavailable(n) for n in range(len(rows) + 1, index))
+        video_id = _verified_youtube_playlist_item_id(entry)
+        if not video_id:
+            rows.append(unavailable(index))
+            continue
         rows.append(
             {
                 "position": index,
                 "id": video_id,
-                "title": str(entry.get("title") or video_id)[:500],
+                "title": sanitize_durable_text(entry.get("title") or video_id)[:500],
                 "duration": _float_or_none(entry.get("duration")) or 0,
             }
         )
+    expected = info.get("playlist_count")
+    if type(expected) is int and expected > len(rows):
+        if expected > MAX_PICKER_ITEMS:
+            raise ValueError(
+                f"This playlist exceeds the picker limit of {MAX_PICKER_ITEMS:,} entries."
+            )
+        rows.extend(unavailable(n) for n in range(len(rows) + 1, expected + 1))
     if not rows:
-        raise ValueError("This playlist has no identifiable videos to choose.")
+        raise ValueError("The provider did not return any playlist entries.")
     return rows
 
 
@@ -4705,10 +4924,35 @@ def _normalize_download_source_result(
     return playlist_info, entries
 
 
-def format_ytdlp_user_error(error: Any) -> str:
+def format_ytdlp_user_error(
+    error: Any,
+    *,
+    job: DownloadJob | None = None,
+    result: _DownloadItemResult | None = None,
+) -> str:
     from .download_error_presentation import download_error_message
 
-    return download_error_message(error)
+    # Match yt-dlp's failed track against this item's verified selection
+    # before diagnostic redaction. Never copy provider text into the message.
+    role = ""
+    prefix = "Unable to download video subtitles for "
+    text = str(error).removeprefix("ERROR: ")
+    if (
+        text.startswith(prefix)
+        and job is not None
+        and job.output_type is OutputType.MP4
+        and job.include_captions
+        and result is not None
+        and result.analysis is not None
+        and (selection := original_caption_selection(result.analysis.preflight_info))
+    ):
+        original = selection[0].removesuffix("-orig")
+        target = job.translated_subtitle_language
+        if text.startswith(f"{prefix}{original!r}:"):
+            role = "original"
+        elif target and text.startswith(f"{prefix}{target!r}:"):
+            role = "translated"
+    return download_error_message(error, subtitle_role=role)
 
 
 def apply_ytdlp_cookie_options(
@@ -4888,6 +5132,24 @@ def without_caption_metadata(info: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in info.items() if key not in omitted}
 
 
+def _usable_caption_formats(tracks: Any) -> list[dict[str, Any]]:
+    """Don't let a malformed optional track break the media preflight."""
+    result = []
+    for track in tracks if isinstance(tracks, list) else ():
+        if not isinstance(track, dict):
+            continue
+        if isinstance(track.get("data"), str) and track.get("ext"):
+            result.append(track)
+            continue
+        try:
+            url = urllib.parse.urlparse(str(track.get("url") or ""))
+            if url.scheme in {"http", "https"} and url.hostname:
+                result.append(track)
+        except ValueError:
+            continue
+    return result
+
+
 def apply_original_caption_options(
     options: dict[str, Any],
     info: dict[str, Any],
@@ -4897,12 +5159,6 @@ def apply_original_caption_options(
     target = validate_translation_language(translation_language)
     selection = original_caption_selection(info)
     if selection is None:
-        if target:
-            raise RuntimeError(
-                "Selected translated subtitles are unavailable or their source language "
-                "could not be verified; no output was committed. "
-                "Choose another language or turn translated subtitles Off."
-            )
         return info
     key, kind = selection
     language = key.removesuffix("-orig")
@@ -4923,18 +5179,20 @@ def apply_original_caption_options(
         summaries.append({"language": code, "source_kind": source_kind, "role": role})
 
     source = "subtitles" if kind == "manual" else "automatic_captions"
-    add_track(language, source, info[source][key], kind, "original")
+    originals = _usable_caption_formats(info[source][key])
+    if not originals:
+        return without_caption_metadata(info)
+    add_track(language, source, originals, kind, "original")
     if target and target != language:
-        uploaded = (info.get("subtitles") or {}).get(target)
+        uploaded = _usable_caption_formats((info.get("subtitles") or {}).get(target))
         if uploaded:
             add_track(target, "subtitles", uploaded, "manual", "translated")
         else:
             automatic = info.get("automatic_captions") or {}
             for translated_key in (f"{target}-{language}", target):
-                tracks = automatic.get(translated_key) or []
                 matching = []
-                for track in tracks:
-                    if not isinstance(track, dict):
+                for track in _usable_caption_formats(automatic.get(translated_key)):
+                    if not track.get("url"):
                         continue
                     query = urllib.parse.parse_qs(
                         urllib.parse.urlparse(str(track.get("url") or "")).query
@@ -4952,15 +5210,6 @@ def apply_original_caption_options(
                         "translated",
                     )
                     break
-    if (
-        target
-        and target != language
-        and not any(track["role"] == "translated" for track in summaries)
-    ):
-        raise RuntimeError(
-            "Selected translated subtitles are unavailable; no output was committed. "
-            "Choose another language or turn translated subtitles Off."
-        )
     prepared["vodforge_caption_summary"] = summaries[0]
     prepared["vodforge_subtitle_tracks"] = summaries
     options.update(
@@ -4969,6 +5218,9 @@ def apply_original_caption_options(
         subtitleslangs=[re.escape(track["language"]) for track in summaries],
         subtitlesformat="vtt/srt/best",
     )
+    if len(summaries) > 1:
+        # Space the two requests. Never retry a refusal.
+        options["sleep_interval_subtitles"] = 2
     options["postprocessors"].append({"key": "FFmpegEmbedSubtitle"})
     return prepared
 
@@ -5026,6 +5278,7 @@ def _build_item_preflight_options(
 ) -> dict[str, Any]:
     # Warnings belong to the item being analysed; earlier items don't explain it.
     job.extractor_warnings.clear()
+    job.retry_hint = ""
     options: dict[str, Any] = {
         "quiet": True,
         "skip_download": True,
@@ -5060,6 +5313,70 @@ def _build_item_preflight_options(
     return options
 
 
+def plan_source_media(
+    info: dict[str, Any],
+    output_type: OutputType,
+    *,
+    quality: str,
+    mode: ExportMode,
+    audio_track: str = "",
+    use_nvenc: bool = False,
+    mp3: Mp3ExportSettings | None = None,
+    max_height: int | None = None,
+) -> ExportPlan | AudioExportPlan:
+    """Select the same source streams for a local preview and a fresh transfer."""
+    eligible = track_formats(info, audio_track)
+    if output_type == OutputType.ORIGINAL:
+        return build_original_audio_plan(eligible)
+    if output_type == OutputType.MP3:
+        return build_mp3_export_plan(eligible, mp3)
+    return build_auto_export_plan(
+        eligible,
+        mode=mode,
+        max_height=max_height
+        if max_height is not None
+        else _quality_max_height(quality),
+        use_nvenc=use_nvenc,
+    )
+
+
+def _available_lower_quality(
+    job: DownloadJob, info: dict[str, Any], max_height: int
+) -> str:
+    """Offer a lower tier only when the ordinary planner found audio and video there."""
+    for label in QUALITY_OPTIONS:
+        height = _quality_max_height(label)
+        if height >= max_height:
+            continue
+        try:
+            alternative = plan_source_media(
+                info,
+                OutputType.MP4,
+                quality=label,
+                mode=job.export_mode,
+                audio_track=job.audio_track,
+                use_nvenc=job.use_nvenc,
+            )
+            if not isinstance(alternative, ExportPlan):
+                continue
+            if job.export_mode == ExportMode.MANUAL_OVERRIDE:
+                alternative = apply_manual_export_settings(
+                    alternative, job.manual_settings
+                )
+        except (ValueError, RuntimeError, ArithmeticError, TypeError):
+            continue
+        video = _selected_format(info, alternative.video_format_id)
+        audio = _selected_format(info, alternative.audio_format_id)
+        if (
+            audio
+            and not video.get("has_drm")
+            and not audio.get("has_drm")
+            and video_quality_tier(video) == height
+        ):
+            return label
+    return ""
+
+
 def _build_download_item_plan(
     job: DownloadJob,
     preflight_info: dict[str, Any],
@@ -5068,18 +5385,28 @@ def _build_download_item_plan(
 ) -> ExportPlan | AudioExportPlan:
     job.selection_dimensions = {}
     try:
-        if job.output_type == OutputType.ORIGINAL:
-            return build_original_audio_plan(preflight_info)
-        if job.output_type == OutputType.MP3:
-            return build_mp3_export_plan(preflight_info, job.mp3_settings)
-        plan = build_auto_export_plan(
+        plan = plan_source_media(
             preflight_info,
+            job.output_type,
+            quality=job.quality_label,
             mode=job.export_mode,
-            max_height=max_height,
+            audio_track=job.audio_track,
             use_nvenc=job.use_nvenc,
+            mp3=job.mp3_settings,
+            max_height=max_height,
         )
+        if isinstance(plan, AudioExportPlan):
+            return plan
     except SourceSelectionError as exc:
         exc.observe_extractor_info(preflight_info)
+        if (
+            job.output_type == OutputType.MP4
+            and not job.extractor_warnings
+            and exc.selection_dimensions.get("selection_decision") == "no_audio"
+        ):
+            exc.alternative_quality = _available_lower_quality(
+                job, preflight_info, max_height
+            )
         if job.output_type not in (OutputType.ORIGINAL, OutputType.MP3):
             job.selection_dimensions = selection_observation(
                 exc.selection_dimensions, scope="item"
@@ -5121,8 +5448,15 @@ def _download_item_plan_log_lines(
                 ),
             )
         )
+    elif plan.mode is ExportMode.SOURCE_COPY:
+        lines.append(f"{label}: {plan.summary}")
     else:
         target_label = f"{export_mode_display_name(plan.mode)} target"
+        limit = _quality_max_height(job.quality_label)
+        if plan.mode in QUALITY_PRESETS and 0 < plan.source_quality_tier < limit:
+            lines.append(
+                f"{label}: selected {plan.source_quality_tier}p source under {limit}p limit."
+            )
         lines.extend(
             (
                 (
@@ -5254,12 +5588,16 @@ class DownloadWorkerCore:
                 outcome = outcome.combined_with(DownloadOutcome(skipped_count=1))
             except Exception as exc:  # noqa: BLE001 - each provider child failure is isolated in the batch result
                 provider_error = exc
+                failed_item = None
                 if isinstance(exc, _DownloadItemExecutionError):
+                    failed_item = exc.result
                     outcome = outcome.combined_with(
-                        _committed_download_outcome(exc.result)
+                        _committed_download_outcome(failed_item)
                     )
                     provider_error = exc.error
-                issue = format_ytdlp_user_error(provider_error)
+                issue = format_ytdlp_user_error(
+                    provider_error, job=child, result=failed_item
+                )
                 if job.failure_diagnostic is None:
                     # The item's own diagnostic knows its stage and warnings.
                     job.failure_diagnostic = (
@@ -5460,12 +5798,31 @@ class DownloadWorkerCore:
         )
         remember_video_output_dir(info, existing_path.parent)
         reused_info = build_encoding_summary_metadata(
-            info,
+            without_caption_metadata(info),
             plan,
             output_path=existing_path,
             ffprobe_data=existing_probe,
             validation_status="Validated existing output",
         )
+        # The provider's current listing cannot describe an earlier export.
+        # Restore track roles only for the same owned, byte-verified file.
+        previous = owned.get(existing_path, {})
+        proof = saved_output_integrity(previous.get("vodforge_output_integrity"))
+        if (
+            job.output_type == OutputType.MP4
+            and job.include_captions
+            and proof
+            and proof == existing_probe.get("vodforge_output_integrity")
+        ):
+            saved = previous.get("vodforge_subtitle_tracks")
+            if saved == [] or sanitized_subtitle_tracks(saved):
+                reused_info["vodforge_subtitle_tracks"] = sanitized_subtitle_tracks(
+                    saved
+                )
+            if original := sanitized_caption_summary(
+                previous.get("vodforge_caption_summary")
+            ):
+                reused_info["vodforge_caption_summary"] = original
         self.events.put(job_info_event("job_metadata", job, reused_info))
         self.events.put(
             history_record_event(
@@ -5590,7 +5947,10 @@ class DownloadWorkerCore:
                 f"{label}: FFprobe is required to validate the final output."
             )
 
-        if isinstance(plan, ExportPlan):
+        if isinstance(plan, ExportPlan) and plan.mode is ExportMode.SOURCE_COPY:
+            self._emit_job_log(job, f"{label}: copied MP4 streams without re-encoding")
+            progress_callback(1.0)
+        elif isinstance(plan, ExportPlan):
             total_mp4 = len(staged_media)
             for encode_index, (staged_info, staged_mp4) in enumerate(
                 staged_media,
@@ -5685,6 +6045,12 @@ class DownloadWorkerCore:
                 require_selected_subtitle_streams(
                     probe_data, info.get("vodforge_subtitle_tracks")
                 )
+            elif info.get("vodforge_subtitle_tracks") == [] and any(
+                stream.get("codec_type") == "subtitle"
+                for stream in probe_data.get("streams", [])
+            ):
+                # A direct source can contain a track that we didn't select.
+                info.pop("vodforge_subtitle_tracks")
             validated_staged.append((staged_info, staged_path, probe_data))
         control_check()
         write_diagnostic(
@@ -6181,10 +6547,21 @@ class DownloadWorkerCore:
         if job.exact_item_retry:
             raise RuntimeError("The saved playlist item's link could not be verified.")
 
+        link = youtube_link(job.url)
+        if link.invalid:
+            raise ValueError("This saved link has conflicting IDs. Paste a fresh link.")
+        if job.single_video_only and link.video and link.playlist.startswith("RD"):
+            # A dynamic mix can be huge or unavailable. Only the pasted video
+            # was requested. Its public list ID is still useful for organization.
+            control_check()
+            return _ExpandedDownloadSource(
+                playlist_info={"playlist_id": link.playlist},
+                entries=[
+                    {"id": link.video, "webpage_url": clean_single_video_url(job.url)}
+                ],
+            )
         single_playlist_context = bool(
-            job.single_video_only
-            and youtube_url_video_id(job.url)
-            and youtube_url_playlist_id(job.url)
+            job.single_video_only and link.video and link.playlist
         )
         if job.single_video_only and not single_playlist_context:
             # The source URL was already normalized and playlist expansion is
@@ -6192,7 +6569,7 @@ class DownloadWorkerCore:
             # confirming the single item that preflight analyzes next.
             playlist_info = {"webpage_url": job.url}
             entries = [{"webpage_url": job.url}]
-            write_diagnostic("playlist detection skipped: Ignore playlists is active")
+            write_diagnostic("playlist detection skipped: single video requested")
             if youtube_url_video_id(job.url):
                 self._emit_job_log(
                     job,
@@ -6335,9 +6712,27 @@ class DownloadWorkerCore:
             raise RuntimeError(  # noqa: TRY004 - provider protocol failures use RuntimeError
                 f"{item.label}: YouTube source analysis did not return metadata"
             )
-        if job.exact_item_retry and preflight_info.get("id") != youtube_url_video_id(
-            job.url
+        requested = youtube_url_video_id(job.url)
+        if job.audio_track and (
+            not job.single_video_only
+            or job.batch_mode
+            or job.playlist_selection
+            or not requested
+            or len(requested) != 11
+            or preflight_info.get("id") != requested
         ):
+            raise ValueError(
+                "The audio choice belongs to a different video. Preview the link again."
+            )
+        if (
+            job.exact_item_retry
+            or (
+                job.single_video_only
+                and requested
+                and len(requested) == 11
+                and youtube_url_playlist_id(job.url)
+            )
+        ) and preflight_info.get("id") != requested:
             raise ValueError("YouTube did not return the requested playlist item.")
         if item.total == 1 and not job.batch_mode and preflight_info.get("id"):
             # The extractor identified the one video analysed, even if planning fails.
@@ -6400,6 +6795,8 @@ class DownloadWorkerCore:
                 if job.output_type == OutputType.ORIGINAL
                 else "MP3 audio"
                 if isinstance(plan, AudioExportPlan)
+                else "source copy MP4"
+                if plan.mode is ExportMode.SOURCE_COPY
                 else f"H.264 / {plan.output_audio_codec.value} MP4 video"
             )
             raise RuntimeError(
@@ -6421,10 +6818,7 @@ class DownloadWorkerCore:
                 options, transfer_info, job.translated_subtitle_language
             )
             if "subtitleslangs" not in options:
-                self._emit_job_log(
-                    job,
-                    f"{item.label}: original-language captions unavailable or language unverified; no translated track selected.",
-                )
+                transfer_info = without_caption_metadata(transfer_info)
         elif job.output_type == OutputType.MP4:
             transfer_info = without_caption_metadata(transfer_info)
         caption_ffprobe = None
@@ -6457,20 +6851,25 @@ class DownloadWorkerCore:
         restart = TransferRestartRefresh(transfer_info, plan.format_selector)
 
         def prepare_refreshed(fresh: dict[str, Any]) -> dict[str, Any]:
-            """Apply the same caption choice to the fresh metadata, or stop."""
+            """Only retain still-verified selections after a media link refresh."""
             if job.output_type == OutputType.MP4 and not job.include_captions:
                 return without_caption_metadata(fresh)
             if "subtitleslangs" not in options:
                 return fresh
+            planned = transfer_info["vodforge_subtitle_tracks"]
             scratch: dict[str, Any] = {"postprocessors": []}
             prepared = apply_original_caption_options(
-                scratch, fresh, job.translated_subtitle_language
+                scratch,
+                fresh,
+                job.translated_subtitle_language if len(planned) > 1 else None,
             )
-            keys = ("writesubtitles", "writeautomaticsub", "subtitleslangs")
-            if any(scratch.get(key) != options.get(key) for key in keys):
-                raise TransferRefreshError(
-                    "Caption tracks changed during transfer refresh; retry with a new run."
-                )
+            tracks = prepared.get("vodforge_subtitle_tracks")
+            if (
+                "subtitleslangs" not in scratch
+                or not tracks
+                or tracks != planned[: len(tracks)]
+            ):
+                return without_caption_metadata(fresh)
             return prepared
 
         def refresh_transfer_metadata():
@@ -6545,6 +6944,14 @@ class DownloadWorkerCore:
                 f"{item.label}: download did not return metadata",
                 code="download_metadata_missing",
             )
+        if (
+            isinstance(plan, ExportPlan)
+            and plan.mode is ExportMode.SOURCE_COPY
+            and (str(info.get("format_id") or "") != plan.format_selector)
+        ):
+            raise RuntimeError(
+                "Source copy could not confirm the selected video and audio streams."
+            )
         info = mark_metadata_output_type(
             apply_playlist_context(
                 info,
@@ -6556,10 +6963,25 @@ class DownloadWorkerCore:
             ),
             job.output_type,
         )
-        if "subtitleslangs" in options:
-            info["vodforge_original_caption_expected"] = True
-            info["vodforge_caption_summary"] = transfer_info["vodforge_caption_summary"]
-            info["vodforge_subtitle_tracks"] = transfer_info["vodforge_subtitle_tracks"]
+        if job.output_type == OutputType.MP4:
+            info.pop("vodforge_original_caption_expected", None)
+            info.pop("vodforge_caption_summary", None)
+            actual = info.pop("vodforge_subtitle_tracks", None)
+            if job.include_captions:
+                tracks = []
+                if "subtitleslangs" in options:
+                    planned = transfer_info["vodforge_subtitle_tracks"]
+                    tracks = sanitized_subtitle_tracks(
+                        planned if actual is None else actual
+                    )
+                    if tracks != planned[: len(tracks)]:
+                        raise RuntimeError(
+                            "Unexpected caption selection during download."
+                        )
+                info["vodforge_subtitle_tracks"] = tracks
+                if tracks:
+                    info["vodforge_original_caption_expected"] = True
+                    info["vodforge_caption_summary"] = tracks[0]
         info = annotate_job_metadata(job, info)
         encoding_summary = analyzed_item.display_info.get("vodforge_encoding_summary")
         if encoding_summary:
@@ -6756,9 +7178,10 @@ class DownloadWorkerCore:
             failure_detail=job.failure_diagnostic,
             dimensions={"failed_count": "1"},
         )
+        job.retry_hint = recovery_hint(error, job.failure_diagnostic)
         issue = known_youtube_cause_message(
             job.failure_diagnostic
-        ) or format_ytdlp_user_error(error)
+        ) or format_ytdlp_user_error(error, job=job, result=result)
         if item.total <= 1:
             raise _DownloadItemExecutionError(error, result) from error
         access_blocked = is_youtube_access_challenge(job.failure_diagnostic)
@@ -6924,6 +7347,7 @@ class DownloadWorkerCore:
             current_info = committed_media.metadata
             result = replace(
                 result,
+                saved_items=result.saved_items + 1,
                 outcome=result.outcome.combined_with(
                     DownloadOutcome(success_count=committed_media.success_count)
                 ),
@@ -7213,6 +7637,125 @@ class DownloadWorkerCore:
             else "different_settings"
         )
 
+    def _resume_requested_extras(
+        self,
+        job: DownloadJob,
+        record: dict[str, Any],
+        path: Path,
+    ) -> int:
+        """Fill absent extras only. Never replace a user's existing files."""
+        checks = []
+        if job.write_info_json:
+            checks.append(("metadata", path.parent / safe_metadata_filename(record)))
+        if job.write_thumbnail and best_thumbnail_for_download(record):
+            checks.append(("thumbnail", path.parent / "thumbnail.jpeg"))
+        failures = 0
+        for kind, target in checks:
+            self._raise_for_download_control_requests()
+            try:
+                if os.path.lexists(target):
+                    if (
+                        not is_regular_file_beneath(job.output_dir, target)
+                        or not target.stat().st_size
+                    ):
+                        raise ValueError("An existing optional file needs review.")
+                    continue
+                if kind == "metadata":
+                    write_compact_video_metadata(
+                        path.parent,
+                        record,
+                        job.tags,
+                        output_root=job.output_dir,
+                        replace_existing=False,
+                        control_check=self._raise_for_download_control_requests,
+                    )
+                else:
+                    cached = save_cached_thumbnail_image(record, source_url=job.url)
+                    if (
+                        not cached
+                        or not 0 < cached.stat().st_size <= THUMBNAIL_MAX_BYTES
+                    ):
+                        raise ValueError("Artwork was unavailable.")
+                    data = cached.read_bytes()
+                    decode_bounded_thumbnail(data).close()
+                    write_file_beneath(
+                        job.output_dir,
+                        target,
+                        partial(Path.write_bytes, data=data),
+                        replace_existing=False,
+                        control_check=self._raise_for_download_control_requests,
+                    )
+            except _DownloadControlRequestError:
+                raise
+            except (OSError, ValueError, RuntimeError) as exc:
+                failures += 1
+                self._observe_download_sidecar_failure(job, exc, kind=kind, reused=True)
+                self._emit_job_log(
+                    job,
+                    f"WARNING: Saved media verified. Its {kind} still needs attention.",
+                )
+        return failures
+
+    def _resume_verified_selection_item(
+        self,
+        job: DownloadJob,
+        source: _DownloadSourceContext,
+        item: _DownloadItemContext,
+        result: _DownloadItemResult,
+    ) -> _DownloadItemResult | None:
+        """An offline success requires the original export receipt and bytes."""
+        if not source.retry_copies:
+            return None
+        key = item.entry["playlist_index"], item.entry["id"]
+        for record in source.retry_copies.get(key, ()):
+            path = history_output_path(record)
+            if path is None or not is_regular_file_beneath(job.output_dir, path):
+                continue
+            self.events.put(("status", f"{item.label} — verifying saved file"))
+            if (
+                saved_file_state(
+                    record, check=self._raise_for_download_control_requests
+                )
+                != "verified"
+            ):
+                continue
+            self._raise_for_download_control_requests()
+            # Keep the original Library and annotation owners. A saved file
+            # must not produce a second export event or require the watch page.
+            extra_failures = self._resume_requested_extras(job, record, path)
+            self._emit_job_log(
+                job, f"{item.label}: verified saved file and kept it unchanged."
+            )
+            self.events.put(("status", f"{item.label} — already verified"))
+            self._put_download_stage_progress(item, 0.0, 1.0, 1.0)
+            DownloadWorkerCore._observe_download_operation(
+                self,
+                job,
+                "completed",
+                stage="reuse",
+                dimensions={
+                    "reuse_result": "hit",
+                    "reused_count": "1",
+                    "committed_count": "0",
+                    "sidecar_failure_count": str(extra_failures),
+                    "outcome": "partial" if extra_failures else "complete",
+                },
+            )
+            return replace(
+                result,
+                access_block_streak=0,
+                access_block_index=0,
+                outcome=result.outcome.combined_with(
+                    DownloadOutcome(
+                        success_count=1, sidecar_failure_count=extra_failures
+                    )
+                ),
+                reused_items=result.reused_items + 1,
+                output_dirs=(*result.output_dirs, path.parent),
+                metadata=record,
+            )
+        return None
+
     def _coordinate_download_item(
         self,
         job: DownloadJob,
@@ -7243,6 +7786,12 @@ class DownloadWorkerCore:
         )
         try:
             self._raise_for_download_control_requests()
+            if source.retry_copies:
+                resumed = self._resume_verified_selection_item(
+                    job, source, item, result
+                )
+                if resumed is not None:
+                    return resumed
             source.provider_network.begin_primary(
                 self._raise_for_download_control_requests
             )
@@ -7326,6 +7875,7 @@ class DownloadWorkerCore:
                 )
                 return replace(
                     result,
+                    reused_items=result.reused_items + 1,
                     outcome=result.outcome.combined_with(existing_reuse.outcome),
                     output_dirs=tuple(all_output_dirs),
                     metadata=existing_reuse.metadata,
@@ -7372,10 +7922,11 @@ class DownloadWorkerCore:
         re_raise: bool,
     ) -> DownloadOutcome:
         self._active_progress_context = None
-        user_error = format_ytdlp_user_error(error)
+        user_error = format_ytdlp_user_error(error, job=job, result=result)
         job.failure_diagnostic = capture_failure(
             error, stage=job.failure_stage, extractor_warnings=job.extractor_warnings
         )
+        job.retry_hint = recovery_hint(error, job.failure_diagnostic)
         if isinstance(error, YouTubeAccessRequiredError):
             user_error = error.message
         elif (
@@ -7399,6 +7950,20 @@ class DownloadWorkerCore:
         self.events.put(("error", user_error))
         return result.outcome
 
+    def _describe_selection_result(
+        self, job: DownloadJob, result: _DownloadItemResult
+    ) -> None:
+        # Outcome transport and the run journal keep their existing meanings.
+        # Publish this local description before the worker's terminal event.
+        if job.playlist_selection and not job.selection_result:
+            job.selection_result = selection_result_text(
+                len(job.playlist_selection.items),
+                result.saved_items,
+                result.reused_items,
+                result.outcome,
+            )
+            self._emit_job_log(job, "Playlist selection · " + job.selection_result)
+
     def _download_worker_single(
         self,
         job: DownloadJob,
@@ -7407,6 +7972,7 @@ class DownloadWorkerCore:
         re_raise: bool = False,
     ) -> DownloadOutcome:
         result = _DownloadItemResult(outcome=DownloadOutcome())
+        job.selection_result = ""
         provider_network = self._provider_network_coordinator()
         # Source expansion is a distinct provider boundary. Previously a playlist
         # extractor could fail before the first item operation existed.
@@ -7460,13 +8026,23 @@ class DownloadWorkerCore:
                 provider_network=provider_network,
                 playlist_info=expanded_source.playlist_info,
                 max_height=max_height,
+                retry_copies=selection_retry_candidates(
+                    job, self.__dict__.get("download_history", ())
+                ),
             )
             for video_index, entry in enumerate(entries, start=1):
                 if total_videos > 1:
                     self.events.put(
                         ("status", f"Video {video_index} of {total_videos} — preparing")
                     )
-                    self.events.put(("progress", 0))
+                    # Subsequent stages use the same whole-list scale. Starting
+                    # each item at zero briefly erased the preceding items.
+                    self.events.put(
+                        (
+                            "progress",
+                            _global_download_progress(video_index, total_videos, 0, 0),
+                        )
+                    )
                     self.events.put(
                         job_info_event(
                             "job_metadata",
@@ -7496,6 +8072,7 @@ class DownloadWorkerCore:
                 result.stop_source
                 and result.access_block_streak >= ACCESS_BLOCK_STOP_STREAK
             )
+            self._describe_selection_result(job, result)
             return self._finish_download_run_outcome(
                 job,
                 result.outcome,
@@ -7523,6 +8100,7 @@ class DownloadWorkerCore:
                 self.skip_video_requested = False
             elif control_request.kind is _DownloadControlKind.SKIP_ITEM:
                 self.skip_video_requested = False
+            self._describe_selection_result(job, result)
             self.events.put(
                 _download_source_control_terminal_event(
                     job,
@@ -7542,6 +8120,7 @@ class DownloadWorkerCore:
                     dimensions={"failed_count": "1"},
                     failure_detail=capture_failure(source_error, stage="preparation"),
                 )
+            self._describe_selection_result(job, result)
             return self._finish_download_source_failure(
                 job,
                 result,
@@ -7586,8 +8165,15 @@ class DownloadWorkerCore:
             if audio_args:
                 postprocessor_args["extractaudio+ffmpeg_o"] = audio_args
         else:
+            copying = (
+                job.output_type is OutputType.MP4
+                and job.export_mode is ExportMode.SOURCE_COPY
+            )
             postprocessors = [
-                {"key": "FFmpegVideoConvertor", "preferedformat": "mp4"},
+                {
+                    "key": "FFmpegVideoRemuxer" if copying else "FFmpegVideoConvertor",
+                    "preferedformat": "mp4",
+                },
             ]
             if job.embed_metadata:
                 postprocessors.append(
@@ -7601,9 +8187,11 @@ class DownloadWorkerCore:
                 postprocessors.append(
                     {"key": "EmbedThumbnail", "already_have_thumbnail": False}
                 )
-            selected_format = (
-                format_selector or QUALITY_OPTIONS[job.quality_label]
-            ) + "/best"
+            if copying and not format_selector:
+                raise RuntimeError("Source copy requires an exact stream selection.")
+            # An explicit selector already resolved the ceiling and track.
+            # Appending /best could substitute a different edition or dub.
+            selected_format = format_selector or QUALITY_OPTIONS[job.quality_label]
             # A separate thumbnail is fetched through VODForge's bounded,
             # redirect-aware authority policy after the media commit. yt-dlp
             # needs thumbnail network authority only when it must embed one.

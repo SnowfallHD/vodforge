@@ -39,6 +39,7 @@ class ExportMode(str, Enum):
     STREAMING = "Streaming"
     EDITING = "Editing"
     SHARING = "Sharing"
+    SOURCE_COPY = "Source copy"
     # Keep durable values for existing settings, retry snapshots and identities.
     AUTO_CBR = "Auto CBR"
     STRICT_COMPLIANCE = "Strict Compliance"
@@ -91,6 +92,8 @@ class ExportPlan:
 
     @property
     def video_target_label(self) -> str:
+        if self.mode is ExportMode.SOURCE_COPY:
+            return "Preserve source"
         if self.video_crf is None:
             return f"{self.video_bitrate_kbps} kbps"
         cap = (
@@ -194,6 +197,8 @@ class DownloadJob:
     # An early failed playlist child can only be retried at its verified item URL.
     exact_item_retry: bool = False
     playlist_selection: PlaylistSelection | None = None
+    # A completed attempt's local display only. Never inherited by a retry.
+    selection_result: str = field(default="", init=False, compare=False, repr=False)
     failure_diagnostic: FailureDiagnostic | None = None
     # Attempt-local support context. Neither field belongs in analytics or a journal.
     support_video_id: str = field(default="", repr=False)
@@ -209,6 +214,10 @@ class DownloadJob:
     nvenc_applicable: bool | None = None
     translated_subtitle_language: str | None = None
     include_captions: bool = True
+    # Optional per-video intent from a preview, independent of the output codec.
+    audio_track: str = ""
+    # Display-only advice on a failed attempt. Never authorizes an automatic retry.
+    retry_hint: str = ""
 
 
 @dataclass(frozen=True)

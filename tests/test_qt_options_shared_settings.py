@@ -8,7 +8,12 @@ from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import polish_scene, settle_popups, visual_item
+from tests.test_qt_scene_port import (
+    polish_scene,
+    select_settings_section,
+    settle_popups,
+    visual_item,
+)
 from yt_downloader.settings_store import load_settings
 
 
@@ -22,7 +27,179 @@ def _subtitle_anchor_geometry(button, viewport):
     }
 
 
-def _scroll_subtitle_button_into_view(app, root, button, viewport):
+@pytest.mark.parametrize("size", [(1440, 817), (820, 560)])
+@pytest.mark.parametrize("keyboard", [False, True])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_custom_choice_brings_manual_mp4_into_view(
+    tmp_path, monkeypatch, size, keyboard, reduced
+):
+    from yt_downloader.qt_quick import main
+
+    monkeypatch.setattr(main, "_system_reduced_motion", lambda: reduced)
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        # Windows adds its title strip to the smallest size a user can reach.
+        window.resize(size[0], max(size[1], window.minimumHeight()))
+        window.requestActivate()
+        bridge.setOutputFormat("MP4")
+        bridge.setExportMode("Everyday")
+        panel = window.findChild(QObject, "downloadSettingsPopup")
+        panel.open()
+        select_settings_section(window, "output")
+        view = window.findChild(QObject, "settingsBodyViewport").property("contentItem")
+        trigger = window.findChild(QObject, "settingsOutputModeButton")
+        menu = window.findChild(QObject, "settingsOutputModeMenu")
+        manual = window.findChild(QObject, "settingsManualMp4")
+
+        def click(item):
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+            QTest.mouseClick(window, Qt.LeftButton, pos=center.toPoint())
+
+        for _ in range(2):  # The second visit explicitly reselects Custom.
+            assert view.property("contentY") == view.property("originY")
+            if keyboard:
+                trigger.forceActiveFocus(Qt.TabFocusReason)
+                QTest.keyClick(window, Qt.Key_Return)
+            else:
+                click(trigger)
+            QTest.qWait(200)
+            assert menu.property("visible")
+            if keyboard:
+                QTest.keyClick(window, Qt.Key_End)
+                QTest.keyClick(window, Qt.Key_Return)
+            else:
+                index = next(
+                    i
+                    for i, row in enumerate(bridge.exportModeOptions)
+                    if row["label"] == "Custom"
+                )
+                click(
+                    visual_item(
+                        menu.property("contentItem"),
+                        f"settingsOutputModeMenu_choice_{index}",
+                    )
+                )
+            QTest.qWait(90 if reduced else 380)
+            assert not menu.property("visible")
+            assert manual.isVisible() and bridge.exportMode == "Manual Override"
+            top = manual.mapToItem(view, QPointF()).y()
+            assert view.property("contentY") > view.property("originY")
+            assert 0 <= top <= view.height() / 3
+            assert top + manual.height() <= view.height() + 1
+            if size[0] == 1440:
+                assert trigger.mapToItem(view, QPointF()).y() >= 0
+            select_settings_section(window, "downloads")
+            select_settings_section(window, "output")
+        assert view.property("contentY") == view.property("originY")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_settings_sidebar_keyboard_scroll_and_invalid_tags(tmp_path, monkeypatch):
+    _, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        window.requestActivate()
+        bridge.setOutputFormat("MP4")
+        bridge.setExportMode("Manual Override")
+        panel = window.findChild(QObject, "downloadSettingsPopup")
+        panel.open()
+        tab = select_settings_section(window, "output")
+        tab.forceActiveFocus(Qt.TabFocusReason)
+        body = window.findChild(QObject, "settingsBodyViewport").property("contentItem")
+        assert body.property("contentHeight") > body.height()
+        body.setProperty("contentY", body.property("contentHeight") - body.height())
+        for key, section in (
+            (Qt.Key_Down, "metadata"),
+            (Qt.Key_End, "privacy"),
+            (Qt.Key_Up, "appearance"),
+            (Qt.Key_Home, "downloads"),
+        ):
+            QTest.keyClick(window, key)
+            QTest.qWait(30)
+            assert panel.property("section") == section
+            assert window.activeFocusItem().objectName() == "settingsSection_" + section
+            assert body.property("contentY") == body.property("originY")
+
+        select_settings_section(window, "metadata")
+        tags = window.findChild(QObject, "extraTagsInput")
+        tags.forceActiveFocus()
+        tags.setProperty("text", "x" * 81)
+        select_settings_section(window, "appearance")
+        done = window.findChild(QObject, "settingsDoneButton")
+        done.activated.emit()
+        QTest.qWait(60)
+        assert panel.property("visible") and panel.property("invalidTags")
+        assert panel.property("section") == "metadata"
+        assert tags.hasActiveFocus() and not bridge.extraTags
+        tags.setProperty("text", "Alpine, Flowers")
+        done.activated.emit()
+        QTest.qWait(60)
+        assert not panel.property("visible")
+        assert bridge.extraTags == "Alpine, Flowers"
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        window.requestActivate()
+        popup = window.findChild(QObject, "downloadSettingsPopup")
+        bridge.setOutputFormat("MP4")
+        bridge.setExportMode("Manual Override")
+        popup.open()
+        QTest.qWait(150)
+        select_settings_section(window, "output")
+        view = window.findChild(QObject, "settingsBodyViewport")
+        flick = view.property("contentItem")
+        assert flick.property("contentHeight") > flick.height()
+        first = visual_item(view, "settingsFormat_MP4")
+        last = window.findChild(QObject, "settingsManualMp4").findChild(
+            QObject, "manualPresetButton"
+        )
+        first.forceActiveFocus(Qt.TabFocusReason)
+        for stop, modifier in [(last, Qt.NoModifier), (first, Qt.ShiftModifier)]:
+            for _ in range(40):
+                QTest.keyClick(window, Qt.Key_Tab, modifier)
+                app.processEvents()
+                current = window.activeFocusItem()
+                top = current.mapToItem(flick, QPointF()).y()
+                assert top >= -1 and top + current.height() <= flick.height() + 1, (
+                    current.objectName(),
+                    top,
+                    current.height(),
+                    flick.height(),
+                )
+                if current is stop:
+                    break
+            assert current is stop
+            if stop is last:
+                # The manual fields reflow during resize. Keep the focused
+                # control in view throughout the change in scroll range.
+                for size in [
+                    (1280, 900),
+                    (window.minimumWidth(), window.minimumHeight()),
+                ]:
+                    window.resize(*size)
+                    for _ in range(4):
+                        polish_scene(window.contentItem())
+                        app.processEvents()
+                    QTest.qWait(50)
+                    assert window.activeFocusItem() is last
+                    top = last.mapToItem(flick, QPointF()).y()
+                    assert -1 <= top <= flick.height() - last.height() + 1
+        assert popup.property("visible")
+        assert view.property("persistentScrollBar")
+        assert flick.property("contentY") < first.height()
+    finally:
+        _close(bridge, engine, window)
+
+
+def _scroll_button_into_view(app, root, button, viewport):
     polish_scene(root)
     app.processEvents()
     point = button.mapToItem(viewport, QPointF(0, button.height() / 2))
@@ -82,7 +259,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
         geometry["bottom_before_targeting"] = _subtitle_anchor_geometry(
             button, viewport
         )
-        geometry["trigger"] = _scroll_subtitle_button_into_view(
+        geometry["trigger"] = _scroll_button_into_view(
             app, popup.property("contentItem"), button, viewport
         )
         QTest.mouseClick(
@@ -106,7 +283,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
         while choice_viewport.property("contentY") is None:
             choice_viewport = choice_viewport.parentItem()
             assert choice_viewport is not None
-        geometry["choice"] = _scroll_subtitle_button_into_view(
+        geometry["choice"] = _scroll_button_into_view(
             app, menu.property("contentItem"), choice, choice_viewport
         )
         QTest.mouseClick(
@@ -121,7 +298,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
         assert "Greek" in button.property("label")
         settle_popups(window)
         assert not menu.property("visible")
-        geometry["reopen_trigger"] = _scroll_subtitle_button_into_view(
+        geometry["reopen_trigger"] = _scroll_button_into_view(
             app, popup.property("contentItem"), button, viewport
         )
         QTest.mouseClick(
@@ -441,7 +618,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         popup.open()
         QTest.qWait(100)
         control = window.findChild(QObject, "composerDownloadOption_single_video_only")
-        assert control is not None, "Ignore playlists missing from quick Options"
+        assert control is not None, "Single video preference missing from quick Options"
         body = window.findChild(
             QObject,
             "composerExtrasScroll"
@@ -449,9 +626,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
             else "composerOptionsScroll",
         )
         viewport = body.property("contentItem")
-        _scroll_subtitle_button_into_view(
-            app, popup.property("contentItem"), control, viewport
-        )
+        _scroll_button_into_view(app, popup.property("contentItem"), control, viewport)
         expected = not bridge.downloadOptions["single_video_only"]
         QTest.mouseClick(
             window,
@@ -468,7 +643,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         viewport = window.findChild(QObject, "composerExtrasScroll").property(
             "contentItem"
         )
-        _scroll_subtitle_button_into_view(
+        _scroll_button_into_view(
             app, popup.property("contentItem"), all_settings, viewport
         )
         QTest.mouseClick(
@@ -484,17 +659,22 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
         canonical_body = window.findChild(QObject, "settingsBodyViewport")
         assert canonical_body.isVisible()
-        for name in (
-            "settingsOutputBrowse",
-            "settingsLoadUrlList",
-            "settingsDownloadOption_single_video_only",
-            "settingsYouTubeAccessButton",
-            "extraTagsInput",
-            "settingsAppearanceThemeButton",
-            "settingsAutomaticUpdatesToggle",
-            "settingsAnalyticsToggle",
+        for section, name in (
+            ("downloads", "settingsOutputBrowse"),
+            ("downloads", "settingsLoadUrlList"),
+            ("downloads", "settingsDownloadOption_single_video_only"),
+            ("downloads", "settingsYouTubeAccessButton"),
+            ("output", "settingsFormat_" + output_format),
+            ("metadata", "extraTagsInput"),
+            ("appearance", "settingsAppearanceThemeButton"),
+            ("appearance", "settingsArtworkButton"),
+            ("appearance", "settingsAccentButton"),
+            ("appearance", "chooseArtworkButton"),
+            ("privacy", "settingsAutomaticUpdatesToggle"),
+            ("privacy", "settingsAnalyticsToggle"),
         ):
-            item = window.findChild(QObject, name)
+            select_settings_section(window, section)
+            item = visual_item(canonical_body, name)
             assert item is not None and item.isVisible(), name
             # Inspect reachability without activating OS dialogs or consent.
             # Analytics may deliberately be disabled in this isolated fixture.
@@ -532,7 +712,10 @@ def test_options_playlist_choice_matches_settings_and_durable_owner(
         popup.open()
         QTest.qWait(100)
         quick = window.findChild(QObject, "composerDownloadOption_single_video_only")
-        assert quick is not None, "Ignore playlists missing from quick Options"
+        assert quick is not None, "Single video preference missing from quick Options"
+        assert bridge.downloadOptions["single_video_only"] is True
+        label = "Ignore playlists · Single videos only"
+        assert quick.property("preferenceName") == label
         expected = not bridge.downloadOptions["single_video_only"]
         assert QMetaObject.invokeMethod(quick, "activated")
         app.processEvents()
@@ -548,6 +731,7 @@ def test_options_playlist_choice_matches_settings_and_durable_owner(
             QObject, "settingsDownloadOption_single_video_only"
         )
         assert canonical.property("selected") == expected
+        assert canonical.property("preferenceName") == label
         assert QMetaObject.invokeMethod(canonical, "activated")
         app.processEvents()
         assert bridge.downloadOptions["single_video_only"] == (not expected)

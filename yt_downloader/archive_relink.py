@@ -14,6 +14,12 @@ from threading import Event
 from typing import Any, Literal
 
 from .archive_paths import ArchivePath
+from .history import library_file_reference
+from .output_validation import (
+    OutputIntegrityError,
+    matches_saved_output,
+)
+from .safe_output import is_regular_file_beneath, is_symlink_or_reparse
 
 RelinkState = Literal[
     "pending",
@@ -78,6 +84,7 @@ class RelinkEntry:
     # Private, ephemeral OS evidence. Never serialized as product diagnostics.
     stamp: tuple[int, int, int, int] | None = None
     companions: tuple[str, ...] = ()
+    checksum_matched: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +92,7 @@ class RelinkPreview:
     entries: tuple[RelinkEntry, ...]
     snapshot: tuple[str, ...]
     elapsed_ms: int = 0
+    chosen_folder: Path | None = None
 
     @property
     def counts(self) -> dict[str, int]:
@@ -106,6 +114,7 @@ def preview_relink(
     *,
     selected: Sequence[int] | None = None,
     exact_files: Mapping[int, str] | None = None,
+    chosen_folder: Path | None = None,
 ) -> RelinkPreview:
     """Build a metadata-only proposal. No filesystem calls and no side effects."""
     if len(records) > MAX_RELINK_ITEMS:
@@ -182,7 +191,7 @@ def preview_relink(
         else entry
         for entry in entries
     ]
-    return RelinkPreview(tuple(entries), fingerprints)
+    return RelinkPreview(tuple(entries), fingerprints, chosen_folder=chosen_folder)
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,7 +234,9 @@ def observe_destination(
         for name in COMPANION_NAMES:
             companion = native.parent / name
             try:
-                companion_stat = companion.stat()
+                companion_stat = companion.lstat()
+                if is_symlink_or_reparse(companion_stat):
+                    return FileObservation("identity_mismatch")
             except FileNotFoundError:
                 continue
             if stat.S_ISREG(companion_stat.st_mode) and companion_stat.st_size > 0:
@@ -285,6 +296,7 @@ def verify_relink(
     *,
     cancelled: Event | None = None,
     budget_seconds: float = 15.0,
+    heartbeat: Callable[[], None] | None = None,
     observe: Callable[..., FileObservation] = observe_destination,
     clock: Callable[[], float] = time.monotonic,
     peer_identity: Callable[[ArchivePath], tuple[int, int] | None] = _existing_identity,
@@ -294,12 +306,27 @@ def verify_relink(
     OS filesystem calls can block beyond the budget. The UI owner must keep only
     one worker and retire its generation on timeout; it must never wait for it.
     """
-    started = clock()
+    started = last_progress = clock()
+
+    def check_read() -> None:
+        # Reading a large recording may exceed the metadata budget. Only
+        # ongoing reads extend it. A stalled file still times out.
+        nonlocal last_progress
+        now = clock()
+        if (
+            cancelled is not None and cancelled.is_set()
+        ) or now - last_progress >= budget_seconds:
+            raise InterruptedError
+        last_progress = now
+        if heartbeat:
+            heartbeat()
+
     if tuple(record_fingerprint(record) for record in records) != preview.snapshot:
         return replace(
             preview,
             entries=tuple(
-                replace(entry, state="stale", stamp=None) for entry in preview.entries
+                replace(entry, state="stale", stamp=None, checksum_matched=False)
+                for entry in preview.entries
             ),
         )
     result: list[RelinkEntry] = []
@@ -307,31 +334,67 @@ def verify_relink(
     for entry in preview.entries:
         if cancelled is not None and cancelled.is_set():
             interrupted = "cancelled"
-        elif clock() - started >= budget_seconds:
+        elif clock() - last_progress >= budget_seconds:
             interrupted = "timed_out"
         if interrupted is not None:
-            result.append(replace(entry, state=interrupted, stamp=None))
+            result.append(
+                replace(entry, state=interrupted, stamp=None, checksum_matched=False)
+            )
         elif entry.state != "pending" or entry.destination is None:
             result.append(entry)
         else:
-            observation = observe(
-                entry.destination,
-                records[entry.index],
-            )
+            proof = library_file_reference(records[entry.index])
+            # A folder selection authorizes checks of exact saved paths only.
+            # Only prior export receipts or explicit file checks qualify.
+            if preview.chosen_folder is not None and (
+                not proof
+                or not is_regular_file_beneath(
+                    preview.chosen_folder, Path(str(entry.destination))
+                )
+            ):
+                result.append(
+                    replace(
+                        entry, state="unavailable", stamp=None, checksum_matched=False
+                    )
+                )
+                continue
+            observation = observe(entry.destination, records[entry.index])
+            if observation.state == "ready" and proof:
+                try:
+                    if not matches_saved_output(
+                        Path(str(entry.destination)), proof, check=check_read
+                    ):
+                        observation = FileObservation("identity_mismatch")
+                except InterruptedError:
+                    interrupted = (
+                        "cancelled"
+                        if cancelled is not None and cancelled.is_set()
+                        else "timed_out"
+                    )
+                except OutputIntegrityError:
+                    observation = FileObservation("identity_mismatch")
+                except OSError:
+                    observation = FileObservation("unavailable")
             result.append(
                 replace(
                     entry,
                     state=observation.state,
+                    checksum_matched=bool(
+                        proof and observation.state == "ready" and not interrupted
+                    ),
                     stamp=observation.stamp,
                     companions=observation.companions,
                 )
             )
     if cancelled is not None and cancelled.is_set():
         interrupted = "cancelled"
-    elif clock() - started >= budget_seconds:
+    elif clock() - last_progress >= budget_seconds:
         interrupted = "timed_out"
     if interrupted:
-        result = [replace(entry, state=interrupted, stamp=None) for entry in result]
+        result = [
+            replace(entry, state=interrupted, stamp=None, checksum_matched=False)
+            for entry in result
+        ]
     aliases: dict[tuple[int, int], list[int]] = {}
     for entry in result:
         if entry.state == "ready" and entry.stamp and entry.stamp[1]:
@@ -346,7 +409,7 @@ def verify_relink(
             if cancelled is not None and cancelled.is_set():
                 interrupted = "cancelled"
                 break
-            if clock() - started >= budget_seconds:
+            if clock() - last_progress >= budget_seconds:
                 interrupted = "timed_out"
                 break
             try:
@@ -358,15 +421,18 @@ def verify_relink(
                 aliases[identity].append(index)
     if cancelled is not None and cancelled.is_set():
         interrupted = "cancelled"
-    elif clock() - started >= budget_seconds:
+    elif clock() - last_progress >= budget_seconds:
         interrupted = "timed_out"
     if interrupted:
-        result = [replace(entry, state=interrupted, stamp=None) for entry in result]
+        result = [
+            replace(entry, state=interrupted, stamp=None, checksum_matched=False)
+            for entry in result
+        ]
     colliding = {
         index for indices in aliases.values() if len(indices) > 1 for index in indices
     }
     result = [
-        replace(entry, state="collision", stamp=None)
+        replace(entry, state="collision", stamp=None, checksum_matched=False)
         if entry.state == "ready" and entry.index in colliding
         else entry
         for entry in result
@@ -406,7 +472,11 @@ def relocated_records(
     prospective = copy.deepcopy([dict(record) for record in current])
     for index in requested:
         entry = ready[index]
-        if entry.destination is None or entry.stamp is None:
+        if (
+            entry.destination is None
+            or entry.stamp is None
+            or (preview.chosen_folder is not None and not entry.checksum_matched)
+        ):
             raise RelinkConflict("Destination verification is incomplete")
         record = prospective[index]
         from .history import history_annotation_owner, history_archive_owner
@@ -452,7 +522,7 @@ def commit_relink(
     pending = replace(
         preview,
         entries=tuple(
-            replace(entry, state="pending", stamp=None)
+            replace(entry, state="pending", stamp=None, checksum_matched=False)
             if entry.index in accepted_indices
             else entry
             for entry in preview.entries
@@ -467,6 +537,23 @@ def commit_relink(
             entry.state != "ready" or entry.stamp != old[entry.index].stamp
         ):
             raise RelinkConflict("Destination changed after review")
+    if cancelled is not None and cancelled.is_set():
+        raise RelinkCancelled("Relink cancelled")
+    # The first path can move while later large files are being read.
+    if preview.chosen_folder is not None:
+        for entry in fresh.entries:
+            if entry.index not in accepted_indices or entry.destination is None:
+                continue
+            if cancelled is not None and cancelled.is_set():
+                raise RelinkCancelled("Relink cancelled")
+            if (
+                not is_regular_file_beneath(
+                    preview.chosen_folder, Path(str(entry.destination))
+                )
+                or observe_destination(entry.destination, current[entry.index]).stamp
+                != entry.stamp
+            ):
+                raise RelinkConflict("A location changed during verification")
     if cancelled is not None and cancelled.is_set():
         raise RelinkCancelled("Relink cancelled")
     prospective = relocated_records(fresh, current, accepted=accepted)

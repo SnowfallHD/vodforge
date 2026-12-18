@@ -163,7 +163,10 @@ def test_source_discovery_finds_product_actions_and_flags_unmapped():
     )
 
 
-def test_real_runtime_retry_views_and_durable_outcome(tmp_path, monkeypatch):
+@pytest.mark.parametrize("same_output", (False, True), ids=("independent", "duplicate"))
+def test_real_runtime_retry_views_and_durable_outcome(
+    tmp_path, monkeypatch, same_output
+):
     # Run Deck -> Issues -> queue removal -> Run Deck, with another active owner.
     from tests.test_qt_scene_port import make_job, qt_app, qt_main
 
@@ -177,12 +180,27 @@ def test_real_runtime_retry_views_and_durable_outcome(tmp_path, monkeypatch):
     failed = make_job(tmp_path)
     runtime.recovery.terminal_attempt(failed, "Failed", "Original failure")
     runtime.recovered = runtime.recovery.store.load_terminal_jobs()
+    # Same settings now follow the failed run. A new run ID by itself
+    # cannot make two requests for the same file independent.
     active = replace(make_job(tmp_path), run_id="independent-active")
+    if not same_output:
+        other = "https://www.youtube.com/watch?v=other000001"
+        active = replace(active, url=other, urls=[other])
     runtime.recovery.begin(active)
     runtime.active_job = active
     runtime.events.put(("status", "Independent active download"))
     runtime.poll()
     try:
+        if same_output:
+            assert not bridge.retryTerminal(failed.run_id)
+            assert "already active or queued" in bridge._status
+            assert runtime.active_job == active
+            assert not runtime.queued
+            assert not runtime.recovery.store.load_queued_jobs()
+            assert (
+                runtime.recovery.store.load_terminal_jobs()[0].run_id == failed.run_id
+            )
+            return
         assert bridge.retryTerminal(failed.run_id)
         retry = runtime.queued[0]
         assert retry.run_id != failed.run_id

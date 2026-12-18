@@ -12,6 +12,7 @@ import pytest
 from PySide6.QtCore import QObject
 
 from tests.test_presentation_diagnostics import real_owner
+from tests.test_qt_scene_port import select_settings_section
 from tests.test_qt_telemetry_coverage import rows
 from tests.test_qt_update_check_guidance import update_click, update_notice_scene
 from yt_downloader.download_service import ProviderNetworkCoordinator
@@ -69,6 +70,7 @@ def test_settings_preview_with_empty_box_shows_why(update_notice_scene):
     update_click(window, window.findChild(QObject, "headerSettingsButton"))
     settings = window.findChild(QObject, "downloadSettingsPopup")
     assert settings.property("visible")
+    select_settings_section(window, "metadata")
     update_click(window, window.findChild(QObject, "settingsPreviewMetadataButton"))
     app.processEvents()
     assert not settings.property("visible")

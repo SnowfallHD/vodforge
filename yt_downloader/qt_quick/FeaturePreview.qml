@@ -2,33 +2,33 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// Interactive templates for native tips. The recorded tours never instantiate them.
 Item {
     id: preview
     objectName: "featurePreview"
     property string previewKey: ""
     property bool technical: false
-    property bool ignorePlaylists: false
+    property bool singleVideo: true
     property string mode: "Everyday"
     property string cookieMode: "Browser"
     property string demoFormat: "Original audio"
     property string demoLocalProfile: localVideoProfiles.length ? localVideoProfiles[0] : "720p"
     property int activityStep: 0
     readonly property int preferredWidth: previewKey === "ui-activity" ? 280 :
-                                          previewKey === "welcome-activity" ? 300 :
                                           previewKey === "activity-mode" ? 470 :
-                                          previewKey === "playlists" ? 220 :
+                                          previewKey === "playlists" ? 310 :
                                           previewKey === "youtube-access" || previewKey === "youtube-access-expanded" ? 340 : 430
-    readonly property int preferredHeight: previewKey === "ui-activity" || previewKey === "welcome-activity" ? 180 :
+    readonly property int preferredHeight: previewKey === "ui-activity" ? 180 :
                                            previewKey === "activity-mode" ? 180 :
-                                           previewKey === "playlists" ? 65 :
+                                           previewKey === "playlists" ? 110 :
                                            previewKey === "youtube-access" ? 110 :
                                            previewKey === "youtube-access-expanded" ? 230 :
                                            ["library", "local-video", "player"].indexOf(previewKey) >= 0 ? 210 : 190
 
     Timer {
-        interval: preview.previewKey === "welcome-activity" ? 200 : 500
+        interval: 500
         repeat: true
-        running: ["activity-mode", "welcome-activity"].indexOf(preview.previewKey) >= 0
+        running: preview.visible && preview.previewKey === "activity-mode"
         onTriggered: {
             preview.activityStep = (preview.activityStep + 1) % 15
             if (preview.activityStep === 0 || preview.activityStep === 12)
@@ -52,15 +52,15 @@ Item {
             smooth: true
         }
         RowLayout {
-            visible: ["ui-activity", "activity-mode", "welcome-activity"].indexOf(preview.previewKey) >= 0
+            visible: ["ui-activity", "activity-mode"].indexOf(preview.previewKey) >= 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 8
-            ActivityModeSlider {
+            ActivityDetailsToggle {
                 visible: preview.previewKey !== "ui-activity"
                 technical: preview.technical
                 Layout.alignment: Qt.AlignTop
-                onSelected: function(value) { preview.technical = value }
+                onDetailRequested: function(value) { preview.technical = value }
             }
             ActivityLines {
                 objectName: "featurePreviewActivityLines"
@@ -111,15 +111,24 @@ Item {
         }
         Text {
             visible: preview.previewKey === "playlists"
-            text: "BATCH AND PLAYLISTS"
+            text: "VIDEO IN A PLAYLIST"
             color: theme.muted; font.pixelSize: 12; font.bold: true
         }
-        StoneButton {
+        RowLayout {
             visible: preview.previewKey === "playlists"
-            label: "Ignore playlists"
-            selected: preview.ignorePlaylists
-            Layout.preferredWidth: 190
-            onActivated: preview.ignorePlaylists = !preview.ignorePlaylists
+            Layout.fillWidth: true
+            StoneButton {
+                label: "This video"
+                selected: preview.singleVideo
+                Layout.fillWidth: true
+                onActivated: preview.singleVideo = true
+            }
+            StoneButton {
+                label: "Review playlist"
+                selected: !preview.singleVideo
+                Layout.fillWidth: true
+                onActivated: preview.singleVideo = false
+            }
         }
         Text {
             visible: ["youtube-access", "youtube-access-expanded"].indexOf(preview.previewKey) >= 0
@@ -150,7 +159,7 @@ Item {
             visible: preview.previewKey === "library"
             Layout.fillWidth: true
             spacing: 3
-            Text { text: "CATEGORY"; color: theme.muted; font.pixelSize: 12; font.bold: true }
+            Text { text: "COLLECTION"; color: theme.muted; font.pixelSize: 12; font.bold: true }
             StoneButton {
                 objectName: "featurePreviewCategory"
                 label: "Travel  ▾"

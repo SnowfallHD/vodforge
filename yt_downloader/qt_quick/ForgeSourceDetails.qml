@@ -11,8 +11,8 @@ ColumnLayout {
     property bool showHeading: true
     property var selectedFacts: ({ heading: "", rows: [] })
     // Facts the file never recorded stay in Library details, not this summary.
-    readonly property var recordedRows: (selectedFacts.rows || []).filter(row => row.value !== "Not recorded")
-    readonly property int unrecordedCount: (selectedFacts.rows || []).length - recordedRows.length
+    readonly property var recordedRows: (selectedFacts.rows || []).filter(row => row.value !== "Not recorded" && !row.value.startsWith("N/A ("))
+    readonly property int unrecordedCount: (selectedFacts.rows || []).filter(row => row.value === "Not recorded").length
     spacing: 8
 
     Text {
@@ -22,15 +22,18 @@ ColumnLayout {
         )
         color: theme.muted
         font.pixelSize: 14
+        font.weight: Font.DemiBold
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
+        Layout.bottomMargin: 6
     }
     Repeater {
         model: details.selectedFacts.rows.length ? details.recordedRows : [
             { label: "Format", value: details.displayType },
-            { label: "Video", value: details.preview ? "Not downloaded" : details.outputFormat === "MP4" ? "H.264" : "None" },
+            { label: "Video", value: details.preview ? "Not downloaded" : details.outputFormat !== "MP4" ? "None" :
+                                     details.appBridge.exportMode === "Source copy" ? "Source" : "H.264" },
             { label: "Audio", value: details.preview ? "Not downloaded" : details.outputFormat === "MP3" ? "MP3" :
-                                     details.outputFormat === "Original audio" ? "Source" :
+                                     details.outputFormat === "Original audio" || details.appBridge.exportMode === "Source copy" ? "Source" :
                                      details.appBridge.exportMode === "Manual Override" ? details.appBridge.manualValues.manual_audio_codec : "AAC" },
             { label: "Output mode", value: details.preview ? "Preview only" : details.appBridge.exportModeLabel },
             { label: "Save to", value: details.appBridge.outputPath }
@@ -56,7 +59,7 @@ ColumnLayout {
                 text: modelData.value
                 color: theme.text
                 font.pixelSize: 14
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: 0

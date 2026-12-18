@@ -4,9 +4,24 @@ import QtQuick.Controls
 Popup {
     id: popup
     focus: true
-    property real surfaceOpacity: 0.84
+    // Keep the page out of the spaces between menu rows. Translucency
+    // belongs to the dimmer, not to text or artwork behind the popup.
+    property real surfaceOpacity: 1
     property real materialWidth: width
     property real materialHeight: height
+
+    // Native toolbar items and window controls sit above the Qt overlay.
+    readonly property real chromeHeight: {
+        const host = parent ? parent.Window.window : null
+        return host && host.integratedHeaderHeight || 0
+    }
+    function modalTopMargin(margin) {
+        return chromeHeight > 0 ? Math.max(margin, chromeHeight + 8) : margin
+    }
+
+    topMargin: modal ? modalTopMargin(12) : -1
+    bottomMargin: modal ? 12 : -1
+
     // Opt in only app-owned dropdowns; modal/native surfaces keep their policy.
     property bool liquidMotion: false
     property real reveal: liquidMotion ? 0 : 1
@@ -15,6 +30,20 @@ Popup {
     readonly property real formed: Math.min(1, reveal / 0.6)
     // Grow out of the edge that touches the trigger (set by AnchoredPopup).
     property bool growUp: false
+    property bool growSideways: false
+    property point revealOrigin: Qt.point(0.5, growUp ? 1 : 0)
+    // Give the contents a short entrance while the opaque surface, focus
+    // and hit targets are already in their final positions. Never defer
+    // the close signal: another dialog may open immediately in its place.
+    property real dialogReveal: 1
+    NumberAnimation {
+        id: dialogFade
+        target: popup
+        property: "dialogReveal"
+        from: 0.42; to: 1
+        duration: motion.fade
+        easing.type: Easing.OutCubic
+    }
     enter: Transition {
         NumberAnimation { target: popup; property: "reveal"; to: 1; duration: popup.liquidMotion ? motion.menuIn : 0; easing.type: Easing.OutCubic }
     }
@@ -24,8 +53,8 @@ Popup {
     Binding {
         target: popup.contentItem
         property: "opacity"
-        when: popup.liquidMotion
-        value: Math.max(0, (popup.reveal - 0.6) / 0.4)
+        when: popup.liquidMotion || popup.modal
+        value: popup.liquidMotion ? Math.max(0, (popup.reveal - 0.6) / 0.4) : popup.dialogReveal
     }
     property Item triggerItem
     property bool dismissedByTriggerPress: false
@@ -52,8 +81,16 @@ Popup {
         open()
         return true
     }
-    onAboutToShow: exitInProgress = false
-    onClosed: exitInProgress = false
+    onAboutToShow: {
+        exitInProgress = false
+        if (modal && !liquidMotion && surfaceOpacity === 1 && motion.fade > 0)
+            dialogFade.restart()
+    }
+    onClosed: {
+        exitInProgress = false
+        dialogFade.stop()
+        dialogReveal = 1
+    }
     onAboutToHide: {
         exitInProgress = true
         dismissedByTriggerPress = !closingFromTrigger && !!triggerItem &&
@@ -74,29 +111,15 @@ Popup {
                 popup.dismissedByTriggerPress = false
         }
     }
-    background: StoneField {
-        id: surface
-        x: (popup.width - width) / 2
-        y: popup.growUp ? popup.height - height : 0
-        width: popup.width * (popup.liquidMotion ? 0.30 + 0.70 * popup.formed : 1)
-        height: popup.height * (popup.liquidMotion ? popup.formed : 1)
+    background: FloatingSurface {
+        readonly property real growth: popup.liquidMotion ? popup.formed : 1
+        x: (popup.width - width) * popup.revealOrigin.x
+        y: (popup.height - height) * popup.revealOrigin.y
+        width: popup.width * (popup.growSideways ? growth : 0.30 + 0.70 * growth)
+        height: popup.height * (popup.growSideways ? 0.30 + 0.70 * growth : growth)
         opacity: popup.liquidMotion ? Math.min(1, popup.reveal / 0.4) : 1
         surfaceOpacity: popup.surfaceOpacity
         materialWidth: popup.materialWidth
         materialHeight: popup.materialHeight
-        Image {
-            objectName: "popupElevationShadow"
-            // Paint outside the face without expanding the popup's input area.
-            x: -24; y: -24
-            width: surface.width + 48
-            height: surface.height + 48
-            z: -1
-            source: surface.visible ? "image://vodforge/popup-shadow/"
-                    + Math.max(1, Math.round(popup.materialWidth)) + "/"
-                    + Math.max(1, Math.round(popup.materialHeight)) : ""
-            fillMode: Image.Stretch
-            cache: true
-            smooth: true
-        }
     }
 }

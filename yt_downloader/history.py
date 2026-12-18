@@ -12,11 +12,12 @@ import threading
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
 from .archive_paths import ArchivePath
+from .playlist_selection import youtube_link
 from .private_files import private_document_lock, read_text, replace_file
 
 APP_NAME = "VODForge"
@@ -247,21 +248,6 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-def _safe_url_identifier(value: Any) -> str:
-    text = str(value or "").strip()
-    if (
-        not text
-        or len(text) > 128
-        or any(
-            character
-            not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-            for character in text
-        )
-    ):
-        return ""
-    return text
-
-
 def sanitize_durable_url(value: Any, *, preserve_youtube_context: bool) -> str | None:
     """Retain useful URL identity without credentials, fragments, or untrusted query data."""
     text = str(value or "").strip()
@@ -280,31 +266,12 @@ def sanitize_durable_url(value: Any, *, preserve_youtube_context: bool) -> str |
     if scheme not in {"http", "https"} or not parsed.hostname:
         return None
 
-    hostname = parsed.hostname.casefold()
-    youtube_host = hostname.removeprefix("www.")
-    if preserve_youtube_context and youtube_host in {
-        "youtube.com",
-        "m.youtube.com",
-        "youtu.be",
-    }:
-        query = urllib.parse.parse_qs(parsed.query)
-        video_id = ""
-        if youtube_host == "youtu.be":
-            video_id = _safe_url_identifier(parsed.path.strip("/").split("/", 1)[0])
-        else:
-            video_id = _safe_url_identifier((query.get("v") or [""])[0])
-        playlist_id = _safe_url_identifier((query.get("list") or [""])[0])
-        if video_id:
-            canonical_query = {"v": video_id}
-            if playlist_id:
-                canonical_query["list"] = playlist_id
-            return "https://www.youtube.com/watch?" + urllib.parse.urlencode(
-                canonical_query
-            )
-        if playlist_id:
-            return "https://www.youtube.com/playlist?" + urllib.parse.urlencode(
-                {"list": playlist_id}
-            )
+    if preserve_youtube_context:
+        identity = youtube_link(text, strip_credentials=True)
+        if identity.invalid:
+            return None
+        if canonical := identity.public_url():
+            return canonical
 
     safe_host = parsed.hostname
     if ":" in safe_host and not safe_host.startswith("["):
@@ -614,6 +581,11 @@ def sanitize_history_record(
         elif key == "vodforge_subtitle_tracks":
             from .subtitle_cues import sanitize_subtitle_tracks
 
+            # An explicitly checked empty list differs from old or imported
+            # files whose captions have never been measured.
+            if value == []:
+                record[key] = []
+                continue
             value = sanitize_subtitle_tracks(value)
         elif key == "vodforge_caption_summary":
             from .subtitle_cues import sanitize_caption_summary
@@ -663,9 +635,7 @@ def sanitize_history_record(
         record["vodforge_output_path"] = str(exact_output)
     else:
         record.pop("vodforge_output_path", None)
-    record["vodforge_recorded_at"] = (
-        recorded_at or datetime.now(timezone.utc).isoformat()
-    )
+    record["vodforge_recorded_at"] = recorded_at or datetime.now(UTC).isoformat()
     return record
 
 
@@ -681,6 +651,35 @@ def upsert_history(
     return upsert_history_records(
         existing, [record], replace_missing_media=replace_missing_media
     )
+
+
+def file_baseline(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Local first measurement, distinct from an export receipt and never a reuse key."""
+    from .output_validation import saved_output_integrity
+
+    value = record.get("vodforge_file_baseline")
+    if not isinstance(value, dict) or record.get("vodforge_output_integrity"):
+        return None
+    digest = saved_output_integrity(value)
+    date = value.get("checked_at")
+    if not digest or not isinstance(date, str) or len(date) != 25:
+        return None
+    try:
+        moment = datetime.fromisoformat(date)
+    except ValueError:
+        return None
+    if moment.tzinfo != UTC or moment.isoformat(timespec="seconds") != date:
+        return None
+    return {**digest, "checked_at": date}
+
+
+def library_file_reference(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Either type of evidence permits recognizing a file at a new path."""
+    from .output_validation import saved_output_integrity
+
+    return saved_output_integrity(
+        record.get("vodforge_output_integrity")
+    ) or saved_output_integrity(file_baseline(record))
 
 
 def upsert_history_records(
@@ -703,6 +702,16 @@ def upsert_history_records(
     for record in records:
         identity = history_identity(record)
         media_identity = history_media_identity(record)
+        if not record.get("vodforge_output_integrity"):
+            # A second import of the same file must still reveal edits.
+            for item in result:
+                if (
+                    "vodforge_file_baseline" in item
+                    and history_identity(item) == identity
+                    and (baseline := file_baseline(item))
+                ):
+                    record = {**record, "vodforge_file_baseline": baseline}
+                    break
         remaining = [
             item
             for item in result
@@ -710,6 +719,10 @@ def upsert_history_records(
             and not (
                 replace_missing_media
                 and history_media_identity(item) == media_identity
+                # A different format or quality is a separate Library item
+                # even when the old copy is missing from its recorded path.
+                and item.get("vodforge_output_variant")
+                == record.get("vodforge_output_variant")
                 and history_media_file_state(item) == HISTORY_MEDIA_MISSING
             )
         ]
@@ -791,6 +804,10 @@ def _as_loaded_record(item: dict[str, Any]) -> dict[str, Any] | None:
         return None
     recorded_at = str(item.get("vodforge_recorded_at") or "").strip() or None
     record = sanitize_history_record(item, output_dir, recorded_at=recorded_at)
+    # Read this private measurement only from the saved Library. Never import
+    # a reference checksum from a source listing or a downloaded sidecar.
+    if baseline := file_baseline(item):
+        record["vodforge_file_baseline"] = baseline
     if recorded_at is None:
         record.pop("vodforge_recorded_at", None)
     return record

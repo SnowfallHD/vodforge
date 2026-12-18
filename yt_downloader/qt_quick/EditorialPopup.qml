@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 
 StonePopup {
     id: editorial
@@ -11,238 +10,174 @@ StonePopup {
     property int index: 0
     property bool completed: false
     property bool reducedMotion: false
-    property bool showSocialInvitation: false
-    signal socialFollowRequested()
+    property bool compactWelcome: false
+    property bool welcomeTour: false
     property bool releaseShowcase: false
-    surfaceOpacity: releaseShowcase ? 0 : 0.84
-    readonly property var current: slides.length ? slides[Math.max(0, Math.min(index, slides.length - 1))] : ({})
+    property bool startedAtWelcome: false
     signal acknowledged(bool tryIt)
+    signal tourRequested()
+
     function finish(tryIt) {
-        editorial.completed = true
-        editorial.acknowledged(tryIt)
-        editorial.close()
+        if (!visible || completed) return
+        completed = true
+        close()
+        acknowledged(tryIt)
     }
-    onOpened: { index = 0; completed = false }
-    onClosed: { if (!completed) editorial.acknowledged(false) }
-    width: Math.min(showSocialInvitation ? 620 : releaseShowcase ? 510 : 490, parent.width - (releaseShowcase ? 16 : 40))
-    height: Math.min(showSocialInvitation ? 510 : releaseShowcase ? 504 : 470, parent.height - 40)
-    x: Math.max(0, (parent.width - width) / 2)
-    y: Math.max(0, (parent.height - height) / 2)
-    padding: releaseShowcase ? 0 : 20
+    onAboutToShow: {
+        index = 0
+        completed = false
+        startedAtWelcome = compactWelcome
+    }
+    onOpened: if (page.item) page.item.forceActiveFocus()
+    onClosed: if (!completed) acknowledged(false)
+
+    readonly property real heightLimit: parent.height - topMargin - bottomMargin
+    width: Math.min(page.implicitWidth, parent.width - 16)
+    height: Math.min(page.implicitHeight, heightLimit)
+    // A maximized 1080p window needs the extra room to show recordings unscaled.
+    readonly property real edge: parent.height > 960 ? 8 : 20
+    // The dimmed Qt header can sit behind this modal. Only AppKit's toolbar and
+    // the Windows minimize and close strip stay above it.
+    readonly property var hostWindow: parent ? parent.Window.window : null
+    topMargin: hostWindow && !hostWindow.nativeToolbarActive ? (hostWindow.windowStripHeight || 0) + edge : modalTopMargin(edge)
+    bottomMargin: edge
+    x: Math.max(0, Math.round((parent.width - width) / 2))
+    y: Math.max(topMargin, Math.round((parent.height - height) / 2))
+    surfaceOpacity: 0
+    padding: 0
     modal: true
     closePolicy: Popup.CloseOnEscape
 
+    // Keep the dimmer and focus in one modal while moving from the invitation
+    // to the tour. Only the current surface owns artwork or a video decoder.
     Loader {
-        id: releaseLoader
+        id: page
         anchors.fill: parent
-        active: editorial.releaseShowcase && editorial.visible
-        sourceComponent: Component {
-            ReleaseShowcase {
-                slides: editorial.slides
-                page: editorial.index
-                reducedMotion: editorial.reducedMotion
-                finishLabel: editorial.finishLabel
-                onNavigate: function(page) { editorial.index = page }
-                onFinish: function(tryIt) { editorial.finish(tryIt) }
-                Component.onCompleted: forceActiveFocus()
-            }
+        active: editorial.visible
+        sourceComponent: editorial.compactWelcome ? invitation : showcase
+        onLoaded: item.forceActiveFocus()
+    }
+    Component {
+        id: showcase
+        ReleaseShowcase {
+            heightLimit: editorial.heightLimit
+            heading: editorial.heading
+            welcomeTour: editorial.welcomeTour
+            releaseShowcase: editorial.releaseShowcase
+            slides: editorial.slides
+            page: editorial.index
+            reducedMotion: editorial.reducedMotion
+            finishLabel: editorial.finishLabel
+            onNavigate: function(index) { editorial.index = index }
+            onFinish: function(tryIt) { editorial.finish(tryIt) }
         }
     }
-    ColumnLayout {
-        visible: !editorial.showSocialInvitation && !editorial.releaseShowcase
-        anchors.fill: parent
-        spacing: 11
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            Item { Layout.preferredWidth: 34; Layout.preferredHeight: 34 }
-            Item {
-                objectName: "editorialHeadingRegion"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 0
-                    Text {
-                        text: editorial.heading.indexOf("VODForge") >= 0 ?
-                              editorial.heading.split("VODForge")[0] + "VOD" : editorial.heading
-                        color: theme.accent; font.pixelSize: 15; font.bold: true
-                    }
-                    Text {
-                        visible: editorial.heading.indexOf("VODForge") >= 0
-                        text: "Forge"
-                        color: theme.text; font.pixelSize: 15; font.bold: true
-                    }
-                }
+    Component {
+        id: invitation
+        FocusScope {
+            id: intro
+            objectName: "welcomeSingleScreen"
+            implicitWidth: 642
+            implicitHeight: 478
+            readonly property var copy: editorial.slides[0] || ({})
+            readonly property color base: theme.panel
+            readonly property real buttonWidth: Math.max(0, Math.min(172, (width - 56) / 2))
+            Rectangle {
+                anchors.fill: parent
+                radius: 18
+                color: intro.base
             }
-            StoneButton {
-                label: "×"; accessibilityLabel: "Close tour"
-                size: "inline"; Layout.preferredWidth: 34
-                onActivated: editorial.finish(false)
-            }
-        }
-        Item {
-            objectName: "editorialPreviewRegion"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            FeaturePreview {
-                previewKey: editorial.current.preview || ""
-                anchors.centerIn: parent
-                width: Math.min(preferredWidth, parent.width - 20)
-                height: Math.min(preferredHeight, parent.height - 12)
-            }
-        }
-        Text {
-            objectName: "editorialSlideTitle"
-            text: editorial.current.title || ""
-            color: theme.text; font.pixelSize: 24; font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true; wrapMode: Text.WordWrap
-        }
-        Text {
-            objectName: "editorialSlideDescription"
-            text: editorial.current.description || ""
-            color: theme.muted; font.pixelSize: 15
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true; wrapMode: Text.WordWrap
-        }
-        Text {
-            visible: editorial.slides.length > 1
-            text: (editorial.index + 1) + " of " + editorial.slides.length
-            color: theme.muted; font.pixelSize: 13
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            Row {
-                id: slideNavigation
-                objectName: "editorialSlideNavigation"
-                anchors.centerIn: parent
-                spacing: 10
-                visible: editorial.slides.length > 1
-                StoneButton {
-                    objectName: "editorialPrevious"
-                    label: "‹"; accessibilityLabel: "Previous slide"
-                    size: "inline"; width: 40
-                    enabled: editorial.index > 0
-                    onActivated: editorial.index--
-                }
-                StoneButton {
-                    objectName: "editorialNext"
-                    label: "›"; accessibilityLabel: "Next slide"
-                    size: "inline"; width: 40
-                    enabled: editorial.index < editorial.slides.length - 1
-                    onActivated: editorial.index++
-                }
-            }
-            StoneButton {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: editorial.index === editorial.slides.length - 1
-                label: editorial.finishLabel
-                emphasized: true
-                width: Math.max(110, implicitWidth)
-                onActivated: editorial.finish(editorial.finishLabel === "Try it")
-            }
-            StoneButton {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                visible: editorial.finishLabel === "Start using VODForge" && editorial.index < editorial.slides.length - 1
-                label: "Skip tour"; size: "inline"; width: 95
-                onActivated: editorial.finish(false)
-            }
-        }
-    }
-    ColumnLayout {
-        objectName: "welcomeSingleScreen"
-        visible: editorial.showSocialInvitation
-        anchors.fill: parent
-        anchors.margins: 12
-        spacing: 16
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 8
-            Image {
-                source: assetUrl + "brand/vf-mark.png"
-                Layout.preferredWidth: 26
-                Layout.preferredHeight: 26
-                fillMode: Image.PreserveAspectFit
-            }
-            Row {
-                Text { text: "VOD"; color: theme.accent; font.pixelSize: 17; font.bold: true }
-                Text { text: "Forge"; color: theme.text; font.pixelSize: 17; font.bold: true }
-            }
-        }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 8 }
-        Row {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 10
-            Repeater {
-                model: ["library.png", "watch.png", "forge.png"]
+            RoundedViewport {
+                anchors.fill: parent
+                radius: 18
                 Image {
-                    width: 176
-                    height: 122
-                    rotation: index === 0 ? -5 : index === 2 ? 5 : 0
-                    source: assetUrl + "onboarding/" + modelData
-                    sourceSize.width: 880
-                    sourceSize.height: 592
-                    fillMode: Image.PreserveAspectFit
+                    width: parent.width
+                    height: Math.max(0, message.y + 31)
+                    source: assetUrl + "watch-welcome-scenic.png"
+                    fillMode: Image.PreserveAspectCrop
                     smooth: true
+                    verticalAlignment: Image.AlignVCenter
+                    Accessible.ignored: true
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: .41; color: Qt.rgba(intro.base.r, intro.base.g, intro.base.b, 0) }
+                            GradientStop { position: .69; color: Qt.rgba(intro.base.r, intro.base.g, intro.base.b, .46) }
+                            GradientStop { position: .97; color: intro.base }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: 18
+                color: "transparent"
+                border.color: Qt.lighter(theme.border, 1.25)
+            }
+            Image {
+                width: 78
+                height: width
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: message.top; bottomMargin: 6 }
+                source: assetUrl + (bridge.lightMode ? "brand/vf-mark-light.png" : "brand/vf-mark.png")
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                Accessible.ignored: true
+            }
+            Column {
+                id: message
+                anchors { bottom: buttons.top; bottomMargin: 26; horizontalCenter: parent.horizontalCenter }
+                width: Math.max(0, Math.min(parent.width - 40, 476))
+                spacing: 10
+                Text {
+                    objectName: "welcomeHeadline"
+                    width: parent.width
+                    text: intro.copy.title || ""
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                    color: theme.text
+                    font.pixelSize: 32
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    objectName: "welcomeDescription"
+                    width: parent.width
+                    text: intro.copy.description || ""
+                    color: theme.muted
+                    font.pixelSize: 16
+                    lineHeight: 1.24
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Row {
+                id: buttons
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 31 }
+                spacing: 12
+                StoneButton {
+                    id: takeTour
+                    objectName: "welcomeTakeTour"
+                    KeyNavigation.right: start
+                    label: "Take the tour"
+                    sceneIcon: "play"
+                    width: intro.buttonWidth
+                    height: 44
+                    onActivated: editorial.tourRequested()
+                }
+                StoneButton {
+                    id: start
+                    objectName: "welcomeGetStarted"
+                    KeyNavigation.left: takeTour
+                    label: editorial.finishLabel
+                    primary: true
+                    focus: true
+                    width: intro.buttonWidth
+                    height: 44
+                    onActivated: editorial.finish(false)
                 }
             }
         }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 8 }
-        Text {
-            objectName: "welcomeHeadline"
-            text: "Your videos. Ready when you are."
-            color: theme.text
-            font.pixelSize: 29
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-        }
-        Text {
-            text: "Download, organize and watch in one place."
-            color: theme.muted
-            font.pixelSize: 15
-            horizontalAlignment: Text.AlignHCenter
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-        }
-        Item { Layout.preferredHeight: 5 }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 10
-            StoneButton {
-                objectName: "welcomeSocialFollow"
-                sceneIcon: "x"
-                label: "Follow @VODForge"
-                accessibilityLabel: "Follow VODForge on X"
-                quiet: true
-                size: "inline"
-                Layout.preferredHeight: 34
-                onActivated: editorial.socialFollowRequested()
-            }
-            Text {
-                text: "Fast support · platform updates"
-                color: theme.muted
-                font.pixelSize: 12
-            }
-        }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
-        StoneButton {
-            objectName: "welcomeGetStarted"
-            label: editorial.finishLabel
-            emphasized: true
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 200
-            Layout.preferredHeight: 44
-            onActivated: editorial.finish(false)
-        }
-
     }
-
 }

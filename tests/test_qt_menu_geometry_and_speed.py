@@ -20,13 +20,61 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import saved
+from tests.test_qt_scene_port import saved, select_settings_section
 from yt_downloader.qt_quick import main as qt_main
 
 ROW = qt_main.MENU_METRICS["row"]
 GAP = qt_main.MENU_METRICS["gap"]
 PAD = qt_main.MENU_METRICS["padding"]
 QML = Path(qt_main.__file__).with_name("Main.qml").parent
+
+
+def test_modal_blocks_background_accessibility_actions_and_restores_focus(
+    tmp_path, monkeypatch
+):
+    from PySide6.QtGui import QAccessible, QAccessibleActionInterface
+
+    _app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "One", "MP4")]
+    )
+
+    def press(control):
+        interface = QAccessible.queryAccessibleInterface(control)
+        action = QAccessibleActionInterface.pressAction()
+        assert action in interface.actionInterface().actionNames()
+        interface.actionInterface().doAction(action)
+        QTest.qWait(180)
+
+    try:
+        window.requestActivate()
+        QTest.qWait(180)
+        options = window.findChild(QObject, "forgeOptionsButton")
+        details = window.findChild(QObject, "forgeDetailsButton")
+        facts = window.findChild(QObject, "forgeOutputDetailsPopup")
+        menu = window.findChild(QObject, "optionsMenu")
+        settings = window.findChild(QObject, "downloadSettingsPopup")
+        options.forceActiveFocus(Qt.TabFocusReason)
+        assert details.isVisible() and details.isEnabled()
+        press(options)
+        assert menu.property("opened") and window.property("dialogOpen")
+        # A Mac accessibility client can retain a reference across a modal.
+        # Even a direct press on that stale action must be harmless.
+        press(details)
+        assert not facts.property("visible")
+        assert QAccessible.queryAccessibleInterface(details).state().disabled
+        more = window.findChild(QObject, "composerAllSettingsButton")
+        assert more.isEnabled()
+        press(more)
+        assert settings.property("opened") and not menu.property("visible")
+        assert not details.isEnabled()
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(200)
+        assert not window.property("dialogOpen")
+        assert options.hasActiveFocus() and details.isEnabled()
+        press(details)
+        assert facts.property("opened")
+    finally:
+        _close(bridge, engine, window)
 
 
 def _walk(item):
@@ -111,6 +159,7 @@ def _open_from(app, window, trigger_name, popup_name):
             break
         QTest.qWait(10)
     assert popup.property("visible"), popup_name
+    QTest.qWait(40)
     return trigger, popup
 
 
@@ -119,8 +168,164 @@ def _rows(popup):
     return [
         item
         for item in _walk(content)
-        if item.metaObject().className().startswith("StoneButton") and item.isVisible()
+        if item.metaObject().className().startswith(("StoneButton", "OutputChoice_"))
+        and item.isVisible()
     ]
+
+
+def test_only_the_focused_menu_handles_arrows_and_disabled_rows(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path))
+    try:
+        window.requestActivate()
+        _go(app, bridge, window, "Library")
+        trigger = _trigger(window, "librarySortButton")
+        trigger.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        popup = window.findChild(QObject, "librarySortPopup")
+        QTest.qWait(230)
+        first, second = _rows(popup)
+        QTest.keyClick(window, Qt.Key_Down)
+        assert first.hasActiveFocus()
+        second.setEnabled(False)
+        QTest.keyClick(window, Qt.Key_Down)
+        assert first.hasActiveFocus()
+        second.setEnabled(True)
+        QTest.keyClick(window, Qt.Key_Up)
+        assert second.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        assert bridge.librarySort == "title"
+        assert trigger.hasActiveFocus() and not popup.property("visible")
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_keyboard_can_enter_scroll_leave_and_choose_a_collection(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path, 10))
+    try:
+        for index, row in enumerate(bridge.collectionCandidates):
+            assert bridge.createCollection(f"Trips {index}", [row["owner"]])
+        window.resize(860, 600)
+        window.requestActivate()
+        _go(app, bridge, window, "Library")
+        trigger = _trigger(window, "libraryFilterButton")
+        trigger.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(220)
+        parent = window.findChild(QObject, "libraryFilterPopup")
+        child = window.findChild(QObject, "libraryCollectionsSubmenu")
+        row = _trigger(window, "libraryCollectionsFilterButton")
+        QTest.keyClick(window, Qt.Key_End)
+        assert row.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key_Right)
+        QTest.keyClick(window, Qt.Key_End)
+        QTest.qWait(230)
+        assert parent.property("opened") and child.property("opened")
+        last = window.activeFocusItem()
+        assert last.property("label") == bridge.libraryCategories[-1]
+        x, y, width, height = _rect(last, window.contentItem())
+        px, py, pw, ph = _popup_rect(child, window.contentItem())
+        assert px <= x and x + width <= px + pw
+        assert py <= y and y + height <= py + ph
+        # The shared overlap is measured from the trigger row, inside
+        # the parent popup's padding. The submenu flipped to its left.
+        row_left = _rect(row, window.contentItem())[0]
+        assert px + pw == pytest.approx(row_left + child.property("overlap"), abs=0.5)
+        QTest.keyClick(window, Qt.Key_Left)
+        QTest.qWait(170)
+        assert row.hasActiveFocus() and not child.property("visible")
+        assert parent.property("opened") and bridge.libraryCategory == "All categories"
+        QTest.keyClick(window, Qt.Key_Right)
+        QTest.qWait(230)
+        QTest.keyClick(window, Qt.Key_Down)
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        assert not child.property("visible") and not parent.property("visible")
+        assert trigger.hasActiveFocus() and bridge.libraryCategory == "Trips 0"
+        assert len(bridge.libraryScene["media"]) == 1
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_long_choice_menu_keeps_the_focused_row_inside_its_own_viewport(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.requestActivate()
+        _go(app, bridge, window, "Settings")
+        trigger, popup = _open_from(
+            app, window, "translatedSubtitleButton", "translatedSubtitleMenu"
+        )
+        original = trigger.property("label")
+        choices = _rows(popup)
+        assert len(choices) > 14
+        scroll = window.findChild(QObject, "settingsBodyViewport").property(
+            "contentItem"
+        )
+        start = scroll.property("contentY")
+        for key, index in (
+            (Qt.Key_End, -1),
+            (Qt.Key_Up, -2),
+            (Qt.Key_Home, 0),
+            (Qt.Key_Down, 1),
+            *((Qt.Key_Tab, index) for index in range(2, 12)),
+        ):
+            QTest.keyClick(window, key)
+            focused = window.activeFocusItem()
+            assert focused == choices[index]
+            _, y, _, height = _rect(focused, popup.property("contentItem"))
+            assert y >= 0 and y + height <= popup.property("availableHeight") + 1
+            assert scroll.property("contentY") == start
+        QTest.keyClick(window, Qt.Key_Escape)
+        QTest.qWait(170)
+        assert not popup.property("visible") and trigger.property("label") == original
+        assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
+        # A choice at the bottom must be in view on the next open, even
+        # though the list delegates are created and measured lazily.
+        _open_from(app, window, "translatedSubtitleButton", "translatedSubtitleMenu")
+        QTest.keyClick(window, Qt.Key_End)
+        QTest.keyClick(window, Qt.Key_Return)
+        QTest.qWait(170)
+        _open_from(app, window, "translatedSubtitleButton", "translatedSubtitleMenu")
+        selected = _rows(popup)[-1]
+        assert selected.property("selected") and selected.hasActiveFocus()
+        _, y, _, height = _rect(selected, popup.property("contentItem"))
+        assert y >= 0 and y + height <= popup.property("availableHeight") + 1
+    finally:
+        _close(bridge, engine, window)
+
+
+@pytest.mark.parametrize(
+    ("trigger_name", "menu_name"),
+    [
+        ("translatedSubtitleButton", "translatedSubtitleMenu"),
+        ("settingsQualityButton", "settingsQualityMenu"),
+    ],
+)
+def test_keys_during_reveal_stay_on_the_chosen_row(
+    tmp_path, monkeypatch, trigger_name, menu_name
+):
+    monkeypatch.setattr(qt_main, "_system_reduced_motion", lambda: False)
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    try:
+        window.requestActivate()
+        _go(app, bridge, window, "Settings")
+        trigger = _trigger(window, trigger_name)
+        _scroll_into_view(app, trigger)
+        trigger.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key_Return)
+        menu = window.findChild(QObject, menu_name)
+        assert menu.property("visible") and not menu.property("opened")
+        choices = _rows(menu)
+        selected = next(row for row in choices if row.property("selected"))
+        index = (choices.index(selected) + 1) % len(choices)
+        QTest.keyClick(window, Qt.Key_Down)
+        assert choices[index].hasActiveFocus()
+        QTest.qWait(220)
+        assert menu.property("opened") and choices[index].hasActiveFocus()
+    finally:
+        _close(bridge, engine, window)
 
 
 # (view setup, trigger, popup, is a value dropdown)
@@ -133,6 +338,7 @@ MENUS = [
     ("Settings", "settingsQualityButton", "settingsQualityMenu", True),
     ("Settings", "settingsOutputModeButton", "settingsOutputModeMenu", True),
     ("Settings", "settingsAppearanceThemeButton", "appearanceThemeMenu", True),
+    ("Settings", "settingsArtworkButton", "appearanceArtworkMenu", True),
 ]
 
 
@@ -143,6 +349,7 @@ def _go(app, bridge, window, view):
         QMetaObject.invokeMethod(
             window.findChild(QObject, "downloadSettingsPopup"), "open"
         )
+        select_settings_section(window, "output")
     else:
         bridge.selectHome(view)
     for _ in range(6):
@@ -158,6 +365,8 @@ def test_menu_fits_rows_uses_shared_inset_and_meets_its_trigger(
     try:
         window.resize(1280, 800)
         _go(app, bridge, window, view)
+        if trigger_name in {"settingsAppearanceThemeButton", "settingsArtworkButton"}:
+            select_settings_section(window, "appearance")
         trigger, popup = _open_from(app, window, trigger_name, popup_name)
         root = window.contentItem()
         # One inset on every side, shared by every menu.
@@ -228,6 +437,74 @@ def _component(engine, window, source):
     # The component must outlive the object it created.
     _COMPONENTS.append(component)
     return item
+
+
+def test_tall_card_menu_follows_window_header_and_avoids_its_trigger(
+    tmp_path, monkeypatch
+):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, _records(tmp_path, 4))
+    try:
+        window.resize(1190, 800)
+        _go(app, bridge, window, "Library")
+        more = next(
+            item
+            for item in _walk(window.contentItem())
+            if _shown(item) and item.property("label") == "More"
+        )
+        QMetaObject.invokeMethod(more, "activated")
+        popup = window.findChild(QObject, "librarySavedActionsPopup")
+        for size in [(1190, 800), (1190, 584), (820, 584)]:
+            window.resize(*size)
+            QTest.qWait(220)
+            assert popup.property("visible")
+            x, y, width, height = _popup_rect(popup, window.contentItem())
+            assert y >= window.property("integratedHeaderHeight") + 8
+            assert y + height <= window.height() - 8
+            center = more.mapToScene(more.boundingRect().center())
+            assert not (x < center.x() < x + width and y < center.y() < y + height)
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_submenu_reveal_tracks_the_row_on_either_side(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
+    probe = None
+    try:
+        window.resize(900, 650)
+        app.processEvents()
+        probe = _component(
+            engine,
+            window,
+            """import QtQuick
+Item {
+    anchors.fill: parent
+    Item { id: row; objectName: "row"; x: 40; y: 210; width: 100; height: 40 }
+    AnchoredPopup {
+        objectName: "submenu"; anchorItem: row; openRight: true
+        width: 200; height: 230
+    }
+}""",
+        )
+        row = probe.findChild(QObject, "row")
+        popup = probe.findChild(QObject, "submenu")
+        popup.open()
+        QTest.qWait(240)
+        for left in (False, True):
+            row.setX(755 if left else 40)
+            popup.setProperty("reveal", 0.18)
+            app.processEvents()
+            face = popup.property("background")
+            hinge = face.x() + (face.width() if left else 0)
+            assert hinge == pytest.approx(popup.property("width") if left else 0)
+            assert face.width() < popup.property("width") / 2
+            midline = row.y() + row.height() / 2 - popup.property("y")
+            assert face.y() < midline < face.y() + face.height()
+            popup.setProperty("reveal", 1)
+            assert face.x() == face.y() == 0
+    finally:
+        if probe is not None:
+            probe.deleteLater()
+        _close(bridge, engine, window)
 
 
 def test_window_margin_applies_at_the_window_edge_only(tmp_path, monkeypatch):
@@ -451,6 +728,11 @@ def test_one_run_deck_build_per_change_and_never_a_stale_one(tmp_path, monkeypat
         assert builds[0] == 1
         builds[0] = 0
         bridge._emit_activity()
+        # A saved file has no live transfer readout, so idle updates are free.
+        assert builds[0] == 0
+        # Subscribers that do need the deck still share one live projection.
+        bridge.activityChanged.connect(lambda: (bridge.runDeck, bridge.forgeSelection))
+        bridge._emit_activity()
         assert builds[0] == 1
         # A change made without any signal is still seen by the next read.
         job = make_job(tmp_path)
@@ -521,6 +803,35 @@ def _tip_settle(app):
         QTest.qWait(10)
 
 
+def test_forge_title_waits_for_intent_and_cancels_a_pass_through(tmp_path, monkeypatch):
+    from tests.test_qt_click_reliability import center
+    from tests.test_qt_transcript import until
+
+    record = saved(tmp_path, "River", "MP4")
+    record["title"] = "Around the river bend " * 12
+    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    try:
+        _tip_settle(app)
+        title = window.findChild(QObject, "forgeSelectedTitle")
+        tip = window.findChild(QObject, "forgeSelectedTitleTip")
+        assert title.property("truncated")
+        assert 300 <= tip.property("delay") <= 500
+        opened = []
+        tip.aboutToShow.connect(lambda: opened.append(True))
+        QTest.mouseMove(window, center(title))
+        QTest.qWait(80)
+        QTest.mouseMove(window, QPoint(14, 145))
+        QTest.qWait(tip.property("delay") + 80)
+        assert not opened and not tip.property("visible")
+        QTest.mouseMove(window, center(title))
+        until(lambda: tip.property("opened"))
+        assert opened == [True] and tip.property("text") == record["title"]
+        QTest.mouseMove(window, QPoint(14, 145))
+        until(lambda: not tip.property("visible"))
+    finally:
+        _close(bridge, engine, window)
+
+
 def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
     # The tip once mapped its position in a binding, evaluated before layouts
     # placed the item and never again: the Forge title tip opened hundreds of
@@ -533,6 +844,7 @@ def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
         tip = window.findChild(QObject, "forgeSelectedTitleTip")
         root = window.contentItem()
         origin = title.mapToItem(root, QPointF(0, 0))
+        tip.setProperty("delay", 0)  # Test layout independently of pointer dwell.
         tip.setProperty("text", "A long title that does not fit in the row")
         tip.setProperty("pointerX", float("nan"))
         tip.setProperty("visible", True)
@@ -562,5 +874,40 @@ def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
         _tip_settle(app)
         left = origin.x() + tip.property("x")
         assert left >= tip.property("margins") - 0.5
+    finally:
+        _close(bridge, engine, window)
+
+
+def test_long_hint_wraps_clear_of_its_title_then_shrinks(tmp_path, monkeypatch):
+    app, bridge, engine, window = _launch(
+        tmp_path, monkeypatch, [saved(tmp_path, "Autumn", "MP4")]
+    )
+    try:
+        window.resize(820, 584)
+        _tip_settle(app)
+        title = window.findChild(QObject, "forgeSelectedTitle")
+        tip = window.findChild(QObject, "forgeSelectedTitleTip")
+        text = tip.findChild(QObject, "liquidTooltipLabel")
+        assert title.isVisible()
+        tip.setProperty("delay", 0)
+        tip.setProperty("text", "Autumn by the river " * 120)
+        tip.open()
+        for size in ((820, 584), (1160, 760), (820, 584)):
+            window.resize(*size)
+            _tip_settle(app)
+            y = title.mapToScene(QPointF()).y()
+            top = y + tip.property("y")
+            bottom = top + tip.property("height")
+            assert top >= tip.property("topMargin") - 0.5
+            assert bottom <= window.height() - tip.property("margins") + 0.5
+            assert bottom < y or top > y + title.height()
+            assert 1 < text.property("lineCount") <= 12
+            assert text.property("truncated")
+        tip.setProperty("text", "See all\nTwo items")
+        _tip_settle(app)
+        assert text.property("lineCount") == 2
+        assert not text.property("truncated")
+        assert 0 < tip.property("width") < 140
+        assert 0 < tip.property("height") < 80
     finally:
         _close(bridge, engine, window)

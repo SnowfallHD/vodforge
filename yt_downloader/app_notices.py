@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .distribution import SITE_ORIGIN
@@ -82,7 +82,7 @@ def _time(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
         return None
     try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else None
@@ -202,7 +202,7 @@ def next_notice(
     now: datetime | None = None,
 ) -> AppNotice | None:
     """The first notice this app hasn't shown that applies to it now."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     shown = set(seen)
     app_version = _version(version.split("-", 1)[0])
     for notice in notices:

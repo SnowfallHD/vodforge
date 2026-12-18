@@ -1,50 +1,49 @@
 # Welcome, feedback, and ratings
 
-This covers the first-run welcome, the welcome tour, release announcements, the
-support invitation, Support (feedback), public reviews, and privacy requests in
-the Qt app.
-
 ## First run and announcements
 
-- A fresh profile sees one compact welcome screen after the analytics choice
-  settles: "Your videos. Ready when you are." with Get started and an optional
-  Follow @VODForge action. Profiles that existed before onboarding state was
-  recorded are not treated as first runs. Opening the screen marks the welcome as
-  presented, so it appears once. See
-  [optional welcome and social invitation](../engineering-quality/ONBOARDING_SOCIAL_INVITATION.md).
-- The full six-slide welcome tour is available at any time from **Welcome tour**
-  (Help popup) or **Help → Welcome Tour** (menu bar). Its playlist and YouTube
-  access examples do not change saved settings.
-- What's New and the Did you know? tip appear automatically only when a release
-  sets `SHOWCASE_MODE` in `yt_downloader/whats_new.py` to `whats-new` or
-  `did-you-know`; each showcase appears once per `SHOWCASE_ID`. The current
-  setting is `none`, so neither appears, and the What's new entries are hidden
-  (they show only in `whats-new` mode). The Did you know? tip ends with
-  **Try it**, which closes it and opens Settings. A fresh profile's welcome marks
-  the current showcase as seen.
-- Existing users may see one support invitation (Follow @VODForge on X) after
-  eight seconds of idle UI, once higher-priority prompts have settled. Not now,
-  Escape and Follow all dismiss it permanently. The first-run welcome already
-  includes this invitation, so it is not shown again.
+After the analytics choice settles, a new profile sees **Welcome to VODForge**
+once. **Get started** focuses the link field in Forge. **Take the tour** opens
+six short lessons in the same window. **Done** at the end of this first-run
+tour also focuses the link field. Existing profiles keep their onboarding state.
+
+Open **Settings → Help → Welcome tour** to replay the lessons. They cover
+saving a video, audio formats, playlist review, YouTube access, collections
+and the mini player. Replay starts on the first page and leaves the current
+tab, download preferences and pending release announcement alone.
+
+Both the welcome tour and **What's new** play silent recordings bundled
+with the app. They use fictional media and require no account, download or
+browser access. Windows and macOS show their own controls. Each clip loops
+until you choose another page with Back, Next, the page dots or the arrow
+keys. Escape closes the dialog. Switching to another app pauses playback.
+Reduced motion shows a still of the key action. See the
+[recording and verification guide](../engineering-quality/WELCOME_TOUR.md).
+
+A release can select one announcement in `yt_downloader/whats_new.py`.
+The 0.4.0 showcase uses `whats-new`. Its second lesson shows how to open a
+saved playlist in Library, find new videos and choose which to download.
+Users can revisit it from **Settings → Help → What’s new**. Existing users
+see it automatically once per `SHOWCASE_ID`. Showing the first-run welcome
+marks that release as seen.
+Replacing a recording does not reopen a dismissed announcement. The
+`did-you-know` mode offers a tip with **Try it** to open Settings.
+The `none` mode omits release announcements.
 
 ## When automatic prompts appear
 
-`Bridge.checkEditorial` (`yt_downloader/qt_quick/main.py`) runs on a 700 ms
-timer from `Main.qml` and opens at most one prompt, in this order: first-run
-welcome, rating request, release announcement, support invitation. It waits
-until all of these hold: the window is active, no text is being edited, no popup
-or menu is open, analytics consent has settled, no download is active, busy or
-queued, and nothing is playing.
+`Bridge.checkEditorial` waits for consent to settle and for the app to be
+idle. It opens at most one prompt at a time. A pending failure report
+takes priority, followed by welcome, rating, a release announcement and
+any applicable notice. Editing a link, using a menu, playing a video or
+running a download defers the usual welcome and announcement prompts.
 
 ## Entry points
 
-- **Settings** footer: **Support** opens the feedback form; **Help** opens the
-  Help popup.
-- **Help popup**: Support, Write a review, What's new (only in `whats-new`
-  mode), Welcome tour, Request my data, Request data deletion.
-- **Menu bar Help menu**: Welcome Tour, What's New (enabled only in `whats-new`
-  mode), Contact Support…, Privacy Details. There is no review entry in the
-  menu bar.
+- Open **Help** in Settings for Support, Write a review, What's new (in
+  `whats-new` mode), Welcome tour, Request my data and Request data deletion.
+- The menu bar Help menu includes Welcome Tour, What's New (enabled in
+  `whats-new` mode), Contact Support… and Privacy Details.
 
 ## Support (feedback)
 
@@ -98,7 +97,8 @@ analytics switch.
 | Concern | Owner |
 | --- | --- |
 | Welcome and rating eligibility, the three-operation milestone | `EngagementState` (`yt_downloader/engagement_state.py`), stored in installation state |
-| Welcome, tour and announcement rendering | `EditorialPopup.qml` |
+| First-run layout and focus | `EditorialPopup.qml` |
+| Tour and announcement rendering | `ReleaseShowcase.qml` and `RecordedFeaturePreview.qml` |
 | Prompt order and gating | `Bridge.checkEditorial` (`yt_downloader/qt_quick/main.py`) |
 | Support and review form, consent controls | Support popup in `yt_downloader/qt_quick/Main.qml` |
 | Form session, request IDs, background send | `QtSupportSession` (`yt_downloader/qt_quick/support.py`) |
