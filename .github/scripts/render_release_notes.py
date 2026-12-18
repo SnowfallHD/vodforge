@@ -18,6 +18,20 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$
 # Highlights per public version. Add an entry before rendering a new release so
 # published notes never fall back to another version's text.
 HIGHLIGHTS = {
+    "0.4.0": """- Search what was said in a saved video. Open **Transcript** in the player, search the saved captions and pick a line to jump to that moment.
+- Catch up on a saved playlist. In **Library → Playlists**, open a playlist and choose **Find new videos** to pick what to download. A channel page can also list that channel’s videos and playlists.
+- Each channel appears once in Library and Watch, with its saved playlists above its videos.
+- Organize saved media into collections, and check a playlist against the files you already have. **Check files** finds missing or changed copies, and you can export a playlist as an M3U8 list or a report.
+- Light and dark mode for every theme, with a switch in **Settings → Appearance**. You can also use your own picture as the background.
+- Watch has a focused player with a mini player that stays with you while you browse. Settings are grouped by task.
+- A welcome tour for new installs, and a **What’s new** tour with short recordings. Both are available again from **Settings → Help**.
+- **Ignore playlists** is on by default for a link that has both a video and a playlist. Turn it off, or choose **Review playlist**, to pick videos from the list.
+- A video now saves as **Completed** when YouTube can’t supply its captions. File details show which caption languages were saved, and you can retry captions for one download.
+- **Source copy** saves the selected video and audio in MP4 without re-encoding, when the source allows it.
+- If a saved file is missing, **Redownload** replaces that copy and keeps its notes and collections.
+- Updated the YouTube download component (yt-dlp 2026.12.12).
+- Many layout fixes: Forge fills wide windows, dialogs stay sharp at 100% scaling on Windows, and the Mac toolbar keeps search visible when the window narrows.
+""",
     "0.3.1": """- Choose which videos to save from a playlist. VODForge remembers your selection and the original playlist positions when you resume or retry.
 - Supported downloads can fetch up to four parts at once. When you resume a supported HLS download, VODForge can reuse the completed parts after verifying that the source still matches.
 - Activity opens at the latest entries in long logs, and Library draws fewer offscreen cards. Scrolling follows the same mouse-wheel setting across tabs and preserves precise trackpad movement.

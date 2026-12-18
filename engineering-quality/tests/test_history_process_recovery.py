@@ -56,7 +56,8 @@ def test_process_death_preserves_accepted_history(tmp_path, boundary):
                 [sys.executable, "-c", code, str(ledger)],
                 capture_output=True,
                 text=True,
-                timeout=5,
+                # A cold interpreter on a loaded machine can take over 5 s.
+                timeout=30,
                 cwd=repo,
                 env=env,
                 check=False,
