@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QEventLoop, QMetaObject, QObject, QPoint, QSize, Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QSize, Qt
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_scene_port import (
     qt_app,
     settle_popups,
@@ -27,17 +27,34 @@ def page_reserved(item):
 
 
 def settle(milliseconds=20):
-    loop = QEventLoop()
-    QTimer.singleShot(milliseconds, loop.quit)
-    loop.exec()
+    """Let every shown scene draw and come to rest. The time is not used."""
+    until_settled()
 
 
 def until_closed(popup):
     """A slow machine can still be drawing the fade; a stuck dialog must fail."""
-    deadline = time.monotonic() + 3
-    while popup.property("visible") and time.monotonic() < deadline:
-        settle()
+    until(lambda: not popup.property("visible"), "the dialog to close")
     assert not popup.property("visible")
+
+
+def until_focused(popup):
+    """Escape reaches the dialog only once it is open and holds keyboard focus."""
+    until(
+        lambda: popup.property("opened") and popup.property("activeFocus"),
+        "the dialog to be open with keyboard focus",
+    )
+
+
+def until_slide(window, popup, slide):
+    """Wait until the dialog shows ``slide`` and its layout is drawn."""
+    until(
+        lambda: (
+            (title := visual_item(window.contentItem(), "releaseSlideTitle"))
+            and title.property("text") == slide["title"]
+        ),
+        f"the slide {slide['title']!r} to be shown",
+    )
+    until_settled(window)
 
 
 @pytest.fixture
@@ -168,7 +185,8 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
     try:
         menu = window.findChild(QObject, "helpMenu")
         assert QMetaObject.invokeMethod(menu, "open")
-        settle(60)
+        until(lambda: menu.property("opened"), "the Help menu to open")
+        until_settled(window)
         button = window.findChild(QObject, "helpWhatsNew")
         assert button is not None and button.isVisible()
         point = button.mapToItem(None, button.width() / 2, button.height() / 2)
@@ -178,8 +196,8 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
             Qt.NoModifier,
             QPoint(round(point.x()), round(point.y())),
         )
-        settle(30)
         popup = window.findChild(QObject, "editorialPopup")
+        until(lambda: popup.property("visible"), "What's new to appear")
         assert popup.property("visible")
         assert bridge.editorialHeading == "What’s new"
         settle_popups(window)
@@ -189,7 +207,7 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
             media /= "windows"
         for index, slide in enumerate(bridge.editorialSlides):
             popup.setProperty("index", index)
-            settle(30)
+            until_slide(window, popup, slide)
             title = window.findChild(QObject, "releaseSlideTitle")
             description = window.findChild(QObject, "releaseSlideDescription")
             assert title.property("text") == slide["title"]
@@ -212,7 +230,7 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
                 )
             assert window.grabWindow().save(str(tmp_path / f"orientation-{index}.png"))
         popup.close()
-        settle()
+        until_closed(popup)
     finally:
         window.close()
         engine.deleteLater()
@@ -228,22 +246,28 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
     wait_for_scene_frame(window)
     settle_popups(window)
 
-    def visible_item(name):
+    def shown(name):
         pending = [window.contentItem()]
         while pending:
             item = pending.pop()
             if item.objectName() == name and item.isVisible():
                 return item
             pending.extend(item.childItems())
-        raise AssertionError(name)
+        return None
+
+    def visible_item(name):
+        return until(lambda: shown(name), f"{name} to be shown")
 
     def click(name):
+        until_settled(window)
         item = visible_item(name)
         p = item.mapToItem(None, item.width() / 2, item.height() / 2)
         QTest.mouseClick(
             window, Qt.LeftButton, Qt.NoModifier, QPoint(round(p.x()), round(p.y()))
         )
-        settle(35)
+
+    def until_index(index):
+        until(lambda: popup.property("index") == index, f"slide {index + 1} to open")
 
     try:
         assert bridge.showcaseVersion == "0.4.0"
@@ -254,26 +278,59 @@ def test_showcase_buttons_and_reduced_motion_work_with_pointer_and_keyboard(brid
         first = film.property("mediaPlayer")
         assert first is not None
         click("recordedFeaturePreview")
+        watch(35, "a click on the recording keeps its player and slide")
         assert film.property("mediaPlayer") is first
         assert popup.property("index") == 0
         click("showcaseDot1")
+        until_index(1)
+        until(
+            lambda: (
+                (player := film.property("mediaPlayer")) is not None
+                and player is not first
+                and player.source().fileName() == "playlist-updates.mp4"
+            ),
+            "the second slide to load its own recording",
+        )
         assert film.property("mediaPlayer") is not first
         assert (
             film.property("mediaPlayer").source().fileName() == "playlist-updates.mp4"
         )
         popup.setProperty("reducedMotion", True)
         click("showcaseDot0")
+        until_index(0)
         click("showcaseDot1")
+        until_index(1)
+        until(
+            lambda: film.property("mediaPlayer") is None,
+            "reduced motion to drop the recording",
+        )
         click("recordedFeaturePreview")
+        watch(35, "a click on the still picture starts no recording")
         assert film.property("mediaPlayer") is None
         poster = visible_item("recordedPreviewPoster")
+        until(
+            lambda: (
+                poster.property("source").fileName() == "playlist-updates-still.jpg"
+            ),
+            "the still picture of the second slide",
+        )
         assert poster.property("source").fileName() == "playlist-updates-still.jpg"
+        until(
+            lambda: (
+                visible_item("showcaseMark1").width() == 16
+                and visible_item("showcaseMark0").width() == 6
+            ),
+            "the page marks to show the second slide",
+        )
         assert visible_item("showcaseMark1").width() == 16
         assert visible_item("showcaseMark0").width() == 6
         click("showcaseNext")
+        until_index(2)
         assert popup.property("index") == 2
         click("showcasePrevious")
+        until_index(1)
         assert popup.property("index") == 1
+        until_focused(popup)
         QTest.keyClick(window, Qt.Key_Right)
         assert popup.property("index") == 2
         visible_item("showcaseDot0").forceActiveFocus()
@@ -324,7 +381,7 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
         body = item("showcaseContent")
         for index, slide in enumerate(bridge.editorialSlides):
             popup.setProperty("index", index)
-            settle(45)
+            until_slide(window, popup, slide)
             assert item("releaseSlideTitle").property("text") == slide["title"]
             if not (tour and width == 370):
                 assert body.property("contentHeight") <= body.height() + 1
@@ -372,17 +429,35 @@ def test_showcase_keeps_the_footer_in_place_and_scrolls_long_copy(
         slides = bridge.editorialSlides
         slides[-1]["description"] *= 30
         popup.setProperty("slides", slides)
-        settle(80)
+        until(
+            lambda: body.property("contentHeight") > body.height(),
+            "the long copy to need scrolling",
+        )
+        until_settled(window)
         assert body.property("contentHeight") > body.height()
         body.setProperty("contentY", body.property("contentHeight") - body.height())
-        settle(60)
+        until(
+            lambda: (
+                not picture.property("loadRecording")
+                and picture.property("mediaPlayer") is None
+            ),
+            "the recording scrolled out of view to be released",
+        )
+        until_settled(window)
         assert not picture.property("loadRecording")
         assert picture.property("mediaPlayer") is None
         assert footer.mapToItem(None, 0, 0) == origin
         popup.setProperty("index", 0)
-        settle(80)
+        until(
+            lambda: (
+                body.property("contentY") == 0
+                and item("recordedFeaturePreview").property("mediaPlayer") is not None
+            ),
+            "the first slide to return to the top with its recording",
+        )
         assert body.property("contentY") == 0
         assert item("recordedFeaturePreview").property("mediaPlayer") is not None
+        until_focused(popup)
         QTest.keyClick(window, Qt.Key_Escape)
         until_closed(popup)
     finally:
@@ -408,8 +483,9 @@ def test_welcome_leads_to_a_focused_source_without_an_invitation(
         window.resize(width, max(window.minimumHeight(), height))
         window.requestActivate()
         assert bridge.openWelcome()
-        settle(120)
         popup = window.findChild(QObject, "editorialPopup")
+        until(lambda: popup.property("opened"), "the welcome to open")
+        until_settled(window)
         assert popup.property("compactWelcome") and popup.property("visible")
         assert not window.findChild(QObject, "welcomeSocialFollow")
         button = window.findChild(QObject, "welcomeGetStarted")
@@ -421,6 +497,7 @@ def test_welcome_leads_to_a_focused_source_without_an_invitation(
             assert 0 <= left.x() < left.x() + element.width() <= window.width()
         assert not window.findChild(QObject, "welcomeHeadline").property("truncated")
         if keyboard:
+            until(lambda: button.hasActiveFocus(), "Get started to hold focus")
             assert button.hasActiveFocus()
             QTest.keyClick(window, Qt.Key_Return)
         else:
@@ -430,6 +507,10 @@ def test_welcome_leads_to_a_focused_source_without_an_invitation(
             QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
         until_closed(popup)
         assert bridge.selection == "Forge"
+        until(
+            lambda: window.findChild(QObject, "forgeUrlInput").hasActiveFocus(),
+            "the link field to take focus",
+        )
         assert window.findChild(QObject, "forgeUrlInput").hasActiveFocus()
         assert not bridge._engagement.welcome_pending
         bridge._notice_idle_since = qt_main.time.monotonic() - 20
@@ -586,13 +667,22 @@ def test_optional_tour_stays_in_the_one_welcome_and_finishes_in_forge(bridge, ke
         tour = window.findChild(QObject, "welcomeTakeTour")
         assert tour.isVisible()
         if keyboard:
+            until_focused(popup)
             QTest.keyClick(window, Qt.Key_Left)
             assert tour.hasActiveFocus()
             QTest.keyClick(window, Qt.Key_Return)
         else:
             point = tour.mapToItem(None, tour.width() / 2, tour.height() / 2)
             QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
-        settle(80)
+        until(
+            lambda: (
+                bridge.welcomeTour
+                and (step := visual_item(window.contentItem(), "showcaseNext"))
+                and step.hasActiveFocus()
+            ),
+            "the tour to start with Next focused",
+        )
+        until_settled(window)
         assert requested.count() == 1 and acknowledged.count() == 0
         assert popup.property("visible") and popup.property("startedAtWelcome")
         assert bridge.welcomeTour and not bridge.compactWelcome
@@ -611,7 +701,11 @@ def test_optional_tour_stays_in_the_one_welcome_and_finishes_in_forge(bridge, ke
             == "Done"
         )
         QTest.keyClick(window, Qt.Key_Return)
-        settle(100)
+        until_closed(popup)
+        until(
+            lambda: window.findChild(QObject, "forgeUrlInput").hasActiveFocus(),
+            "the link field to take focus",
+        )
         assert acknowledged.count() == requested.count() == 1
         assert not popup.property("visible") and not bridge.editorialSlides
         assert bridge.selection == "Forge"
@@ -628,6 +722,9 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
 ):
     bridge.select("Library")
     pending = bridge._settings["whats_new_seen"]
+    # The window offers the unseen release by itself every 700 ms when idle, in
+    # this same dialog. Hold that back so a closed tour is seen as closed.
+    bridge._notice_open = True
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     popup = window.findChild(QObject, "editorialPopup")
@@ -643,11 +740,26 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         assert bridge.welcomeTour and not popup.property("startedAtWelcome")
         popup.setProperty("reducedMotion", True)
         popup.setProperty("index", 4)
-        settle()
+        until(
+            lambda: (
+                (film := visual_item(window.contentItem(), "recordedFeaturePreview"))
+                and film.property("mediaPlayer") is None
+                and (
+                    still := visual_item(window.contentItem(), "recordedPreviewPoster")
+                )
+                and still.property("source").fileName() == "collections-still.jpg"
+            ),
+            "the fifth slide to show its still picture",
+        )
         film = visual_item(window.contentItem(), "recordedFeaturePreview")
         assert film.property("mediaPlayer") is None
         poster = visual_item(window.contentItem(), "recordedPreviewPoster")
         assert poster.property("source").fileName() == "collections-still.jpg"
+        # Escape goes to the item with focus in the active window. Sent before
+        # the dialog holds that focus, it reaches nothing and the dialog stays.
+        window.requestActivate()
+        until(lambda: window.isActive(), "the window to be active")
+        until_focused(popup)
         QTest.keyClick(window, Qt.Key_Escape)
         until_closed(popup)
         assert bridge._settings["whats_new_seen"] == pending
@@ -657,9 +769,10 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         assert not popup.property("startedAtWelcome")
         popup.setProperty("index", 5)
         visual_item(window.contentItem(), "showcaseNext").activated.emit()
-        settle(70)
+        until_closed(popup)
         assert bridge.selection == "Library"
         assert bridge._settings["whats_new_seen"] == pending
+        bridge._notice_open = False
         bridge.checkEditorial(True)
         assert bridge.releaseShowcase
         bridge.startWelcomeTour()
@@ -678,21 +791,28 @@ def test_large_windows_show_recordings_at_full_size_on_whole_pixels(bridge, size
     try:
         window.resize(*size)
         window.show()
-        settle(80)
+        assert QTest.qWaitForWindowExposed(window, 5000)
+        until(
+            lambda: (window.width(), window.height()) == size,
+            "the window to take its new size",
+        )
+        until_settled(window)
         assert bridge.openWhatsNew()
-        settle(400)
 
         def item(name):
             return window.findChild(QObject, name)
+
+        until(lambda: item("editorialPopup").property("opened"), "What's new to open")
+        until_settled(window)
 
         scale = window.devicePixelRatio()
         picture = item("recordedFeaturePreview")
         assert picture.width() == max(704, int(1280 / scale))
         if scale == 1:
             assert (picture.width(), picture.height()) == (1280, 720)
-        for index in range(len(bridge.editorialSlides)):
+        for index, slide in enumerate(bridge.editorialSlides):
             item("editorialPopup").setProperty("index", index)
-            settle(40)
+            until_slide(window, item("editorialPopup"), slide)
             body = item("showcaseContent")
             assert body.property("contentHeight") <= body.height() + 1, index
         for name in ("showcaseArt", "showcaseClose", "recordedFeaturePreview"):

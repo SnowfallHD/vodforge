@@ -1,13 +1,13 @@
 """Card lifetime and viewport admission regressions, not visual certification."""
 
 import math
-import time
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 from PySide6.QtQml import QQmlExpression
 from shiboken6 import getCppPointer
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app, saved
 from yt_downloader.qt_quick import main
 from yt_downloader.qt_quick.library_window_model import LibraryWindowModel
@@ -32,7 +32,6 @@ def visual_descendants(item):
 
 @pytest.mark.parametrize("page", ["Library", "Watch"])
 def test_history_refresh_retains_navigation_and_scroll(tmp_path, monkeypatch, page):
-    from PySide6.QtTest import QTest
 
     from tests.test_qt_interaction_invariants import _close, _launch
     from tests.test_qt_scene_port import visual_item
@@ -49,27 +48,42 @@ def test_history_refresh_retains_navigation_and_scroll(tmp_path, monkeypatch, pa
     try:
         window.requestActivate()
         bridge.selectHome(page)
-        QTest.qWait(150)
         root = window.contentItem()
         name = (
             "librarySidebarButton_videos"
             if page == "Library"
             else "watchHomeSeeAll_playlists"
         )
-        button = visual_item(root, name)
+        button = until(lambda: visual_item(root, name), f"{name} to exist")
+        until(button.isVisible, f"{name} to be shown")
+        until_settled(window)
         button.forceActiveFocus()
+        until(button.hasActiveFocus, f"{name} to take focus")
         if page == "Watch":
             rail = visual_item(root, "watchHomeRail_playlists")
             view = rail.property("contentItem")
             view.setProperty("contentX", 588)
-            QTest.qWait(80)
+            until_settled(window)
             assert view.property("contentX") == 588
         else:
             assert button.property("accessibilityLabel") == "Videos, 12"
         assert button.hasActiveFocus()
         bridge._runtime.history.pop()
         bridge.historyChanged.emit()
-        QTest.qWait(150)
+        if page == "Library":
+            until(
+                lambda: button.property("accessibilityLabel") == "Videos, 11",
+                "the sidebar to count one video fewer",
+            )
+        else:
+            until(
+                lambda: (
+                    view.property("contentWidth")
+                    == 11 * rail.property("cardStride") - 12
+                ),
+                "the rail to hold one collection fewer",
+            )
+        until_settled(window)
         assert visual_item(root, name) is button
         assert button.hasActiveFocus()
         if page == "Library":
@@ -82,7 +96,13 @@ def test_history_refresh_retains_navigation_and_scroll(tmp_path, monkeypatch, pa
             )
             del bridge._runtime.history[2:]
             bridge.historyChanged.emit()
-            QTest.qWait(350)
+            until(
+                lambda: (
+                    visual_item(rail, "watchHomeGroupRepeater").property("count") == 2
+                    and view.property("contentX") == 0
+                ),
+                "the shortened rail to return to its start",
+            )
             assert view.property("contentX") == 0
             assert visual_item(rail, "watchHomeGroupRepeater").property("count") == 2
     finally:
@@ -313,7 +333,6 @@ def test_library_home_admits_only_rows_near_the_visible_media_section(
 def test_home_grid_never_wraps_a_card_into_the_next_section(
     tmp_path, monkeypatch, route, flow_name
 ):
-    from PySide6.QtTest import QTest
 
     from tests.test_qt_interaction_invariants import _close, _launch
 
@@ -348,11 +367,9 @@ def test_home_grid_never_wraps_a_card_into_the_next_section(
                 )
 
             # A busy machine can need more than a few turns to lay out the grid.
-            deadline = time.monotonic() + 2
             for _ in range(8):
                 app.processEvents()
-            while not placed() and time.monotonic() < deadline:
-                QTest.qWait(10)
+            until(placed, f"the cards to be placed in rows at width {width}")
             columns = flow.property("columns")
             cards = [
                 c

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -10,6 +9,7 @@ from typing import Any, Self
 
 from PySide6.QtGui import QGuiApplication
 
+from tests.qt_waits import until
 from yt_downloader import download_service as app_module
 from yt_downloader.models import OutputType
 from yt_downloader.qt_quick import main as qt_main
@@ -92,11 +92,15 @@ def test_qt_preview_is_transient_then_admits_one_canonical_job(
         assert bridge.previewMetadata(source, "MP4")
         assert bridge.forgePreview["phase"] == "loading"
         assert bridge._runtime.history == []
-        for _ in range(100):
+
+        def pumped(state):
             bridge._pump()
-            if bridge.forgePreview["phase"] == "complete":
-                break
-            time.sleep(0.01)
+            return state()
+
+        until(
+            lambda: pumped(lambda: bridge.forgePreview["phase"] == "complete"),
+            "the preview to complete",
+        )
         assert bridge.forgePreview["phase"] == "complete"
         assert bridge.forgePreview["title"] == "Shared preview"
         assert bridge.runDeck["records"][0]["kind"] == "preview"
@@ -130,13 +134,15 @@ def test_qt_preview_is_transient_then_admits_one_canonical_job(
         assert started.wait(timeout=1)
         assert bridge.openPreviewOwner(preview_card["key"])
         release.set()
-        for _ in range(100):
-            bridge._pump()
-            if any(
-                item["title"] == "Later preview" for item in bridge.runDeck["records"]
-            ):
-                break
-            time.sleep(0.01)
+        until(
+            lambda: pumped(
+                lambda: any(
+                    item["title"] == "Later preview"
+                    for item in bridge.runDeck["records"]
+                )
+            ),
+            "the later preview to reach the run deck",
+        )
         assert bridge.forgePreview["title"] == "Shared preview"
         assert any(
             item["title"] == "Later preview" for item in bridge.runDeck["records"]

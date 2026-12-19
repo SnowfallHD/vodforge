@@ -40,6 +40,7 @@ from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests import qt_waits
 from tests.test_library_media_recovery import _job, _missing_record
 from tests.test_quality_e2e import _isolated_launch
 from tests.test_run_identity import make_job
@@ -95,9 +96,46 @@ def select_settings_section(window, section):
         tab.activated.emit()
     QCoreApplication.processEvents()
     polish_scene(popup.property("contentItem"))
-    QTest.qWait(40)
+    qt_waits.until(
+        lambda: popup.property("section") == section and tab.property("selected"),
+        "the settings section to be selected",
+    )
+    polish_scene(popup.property("contentItem"))
     assert popup.property("section") == section and tab.property("selected")
     return tab
+
+
+def _after(step, condition):
+    """Run ``step`` before each check, for owners that only move when polled."""
+
+    def check():
+        step()
+        return condition()
+
+    return check
+
+
+def _settle_scene(window):
+    """Deliver queued work and finish layout, also for a scene that is not shown."""
+    QCoreApplication.processEvents()
+    polish_scene(window.contentItem())
+    qt_waits.until_settled(window)
+
+
+def _wait_for_analytics_prompt(window):
+    popup = window.findChild(QObject, "analyticsConsentPopup")
+    qt_waits.until(lambda: popup.property("opened"), "the analytics prompt to open")
+    _settle_scene(window)
+
+
+def _wait_for_startup_restoration(bridge, window, paused_job):
+    """The scene restores a paused run into the composer after it is built."""
+    if paused_job is not None:
+        qt_waits.until(
+            lambda: bridge._composer_resume_run_id == paused_job.run_id,
+            "the paused run to return to the composer",
+        )
+    _settle_scene(window)
 
 
 def polish_scene(item):
@@ -727,7 +765,7 @@ def test_qt_folder_browser_uses_shared_model_and_preserves_version_context(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     video = saved(tmp_path, "Same source", "MP4")
     audio = saved(tmp_path, "Same source", "MP3")
     Path(video["vodforge_output_path"]).write_bytes(b"video")
@@ -737,11 +775,10 @@ def test_qt_folder_browser_uses_shared_model_and_preserves_version_context(
     try:
         bridge._runtime.history = [video, audio]
         bridge.navigateLibrary("folders")
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["checkingFolder"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.libraryFolders["checkingFolder"]),
+            "the folder check to finish",
+        )
         root = bridge.libraryFolders
         assert root["mode"] == "folders"
         assert len(root["locations"]) == 1
@@ -788,7 +825,7 @@ def test_my_files_breadcrumbs_only_navigate_saved_ancestors(tmp_path, monkeypatc
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     bridge._runtime.history = [
         saved(tmp_path / "channel-a", "One", "MP4"),
@@ -800,11 +837,10 @@ def test_my_files_breadcrumbs_only_navigate_saved_ancestors(tmp_path, monkeypatc
     try:
         bridge.select("Library")
         bridge.navigateLibrary("folders")
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["checkingFolder"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.libraryFolders["checkingFolder"]),
+            "the folder check to finish",
+        )
         root = bridge.libraryFolders
         assert root["path"] == str(tmp_path)
         assert [crumb["label"] for crumb in root["breadcrumbs"]] == [tmp_path.name]
@@ -868,7 +904,7 @@ def test_missing_saved_media_scans_on_entry_and_refreshes_one_item(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     original = _job(tmp_path)
     original.output_dir.mkdir()
@@ -883,14 +919,13 @@ def test_missing_saved_media_scans_on_entry_and_refreshes_one_item(
     try:
         bridge.select("Library")
         bridge.navigateLibraryFolders("issues")
-        deadline = time.monotonic() + 2
-        while (
-            bridge.libraryFolders["checkingAvailability"]
-            and time.monotonic() < deadline
-        ):
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(
+                bridge._pump,
+                lambda: not bridge.libraryFolders["checkingAvailability"],
+            ),
+            "the availability check to finish",
+        )
         issues = bridge.libraryFolders
         assert not issues["checkingAvailability"]
         assert {row["title"] for row in issues["components"]} == {
@@ -906,11 +941,10 @@ def test_missing_saved_media_scans_on_entry_and_refreshes_one_item(
         assert bridge.libraryFolderInspector["settings"]["source"] == original.url
         Path(first["vodforge_output_path"]).write_bytes(b"restored")
         bridge._queue_availability_scan([dict(first)], full=False)
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["count"] != 1 and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: bridge.libraryFolders["count"] == 1),
+            "the restored file to leave the issues list",
+        )
         assert [row["title"] for row in bridge.libraryFolders["components"]] == [
             "Second missing"
         ]
@@ -926,7 +960,7 @@ def test_missing_file_retry_stays_in_issues_until_saved_file_is_present(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     original = _job(tmp_path)
     original.output_dir.mkdir()
@@ -938,14 +972,13 @@ def test_missing_file_retry_stays_in_issues_until_saved_file_is_present(
     try:
         bridge.select("Library")
         bridge.navigateLibraryFolders("issues")
-        deadline = time.monotonic() + 2
-        while (
-            bridge.libraryFolders["checkingAvailability"]
-            and time.monotonic() < deadline
-        ):
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(
+                bridge._pump,
+                lambda: not bridge.libraryFolders["checkingAvailability"],
+            ),
+            "the availability check to finish",
+        )
         issue = bridge.libraryFolders["components"][0]
         assert bridge.selectLibraryFolderComponent(issue["key"])
         assert bridge.downloadSelectedIssue()
@@ -973,11 +1006,10 @@ def test_missing_file_retry_stays_in_issues_until_saved_file_is_present(
         Path(row["vodforge_output_path"]).write_bytes(b"recovered")
         bridge._runtime.events.put(("done", "Complete"))
         bridge._pump()
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["count"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: bridge.libraryFolders["count"] == 0),
+            "the recovered file to leave the issues list",
+        )
         assert bridge.libraryFolders["count"] == 0
         assert bridge.selection == "Library"
     finally:
@@ -989,7 +1021,7 @@ def test_missing_legacy_file_can_choose_settings_in_issues(tmp_path, monkeypatch
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     original = _job(tmp_path)
     original.output_dir.mkdir()
@@ -1002,14 +1034,13 @@ def test_missing_legacy_file_can_choose_settings_in_issues(tmp_path, monkeypatch
     try:
         bridge.select("Library")
         bridge.navigateLibraryFolders("issues")
-        deadline = time.monotonic() + 2
-        while (
-            bridge.libraryFolders["checkingAvailability"]
-            and time.monotonic() < deadline
-        ):
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(
+                bridge._pump,
+                lambda: not bridge.libraryFolders["checkingAvailability"],
+            ),
+            "the availability check to finish",
+        )
         issue = bridge.libraryFolders["components"][0]
         assert bridge.selectLibraryFolderComponent(issue["key"])
         settings = bridge.libraryFolderInspector["settings"]
@@ -1035,20 +1066,19 @@ def test_unavailable_saved_location_is_not_reported_as_a_missing_file(
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
     monkeypatch.setattr(qt_main, "history_media_file_state", lambda _row: "unavailable")
-    app = qt_app()
+    qt_app()
     bridge = qt_main.Bridge(None)
     bridge._runtime.history = [saved(tmp_path, "Offline", "MP4")]
     try:
         bridge.select("Library")
         bridge.navigateLibraryFolders("issues")
-        deadline = time.monotonic() + 2
-        while (
-            bridge.libraryFolders["checkingAvailability"]
-            and time.monotonic() < deadline
-        ):
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(
+                bridge._pump,
+                lambda: not bridge.libraryFolders["checkingAvailability"],
+            ),
+            "the availability check to finish",
+        )
         assert bridge.libraryFolders["count"] == 0
         assert not bridge.libraryFolders["availabilityError"]
     finally:
@@ -1106,11 +1136,15 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         mode_button.activated.emit()
         app.processEvents()
         assert mode_selector.property("expanded")
-        deadline = time.monotonic() + 2
-        while mode_selector.property("reveal") < 1 and time.monotonic() < deadline:
-            QTest.qWait(20)
+        qt_waits.until(
+            lambda: mode_selector.property("reveal") >= 1,
+            "the mode selector to finish opening",
+        )
         assert mode_selector.property("reveal") == 1
-        QTest.qWait(40)
+        qt_waits.until(
+            lambda: mode_selector.property("height") > closed_height,
+            "the open mode selector to grow",
+        )
         assert mode_selector.property("height") > closed_height
         assert bridge.libraryFolderInspector["settings"]["export_mode"] == saved_mode
         mode_option = visual_item(
@@ -1123,7 +1157,7 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         scroll_content = issue_panel.property("contentItem")
         deadline = time.monotonic() + 2
         while scroll_content.property("contentY") <= 0 and time.monotonic() < deadline:
-            QTest.qWait(20)
+            qt_waits.pump(20)
         assert bridge.libraryFolderInspector["settings"]["export_mode"] == (
             "Manual Override"
         )
@@ -1132,13 +1166,13 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         quality_selector = window.findChild(QObject, "libraryIssueQualitySelector")
         assert manual_controls is not None and manual_controls.property("visible")
         assert quality_selector is not None
-        deadline = time.monotonic() + 2
-        while (
-            manual_controls.mapToItem(issue_panel, QPointF(0, 0)).y()
-            >= issue_panel.height() * 0.55
-            and time.monotonic() < deadline
-        ):
-            QTest.qWait(20)
+        qt_waits.until(
+            lambda: (
+                manual_controls.mapToItem(issue_panel, QPointF(0, 0)).y()
+                < issue_panel.height() * 0.55
+            ),
+            "the manual settings to scroll into view",
+        )
         manual_top = manual_controls.mapToItem(issue_panel, QPointF(0, 0)).y()
         assert manual_top < issue_panel.height() * 0.55, (
             issue_panel.property("contentItem").property("contentY"),
@@ -1155,7 +1189,11 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         quality_button.activated.emit()
         options_button.activated.emit()
         # Measure the final layout, after both sections finish expanding.
-        QTest.qWait(qt_main.MOTION_MS["expand"] + 120)
+        qt_waits.until(
+            lambda: quality_selector.property("reveal") >= 1,
+            "the quality selector to finish opening",
+        )
+        qt_waits.until_settled(window)
         app.processEvents()
         download_button = window.findChild(QObject, "libraryIssueDownload")
         polish_scene(issue_panel)
@@ -1672,14 +1710,8 @@ def test_qt_library_player_video_click_and_escape_change_real_playback(
     window.resize(1280, 800)
     window.show()
 
-    def until(predicate, timeout=5.0):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            app.processEvents()
-            if predicate():
-                return True
-            time.sleep(0.01)
-        return False
+    def until(predicate, timeout=10.0):
+        return qt_waits.until(predicate, "the player state this step needs", timeout)
 
     try:
         bridge.selectHome("Library")
@@ -1969,20 +2001,18 @@ def test_qt_player_caption_track_uses_shared_controls_and_safe_fit(
         player = window.findChild(QMediaPlayer, "watchMediaPlayer")
         scene = window.findChild(QObject, "watchPlayerScene")
         player.setSource(QUrl.fromLocalFile(str(media)))
-        deadline = time.monotonic() + 5
-        while len(player.subtitleTracks()) < 1 and time.monotonic() < deadline:
-            app.processEvents()
-            time.sleep(0.02)
+        qt_waits.until(
+            lambda: len(player.subtitleTracks()) >= 1, "the subtitle track to load"
+        )
         assert len(player.subtitleTracks()) == 1
         bridge._playback_url = QUrl.fromLocalFile(str(media))
         bridge.playbackUrlChanged.emit()
         bridge.select("Watch")
         app.processEvents()
         bridge._subtitles.load(media)
-        deadline = time.monotonic() + 5
-        while bridge._subtitles.loading and time.monotonic() < deadline:
-            app.processEvents()
-            time.sleep(0.02)
+        qt_waits.until(
+            lambda: not bridge._subtitles.loading, "the subtitles to finish loading"
+        )
         assert bridge._subtitles.state["originalAvailable"]
         scene.setProperty("videoFill", True)
         window.findChild(QObject, "playerCaptionsButton").activated.emit()
@@ -1992,12 +2022,10 @@ def test_qt_player_caption_track_uses_shared_controls_and_safe_fit(
         assert not scene.property("videoFill")
         player.play()
         caption = window.findChild(QObject, "embeddedCaptionText")
-        deadline = time.monotonic() + 4
-        while (
-            caption.property("text") != "Caption proof" and time.monotonic() < deadline
-        ):
-            app.processEvents()
-            time.sleep(0.02)
+        qt_waits.until(
+            lambda: caption.property("text") == "Caption proof",
+            "the embedded caption to show",
+        )
         assert caption.property("text") == "Caption proof"
         player.pause()
         window.findChild(QObject, "playerFillButton").activated.emit()
@@ -2016,13 +2044,10 @@ def test_qt_player_caption_track_uses_shared_controls_and_safe_fit(
         player.setPosition(0)
         player.play()
         presentation_caption = window.findChild(QObject, "presentationCaptionText")
-        deadline = time.monotonic() + 4
-        while (
-            presentation_caption.property("text") != "Caption proof"
-            and time.monotonic() < deadline
-        ):
-            app.processEvents()
-            time.sleep(0.02)
+        qt_waits.until(
+            lambda: presentation_caption.property("text") == "Caption proof",
+            "the presentation caption to show",
+        )
         assert presentation_caption.property("text") == "Caption proof"
     finally:
         window.close()
@@ -2277,7 +2302,7 @@ def test_transport_arrow_and_arc_have_one_connected_silhouette(
         deadline = time.monotonic() + 2
         pixels = set()
         while time.monotonic() < deadline and not pixels:
-            QTest.qWait(10)
+            qt_waits.pump(10)
             if not painted.count():
                 continue
             frame = probe_window.grabWindow()
@@ -2487,16 +2512,12 @@ def test_qt_artwork_reuses_shared_owner_and_publishes_only_completed_local_asset
     record["vodforge_output_path"] = str(output)
     try:
         assert owner.request(record) == ""
-        deadline = time.monotonic() + 2
-        while not owner.poll() and time.monotonic() < deadline:
-            time.sleep(0.005)
+        qt_waits.until(owner.poll, "the artwork worker to deliver the thumbnail")
         assert owner.request(record).startswith("file:")
         assert calls == [("Media", (320, 180), "media", False)]
         assert owner.request(record) == owner.request(record)
         assert owner.request(record, (160, 160), "avatar") == ""
-        deadline = time.monotonic() + 2
-        while not owner.poll() and time.monotonic() < deadline:
-            time.sleep(0.005)
+        qt_waits.until(owner.poll, "the artwork worker to deliver the avatar")
         assert owner.request(record, (160, 160), "avatar").startswith("file:")
         assert calls[-1] == ("Media", (160, 160), "avatar", False)
     finally:
@@ -2606,10 +2627,10 @@ def test_qt_first_avatar_transform_runs_in_artwork_worker(tmp_path, monkeypatch)
             == "pending"
         )
         release.set()
-        deadline = time.monotonic() + 2
-        while owner._pending and time.monotonic() < deadline:
-            owner.poll()
-            time.sleep(0.005)
+        qt_waits.until(
+            _after(owner.poll, lambda: not owner._pending),
+            "the failed avatar request to be retired",
+        )
         assert (
             owner.state(history_archive_owner(record), (160, 160), "avatar")
             == "unavailable"
@@ -2643,10 +2664,10 @@ def test_qt_recent_media_artwork_overtakes_queued_group_artwork(tmp_path, monkey
             owner.request(saved(tmp_path, f"Recent {index}", "MP4"))
         assert len(owner._pending) == 16
         release.set()
-        deadline = time.monotonic() + 3
-        while owner._pending and time.monotonic() < deadline:
-            owner.poll()
-            time.sleep(0.005)
+        qt_waits.until(
+            _after(owner.poll, lambda: not owner._pending),
+            "every artwork request to finish",
+        )
         assert not owner._pending
         assert [role for _, role in resolved[:5]] == [
             "avatar",
@@ -2707,7 +2728,7 @@ def test_qt_artwork_spinner_waits_for_a_slow_request(tmp_path, monkeypatch):
         artwork.setProperty("pending", True)
         app.processEvents()
         assert not spinner.isVisible()
-        QTest.qWait(340)
+        qt_waits.until(spinner.isVisible, "the delayed artwork spinner to show")
         assert spinner.isVisible()
         artwork.setProperty("pending", False)
         app.processEvents()
@@ -2839,15 +2860,13 @@ def test_qt_selected_hero_uses_bounded_shared_thumbnail_fetch(tmp_path, monkeypa
     monkeypatch.setattr(owner._source, "resolve_asset", lambda *_args: None)
     try:
         assert owner.request(record, role="media") == ""
-        deadline = time.monotonic() + 2
-        while owner._pending and time.monotonic() < deadline:
-            owner.poll()
-            time.sleep(0.005)
+        qt_waits.until(
+            _after(owner.poll, lambda: not owner._pending),
+            "the media artwork request to finish",
+        )
         assert calls == []
         assert owner.request(record, (304, 171), "hero") == ""
-        deadline = time.monotonic() + 2
-        while not owner.poll() and time.monotonic() < deadline:
-            time.sleep(0.005)
+        qt_waits.until(owner.poll, "the hero artwork to be downloaded")
         cached = Path(QUrl(owner.request(record, (304, 171), "hero")).toLocalFile())
         assert cached.is_file()
         assert cached.parent == tmp_path / "thumbnail-cache"
@@ -2863,7 +2882,7 @@ def test_qt_import_uses_shared_inspection_and_commits_before_reporting_success(
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     source = tmp_path / "my-media.mp4"
     source.write_bytes(b"fixture")
     inspected = []
@@ -2883,11 +2902,10 @@ def test_qt_import_uses_shared_inspection_and_commits_before_reporting_success(
     try:
         assert bridge.importMedia([QUrl.fromLocalFile(str(source))])
         assert bridge.importBusy
-        deadline = time.monotonic() + 2
-        while bridge.importBusy and time.monotonic() < deadline:
-            app.processEvents()
-            bridge._pump()
-            time.sleep(0.005)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.importBusy),
+            "the import to finish",
+        )
         assert not bridge.importBusy
         assert inspected == [(source, False)]
         assert bridge._runtime.history[0]["title"] == "My media"
@@ -3241,7 +3259,7 @@ def test_run_deck_visible_artwork_paints_from_a_saved_thumbnail(tmp_path, monkey
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     thumbnail = tmp_path / "thumbnail.png"
     Image.new("RGB", (160, 90), "#40b0dc").save(thumbnail)
     record = saved(tmp_path, "Saved thumbnail", "MP4")
@@ -3258,17 +3276,18 @@ def test_run_deck_visible_artwork_paints_from_a_saved_thumbnail(tmp_path, monkey
     try:
         deck = window.findChild(QObject, "forgeRunDeck")
         assert deck is not None
-        deadline = time.monotonic() + 3
-        artwork = visual_item(deck, "runDeckArtwork_0")
-        while artwork is None and time.monotonic() < deadline:
-            QTest.qWait(30)
-            app.processEvents()
-            artwork = visual_item(deck, "runDeckArtwork_0")
+        artwork = qt_waits.until(
+            lambda: visual_item(deck, "runDeckArtwork_0"),
+            "the run deck artwork to be created",
+        )
         assert artwork is not None
-        deadline = time.monotonic() + 3
-        while artwork.property("waitingForPaint") and time.monotonic() < deadline:
-            QTest.qWait(30)
-            app.processEvents()
+        qt_waits.until(
+            lambda: (
+                artwork.property("hasArtwork")
+                and not artwork.property("waitingForPaint")
+            ),
+            "the run deck artwork to paint",
+        )
         assert artwork.property("hasArtwork")
         assert not artwork.property("waitingForPaint")
     finally:
@@ -3306,13 +3325,19 @@ def test_forge_simple_activity_shows_saved_steps_after_completion(
         engine = qt_main.create_engine(bridge)
         try:
             window = engine.rootObjects()[0]
-            QTest.qWait(50)
+            activity = qt_waits.until(
+                lambda: window.findChild(QObject, "forgeActivityLines"),
+                "the Forge activity lines to be created",
+            )
             activity = window.findChild(QObject, "forgeActivityLines")
             assert activity is not None
             assert not activity.isVisible()
             toggle = window.findChild(QObject, "forgeActivityDetails")
             toggle.activated.emit()
-            QTest.qWait(50)
+            qt_waits.until(
+                lambda: activity.isVisible() and activity.property("technical"),
+                "the technical log to show",
+            )
             assert activity.isVisible() and activity.property("technical")
             assert (
                 activity.property("activityText") == bridge.forgeActivity["technical"]
@@ -3879,7 +3904,6 @@ def test_qt_all_runs_hover_shows_work_above_button_and_click_opens_library(
     tmp_path, monkeypatch
 ):
     from PySide6.QtQuickControls2 import QQuickStyle
-    from PySide6.QtTest import QTest
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -3936,11 +3960,17 @@ def test_qt_all_runs_hover_shows_work_above_button_and_click_opens_library(
             )
         )
         hover_pointer(window, QPoint(round(popup_point.x()), round(popup_point.y())))
-        QTest.qWait(250)
+        qt_waits.until(
+            lambda: popup_hover.property("hovered"),
+            "the hover menu to take the pointer",
+        )
         assert popup_hover.property("hovered")
         assert popup.property("visible")
         hover_pointer(window, QPoint(2, 2))
-        QTest.qWait(500)
+        qt_waits.until(
+            lambda: not popup.property("visible"),
+            "the hover menu to close after the pointer leaves",
+        )
         assert not button.property("hovered")
         assert not popup_hover.property("hovered")
         assert not popup.property("visible")
@@ -4033,13 +4063,15 @@ def test_qt_selected_run_beyond_visible_deck_renders_its_hero_artwork(
         assert (
             choices[0].findChild(QObject, "runDeckStatus").property("text") == "Failed"
         )
-        deadline = time.monotonic() + 2
         artwork = choices[0].findChild(QObject, "allRunsArtwork")
-        while not artwork.property("source").toString() and time.monotonic() < deadline:
-            bridge._artwork.poll()
-            bridge.runDeckChanged.emit()
-            app.processEvents()
-            time.sleep(0.005)
+
+        def run_list_artwork():
+            if not artwork.property("source").toString():
+                bridge._artwork.poll()
+                bridge.runDeckChanged.emit()
+            return artwork.property("source").toString()
+
+        qt_waits.until(run_list_artwork, "the run list artwork to resolve")
         assert artwork.property("source").toString()
         assert popup.property("visible")
         assert scroll.property("contentY") > 0
@@ -4051,10 +4083,10 @@ def test_qt_selected_run_beyond_visible_deck_renders_its_hero_artwork(
         assert title.property("width") >= 200
         assert title_right <= window.width() - 60
         assert title.property("truncated") is True
-        deadline = time.monotonic() + 2
-        while not bridge.forgeSelection["artwork"] and time.monotonic() < deadline:
-            bridge._artwork.poll()
-            time.sleep(0.005)
+        qt_waits.until(
+            _after(bridge._artwork.poll, lambda: bridge.forgeSelection["artwork"]),
+            "the selected run artwork to resolve",
+        )
         bridge.runDeckChanged.emit()
         app.processEvents()
         assert bridge.forgeSelection["artwork"].startswith("file:")
@@ -4066,12 +4098,16 @@ def test_qt_selected_run_beyond_visible_deck_renders_its_hero_artwork(
         badge = window.findChild(QObject, "forgeHeroDurationBadge")
         assert badge.property("visible") is True
         assert Path(media.property("source").toLocalFile()).resolve() == image.resolve()
-        settled = QEventLoop()
-        QTimer.singleShot(100, settled.quit)
-        settled.exec()
+        _settle_scene(window)
         window.findChild(QObject, "forgeDetailsButton").activated.emit()
-        QTest.qWait(60)
-        facts_viewport = window.findChild(QObject, "forgeOutputDetailsScroll")
+        facts_viewport = qt_waits.until(
+            lambda: window.findChild(QObject, "forgeOutputDetailsScroll"),
+            "the output details to be created",
+        )
+        qt_waits.until(
+            lambda: facts_viewport.property("contentHeight") > 0,
+            "the output details to lay out",
+        )
         assert facts_viewport.property("clip") is True
         assert facts_viewport.property("contentHeight") > 0
         details = next(
@@ -4377,7 +4413,15 @@ def test_forge_activity_and_output_details_are_disclosed_and_bounded(
             + [f"technical step {index}" for index in range(50)]
         )
         bridge.activityChanged.emit()
-        QTest.qWait(100)
+        qt_waits.until(
+            lambda: "technical step 49" in activity.property("activityText"),
+            "the technical log to show its newest line",
+        )
+        viewport = window.findChild(QObject, "forgeActivityViewport")
+        qt_waits.until(
+            lambda: viewport.property("contentHeight") > viewport.property("height"),
+            "the technical log to lay out its lines",
+        )
         assert "technical step 49" in activity.property("activityText")
         viewport = window.findChild(QObject, "forgeActivityViewport")
         assert viewport.property("contentHeight") > viewport.property("height")
@@ -4398,7 +4442,10 @@ def test_forge_activity_and_output_details_are_disclosed_and_bounded(
             app.processEvents()
             assert action.isVisible() and not details.isVisible()
             action.activated.emit()
-            QTest.qWait(50)
+            qt_waits.until(
+                lambda: popup.property("opened") and details.isVisible(),
+                "the output details to open",
+            )
             assert popup.property("visible") and details.isVisible()
             assert details.property("appBridge") is not None
             assert not details.property("preview")
@@ -4419,7 +4466,7 @@ def test_forge_activity_and_output_details_are_disclosed_and_bounded(
                     ],
                 },
             )
-            QTest.qWait(50)
+            _settle_scene(window)
             assert (
                 scroll.property("contentWidth") <= scroll.property("availableWidth") + 1
             )
@@ -4432,7 +4479,9 @@ def test_forge_activity_and_output_details_are_disclosed_and_bounded(
             )
             assert save_row.property("width") <= details.property("width") + 1
             QTest.keyClick(window, Qt.Key_Escape)
-            QTest.qWait(40)
+            qt_waits.until(
+                lambda: not popup.property("visible"), "the output details to close"
+            )
             assert not popup.property("visible")
     finally:
         bridge._runtime.active_job = None
@@ -4510,11 +4559,15 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         preset_button.activated.emit()
         app.processEvents()
         assert preset.property("expanded")
-        deadline = time.monotonic() + 2
-        while preset.property("reveal") < 1 and time.monotonic() < deadline:
-            QTest.qWait(20)
+        qt_waits.until(
+            lambda: preset.property("reveal") >= 1,
+            "the preset selector to finish opening",
+        )
         assert preset.property("reveal") == 1
-        QTest.qWait(40)  # Draw the final height after the motion ends.
+        qt_waits.until(
+            lambda: preset.property("height") > initial_height,
+            "the open preset selector to grow",
+        )
         assert preset.property("height") > initial_height
         assert bridge.manualValues["manual_preset"] == "medium"
         slow = visual_item(preset, "manualPresetSelector_option_slow")
@@ -4527,9 +4580,9 @@ def test_qt_manual_mp4_fields_stay_in_adaptive_settings_columns(tmp_path, monkey
         app.processEvents()
         assert not preset.property("expanded")
         window.setWidth(820)
-        deadline = time.monotonic() + 2
-        while page.width() > 570 and time.monotonic() < deadline:
-            QTest.qWait(20)
+        qt_waits.until(
+            lambda: page.width() <= 570, "the output page to narrow with the window"
+        )
         assert window.width() == 820
         assert page.width() <= popup.property("availableWidth") - 180
         assert manual.width() <= page.width()
@@ -4695,7 +4748,7 @@ def test_qt_header_search_follows_library_and_watch_without_secondary_fields(
             QTest.keyClick(window, key)
             if index == 1:
                 # The delayed welcome prompt must not take an editor's focus.
-                QTest.qWait(800)
+                qt_waits.watch(800, "the welcome prompt to stay closed while typing")
                 assert window.property("editingText")
                 assert not window.findChild(QObject, "editorialPopup").property(
                     "visible"
@@ -5352,11 +5405,10 @@ def test_qt_library_folders_columns_clear_the_header_divider(tmp_path, monkeypat
         assert not back.property("enabled")
         back.activated.emit()
         assert bridge.libraryScene["route"] == "folders"
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["checkingFolder"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.libraryFolders["checkingFolder"]),
+            "the folder check to finish",
+        )
         child = next(
             item
             for item in bridge.libraryFolders["components"]
@@ -5400,11 +5452,10 @@ def test_qt_my_files_starts_at_saved_path_without_recent_export_cards(
         window.resize(1100, 740)
         bridge.select("Library")
         bridge.navigateLibrary("folders")
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["checkingFolder"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.libraryFolders["checkingFolder"]),
+            "the folder check to finish",
+        )
         for _ in range(3):
             app.processEvents()
         assert not window.grabWindow().isNull()
@@ -5460,33 +5511,30 @@ def test_qt_my_files_empty_saved_location_links_to_existing_recovery(
         window.resize(1100, 740)
         bridge.select("Library")
         bridge.navigateLibraryFolders("folders")
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["checkingFolder"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.libraryFolders["checkingFolder"]),
+            "the folder check to finish",
+        )
         app.processEvents()
         assert bridge.libraryFolders["count"] == 0
         assert bridge.libraryFolders["unavailableCount"] == 1
         assert bridge.libraryFolderInspector["unavailableCount"] == 1
         button = window.findChild(QObject, "libraryFolderReviewMissingButton")
-        deadline = time.monotonic() + 2
-        while button is None and time.monotonic() < deadline:
-            app.processEvents()
-            QTest.qWait(10)
-            button = window.findChild(QObject, "libraryFolderReviewMissingButton")
+        button = button or qt_waits.until(
+            lambda: window.findChild(QObject, "libraryFolderReviewMissingButton"),
+            "the review missing button to be created",
+        )
         assert button is not None
         assert button.property("visible")
         button.activated.emit()
         assert bridge.libraryFolders["mode"] == "issues"
-        deadline = time.monotonic() + 2
-        while (
-            bridge.libraryFolders["checkingAvailability"]
-            and time.monotonic() < deadline
-        ):
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(
+                bridge._pump,
+                lambda: not bridge.libraryFolders["checkingAvailability"],
+            ),
+            "the availability check to finish",
+        )
         assert any(
             item["kind"] == "missing" for item in bridge.libraryFolders["components"]
         )
@@ -5512,7 +5560,7 @@ def test_qt_my_files_selects_video_thumbnail_and_metadata(tmp_path, monkeypatch)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "home"))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     output = tmp_path / "Downloads" / "Artist"
     output.mkdir(parents=True)
     record = saved(output, "Song", "MP4")
@@ -5527,11 +5575,10 @@ def test_qt_my_files_selects_video_thumbnail_and_metadata(tmp_path, monkeypatch)
         window.resize(1100, 740)
         bridge.select("Library")
         bridge.navigateLibraryFolders("folders")
-        deadline = time.monotonic() + 2
-        while bridge.libraryFolders["checkingFolder"] and time.monotonic() < deadline:
-            bridge._pump()
-            app.processEvents()
-            QTest.qWait(10)
+        qt_waits.until(
+            _after(bridge._pump, lambda: not bridge.libraryFolders["checkingFolder"]),
+            "the folder check to finish",
+        )
         components = bridge.libraryFolders["components"]
         assert not bridge.libraryFolders["checkingFolder"]
         assert {row["title"] for row in components} >= {
@@ -5596,7 +5643,11 @@ def test_qt_forge_composer_keeps_bounds_with_download_before_options(
             (1180, 790, 62, 785),
         ):
             window.resize(width, max(height, window.minimumHeight()))
-            QTest.qWait(80)
+            qt_waits.until(
+                lambda width=width: window.width() == width,
+                "the window to take its new width",
+            )
+            _settle_scene(window)
 
             def bounds(name):
                 item = window.findChild(QObject, name)
@@ -5988,7 +6039,7 @@ def test_qt_visible_cards_show_resolved_local_artwork(
             app.processEvents()
             if any(image.property("source").toLocalFile() for image in images):
                 break
-            time.sleep(0.005)
+            qt_waits.pump(5)
         resolved = [
             Path(image.property("source").toLocalFile()).resolve()
             for image in images
@@ -6028,7 +6079,7 @@ def test_qt_visible_cards_show_resolved_local_artwork(
                 if painted:
                     break
             if not painted:
-                time.sleep(0.01)
+                qt_waits.pump(10)
         assert painted, (surface, mode, image_name, channel)
         if channel:
             assert any(path.name.startswith("avatar-") for path in resolved)
@@ -6231,7 +6282,7 @@ def test_qt_consent_keeps_four_icon_summaries_and_actions_inside_surface(
     window.show()
     bridge.analyticsPromptRequested.emit()
     try:
-        QTest.qWait(150)
+        _wait_for_analytics_prompt(window)
         popup = window.findChild(QObject, "analyticsConsentPopup")
         content = popup.property("contentItem")
         grid = visual_item(content, "analyticsBenefits")
@@ -6297,7 +6348,7 @@ def test_qt_unified_consent_has_no_provider_control_and_fits(
         window.setHeight(560)
         window.show()
         bridge.analyticsPromptRequested.emit()
-        QTest.qWait(150)
+        _wait_for_analytics_prompt(window)
         popup = window.findChild(QObject, "analyticsConsentPopup")
         content = popup.property("contentItem")
         assert visual_item(content, "analyticsPosthogOptIn") is None
@@ -6449,16 +6500,19 @@ def test_failed_download_offers_explicit_support_once(
             source_input = window.findChild(QObject, "forgeUrlInput")
             source_input.forceActiveFocus()
             source_input.setProperty("text", "an unfinished draft")
-            QTest.qWait(800)
+            qt_waits.watch(
+                800, "the failure report to stay closed while the composer has focus"
+            )
             assert not popup.property("visible")
             bridge.sourceAccepted.emit()
             assert source_input.hasActiveFocus() and source_input.property("text") == ""
         bridge.checkEditorial(False)
         assert not popup.property("visible") and not sent
         # Wait for the application's own idle timer, rather than invoking its offer.
-        deadline = time.monotonic() + 4
-        while not popup.property("visible") and time.monotonic() < deadline:
-            QTest.qWait(20)
+        qt_waits.until(
+            lambda: popup.property("opened"), "the failure report invitation to open"
+        )
+        qt_waits.until_settled(window)
         assert popup.property("visible") and not popup.property("modal") and not sent
         assert popup.property("failedTitle") == "Garden walk"
         if choice == "neither":
@@ -6486,10 +6540,10 @@ def test_failed_download_offers_explicit_support_once(
                 click("supportVideoUrlConsent")
             assert not sent
             click("supportSubmit")
-            deadline = time.monotonic() + 2
-            while not bridge.supportSent and time.monotonic() < deadline:
-                bridge._pump()
-                QTest.qWait(10)
+            qt_waits.until(
+                _after(bridge._pump, lambda: bridge.supportSent),
+                "the support report to be sent",
+            )
             assert bridge.supportSent
             [report] = sent
             assert report["reason"] == "Download problem" and report["message"]
@@ -6952,7 +7006,8 @@ def test_qt_update_popup_content_fit_state_actions_and_progress(
         window.setHeight(size[1])
         popup = window.findChild(QObject, "updatePopup")
         popup.open()
-        QTest.qWait(180)
+        qt_waits.until(lambda: popup.property("opened"), "the update panel to open")
+        _settle_scene(window)
         app.processEvents()
         assert 0 < popup.property("height") < 300
         assert popup.property("y") + popup.property("height") <= size[1]
@@ -6983,11 +7038,12 @@ def test_qt_update_popup_content_fit_state_actions_and_progress(
         if updates.busy:
             assert progress.property("indeterminate")
             phase = progress.property("phase")
-            deadline = time.monotonic() + 1.0
-            while progress.property("phase") == phase and time.monotonic() < deadline:
-                window.requestUpdate()
-                QTest.qWait(20)
-                app.processEvents()
+            qt_waits.until(
+                _after(
+                    window.requestUpdate, lambda: progress.property("phase") != phase
+                ),
+                "the busy progress bar to animate",
+            )
             assert progress.property("phase") != phase
         elif primary.property("visible"):
             assert (
@@ -7430,7 +7486,7 @@ def test_qt_recovery_ui_loads_and_create_footer_fits(tmp_path, monkeypatch):
             original_margin = footer_margin()
             try:
                 footer_margin(0)
-                QTest.qWait(20)
+                _settle_scene(window)
                 assert (
                     min(
                         content.height()
@@ -7609,7 +7665,7 @@ def test_qt_issue_inspector_height_stays_bounded_after_selection(tmp_path, monke
         window.setProperty("height", 740)
         assert bridge.openRunIssues(job.run_id)
         for _ in range(20):
-            QTest.qWait(20)
+            qt_waits.watch(20, "the issue panel to stay inside the window")
             browser = window.findChild(QObject, "libraryFolderBrowser")
             panel = window.findChild(QObject, "libraryIssueInspector")
             assert 0 < panel.height() < window.height()
@@ -7621,7 +7677,9 @@ def test_qt_issue_inspector_height_stays_bounded_after_selection(tmp_path, monke
         toggle.activated.emit()
         app.processEvents()
         toggle.activated.emit()
-        QTest.qWait(100)
+        qt_waits.watch(
+            100, "the issue panel to stay inside the window while its settings toggle"
+        )
         assert panel.height() < window.height()
     finally:
         for window in engine.rootObjects():
@@ -7849,7 +7907,15 @@ def test_paused_forge_run_has_resume_and_retains_batch(
     window = engine.rootObjects()[0]
     try:
         button = window.findChild(QObject, "forgeFailedRetry")
-        QTest.qWait(50)
+        qt_waits.until(
+            lambda: button.property("label") == "Resume",
+            "the paused run to offer Resume",
+        )
+        # The composer takes the saved source back after the scene is built.
+        qt_waits.until(
+            lambda: window.findChild(QObject, "forgeUrlInput").property("text"),
+            "the paused source to return to the composer",
+        )
         assert button.property("label") == "Resume"
         assert (
             window.findChild(QObject, "forgeDownloadButton").property("label")
@@ -7869,8 +7935,10 @@ def test_paused_forge_run_has_resume_and_retains_batch(
         assert placeholder.property("source").toString().endswith("brand/icon-180.png")
         popup = window.findChild(QObject, "allRunsPopup")
         popup.open()
-        QTest.qWait(50)
-        popup_placeholder = visual_item(window.contentItem(), "allRunsPlaceholder")
+        popup_placeholder = qt_waits.until(
+            lambda: visual_item(window.contentItem(), "allRunsPlaceholder"),
+            "the run list placeholder to be created",
+        )
         assert popup_placeholder is not None
         assert popup_placeholder.property("visible")
         popup.close()
@@ -8020,9 +8088,15 @@ def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
-        QTest.qWait(30)  # Complete startup restoration before selecting Issues.
+        # Complete startup restoration before selecting Issues.
+        _wait_for_startup_restoration(
+            bridge, window, job if status == "Paused" else None
+        )
         assert bridge.openRunIssues(job.run_id)
-        QTest.qWait(30)
+        qt_waits.until(
+            lambda: window.findChild(QObject, "libraryIssueDownload"),
+            "the issue download button to be created",
+        )
         button = window.findChild(QObject, "libraryIssueDownload")
         assert button.property("label") == ("Resume" if status == "Paused" else "Retry")
         assert button.property("enabled")
@@ -8087,7 +8161,7 @@ def test_resumed_forge_format_hint_uses_saved_job(
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
-        QTest.qWait(30)
+        _wait_for_startup_restoration(bridge, window, job)
         bridge.setOutputFormat(composer_format)
         planned = window.findChild(QObject, "forgeOutputSummary")
         assert planned.property("text") == expected_hint
@@ -8099,7 +8173,11 @@ def test_resumed_forge_format_hint_uses_saved_job(
         resumed = bridge._runtime.active_job
         assert resumed is not None and resumed.output_type == saved_format
         assert bridge.selectRunRecord("active:" + resumed.run_id)
-        QTest.qWait(30)
+        hint = window.findChild(QObject, "forgeRunDescription")
+        qt_waits.until(
+            lambda: hint.isVisible() and expected_hint in hint.property("text"),
+            "the resumed run to describe its saved format",
+        )
         assert bridge.forgeSelection["type"] == saved_format.value
         hint = window.findChild(QObject, "forgeRunDescription")
         assert hint.isVisible() and expected_hint in hint.property("text")

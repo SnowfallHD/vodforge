@@ -1,11 +1,11 @@
 """One player clock, independent caption controls, stale-worker ownership."""
 
 import threading
-import time
 
 import pytest
 from PySide6.QtCore import Property, QObject, Signal
 
+from tests.qt_waits import until
 from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
 from tests.test_qt_player_hover_aspect import flush
 from tests.test_qt_scene_port import saved
@@ -125,7 +125,7 @@ def test_changed_file_result_rejected_and_worker_cancelled(
     monkeypatch,
     player_scene,  # noqa: F811
 ):
-    app, _, _, _ = player_scene
+    _app, _, _, _ = player_scene
     media = tmp_path / "fictional.mp4"
     media.write_bytes(b"original")
     started, finish = threading.Event(), threading.Event()
@@ -143,10 +143,7 @@ def test_changed_file_result_rejected_and_worker_cancelled(
     assert started.wait(1)
     media.write_bytes(b"replaced-file")
     finish.set()
-    deadline = time.monotonic() + 2
-    while session.loading and time.monotonic() < deadline:
-        app.processEvents()
-        time.sleep(0.01)
+    until(lambda: not session.loading, "the caption read to finish")
     assert not session.state["originalAvailable"]
     assert session.message == "Saved captions unavailable"
 

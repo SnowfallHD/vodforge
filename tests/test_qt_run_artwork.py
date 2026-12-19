@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -12,6 +11,7 @@ from PIL import Image
 from PySide6.QtCore import QUrl
 from PySide6.QtTest import QSignalSpy
 
+from tests.qt_waits import until
 from tests.test_qt_scene_port import qt_app
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick import main as qt_main
@@ -26,10 +26,11 @@ def image_bytes(color="red"):
 
 
 def settle(owner):
-    deadline = time.monotonic() + 3
-    while owner._pending and time.monotonic() < deadline:
+    def finished():
         owner.poll()
-        time.sleep(0.005)
+        return not owner._pending
+
+    until(finished, "pending artwork to finish")
     assert not owner._pending
 
 
@@ -72,10 +73,12 @@ def test_worker_metadata_run_deck_acquires_before_completion(tmp_path, monkeypat
         for _ in range(5):
             _selection = bridge.forgeSelection
         spy = QSignalSpy(bridge.runDeckChanged)
-        deadline = time.monotonic() + 3
-        while bridge._artwork._pending and time.monotonic() < deadline:
+
+        def published():
             bridge._pump()
-            time.sleep(0.005)
+            return not bridge._artwork._pending
+
+        until(published, "the run artwork to finish")
         assert not bridge._artwork._pending
         assert spy.count() > 0  # Actual pump publishes completed local art.
         deck = bridge.runDeck["visible"][0]
@@ -147,11 +150,14 @@ def test_completion_repaints_even_when_a_read_already_found_the_saved_file(
         assert owner.request(row, role="run") == ""
         assert saved.wait(3)
         assert owner.request(row, role="run").startswith("file:")
-        deadline = time.monotonic() + 3
         repainted = False
-        while owner._pending and time.monotonic() < deadline:
+
+        def finished():
+            nonlocal repainted
             repainted = owner.poll() or repainted
-            time.sleep(0.005)
+            return not owner._pending
+
+        until(finished, "the saved artwork to finish")
         assert not owner._pending
         assert repainted
     finally:

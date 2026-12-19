@@ -1,5 +1,7 @@
 """Annotation copy wiring and tag mutation feedback in an offscreen scene."""
 
+import time
+
 import pytest
 from PySide6.QtCore import (
     QCoreApplication,
@@ -12,6 +14,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import TIMEOUT_SECONDS, pump, until, until_settled
 from tests.test_qt_library_window_model import cards, visual_descendants
 from tests.test_qt_scene_port import qt_app, saved, visual_item
 from yt_downloader.qt_quick import main
@@ -37,7 +40,7 @@ def detail(tmp_path, monkeypatch):
     window.resize(1400, 1000)
     window.show()
     window.requestActivate()
-    QTest.qWait(30)
+    until_settled(window)
     for _ in range(3):
         app.processEvents()
     yield app, bridge, owner, engine, window
@@ -179,9 +182,9 @@ def test_tag_bursts_retain_unrelated_chips_and_preserve_real_press_feedback(deta
         app.processEvents()
     point = chip.mapToScene(QPointF(chip.width() / 2, chip.height() / 2)).toPoint()
     QTest.mouseMove(window, QPointF(2, 2).toPoint())
-    QTest.qWait(30)
+    until_settled(window)
     QTest.mouseMove(window, point)
-    QTest.qWait(30)
+    until(lambda: chip.property("hovered"), "the tag chip to show hover")
     app.processEvents()
     assert chip.property("hovered")
     assert chip.property("emphasized")  # Flat accent hover remains visible.
@@ -197,7 +200,7 @@ def test_tag_bursts_retain_unrelated_chips_and_preserve_real_press_feedback(deta
     # Release away from the chip must retire press without deleting the tag.
     away = QPointF(window.width() - 5, window.height() - 5).toPoint()
     QTest.mouseMove(window, away)
-    QTest.qWait(30)
+    until_settled(window)
     QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, away)
     for _ in range(3):
         app.processEvents()
@@ -331,11 +334,14 @@ def test_fact_copy_targets_do_not_add_row_gaps_or_clip_wrapped_values(
             app.clipboard().setText("sentinel")
             point = button.mapToScene(QPointF(button.width() / 2, y)).toPoint()
             QTest.mouseMove(window, QPointF(2, 2).toPoint())
-            QTest.qWait(20)
+            until_settled(window)
             QTest.mouseMove(window, point)
-            QTest.qWait(20)
+            until_settled(window)
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
-            QTest.qWait(20)
+            # No assertion here: a miss is reported below with a screenshot.
+            deadline = time.monotonic() + TIMEOUT_SECONDS
+            while app.clipboard().text() == "sentinel" and time.monotonic() < deadline:
+                pump()
             app.processEvents()
             if app.clipboard().text() == "sentinel":
                 window.grabWindow().save(str(tmp_path / "hit-failure.png"))
@@ -452,7 +458,7 @@ def chapter_details(tmp_path, monkeypatch):
     bridge._playback_binding = SimpleNamespace(
         manual_seek=lambda snapshot: seeks.append(snapshot.position)
     )
-    QTest.qWait(100)
+    until_settled(window)
     try:
         yield app, bridge, window, scene, record, seeks
     finally:
@@ -466,7 +472,11 @@ def test_chapters_follow_recent_rail_and_horizontal_overflow_preserves_seek_copy
 ):
     app, bridge, window, scene, _record, seeks = chapter_details
     window.resize(*size)
-    QTest.qWait(100)
+    until(
+        lambda: (window.width(), window.height()) == size,
+        "the window to take its new size",
+    )
+    until_settled(window)
     chapters = scene.findChild(QObject, "watchChapters")
     recent = scene.findChild(QObject, "playerRecentRail")
     assert chapters.y() >= recent.y() + recent.height()
@@ -532,7 +542,7 @@ def test_player_personal_groups_and_selected_chapter_text_do_not_seek(chapter_de
 def test_compact_detail_actions_and_draft_survive_organize_cancel(detail):
     app, bridge, owner, _, window = detail
     window.resize(820, 584)
-    QTest.qWait(100)
+    until_settled(window)
     viewport = window.findChild(QObject, "libraryDetailViewport")
     actions = [
         window.findChild(QObject, "libraryDetail" + name)
@@ -592,7 +602,8 @@ def test_organize_protects_unsaved_edits_and_only_shows_its_own_error(detail):
     assert bridge.openAnnotationOwner(owner)
     popup = window.findChild(QObject, "libraryAnnotationPopup")
     popup.open()
-    QTest.qWait(100)
+    until(lambda: popup.property("opened"), "the Organize dialog to open")
+    until_settled(window)
     note = popup.findChild(QObject, "annotationNoteInput")
     save = popup.findChild(QObject, "annotationSave")
     error = popup.findChild(QObject, "annotationError")
@@ -624,7 +635,8 @@ def test_long_private_note_scrolls_with_the_caret_and_reopens_intact(detail, mod
         assert bridge.openAnnotationOwner(owner)
         popup = window.findChild(QObject, "libraryAnnotationPopup")
         popup.open()
-    QTest.qWait(80)
+        until(lambda: popup.property("opened"), "the Organize dialog to open")
+    until_settled(window)
     editor = window.findChild(
         QObject, "annotationNoteInput" if modal else "libraryNoteInput"
     )
@@ -634,8 +646,9 @@ def test_long_private_note_scrolls_with_the_caret_and_reopens_intact(detail, mod
     editor.setProperty("text", body)
     editor.setProperty("cursorPosition", len(body))
     QTest.keyClick(window, Qt.Key.Key_Exclam)
-    QTest.qWait(100)
     expected = body + "!"
+    until(lambda: editor.property("text") == expected, "the typed character")
+    until_settled(window)
     assert editor.property("text") == expected
     viewport = editor.parentItem().parentItem()
     rect = editor.property("cursorRectangle")

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -14,6 +13,7 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuickControls2 import QQuickStyle
 
+from tests.qt_waits import until
 from tests.test_qt_scene_port import saved
 from yt_downloader.product_telemetry import BoundProductOperation
 from yt_downloader.qt_quick import main as qt_main
@@ -142,53 +142,44 @@ def test_qt_visible_library_artwork_fault_and_recovery(tmp_path, monkeypatch):
     sink = Sink()
     probe = QtPresentationProbe(bridge, window, sink)
     try:
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
+
+        def rendered_artwork():
             if bridge._artwork.poll():
                 bridge.historyChanged.emit()
             app.processEvents()
             try:
                 image = _image(window, object_name="libraryMediaArtworkImage")
-                if image.property("source").toLocalFile():
-                    break
             except AssertionError:
-                pass
-            time.sleep(0.005)
-        else:
-            raise AssertionError("Library artwork did not render")
+                return None
+            return image if image.property("source").toLocalFile() else None
+
+        image = until(rendered_artwork, "Library artwork to render")
         probe.sample()
         original = image.property("source")
         image.setProperty("source", "file:///PRIVATE-missing-artwork.png")
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
+
+        def observed(wanted):
             app.processEvents()
             window.grabWindow()
             probe.sample()
-            if any(action == "fault" for action, _ in sink.events):
-                break
-            time.sleep(0.005)
-        else:
-            raise AssertionError("Asynchronous artwork fault was not observed")
+            return any(action == wanted for action, _ in sink.events)
+
+        until(lambda: observed("fault"), "the artwork fault to be observed")
         bridge.historyChanged.emit()
         image.setProperty("source", original)
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            app.processEvents()
-            window.grabWindow()
-            probe.sample()
-            if any(action == "recovered" for action, _ in sink.events):
-                break
-            time.sleep(0.005)
+        until(lambda: observed("recovered"), "the artwork recovery to be observed")
         assert any(
             action == "fault" and row["missing_image_role"] == "artwork"
             for action, row in sink.events
         )
         assert any(action == "recovered" for action, _ in sink.events)
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline and sink.events[-1][0] != "settled":
+
+        def settled():
             app.processEvents()
             probe.sample()
-            time.sleep(0.005)
+            return sink.events[-1][0] == "settled"
+
+        until(settled, "the recovered scene to be reported settled")
         assert sink.events[-1][0] == "settled"
         fault = next(
             index for index, (action, _) in enumerate(sink.events) if action == "fault"

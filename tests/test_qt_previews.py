@@ -4,14 +4,29 @@ from __future__ import annotations
 
 import io
 import threading
-import time
 from pathlib import Path
 
 import pytest
 from PIL import Image
 from PySide6.QtCore import QSize
 
+from tests.qt_waits import until
+from tests.test_qt_scene_port import qt_app
 from yt_downloader.qt_quick.previews import PreviewImages, QtPreviewSession
+
+
+@pytest.fixture(autouse=True)
+def _event_loop():
+    """The waits run a Qt event loop while the preview worker thread finishes."""
+    return qt_app()
+
+
+def _polled(session, condition):
+    def turn():
+        session.poll()
+        return condition()
+
+    return turn
 
 
 def _png() -> bytes:
@@ -60,12 +75,10 @@ def test_qt_preview_session_retires_replaced_media_and_publishes_exact_hover_fra
         assert session.request(200)
         assert session.hover(151.2)
         owner.release_first.set()
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            session.poll()
-            if session.records and session.records[0]["image"]:
-                break
-            time.sleep(0.005)
+        until(
+            _polled(session, lambda: session.records and session.records[0]["image"]),
+            "the hover frame of the current file",
+        )
         assert [row["position"] for row in session.records] == [151.2]
         assert [position for path, position in owner.positions if path == second] == [
             151.2
@@ -83,13 +96,16 @@ def test_qt_preview_session_retires_replaced_media_and_publishes_exact_hover_fra
         assert session.hover(180)
         previous_image = session.records[0]["image"]
         assert previous_image
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
+
+        def moved_on():
             session.poll()
             if session.records and session.records[0]["position"] == 180:
-                break
+                return True
+            # Until the new frame arrives the last one stays up.
             assert session.records[0]["image"] == previous_image
-            time.sleep(0.005)
+            return False
+
+        until(moved_on, "the frame for the new hover position")
         assert session.records[0]["position"] == 180
         assert session.records[0]["image"]
     finally:
@@ -105,18 +121,19 @@ def test_qt_preview_fast_hover_keeps_last_frame_and_coalesces_latest_position(tm
         session.load(path)
         assert session.request(100)
         assert session.hover(5)
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and not session.records[0]["image"]:
-            session.poll()
-            time.sleep(0.005)
+        until(
+            _polled(session, lambda: session.records[0]["image"]),
+            "the first hover frame",
+        )
         first_image = session.records[0]["image"]
         assert first_image
         assert session.hover(20)
         assert session.hover(30)
         assert session.records[0]["image"] == first_image
-        while time.monotonic() < deadline and session.records[0]["position"] != 30:
-            session.poll()
-            time.sleep(0.005)
+        until(
+            _polled(session, lambda: session.records[0]["position"] == 30),
+            "the frame for the latest hover position",
+        )
         assert session.records[0]["position"] == 30
         assert session.records[0]["image"]
         assert owner.positions[-1] == (path, 30)
@@ -153,11 +170,13 @@ def test_failed_seek_clears_only_the_current_result(tmp_path, superseded):
     session = QtPreviewSession("ffmpeg", owner=Owner())
 
     def settle():
-        deadline = time.monotonic() + 3
-        while session._work.busy:
+        def idle():
+            if not session._work.busy:
+                return True
             session.poll()
-            assert time.monotonic() < deadline
-            time.sleep(0.005)
+            return False
+
+        until(idle, "the preview worker to finish")
 
     try:
         session.load(tmp_path / "clip.mp4")
@@ -171,12 +190,15 @@ def test_failed_seek_clears_only_the_current_result(tmp_path, superseded):
             assert session.hover(30)
         release.set()
         if superseded:
-            deadline = time.monotonic() + 3
-            while session._active_position == 20:
+
+            def failed_seek_retired():
+                if session._active_position != 20:
+                    return True
                 session.poll()
                 assert session.records == [first]
-                assert time.monotonic() < deadline
-                time.sleep(0.005)
+                return False
+
+            until(failed_seek_retired, "the failed seek to be retired")
         else:
             settle()
             assert session.records == [
@@ -247,11 +269,10 @@ def test_preview_observation_requires_current_visible_result_and_original_consen
         if context == "replaced":
             session.load(tmp_path / "second.mp4")
         owner.release_first.set()
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            if session.poll() or not session._work.busy:
-                break
-            time.sleep(0.005)
+        until(
+            lambda: session.poll() or not session._work.busy,
+            "the preview result",
+        )
         assert not rows_without_shutdown(telemetry, tmp_path)
         if context not in {"replaced", "not_presented"}:
             image = session.records[0]["image"]

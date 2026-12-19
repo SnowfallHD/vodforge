@@ -3,13 +3,13 @@
 import shutil
 import subprocess
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QEventLoop, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests import qt_waits
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved, visual_item, wait_for_scene_frame
 from yt_downloader.qt_quick import subtitle_session
@@ -87,12 +87,7 @@ def local_record(tmp_path, *, identified=True):
 
 
 def until(predicate):
-    deadline = time.monotonic() + 5
-    while not predicate():
-        assert time.monotonic() < deadline
-        loop = QEventLoop()
-        QTimer.singleShot(15, loop.quit)
-        loop.exec()
+    return qt_waits.until(predicate, "the expected state")
 
 
 def click(window, item):
@@ -125,6 +120,7 @@ def test_real_transcript_seeks_copies_and_rejects_an_old_owner(tmp_path, monkeyp
         click(window, button)
         popup = window.findChild(QObject, "transcriptDialog")
         until(lambda: popup.property("opened") and session.transcript["count"] == 8)
+        qt_waits.until_settled(window)
         query = window.findChild(QObject, "transcriptQuery")
         assert query.hasActiveFocus()
         original = session.transcript["revision"]
@@ -154,6 +150,7 @@ def test_real_transcript_seeks_copies_and_rejects_an_old_owner(tmp_path, monkeyp
         click(window, window.findChild(QObject, "transcriptTrackButton"))
         menu = window.findChild(QObject, "transcriptTracks")
         until(lambda: menu.property("opened"))
+        qt_waits.until_settled(window)
         click(window, visual_item(menu.property("contentItem"), "transcriptTrack_2"))
         until(lambda: session.transcript["count"] == 1)
         assert session.transcript["rows"][0]["text"] == "Otro idioma"
@@ -201,6 +198,7 @@ def test_unattributed_text_can_be_displayed_without_claiming_an_original(
         click(window, button)
         menu = window.findChild(QObject, "playerCaptionsMenu")
         until(lambda: menu.property("opened"))
+        qt_waits.until_settled(window)
         row = visual_item(menu.property("contentItem"), "playerCaptionsMenu_track_2")
         # The choice is over the picture. Returning hover from the popup
         # must not hide the controls or drop the caption baseline for a frame.

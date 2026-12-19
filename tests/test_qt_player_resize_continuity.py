@@ -3,16 +3,15 @@
 from itertools import pairwise
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
+from tests.qt_waits import until_settled
 from tests.test_qt_scene_port import qt_app, saved
 from yt_downloader.qt_quick import main as qt_main
 
 
 def settle():
-    loop = QEventLoop()
-    QTimer.singleShot(30, loop.quit)
-    loop.exec()
+    until_settled()
 
 
 def test_header_and_related_admission_preserve_primary_video_size(

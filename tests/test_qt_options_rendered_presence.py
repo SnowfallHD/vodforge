@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import polish_scene, visual_item
 
@@ -35,7 +36,7 @@ def test_options_supported_controls_survive_live_format_round_trip(
     active_before = deepcopy(active_job)
 
     def settle():
-        QTest.qWait(90)
+        until_settled(window)
         for _ in range(3):
             app.processEvents()
             polish_scene(window.contentItem())
@@ -56,6 +57,7 @@ def test_options_supported_controls_survive_live_format_round_trip(
             ).toPoint(),
         )
         popup = window.findChild(QObject, "optionsMenu")
+        until(lambda: popup.property("opened"), "Options to open")
         settle()
         assert popup.property("visible")
         settings = window.findChild(QObject, "downloadSettingsPopup")
@@ -220,7 +222,7 @@ def test_audio_options_has_two_meaningful_columns(
     try:
         window.resize(*size)
         bridge.setOutputFormat(output_format)
-        QTest.qWait(100)
+        until_settled(window)
         button = window.findChild(QObject, "forgeOptionsButton")
         QTest.mouseClick(
             window,
@@ -229,10 +231,11 @@ def test_audio_options_has_two_meaningful_columns(
                 QPointF(button.width() / 2, button.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(120)
-        polish_scene(window.contentItem())
-        QTest.qWait(200)
         popup = window.findChild(QObject, "optionsMenu")
+        until(lambda: popup.property("opened"), "Options to open")
+        until_settled(window)
+        polish_scene(window.contentItem())
+        until_settled(window)
         left = visual_item(window.contentItem(), "composerAudioOptions")
         right = visual_item(window.contentItem(), "composerQuickExtras")
         record.update(
@@ -365,7 +368,7 @@ def test_mp3_format_entry_reuses_the_canonical_options_owner(
         bridge._runtime.active_job = job
         before = deepcopy(job)
         window.resize(width, 740)
-        QTest.qWait(80)
+        until_settled(window)
         field = visual_item(window.contentItem(), "forgeUrlField")
 
         def descendants(item):
@@ -383,8 +386,9 @@ def test_mp3_format_entry_reuses_the_canonical_options_owner(
                 QPointF(trigger.width() / 2, trigger.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(80)
         menu = window.findChild(QObject, "forgeFormatPopup")
+        until(lambda: menu.property("opened"), "the format menu to open")
+        until_settled(window)
         choice = next(
             item
             for item in descendants(menu.property("contentItem"))
@@ -397,7 +401,9 @@ def test_mp3_format_entry_reuses_the_canonical_options_owner(
                 QPointF(choice.width() / 2, choice.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(120)
+        until(lambda: bridge.outputFormat == "MP3", "MP3 to be chosen")
+        until_settled(window)
+        watch(120, "Options to stay closed after choosing a format")
         assert bridge.outputFormat == "MP3"
         # Choosing a format is just a choice: no format opens Options on its
         # own (MP3 used to, a leftover from its retired separate popup).
@@ -411,7 +417,8 @@ def test_mp3_format_entry_reuses_the_canonical_options_owner(
                 QPointF(button.width() / 2, button.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(120)
+        until(lambda: options.property("opened"), "Options to open")
+        until_settled(window)
         assert options.property("visible")
         assert not window.property("menuNavigationAllowed")
         assert window.findChild(QObject, "mp3OptionsPopup") is None
@@ -434,7 +441,7 @@ def test_original_audio_format_is_identifiable_before_and_inside_options(
     try:
         window.resize(width, 740)
         bridge.setOutputFormat("Original audio")
-        QTest.qWait(100)
+        until_settled(window)
         polish_scene(window.contentItem())
         field = visual_item(window.contentItem(), "forgeUrlField")
 
@@ -458,7 +465,9 @@ def test_original_audio_format_is_identifiable_before_and_inside_options(
                 QPointF(button.width() / 2, button.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(120)
+        options = window.findChild(QObject, "optionsMenu")
+        until(lambda: options.property("opened"), "Options to open")
+        until_settled(window)
         heading = visual_item(window.contentItem(), "composerAudioFormatHeading")
         assert heading is not None and heading.property("text") == "ORIGINAL AUDIO"
         assert heading.isVisible()

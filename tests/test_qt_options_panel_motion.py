@@ -14,8 +14,8 @@ import time
 import pytest
 from PySide6.QtCore import QMetaObject, QObject
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import pump, until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 
 
@@ -44,18 +44,26 @@ def _sample(app, menu, extras, target, ms=380, budget_ms=3000):
             settled = elapsed if settled is None else settled
         else:
             settled = None
-        QTest.qWait(8)
+        pump(8)  # One sampling step; the loop ends on the state above.
     return rows
 
 
 def _run(tmp_path, monkeypatch, size):
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     window.resize(*size)
-    QTest.qWait(100)
+    until(
+        lambda: (window.width(), window.height()) == size,
+        "the window to take its new size",
+    )
+    until_settled(window)
     menu = window.findChild(QObject, "optionsMenu")
     extras = window.findChild(QQuickItem, "composerQuickExtras")
     QMetaObject.invokeMethod(menu, "open")
-    QTest.qWait(400)
+    until(
+        lambda: menu.property("opened") and menu.property("customReveal") == 0,
+        "Options to open with Custom hidden",
+    )
+    until_settled(window)
     start = (menu.property("width"), menu.property("height"))
     bridge.setExportMode("Manual Override")
     grow = _sample(app, menu, extras, 1)

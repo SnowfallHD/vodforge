@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_audio_tracks import URL, multitrack
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import visual_item
@@ -62,7 +63,7 @@ def fail(b, job, why):
     b._runtime.active_job = job
     b._runtime._finish("error", why)
     assert b.selectRunRecord("terminal:" + job.run_id)
-    QTest.qWait(60)
+    until_settled(b._window)
 
 
 def test_same_settings_ignores_later_default_changes_and_restores_the_failed_request(
@@ -76,7 +77,10 @@ def test_same_settings_ignores_later_default_changes_and_restores_the_failed_req
     b.setOutputFormat("MP3")
     b.setExportMode("Everyday")
     item("forgeFailedRetry").activated.emit()
-    QTest.qWait(200)
+    until(
+        lambda: item("forgeRetryPopup").property("opened"),
+        "the retry choices to open",
+    )
     assert item("forgeRetryPopup").property("visible")
     item("forgeRetrySameSettings").activated.emit()
     retry = b._runtime.active_job
@@ -110,7 +114,11 @@ def test_forge_retry_uses_only_the_chosen_captions_for_a_saved_limit(
     assert "No video was saved" in b.forgeActivity["friendly"]
     assert b._runtime.recovered[0].terminal_message == why
     item("forgeFailedRetry").activated.emit()
-    QTest.qWait(200)
+    until(
+        lambda: item("forgeRetryPopup").property("opened"),
+        "the retry choices to open",
+    )
+    until_settled(window)
     assert item("forgeRetryPopup").property("visible")
     assert "Spanish" in item("forgeRetryContext").property("text")
     buttons = {
@@ -159,7 +167,10 @@ def test_caption_retry_rejects_unrelated_and_unchanged_choices(
     job = original(tmp_path)
     fail(b, job, description)
     item("forgeFailedRetry").activated.emit()
-    QTest.qWait(200)
+    until(
+        lambda: item("forgeRetryPopup").property("opened"),
+        "the retry choices to open",
+    )
     assert not item("forgeRetryOriginalCaptions").isVisible()
     assert item("forgeRetryWithoutCaptions").isVisible() is can_omit
     assert not b.retryCaptions(job.run_id, "invented")
@@ -235,7 +246,14 @@ def test_only_offer_a_real_lower_tier_on_the_requested_language(recovery, tmp_pa
     fail(b, job, message)
     assert b.forgeSelection["reviewLabel"] == "Review 720p"
     item("forgeFailedIssues").activated.emit()
-    QTest.qWait(130)
+    until(
+        lambda: (
+            b.selection == "Library"
+            and item("libraryCompactIssuePopup").property("opened")
+        ),
+        "the issue to open in Library",
+    )
+    until_settled(b._window)
     assert b.selection == "Library"
     assert item("libraryIssueReason").property("text") == message
     assert b.libraryFolderInspector["settings"]["quality"] == "1080p Full HD"
@@ -251,7 +269,10 @@ def test_only_offer_a_real_lower_tier_on_the_requested_language(recovery, tmp_pa
             QPointF(suggestion.width() / 2, suggestion.height() / 2)
         ).toPoint(),
     )
-    QTest.qWait(60)
+    until(
+        lambda: b.libraryFolderInspector["settings"]["quality"] == "720p HD",
+        "the suggested quality to be applied to the issue",
+    )
     assert not b._runtime.active_job
     assert b.libraryFolderInspector["settings"]["quality"] == "720p HD"
     button = visual_item(content, "libraryIssueDownload")
@@ -322,7 +343,10 @@ def test_browser_problem_reopens_access_with_no_retry_or_update(recovery, tmp_pa
     job.retry_hint = "access"
     fail(b, job, "The saved profile is unavailable.")
     item("forgeFailedIssues").activated.emit()
-    QTest.qWait(140)
+    until(
+        lambda: item("youtubeAccessPopup").property("opened"),
+        "YouTube access to open",
+    )
     assert item("youtubeAccessPopup").property("visible")
     assert b.cookieSource == "Public"
     assert not b._runtime.active_job

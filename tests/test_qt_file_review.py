@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 from threading import Event
 
@@ -11,6 +10,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_playlist_review import fixture_job, save_file
 from tests.test_qt_scene_port import polish_scene, qt_app, visual_item
 from yt_downloader.history import history_archive_owner
@@ -44,14 +44,13 @@ def test_check_from_playlist_view_keeps_order_and_exports_files(
         return window.findChild(QObject, name)
 
     def wait():
-        for _ in range(200):
-            app.processEvents()
+        def ready():
             bridge._pump()
-            if bridge.fileReview.phase == "ready":
-                break
-            QTest.qWait(10)
+            return bridge.fileReview.phase == "ready"
+
+        until(ready, "the file check to be ready")
         assert bridge.fileReview.phase == "ready"
-        QTest.qWait(70)
+        until_settled(window)
         polish_scene(root)
 
     def click(target):
@@ -69,7 +68,8 @@ def test_check_from_playlist_view_keeps_order_and_exports_files(
         bridge.navigateLibraryGroup("playlist", playlist["key"])
         assert bridge.librarySort == "playlist"
         assert bridge.libraryScene["media"][0]["title"] == "Recording 1"
-        QTest.qWait(100)
+        until_settled(window)
+        until(lambda: item("libraryVerifyFiles"), "the Check files button to exist")
         item("libraryVerifyFiles").activated.emit()
         wait()
         assert item("fileReviewDialog").property("visible")
@@ -92,6 +92,7 @@ def test_check_from_playlist_view_keeps_order_and_exports_files(
         assert handoff.property("label") == "Copy 12 files"
         click(handoff)
         wait()
+        until(lambda: offered, "the copy to offer the files")
         expected = [f"rec{index:08d}.mp4" for index in range(1, 13)]
         assert offered == [(False, expected)]
         start = handoff.mapToItem(
@@ -110,6 +111,7 @@ def test_check_from_playlist_view_keeps_order_and_exports_files(
                 window, Qt.LeftButton, pos=start + QPointF(45, -45).toPoint()
             )
         wait()
+        until(lambda: len(offered) == 2, "the drag to offer the files")
         assert offered == [(False, expected), (True, expected)]
         click(item("fileReviewIssues"))
         assert item("fileReviewList").property("count") == 2
@@ -138,7 +140,10 @@ def test_check_from_playlist_view_keeps_order_and_exports_files(
         recovery = []
         bridge.missingMediaRequested.connect(lambda: recovery.append(True))
         click(visual_item(root, "fileReviewOpen_1"))
-        QTest.qWait(100)
+        until(
+            lambda: recovery and not item("fileReviewDialog").property("visible"),
+            "recovery to be requested and the review to close",
+        )
         assert recovery and bridge.missingMedia["owner"] == history_archive_owner(
             history[0]
         )
@@ -177,7 +182,7 @@ def test_cancelled_file_check_retires_result_and_cannot_publish(tmp_path, monkey
         assert ended.wait(2)
         for _ in range(3):
             dialog.poll()
-            time.sleep(0.005)
+            watch(5, "the cancelled check publishes nothing")
         assert not dialog.files and not dialog.phase
         target = tmp_path / "data.json"
         dialog.save(QUrl.fromLocalFile(str(target)), "json")
@@ -200,11 +205,12 @@ def test_handoff_retains_reviewed_owners_and_cancels_safely(
     offered = []
 
     def wait():
-        limit = time.monotonic() + 2
-        while dialog.phase not in ("", "ready", "error") and time.monotonic() < limit:
+        def finished():
             dialog.poll()
             app.processEvents()
-            time.sleep(0.005)
+            return dialog.phase in ("", "ready", "error")
+
+        until(finished, "the file review to finish its work")
 
     def receive(data, drag):
         offered.append((drag, [Path(url.toLocalFile()).name for url in data.urls()]))

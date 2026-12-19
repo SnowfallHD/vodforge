@@ -130,8 +130,8 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
     choice,
 ):
     from PySide6.QtCore import QCoreApplication, QEvent
-    from PySide6.QtTest import QTest
 
+    from tests.qt_waits import until
     from tests.test_qt_scene_port import visual_item
     from tests.test_run_identity import make_job
 
@@ -154,9 +154,18 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
     try:
         assert bridge.translatedSubtitleLanguage == ""
         assert bridge.openRunRetrySettings(job.run_id)
-        QTest.qWait(100)
-        button = window.findChild(QObject, "libraryIssueSubtitleButton")
-        original = window.findChild(QObject, "libraryIssueRetryOriginalCaptions")
+        button = until(
+            lambda: window.findChild(QObject, "libraryIssueSubtitleButton"),
+            "the retry settings to show their subtitle button",
+        )
+        original = until(
+            lambda: window.findChild(QObject, "libraryIssueRetryOriginalCaptions"),
+            "the retry settings to show their caption choices",
+        )
+        until(
+            lambda: original.isVisible() is bool(original_language),
+            "the original-captions choice to match the saved language",
+        )
         assert original.isVisible() is bool(original_language)
         if choice != "edit":
             quick = (
@@ -164,20 +173,32 @@ def test_failed_mp4_retry_can_clear_saved_translation_without_changing_global_ch
                 if choice == "original"
                 else window.findChild(QObject, "libraryIssueRetryWithoutCaptions")
             )
-            assert quick is not None and quick.isVisible()
+            assert quick is not None
+            until(lambda: quick.isVisible(), "the quick retry choice to be shown")
+            assert quick.isVisible()
             quick.activated.emit()
             _APP.processEvents()
         else:
+            until(
+                lambda: (
+                    button.isVisible()
+                    and button.property("label") == "Translated subtitles: Quechua (qu)"
+                ),
+                "the subtitle button to show the saved language",
+            )
             assert (
                 button.isVisible()
                 and button.property("label") == "Translated subtitles: Quechua (qu)"
             )
             button.activated.emit()
-            QTest.qWait(100)
             menu = window.findChild(QObject, "libraryIssueSubtitleMenu")
+            until(lambda: menu.property("opened"), "the subtitle menu to open")
             assert menu.property("visible")
-            off = visual_item(
-                menu.property("contentItem"), "libraryIssueSubtitleChoice_"
+            off = until(
+                lambda: visual_item(
+                    menu.property("contentItem"), "libraryIssueSubtitleChoice_"
+                ),
+                "the Off choice to be listed",
             )
             assert off is not None
             off.activated.emit()

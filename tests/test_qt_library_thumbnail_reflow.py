@@ -114,7 +114,7 @@ def probe(output: Path, count: int, scroll: int) -> None:
         # load waits on Qt's pixmap-reader lock; its Python provider wrapper
         # needs that GIL. A real nested event loop releases it during dispatch.
         loop = QEventLoop()
-        QTimer.singleShot(milliseconds, loop.quit)
+        QTimer.singleShot(milliseconds, loop.quit)  # polling step
         loop.exec()
 
     def descendants(item):

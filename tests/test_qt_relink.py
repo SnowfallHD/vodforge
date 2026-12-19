@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QGuiApplication
 
+from tests.qt_waits import until
 from yt_downloader.history import (
     RETRY_JOB_METADATA_KEY,
     history_archive_owner,
@@ -21,11 +20,9 @@ from yt_downloader.run_state import serialize_download_job
 
 
 def _settle(session: QtRelinkSession) -> None:
-    for _ in range(200):
-        if session.poll():
-            return
-        time.sleep(0.01)
-    raise AssertionError("Relink worker did not settle")
+    # The wait runs a Qt event loop, which needs an application.
+    QGuiApplication.instance() or QGuiApplication([])
+    until(session.poll, "the relink worker to settle")
 
 
 def test_qt_relink_requires_review_and_preserves_failed_or_stale_history(tmp_path):
@@ -185,22 +182,18 @@ def test_qt_missing_media_opens_review_and_serializes_history_writers(
         )
         assert bridge.openLibraryDetails(owner)
         assert bridge.beginRelink(owner, QUrl.fromLocalFile(str(candidate)))
-        for _ in range(200):
+
+        def reached(phase):
             bridge._pump()
             app.processEvents()
-            if bridge.relinkInfo["phase"] == "preview":
-                break
-            time.sleep(0.01)
+            return bridge.relinkInfo["phase"] == phase
+
+        until(lambda: reached("preview"), "the relink preview to be ready")
         assert bridge.relinkInfo["eligible"]
         assert not bridge.importMedia([QUrl.fromLocalFile(str(candidate))])
         assert not bridge.prepareLibraryRemoval(owner)
         assert bridge.acceptRelink()
-        for _ in range(200):
-            bridge._pump()
-            app.processEvents()
-            if bridge.relinkInfo["phase"] == "done":
-                break
-            time.sleep(0.01)
+        until(lambda: reached("done"), "the relink to finish")
         assert bridge.relinkInfo["phase"] == "done"
         assert bridge._runtime.history[0]["vodforge_output_path"] == str(candidate)
         assert bridge.libraryDetail["owner"] == history_archive_owner(

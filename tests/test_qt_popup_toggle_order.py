@@ -1,11 +1,13 @@
 """Popup toggle order: use pointer and keyboard delivery, not direct activation."""
 
+import threading
 import time
 
 import pytest
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import TIMEOUT_SECONDS, pump, until, until_settled, watch
 from tests.test_qt_click_reliability import center
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved, select_settings_section
@@ -23,35 +25,38 @@ def _moving_popups(window):
     ]
 
 
-LIQUID_SETTLE_BUDGET_S = 3.0
+LIQUID_SETTLE_BUDGET_S = TIMEOUT_SECONDS
 
 
 def settle_liquid(window):
-    """Wait for the new app-owned popup lifecycle, not a fixed instant-close assumption.
+    """Wait until no popup is moving and the scene has drawn the result.
 
-    The motion lasts under 300 ms. The budget is wider because a popup's first
-    open in a process also builds its border and shadow, which can take over a
-    second with software rendering (Windows CI); a stuck popup still fails.
+    The motion lasts under 300 ms. The budget is far wider because a popup's
+    first open in a process also builds its border and shadow, which can take
+    over a second with software rendering; a stuck popup still fails.
     """
     deadline = time.monotonic() + LIQUID_SETTLE_BUDGET_S
-    while time.monotonic() < deadline:
-        if not _moving_popups(window):
-            # Motion can end before the final row positions have been drawn.
-            QTest.qWait(40)
-            return
-        QTest.qWait(10)
-    # A single offscreen event dispatch can cross the wall-clock deadline.
-    # Judge its resulting state, not the sample captured before that dispatch.
+    while _moving_popups(window) and time.monotonic() < deadline:
+        pump()
+    # One event dispatch can cross the deadline, so judge the state after it.
     assert not _moving_popups(window), (
         "Liquid popup lifecycle did not finish within its bounded budget"
     )
+    # Motion can end before the final row positions have been drawn. Drawing
+    # also runs deferred work, which may start another popup.
+    until_settled(window)
+    until(lambda: not _moving_popups(window), "popup motion to finish")
 
 
 def click(window, item):
     QTest.mouseMove(window, center(item))
     QTest.mouseClick(window, Qt.LeftButton, pos=center(item))
-    QTest.qWait(40)
     settle_liquid(window)
+
+
+def _block_event_loop(seconds):
+    """Hold the GUI thread without running events, as a busy machine would."""
+    threading.Event().wait(seconds)
 
 
 @pytest.mark.parametrize("dismissal", ["trigger", "escape", "choice"])
@@ -67,7 +72,8 @@ def test_category_trigger_closes_after_text_field_focus_open(
         assert bridge.openAnnotationOwner(owner)
         dialog = window.findChild(QObject, "libraryAnnotationPopup")
         dialog.open()
-        QTest.qWait(80)
+        until(lambda: dialog.property("opened"), "the annotation dialog to open")
+        until_settled(window)
         field = window.findChild(QObject, "annotationCategoryInput")
         arrow = window.findChild(QObject, "annotationCategoryButton")
         menu = window.findChild(QObject, "annotationCategoryMenu")
@@ -87,7 +93,7 @@ def test_category_trigger_closes_after_text_field_focus_open(
             click(window, arrow)
         elif dismissal == "escape":
             QTest.keyClick(window, Qt.Key_Escape)
-            QTest.qWait(40)
+            until(lambda: not menu.property("visible"), "Escape to close the menu")
             settle_liquid(window)
         else:
             from tests.test_qt_interaction_invariants import _visual_descendants
@@ -110,7 +116,7 @@ def test_category_trigger_closes_after_text_field_focus_open(
         click(window, arrow)
         assert not menu.property("visible"), (states, focus_states)
         QTest.keyClick(window, Qt.Key_Escape)
-        QTest.qWait(40)
+        until(lambda: not dialog.property("visible"), "Escape to close the dialog")
         assert not dialog.property("visible")
     finally:
         _close(bridge, engine, window)
@@ -127,7 +133,8 @@ def test_collection_picker_filters_without_stealing_the_caret(tmp_path, monkeypa
         assert bridge.openAnnotationOwner(owners[-1])
         dialog = window.findChild(QObject, "libraryAnnotationPopup")
         dialog.open()
-        QTest.qWait(80)
+        until(lambda: dialog.property("opened"), "the annotation dialog to open")
+        until_settled(window)
         field = window.findChild(QObject, "annotationCategoryInput")
         menu = window.findChild(QObject, "annotationCategoryMenu")
         results = window.findChild(QObject, "annotationCategoryResults")
@@ -181,7 +188,8 @@ def test_long_collection_list_scrolls_and_keeps_the_caret(
         names = [f"Collection {index:03}" for index in range(150)] + ["Zoom"]
         dialog.setProperty("collections", names)
         dialog.open()
-        QTest.qWait(100)
+        until(lambda: dialog.property("opened"), "the annotation dialog to open")
+        until_settled(window)
         field = window.findChild(QObject, "annotationCategoryInput")
         menu = window.findChild(QObject, "annotationCategoryMenu")
         results = window.findChild(QObject, "annotationCategoryResults")
@@ -194,7 +202,13 @@ def test_long_collection_list_scrolls_and_keeps_the_caret(
         assert results.property("contentY") > start
         assert field.hasActiveFocus()
         QTest.keyClick(window, Qt.Key_Up)
-        QTest.qWait(40)
+        until(
+            lambda: (
+                results.property("currentIndex") == len(names) - 1
+                and results.property("atYEnd")
+            ),
+            "the list to wrap to its last row and show it",
+        )
         assert results.property("currentIndex") == len(names) - 1
         assert results.property("atYEnd")
         QTest.keyClick(window, Qt.Key_Return)
@@ -219,12 +233,13 @@ def test_collections_hover_trigger_second_click_remains_closed(tmp_path, monkeyp
     try:
         bridge.select("Library")
         bridge.navigateLibrary("all")
-        QTest.qWait(80)
+        until_settled(window)
         click(window, window.findChild(QObject, "libraryFilterButton"))
         trigger = window.findChild(QObject, "libraryCollectionsFilterButton")
         popup = window.findChild(QObject, "libraryCollectionsSubmenu")
         QTest.mouseMove(window, center(trigger))
-        QTest.qWait(40)
+        until(lambda: popup.property("visible"), "hover to open the submenu")
+        settle_liquid(window)
         assert popup.property("visible")
         click(window, trigger)
         assert not popup.property("visible")
@@ -248,7 +263,7 @@ def test_trigger_close_survives_leave_and_return_during_same_press(
 ):
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
-        QTest.qWait(80)
+        until_settled(window)
         trigger = window.findChild(QObject, trigger_name)
         popup = window.findChild(QObject, popup_name)
         popup.setProperty("modal", False)
@@ -264,7 +279,7 @@ def test_trigger_close_survives_leave_and_return_during_same_press(
         assert bridge.isPointerPressed()
         QTest.mouseMove(window, position)
         QTest.mouseRelease(window, Qt.LeftButton, pos=position)
-        QTest.qWait(40)
+        watch(40, "the popup stays closed after the release")
         assert not popup.property("visible")
         click(window, trigger)
         assert popup.property("visible")
@@ -282,7 +297,7 @@ def test_trigger_toggle_during_exit_does_not_poison_next_close(
 
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
-        QTest.qWait(80)
+        until_settled(window)
         trigger = window.findChild(QObject, "forgeOptionsButton")
         popup = window.findChild(QObject, "optionsMenu")
         popup.setProperty("modal", False)
@@ -302,9 +317,9 @@ def test_trigger_toggle_during_exit_does_not_poison_next_close(
         popup.closed.connect(lambda: events.append("closed"))
 
         def wait_closed():
-            deadline = time.monotonic() + 2
+            deadline = time.monotonic() + TIMEOUT_SECONDS
             while popup.property("visible") and time.monotonic() < deadline:
-                QTest.qWait(10)
+                pump()
             assert not popup.property("visible"), events
 
         click(window, trigger)
@@ -314,7 +329,7 @@ def test_trigger_toggle_during_exit_does_not_poison_next_close(
         assert popup.property("visible")  # exit is in flight
         QTest.mouseRelease(window, Qt.LeftButton, pos=center(trigger))
         if stall_event_loop:
-            QTimer.singleShot(10, lambda: time.sleep(0.25))
+            QTimer.singleShot(10, lambda: _block_event_loop(0.25))
         wait_closed()
         assert events == ["opened", "closed"]
         if remove_exit_after_close:
@@ -360,7 +375,7 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         window.resize(1600, 1000)
         # Resize schedules a Qt Quick layout pass. Deliver the first pointer
         # gesture only after that pass, using the control's displayed bounds.
-        QTest.qWait(80)
+        until_settled(window)
         settings = menu in (
             "quality",
             "output",
@@ -386,7 +401,7 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
             bridge.select("Library")
             if menu != "group":
                 bridge.navigateLibrary("all")
-            QTest.qWait(80)
+            until_settled(window)
             if menu == "selection":
                 click(window, window.findChild(QObject, "librarySelectButton"))
                 click(window, window.findChild(QObject, "librarySelectionBarSelectAll"))
@@ -396,7 +411,7 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
                 )
         elif menu == "mp3":
             bridge.setOutputFormat("MP3")
-        QTest.qWait(100)
+        until_settled(window)
         names = {
             "quality": "settingsQualityButton",
             "theme": "settingsAppearanceThemeButton",
@@ -462,7 +477,7 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
                     ),
                 ),
             )
-            QTest.qWait(120)
+            until_settled(window)
         click(window, trigger)
         popup = next(
             item
@@ -474,7 +489,6 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         for _ in range(3):
             # A complete rapid pair includes both press/release sequences.
             QTest.mouseDClick(window, Qt.LeftButton, pos=center(trigger), delay=10)
-            QTest.qWait(30)
             settle_liquid(window)
             assert not popup.property("visible"), (menu, "rapid pair")
             click(window, trigger)
@@ -484,11 +498,11 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
         for key in (Qt.Key_Space, Qt.Key_Return):
             trigger.forceActiveFocus(Qt.TabFocusReason)
             QTest.keyClick(window, key)
-            QTest.qWait(40)
+            until(lambda: popup.property("visible"), "the key to open the menu")
             settle_liquid(window)
             assert popup.property("visible"), (menu, "keyboard open")
             QTest.keyClick(window, Qt.Key_Escape)
-            QTest.qWait(40)
+            until(lambda: not popup.property("visible"), "Escape to close the menu")
             settle_liquid(window)
             assert not popup.property("visible"), (menu, "escape close")
         # A parent close/navigation must not poison the next use of the trigger.
@@ -499,7 +513,7 @@ def test_dropdown_matrix_repeated_pointer_and_keyboard(tmp_path, monkeypatch, me
             section = bridge.selection
             bridge.select("Activity")
             bridge.select(section)
-        QTest.qWait(100)
+        until_settled(window)
         click(window, trigger)
         assert popup.property("visible"), (menu, "reopen after interruption")
     finally:
@@ -519,7 +533,7 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
         # At the supported minimum the dialog covers the right edge of
         # File details. The taller layout leaves the trigger below its body.
         window.resize(820, 584)
-        QTest.qWait(100)
+        until_settled(window)
         trigger = next(
             item
             for item in window.findChildren(QObject)
@@ -544,7 +558,7 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
             if dismiss == "covered-press":
                 assert covered  # the layout case this test exists for
                 QTest.mouseClick(window, Qt.LeftButton, pos=spot)
-                QTest.qWait(40)
+                watch(40, "the dialog stays open after a press inside it")
                 settle_liquid(window)
                 assert popup.property("visible")
                 assert len(activations) == opened  # never reached the button
@@ -553,7 +567,7 @@ def test_compact_output_details_is_a_modal_that_keeps_presses_inside(
                 QTest.keyClick(window, Qt.Key_Escape)
             else:
                 QTest.mouseClick(window, Qt.LeftButton, pos=QPoint(8, 8))
-            QTest.qWait(40)
+            until(lambda: not popup.property("visible"), "File details to close")
             settle_liquid(window)
             assert not popup.property("visible"), dismiss
     finally:

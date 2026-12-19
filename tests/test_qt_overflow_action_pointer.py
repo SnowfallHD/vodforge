@@ -5,6 +5,7 @@ from dataclasses import replace
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_all_runs_hover_seam import move, run_scene  # noqa: F401
 from tests.test_qt_scene_port import make_job, saved, settle_popups
 
@@ -72,13 +73,14 @@ def test_overflow_fifth_owner_right_click_retry_admits_exact_run(
     )
     listing = window.findChild(QObject, "allRunsScrollView")
     listing.setProperty("contentY", max(0, card.y() - 150))
-    QTest.qWait(200)
+    until_settled(window)
     # Select the exact owner with a physical right click, not a direct signal.
     _click(window, _center(card), Qt.RightButton)
     app.processEvents()
     actions = window.findChild(QObject, "runActionsPopup")
     assert actions.property("visible")
-    QTest.qWait(200)
+    until(lambda: actions.property("opened"), "the run actions to open")
+    until_settled(window)
     retry = next(
         item
         for item in _items(actions.property("contentItem"))

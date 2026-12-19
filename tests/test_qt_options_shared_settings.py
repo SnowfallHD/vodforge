@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import (
     polish_scene,
@@ -62,7 +63,8 @@ def test_custom_choice_brings_manual_mp4_into_view(
                 QTest.keyClick(window, Qt.Key_Return)
             else:
                 click(trigger)
-            QTest.qWait(200)
+            until(lambda: menu.property("opened"), "the output mode menu to open")
+            until_settled(window)
             assert menu.property("visible")
             if keyboard:
                 QTest.keyClick(window, Qt.Key_End)
@@ -79,7 +81,18 @@ def test_custom_choice_brings_manual_mp4_into_view(
                         f"settingsOutputModeMenu_choice_{index}",
                     )
                 )
-            QTest.qWait(90 if reduced else 380)
+
+            def manual_in_view():
+                top = manual.mapToItem(view, QPointF()).y()
+                return (
+                    not menu.property("visible")
+                    and manual.isVisible()
+                    and view.property("contentY") > view.property("originY")
+                    and 0 <= top <= view.height() / 3
+                    and top + manual.height() <= view.height() + 1
+                )
+
+            until(manual_in_view, "the page to scroll the manual settings into view")
             assert not menu.property("visible")
             assert manual.isVisible() and bridge.exportMode == "Manual Override"
             top = manual.mapToItem(view, QPointF()).y()
@@ -116,7 +129,15 @@ def test_settings_sidebar_keyboard_scroll_and_invalid_tags(tmp_path, monkeypatch
             (Qt.Key_Home, "downloads"),
         ):
             QTest.keyClick(window, key)
-            QTest.qWait(30)
+            until(
+                lambda section=section: (
+                    panel.property("section") == section
+                    and window.activeFocusItem() is not None
+                    and window.activeFocusItem().objectName()
+                    == "settingsSection_" + section
+                ),
+                f"the {section} section to be selected and focused",
+            )
             assert panel.property("section") == section
             assert window.activeFocusItem().objectName() == "settingsSection_" + section
             assert body.property("contentY") == body.property("originY")
@@ -128,13 +149,16 @@ def test_settings_sidebar_keyboard_scroll_and_invalid_tags(tmp_path, monkeypatch
         select_settings_section(window, "appearance")
         done = window.findChild(QObject, "settingsDoneButton")
         done.activated.emit()
-        QTest.qWait(60)
+        until(
+            lambda: panel.property("invalidTags") and tags.hasActiveFocus(),
+            "the invalid tags to be shown and focused",
+        )
         assert panel.property("visible") and panel.property("invalidTags")
         assert panel.property("section") == "metadata"
         assert tags.hasActiveFocus() and not bridge.extraTags
         tags.setProperty("text", "Alpine, Flowers")
         done.activated.emit()
-        QTest.qWait(60)
+        until(lambda: not panel.property("visible"), "Settings to close")
         assert not panel.property("visible")
         assert bridge.extraTags == "Alpine, Flowers"
     finally:
@@ -152,7 +176,7 @@ def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
         bridge.setOutputFormat("MP4")
         bridge.setExportMode("Manual Override")
         popup.open()
-        QTest.qWait(150)
+        until(lambda: popup.property("opened"), "Settings to open")
         select_settings_section(window, "output")
         view = window.findChild(QObject, "settingsBodyViewport")
         flick = view.property("contentItem")
@@ -188,7 +212,15 @@ def test_settings_tab_order_keeps_the_focused_control_in_the_scroll_area(
                     for _ in range(4):
                         polish_scene(window.contentItem())
                         app.processEvents()
-                    QTest.qWait(50)
+                    until_settled(window)
+                    until(
+                        lambda: (
+                            -1
+                            <= last.mapToItem(flick, QPointF()).y()
+                            <= flick.height() - last.height() + 1
+                        ),
+                        "the focused control to be back in view after the resize",
+                    )
                     assert window.activeFocusItem() is last
                     top = last.mapToItem(flick, QPointF()).y()
                     assert -1 <= top <= flick.height() - last.height() + 1
@@ -269,8 +301,12 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
                 QPointF(button.width() / 2, button.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(150)
-        menu = window.findChild(QObject, "translatedSubtitleMenu")
+        menu = until(
+            lambda: window.findChild(QObject, "translatedSubtitleMenu"),
+            "the subtitle menu to exist",
+        )
+        until(lambda: menu.property("opened"), "the subtitle menu to open")
+        until_settled(window)
         assert menu.property("visible")
         assert menu.property("scrollViewport") == body
         assert not window.findChild(QObject, "downloadSettingsPopup").property(
@@ -308,7 +344,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
                 QPointF(button.width() / 2, button.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(150)
+        until(lambda: menu.property("opened"), "the subtitle menu to reopen")
         assert menu.property("visible")
         menu.close()
         popup.close()
@@ -338,7 +374,7 @@ def test_options_retains_quick_surface_and_reaches_shared_controls(
         body = window.findChild(QObject, "composerExtrasScroll")
         tags = window.findChild(QObject, "composerExtraTagsInput")
         popup.open()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "Options to open")
         assert popup.property("visible")
         settle_popups(window)
         assert not settings.property("visible")
@@ -367,7 +403,10 @@ def test_options_retains_quick_surface_and_reaches_shared_controls(
         assert viewport.property("contentY") == pytest.approx(maximum, abs=1)
         popup.close()
         settings.open()
-        QTest.qWait(100)
+        until(
+            lambda: settings.property("opened") and not body.isVisible(),
+            "Settings to replace Options",
+        )
         assert not body.isVisible() and not tags.isVisible()
         assert window.findChild(QObject, "settingsBodyViewport").isVisible()
         assert window.findChild(QObject, "settingsTitle").property("text") == "Settings"
@@ -388,7 +427,7 @@ def test_options_toggles_shared_preferences_without_changing_active_job(
         before = active.embed_thumbnail, active.write_thumbnail, active.embed_metadata
         popup = window.findChild(QObject, "optionsMenu")
         popup.open()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "Options to open")
         expected = {}
         for key in (
             "embed_thumbnail",
@@ -425,7 +464,7 @@ def test_youtube_access_returns_to_options_without_reading_browser_store(
     try:
         popup = window.findChild(QObject, "optionsMenu")
         popup.open()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "Options to open")
         assert QMetaObject.invokeMethod(
             window.findChild(QObject, "composerYouTubeAccessButton"), "activated"
         )
@@ -437,7 +476,7 @@ def test_youtube_access_returns_to_options_without_reading_browser_store(
         bridge.setCookieSource("cookies.txt")
         assert bridge.cookieSource == "cookies.txt"
         access.close()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "Options to return")
         assert popup.property("visible")
         assert (
             window.findChild(QObject, "composerYouTubeAccessButton")
@@ -460,7 +499,7 @@ def test_options_places_groups_by_available_width(tmp_path, monkeypatch, size, c
         popup.open()
         bridge.setExportMode("Manual Override" if custom else "Everyday")
         wait_for_reveal(popup, int(custom), "customReveal")
-        QTest.qWait(40)
+        until_settled(window)
         mode = visual_item(window.contentItem(), "composerOutputModes")
         quality = visual_item(window.contentItem(), "composerQualities")
         extras = visual_item(window.contentItem(), "composerQuickExtras")
@@ -537,12 +576,18 @@ def test_custom_resize_relocates_extras_and_keeps_scroll_owners_independent(
         window.resize(1400, 900)
         popup.open()
         wait_for_reveal(popup, 1, "customReveal")
-        QTest.qWait(40)
+        until_settled(window)
         extras = visual_item(window.contentItem(), "composerQuickExtras")
         wide_parent = extras.parentItem()
         assert popup.property("sideBySideExtras")
         window.resize(900, 560)
-        QTest.qWait(100)
+        until(
+            lambda: (
+                not popup.property("sideBySideExtras")
+                and extras.parentItem() is not wide_parent
+            ),
+            "the extras to move under the options column",
+        )
         assert not popup.property("sideBySideExtras")
         assert extras.parentItem() is not wide_parent
         left = window.findChild(QObject, "composerManualScroll").property("contentItem")
@@ -561,14 +606,14 @@ def test_custom_resize_relocates_extras_and_keeps_scroll_owners_independent(
         )
         rate.setProperty("expanded", True)
         wait_for_reveal(rate, 1)
-        # Content height settles after the expansion animations; poll for it.
-        for _ in range(200):
-            if (
+        # Content height settles after the expansion animations.
+        until(
+            lambda: (
                 left.property("contentHeight") > left.height()
                 and right.property("contentHeight") > right.height()
-            ):
-                break
-            QTest.qWait(10)
+            ),
+            "both columns to overflow",
+        )
         assert left.property("contentHeight") > left.height()
         assert right.property("contentHeight") > right.height()
         left.setProperty("contentY", 0)
@@ -585,12 +630,25 @@ def test_custom_resize_relocates_extras_and_keeps_scroll_owners_independent(
         assert right.property("contentY") > 0
         assert left.property("contentY") == pytest.approx(left_before)
         right.setProperty("contentY", right.property("contentHeight") - right.height())
-        QTest.qWait(30)
         tags = visual_item(window.contentItem(), "composerExtraTagsInput")
+        until(
+            lambda: (
+                0
+                <= tags.mapToItem(right, QPointF(0, tags.height())).y()
+                <= right.height() + 1
+            ),
+            "the tags field to be drawn at the end of the right column",
+        )
         bottom = tags.mapToItem(right, QPointF(0, tags.height())).y()
         assert 0 <= bottom <= right.height() + 1
         window.resize(1400, 900)
-        QTest.qWait(100)
+        until(
+            lambda: (
+                popup.property("sideBySideExtras")
+                and extras.parentItem() is wide_parent
+            ),
+            "the extras to return beside the options",
+        )
         assert popup.property("sideBySideExtras")
         assert extras.parentItem() is wide_parent
         for viewport in (left, right):
@@ -616,7 +674,8 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         bridge.setOutputFormat(output_format)
         popup = window.findChild(QObject, "optionsMenu")
         popup.open()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "Options to open")
+        until_settled(window)
         control = window.findChild(QObject, "composerDownloadOption_single_video_only")
         assert control is not None, "Single video preference missing from quick Options"
         body = window.findChild(
@@ -710,7 +769,7 @@ def test_options_playlist_choice_matches_settings_and_durable_owner(
         before = deepcopy(active)
         popup = window.findChild(QObject, "optionsMenu")
         popup.open()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "Options to open")
         quick = window.findChild(QObject, "composerDownloadOption_single_video_only")
         assert quick is not None, "Single video preference missing from quick Options"
         assert bridge.downloadOptions["single_video_only"] is True

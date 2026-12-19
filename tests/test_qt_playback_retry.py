@@ -15,6 +15,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import pump, until_settled
 from tests.test_qt_scene_port import hover_pointer, qt_app, saved, wait_for_scene_frame
 from yt_downloader.qt_quick import main
 
@@ -25,7 +26,7 @@ def until(condition):
         QCoreApplication.processEvents()
         if condition():
             return True
-        QTest.qWait(10)
+        pump(10)
     return False
 
 
@@ -190,7 +191,7 @@ def test_volume_slider_mute_and_restore_reach_the_playing_audio_output(
         mute = overlay.findChild(QObject, "playerOverlayMute")
         hover_pointer(window, point(stage))
         assert until(lambda: slider.isVisible() and slider.width() > 5)
-        QTest.qWait(40)  # The slider is visible before its row is laid out.
+        until_settled(window)  # The slider is visible before its row is laid out.
         initial = output.volume()
         click(slider, 0.31)
         assert until(lambda: 0 < output.volume() < initial - 0.01)
