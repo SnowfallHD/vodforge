@@ -11,6 +11,7 @@ times, and every thumbnail that finished loading refreshed every view.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -322,7 +323,10 @@ def test_keys_during_reveal_stay_on_the_chosen_row(
         index = (choices.index(selected) + 1) % len(choices)
         QTest.keyClick(window, Qt.Key_Down)
         assert choices[index].hasActiveFocus()
-        QTest.qWait(220)
+        # A busy machine can take longer than the reveal's nominal time.
+        deadline = time.monotonic() + 3
+        while not menu.property("opened") and time.monotonic() < deadline:
+            QTest.qWait(20)
         assert menu.property("opened") and choices[index].hasActiveFocus()
     finally:
         _close(bridge, engine, window)

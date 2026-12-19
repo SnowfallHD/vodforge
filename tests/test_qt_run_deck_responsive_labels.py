@@ -34,6 +34,8 @@ def test_recently_saved_card_keeps_its_outline_over_text_and_actions(
         wait_until(
             lambda: outline.opacity() == pytest.approx(0.55), "recent card hover"
         )
+        # The fade's last step can land just after the value first matches.
+        QTest.qWait(60)
         changes = QSignalSpy(outline.opacityChanged)
         for item in (
             visual_item(card, "runDeckCardTitle"),

@@ -40,6 +40,13 @@ def until_closed(popup):
     assert not popup.property("visible")
 
 
+def until_focused(popup):
+    """Escape reaches the dialog only once it holds keyboard focus."""
+    deadline = time.monotonic() + 3
+    while not popup.property("activeFocus") and time.monotonic() < deadline:
+        settle()
+
+
 @pytest.fixture
 def bridge(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -648,6 +655,7 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         assert film.property("mediaPlayer") is None
         poster = visual_item(window.contentItem(), "recordedPreviewPoster")
         assert poster.property("source").fileName() == "collections-still.jpg"
+        until_focused(popup)
         QTest.keyClick(window, Qt.Key_Escape)
         until_closed(popup)
         assert bridge._settings["whats_new_seen"] == pending
