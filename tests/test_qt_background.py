@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QAccessible, QColor
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_popup_toggle_order import click
 from tests.test_qt_scene_port import select_settings_section, visual_item
@@ -44,6 +45,7 @@ def test_mode_switch_click_drag_keys_and_live_preview(tmp_path, monkeypatch):
         assert not switch.isVisible()
         select_settings_section(window, "appearance")
         until(lambda: panel.property("opened") and switch.isVisible())
+        until_settled(window)
         assert not bridge.lightMode and switch.property("checked")
         interface = QAccessible.queryAccessibleInterface(switch)
         assert interface.role() == QAccessible.Role.CheckBox
@@ -243,6 +245,7 @@ def test_appearance_drafts_keyboard_and_ownership(tmp_path, monkeypatch):
             "settingsTheme_Custom accent",
         )
         until(lambda: editor.property("opened") and field.hasActiveFocus())
+        until_settled(window)
         assert not panel.property("enabled")
         enter("xx11")
         assert not apply_button.isEnabled()

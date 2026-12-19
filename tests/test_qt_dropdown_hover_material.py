@@ -61,6 +61,7 @@ def test_format_dropdown_pointer_hover_press_focus_and_disabled_material(
         # Exercise actual trigger click, not only calling Popup.open().
         QTest.mouseClick(window, Qt.LeftButton, pos=center(trigger))
         until(lambda: popup.property("opened"), "the format menu to open")
+        until_settled(window)
         assert popup.property("visible")
         assert popup.property("anchorItem") is trigger
         content = popup.property("contentItem")
@@ -120,6 +121,7 @@ def test_format_dropdown_pointer_hover_press_focus_and_disabled_material(
                 )
                 popup.open()
             until(lambda: popup.property("opened"), "the format menu to be open")
+            until_settled(window)
             QTest.mouseMove(window, QPoint(2, 2))
             until(
                 lambda button=button: not button.property("hovered"),

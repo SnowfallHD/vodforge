@@ -340,6 +340,7 @@ def test_active_cancel_hit_region_uses_exact_current_owner(
         click(dropdown)
         popup = window.findChild(QObject, "runActionsPopup")
         until(lambda: popup.property("opened"), "the run actions menu to open")
+        until_settled(window)
         assert popup.property("visible")
         cancel = window.findChild(QObject, "deckControl0")
         assert cancel.property("label") == "Cancel download"
@@ -350,6 +351,7 @@ def test_active_cancel_hit_region_uses_exact_current_owner(
         bridge.runDeckChanged.emit()
         click(dropdown)
         until(lambda: popup.property("opened"), "the run actions menu to reopen")
+        until_settled(window)
         assert popup.property("visible")
         click(cancel)
     else:

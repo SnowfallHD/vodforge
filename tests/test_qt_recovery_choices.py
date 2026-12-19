@@ -118,6 +118,7 @@ def test_forge_retry_uses_only_the_chosen_captions_for_a_saved_limit(
         lambda: item("forgeRetryPopup").property("opened"),
         "the retry choices to open",
     )
+    until_settled(window)
     assert item("forgeRetryPopup").property("visible")
     assert "Spanish" in item("forgeRetryContext").property("text")
     buttons = {
@@ -252,6 +253,7 @@ def test_only_offer_a_real_lower_tier_on_the_requested_language(recovery, tmp_pa
         ),
         "the issue to open in Library",
     )
+    until_settled(b._window)
     assert b.selection == "Library"
     assert item("libraryIssueReason").property("text") == message
     assert b.libraryFolderInspector["settings"]["quality"] == "1080p Full HD"

@@ -6512,6 +6512,7 @@ def test_failed_download_offers_explicit_support_once(
         qt_waits.until(
             lambda: popup.property("opened"), "the failure report invitation to open"
         )
+        qt_waits.until_settled(window)
         assert popup.property("visible") and not popup.property("modal") and not sent
         assert popup.property("failedTitle") == "Garden walk"
         if choice == "neither":

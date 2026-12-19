@@ -268,6 +268,7 @@ def test_collection_context_delete_uses_existing_guard_without_selection(
     # Measure once the menu has opened, not after a fixed delay: on a loaded
     # runner 40 ms could pass before it opened, leaving its default position.
     until(lambda: popup.property("opened"), "the collection menu to open")
+    until_settled(window)
     assert popup.property("opened")
     menu_position = scene.mapToScene(QPointF(popup.property("x"), popup.property("y")))
     card_position = context.mapToScene(QPointF(0, 0))

@@ -1419,6 +1419,7 @@ def test_explicit_popup_close_does_not_consume_the_next_pointer_activation(
         QTest.mouseMove(window, position)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
         until(lambda: popup.property("opened"), "the Options menu to open")
+        until_settled(window)
         assert popup.property("visible")
         # Hold a press across explicit activation, independently of Qt's
         # outside-press dismissal. Both close origins must remain distinct.

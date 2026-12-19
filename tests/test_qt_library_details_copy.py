@@ -603,6 +603,7 @@ def test_organize_protects_unsaved_edits_and_only_shows_its_own_error(detail):
     popup = window.findChild(QObject, "libraryAnnotationPopup")
     popup.open()
     until(lambda: popup.property("opened"), "the Organize dialog to open")
+    until_settled(window)
     note = popup.findChild(QObject, "annotationNoteInput")
     save = popup.findChild(QObject, "annotationSave")
     error = popup.findChild(QObject, "annotationError")

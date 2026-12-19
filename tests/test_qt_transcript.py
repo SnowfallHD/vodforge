@@ -120,6 +120,7 @@ def test_real_transcript_seeks_copies_and_rejects_an_old_owner(tmp_path, monkeyp
         click(window, button)
         popup = window.findChild(QObject, "transcriptDialog")
         until(lambda: popup.property("opened") and session.transcript["count"] == 8)
+        qt_waits.until_settled(window)
         query = window.findChild(QObject, "transcriptQuery")
         assert query.hasActiveFocus()
         original = session.transcript["revision"]
@@ -149,6 +150,7 @@ def test_real_transcript_seeks_copies_and_rejects_an_old_owner(tmp_path, monkeyp
         click(window, window.findChild(QObject, "transcriptTrackButton"))
         menu = window.findChild(QObject, "transcriptTracks")
         until(lambda: menu.property("opened"))
+        qt_waits.until_settled(window)
         click(window, visual_item(menu.property("contentItem"), "transcriptTrack_2"))
         until(lambda: session.transcript["count"] == 1)
         assert session.transcript["rows"][0]["text"] == "Otro idioma"
@@ -196,6 +198,7 @@ def test_unattributed_text_can_be_displayed_without_claiming_an_original(
         click(window, button)
         menu = window.findChild(QObject, "playerCaptionsMenu")
         until(lambda: menu.property("opened"))
+        qt_waits.until_settled(window)
         row = visual_item(menu.property("contentItem"), "playerCaptionsMenu_track_2")
         # The choice is over the picture. Returning hover from the popup
         # must not hide the controls or drop the caption baseline for a frame.

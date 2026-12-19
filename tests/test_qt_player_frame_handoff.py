@@ -315,6 +315,7 @@ def test_mini_player_snap_modal_and_keyboard(tmp_path, monkeypatch, reduced):
     from PySide6.QtCore import QPoint, Qt, QUrl
     from PySide6.QtTest import QTest
 
+    from tests.qt_waits import until_settled
     from tests.test_qt_interaction_invariants import _close, _launch
     from tests.test_qt_scene_port import wait_for_scene_frame
     from tests.test_qt_transcript import until
@@ -368,6 +369,7 @@ def test_mini_player_snap_modal_and_keyboard(tmp_path, monkeypatch, reduced):
         settings = window.findChild(QObject, "downloadSettingsPopup")
         settings.open()
         until(lambda: settings.property("opened"))
+        until_settled(window)
         QTest.mouseClick(window, Qt.LeftButton, pos=center(close))
         assert mini.isVisible() and not bridge.playbackUrl.isEmpty()
         settings.close()

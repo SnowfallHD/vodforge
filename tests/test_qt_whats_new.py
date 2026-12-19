@@ -186,6 +186,7 @@ def test_help_menu_pointer_opens_shared_popup_and_each_slide_fits(bridge, tmp_pa
         menu = window.findChild(QObject, "helpMenu")
         assert QMetaObject.invokeMethod(menu, "open")
         until(lambda: menu.property("opened"), "the Help menu to open")
+        until_settled(window)
         button = window.findChild(QObject, "helpWhatsNew")
         assert button is not None and button.isVisible()
         point = button.mapToItem(None, button.width() / 2, button.height() / 2)

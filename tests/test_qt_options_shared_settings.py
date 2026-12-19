@@ -64,6 +64,7 @@ def test_custom_choice_brings_manual_mp4_into_view(
             else:
                 click(trigger)
             until(lambda: menu.property("opened"), "the output mode menu to open")
+            until_settled(window)
             assert menu.property("visible")
             if keyboard:
                 QTest.keyClick(window, Qt.Key_End)
@@ -305,6 +306,7 @@ def test_options_subtitle_menu_remains_open_in_its_scroll_owner(
             "the subtitle menu to exist",
         )
         until(lambda: menu.property("opened"), "the subtitle menu to open")
+        until_settled(window)
         assert menu.property("visible")
         assert menu.property("scrollViewport") == body
         assert not window.findChild(QObject, "downloadSettingsPopup").property(
@@ -673,6 +675,7 @@ def test_options_playlist_choice_and_full_settings_are_reachable(
         popup = window.findChild(QObject, "optionsMenu")
         popup.open()
         until(lambda: popup.property("opened"), "Options to open")
+        until_settled(window)
         control = window.findChild(QObject, "composerDownloadOption_single_video_only")
         assert control is not None, "Single video preference missing from quick Options"
         body = window.findChild(

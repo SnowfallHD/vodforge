@@ -8,6 +8,10 @@ busy one has not drawn, opened or delivered yet. Use these instead:
 * ``watch(milliseconds, what)`` when it checks that something does *not*
   happen, which has no state to wait for. This is the only timed wait.
 
+A popup's ``opened`` only says its animation is over. With Reduce Motion on
+(GitHub's Macs) that is before its first layout, when its rows still share one
+position. Call ``until_settled`` as well before clicking or measuring in it.
+
 ``tests/test_qt_wait_discipline.py`` keeps other timed waits out of Qt tests.
 """
 

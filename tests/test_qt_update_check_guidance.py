@@ -106,6 +106,7 @@ def test_failed_check_popup_retries_and_clears_failure(
         popup = window.findChild(QObject, "updatePopup")
         popup.open()
         until(lambda: popup.property("opened"), "the update popup to open")
+        until_settled(window)
         app.processEvents()
         primary = window.findChild(QObject, "updatePrimary")
         until(lambda: primary.width() > 0, "the primary button to be laid out")

@@ -6,7 +6,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 
 from tests.qt_waits import until as wait_for
-from tests.qt_waits import watch
+from tests.qt_waits import until_settled, watch
 from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
 
 
@@ -75,6 +75,7 @@ def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
         click(presentation, button)
         popup = window.findChild(QObject, "playerOptionsMenu")
         until(lambda: popup.property("opened"))
+        until_settled(presentation)
         QTest.mouseMove(presentation, QPoint(120, 82))
         watch(300, "the controls to stay up while the menu is open")
         assert controls.isVisible() and not controls.property("shortcutsActive")
