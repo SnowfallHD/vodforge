@@ -3,15 +3,15 @@
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QTimer, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 from PySide6.QtTest import QSignalSpy
 
+from tests.qt_waits import TIMEOUT_SECONDS, until
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.engagement_state import WELCOME_SLIDES
 from yt_downloader.qt_quick import main
@@ -19,11 +19,7 @@ from yt_downloader.whats_new import HIGHLIGHTS
 
 
 def wait_until(predicate, timeout=3):
-    deadline = time.monotonic() + timeout
-    while not predicate() and time.monotonic() < deadline:
-        loop = QEventLoop()
-        QTimer.singleShot(20, loop.quit)
-        loop.exec()
+    until(predicate, "the expected player state", max(timeout, TIMEOUT_SECONDS))
     assert predicate()
 
 

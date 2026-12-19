@@ -3,7 +3,6 @@
 import os
 import shutil
 import subprocess
-import time
 from pathlib import Path
 from threading import Event
 
@@ -11,6 +10,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_optional_sidecar_recovery import fixture, image_bytes
 from tests.test_qt_scene_port import settle_popups, visual_item, wait_for_scene_frame
@@ -49,7 +49,7 @@ def test_saved_partial_actual_click_recovers_artwork_without_media_retry(
     media_root.mkdir()
     job, info, media = fixture(media_root)
     original_media = media.read_bytes()
-    app, bridge, engine, window = _launch(tmp_path / "home", monkeypatch, [info])
+    _app, bridge, engine, window = _launch(tmp_path / "home", monkeypatch, [info])
     entered, release = Event(), Event()
     calls = []
 
@@ -130,11 +130,12 @@ def test_saved_partial_actual_click_recovers_artwork_without_media_retry(
             wait_for_scene_frame(window)
             assert calls == [1]
         release.set()
-        deadline = time.monotonic() + 3
-        while bridge._sidecar_target is not None and time.monotonic() < deadline:
+
+        def repair_finished():
             bridge._pump()
-            app.processEvents()
-            time.sleep(0.005)
+            return bridge._sidecar_target is None
+
+        until(repair_finished, "the artwork repair to finish")
         assert bridge._runtime.recovered == []
         assert (media_root / "thumbnail.jpeg").is_file()
         assert media.read_bytes() == original_media

@@ -8,12 +8,13 @@ from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QAccessible, QColor
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import polish_scene, visual_item
 
 
 def settle(app, window):
-    QTest.qWait(90)
+    until_settled(window)
     app.processEvents()
     polish_scene(window.contentItem())
 
@@ -30,11 +31,8 @@ def face(button):
 def capture(item):
     result = item.grabToImage()
     assert result is not None
-    for _ in range(100):
-        if not result.image().isNull():
-            return result.image()
-        QTest.qWait(10)
-    raise AssertionError("No actual item image")
+    until(lambda: not result.image().isNull(), "the item image to be grabbed")
+    return result.image()
 
 
 def test_obsolete_navigation_underline_code_is_removed():
@@ -107,8 +105,10 @@ def test_selected_face_matches_real_held_press_and_keyboard_focus_remains(
         activity.forceActiveFocus(Qt.TabFocusReason)
         settle(app, window)
         ring = activity.findChild(QObject, "stoneKeyboardFocusRing")
+        until(lambda: ring.property("visible"), "the keyboard focus ring to show")
         assert ring.property("visible")
         QTest.keyClick(window, Qt.Key_Return)
+        until(lambda: bridge.selection == "Activity", "Return to open Activity")
         settle(app, window)
         assert bridge.selection == "Activity"
         interface = QAccessible.queryAccessibleInterface(activity)

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any
 
+from tests.qt_waits import until
+from tests.test_qt_scene_port import qt_app
 from yt_downloader.archive_file_operations import delete_files
 from yt_downloader.history import history_archive_owner, load_history, save_history
 from yt_downloader.qt_quick import library_files as qt_files
@@ -32,13 +33,18 @@ def _fixture(tmp_path: Path) -> tuple[qt_files.QtLibraryFiles, dict[str, Any], P
 
 
 def _wait(session: qt_files.QtLibraryFiles, phase: str) -> None:
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
+    qt_app()  # the wait below runs a Qt event loop
+
+    def reached() -> bool:
         session.poll()
-        if session.phase == phase:
-            return
-        time.sleep(0.01)
-    raise AssertionError(f"file session stayed in {session.phase}: {session.status}")
+        return session.phase == phase
+
+    try:
+        until(reached, f"the file session to reach {phase}")
+    except AssertionError as error:
+        raise AssertionError(
+            f"file session stayed in {session.phase}: {session.status}"
+        ) from error
 
 
 def test_qt_move_uses_exact_file_plan_and_durable_history(tmp_path: Path) -> None:

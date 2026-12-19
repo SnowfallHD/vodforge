@@ -4,6 +4,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.qt_waits import pump
+from tests.test_qt_scene_port import qt_app
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.distribution import SITE_HOST
 from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
@@ -304,13 +306,16 @@ def _use_every_sending_path(tmp_path):
     assert session._resolved.wait(5)
     asked = [session.poll() for _ in range(3)]
 
+    qt_app()  # the polling below runs a Qt event loop
+
     def settle():
+        # Gives up quietly: the callers assert on what was sent.
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             session.poll_first_launch_delivery()
             if session._first_launch_work is None and session._privacy_work is None:
                 break
-            time.sleep(0.01)
+            pump()
 
     telemetry = session.telemetry
     telemetry.record_app_opened()
@@ -457,10 +462,11 @@ def test_a_privacy_request_after_a_refusal_asks_only_what_it_needs(
     assert session.request_privacy_action(
         "deletion", lambda url: pages.append(url) or True
     )
+    qt_app()  # the polling below runs a Qt event loop
     deadline = time.monotonic() + 5
     while session._privacy_work is not None and time.monotonic() < deadline:
         session.poll_first_launch_delivery()
-        time.sleep(0.01)
+        pump()
     assert release_build == [
         f"https://{SITE_HOST}/api/analytics/policy",
         f"https://{SITE_HOST}/api/privacy/requests/issue",

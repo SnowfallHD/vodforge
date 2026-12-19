@@ -16,6 +16,7 @@ from PySide6.QtCore import Property, QMetaObject, QObject, QRectF, Qt, Signal, S
 from PySide6.QtGui import QColor, QWindow
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import polish_scene
 
@@ -103,7 +104,7 @@ class FakeToolbar(QObject):
 
 
 def _settle(app, window):
-    QTest.qWait(60)
+    until_settled(window)
     for _ in range(3):
         app.processEvents()
         polish_scene(window.contentItem())
@@ -136,11 +137,19 @@ def test_native_toolbar_replaces_qt_header_and_body_clears_it(tmp_path, monkeypa
         hint = window.findChild(QObject, "nativeSettingsToolTip")
         toolbar.hovered = "settings"
         toolbar.hoveredUtilityChanged.emit()
-        QTest.qWait(640)
+        until(lambda: hint.property("visible"), "the Settings hint to show")
         assert hint.property("visible")
         assert hint.property("text") == "Settings"
         toolbar.settingsActivated.emit()
-        QTest.qWait(200)
+        until(
+            lambda: (
+                not hint.property("visible")
+                and window.findChild(QObject, "downloadSettingsPopup").property(
+                    "opened"
+                )
+            ),
+            "Settings to open and its hint to close",
+        )
         assert not hint.property("visible")
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
         assert QColor(toolbar.colors["wordmark"]) == QColor("#ffffff")
@@ -334,14 +343,14 @@ def test_folder_dialog_waits_for_menu_bar_to_settle(tmp_path, monkeypatch):
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")  # repeat coalesces
         for revealed, x in ((18.0, 60.0), (9.0, 30.0), (2.0, 10.0)):
-            QTest.qWait(30)
+            watch(30, "the dialog stays closed while the menu bar moves")
             toolbar.chrome = {
                 "fullscreen": True,
                 "transition": 0,
                 "revealed": revealed,
                 "x": x,
             }
-        QTest.qWait(30)
+        watch(30, "the dialog stays closed while the menu bar moves")
         assert 3 not in phases, "native open began while the menu bar was moving"
         # A busy machine stretches any wait, so time the stillness itself.
         stopped = time.monotonic()
@@ -351,8 +360,7 @@ def test_folder_dialog_waits_for_menu_bar_to_settle(tmp_path, monkeypatch):
             "revealed": 0.0,
             "x": 6.0,
         }
-        while not opened_at and time.monotonic() < stopped + 3:
-            QTest.qWait(10)
+        until(lambda: opened_at, "the folder dialog to open once the chrome is still")
         assert phases.count(3) == 1
         assert opened_at[0] - stopped >= 0.078, "opened before the chrome stayed still"
         assert 9 not in phases, "the bounded deadline opened it, not the settled chrome"
@@ -374,9 +382,9 @@ def test_folder_dialog_wait_is_bounded(tmp_path, monkeypatch, chrome):
     try:
         toolbar.chrome = chrome  # menu bar held down / fullscreen switch stuck
         QMetaObject.invokeMethod(window, "openOutputFolderDialog")
-        QTest.qWait(600)
+        watch(600, "the folder dialog waits while the chrome is not ready")
         assert 3 not in phases
-        QTest.qWait(600)
+        until(lambda: 3 in phases, "the bounded wait to open the folder dialog")
         assert phases.count(3) == 1
     finally:
         _close_picker(window)
@@ -521,7 +529,7 @@ def test_saved_actions_clear_toolbar_and_trigger_during_card_reflow(
         trigger = triggers[1]
         QMetaObject.invokeMethod(trigger, "activated")
         popup = window.findChild(QObject, "librarySavedActionsPopup")
-        QTest.qWait(200)
+        until(lambda: popup.property("opened"), "the card menu to open")
         for width, height in [(820, 584), (1190, 800), (1440, 900), (840, 595)]:
             window.resize(width, height)
             _settle(app, window)

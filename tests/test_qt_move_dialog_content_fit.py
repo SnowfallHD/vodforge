@@ -1,12 +1,11 @@
 """Content fit and dismissal semantics of the existing shared file-action popup."""
 
-import time
 from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QObject, QPointF
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 
 
@@ -21,7 +20,8 @@ def file_dialog(tmp_path, monkeypatch):
     bridge.fileActionChanged.emit()
     popup = window.findChild(QObject, "libraryFileActionPopup")
     popup.open()
-    QTest.qWait(100)
+    until(lambda: popup.property("opened"), "the file action popup to open")
+    until_settled(window)
     yield app, bridge, window, popup
     _close(bridge, engine, window)
 
@@ -54,7 +54,9 @@ def test_completed_move_keeps_close_and_content_fit(file_dialog):
     bridge._files.phase = "done"
     bridge._files.status = "Move complete. Library and media location updated."
     bridge.fileActionChanged.emit()
-    QTest.qWait(80)
+    dismiss = window.findChild(QObject, "fileActionDismissButton")
+    until(lambda: dismiss.property("label") == "Close", "the finished move to show")
+    until_settled(window)
     assert popup.property("height") < 210
     assert (
         window.findChild(QObject, "fileActionDismissButton").property("label")
@@ -71,9 +73,11 @@ def test_long_report_grows_then_scrolls_with_visible_footer(file_dialog, lines):
     bridge.fileActionChanged.emit()
     # Text wrapping and nested layouts can require another polish cycle on a
     # busy hosted runner. Keep a bounded wait for the actual growth condition.
-    deadline = time.monotonic() + 2
-    while popup.property("height") <= short_height and time.monotonic() < deadline:
-        QTest.qWait(20)
+    until(
+        lambda: popup.property("height") > short_height,
+        "the popup to grow for the longer report",
+    )
+    until_settled(window)
     assert popup.property("height") > short_height
     assert popup.property("height") <= window.height() - 40
     body = window.findChild(QObject, "fileActionBodyScroll")
@@ -87,7 +91,7 @@ def test_long_report_grows_then_scrolls_with_visible_footer(file_dialog, lines):
         scroll.setProperty(
             "contentY", scroll.property("contentHeight") - scroll.height()
         )
-        QTest.qWait(50)
+        until_settled(window)
         assert scroll.property("contentY") > 0
         assert dismiss.isVisible()
 
@@ -107,7 +111,13 @@ def test_other_file_states_keep_existing_labels_and_busy_guard(
     bridge._files.action = action
     bridge._files.phase = phase
     bridge.fileActionChanged.emit()
-    QTest.qWait(80)
     dismiss = window.findChild(QObject, "fileActionDismissButton")
+    until(
+        lambda: (
+            dismiss.property("label") == label
+            and dismiss.property("enabled") == enabled
+        ),
+        "the dismiss button to show this file state",
+    )
     assert dismiss.property("label") == label
     assert dismiss.property("enabled") == enabled

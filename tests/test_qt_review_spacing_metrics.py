@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import polish_scene, visual_item
 from tests.test_run_identity import make_job
@@ -28,7 +29,7 @@ def test_running_log_has_real_allocation_above_run_deck(tmp_path, monkeypatch, s
         assert window.minimumHeight() == 584 + (32 if sys.platform == "win32" else 0)
         window.resize(size[0], max(size[1], window.minimumHeight()))
         polish_scene(window.contentItem())
-        QTest.qWait(80)
+        until_settled(window)
         app.processEvents()
         toggle = visual_item(window.contentItem(), "forgeActivityDetails")
         log = visual_item(window.contentItem(), "forgeActivityViewport")
@@ -66,7 +67,7 @@ def test_top_navigation_color_changes_without_font_or_label_motion(
         bridge.setAppearance(theme, "#28896c")
         bridge.selectHome("Forge")
         polish_scene(window.contentItem())
-        QTest.qWait(80)
+        until_settled(window)
         button = visual_item(window.contentItem(), "navigationButton_Library")
         label = button.findChild(QObject, "stoneButtonCaption")
 
@@ -91,7 +92,7 @@ def test_top_navigation_color_changes_without_font_or_label_motion(
                 QPointF(button.width() / 2, button.height() / 2)
             ).toPoint(),
         )
-        QTest.qWait(50)
+        watch(50, "the label keeps its font and place under the pointer")
         assert metric() == idle
         point = button.mapToScene(
             QPointF(button.width() / 2, button.height() / 2)
@@ -101,7 +102,11 @@ def test_top_navigation_color_changes_without_font_or_label_motion(
         QTest.mouseRelease(window, Qt.LeftButton, pos=point)
         bridge.selectHome("Library")
         polish_scene(window.contentItem())
-        QTest.qWait(80)
+        until(
+            lambda: label.property("color") == QColor(THEME["accent"]),
+            "the selected tab to take the accent color",
+        )
+        until_settled(window)
         assert metric() == idle
         assert label.property("color") == QColor(THEME["accent"])
         icons = [

@@ -2,8 +2,8 @@
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app, qt_main, saved, visual_item
 
 
@@ -32,7 +32,7 @@ def test_selection_bar_above_collection_with_one_entity(
         scene = window.findChild(QObject, "libraryBrowseScene")
         scene.setProperty("selectionMode", True)
         app.processEvents()
-        QTest.qWait(50)
+        until_settled(window)
         if route in ("channels", "playlists"):
             flow = window.findChild(QObject, "libraryGroupFlow")
             checkbox = visual_item(flow, "libraryGroupSelectionCheckbox")
@@ -51,7 +51,11 @@ def test_selection_bar_above_collection_with_one_entity(
             )
             checkbox.activated.emit()
         app.processEvents()
-        QTest.qWait(50)
+        until(
+            lambda: scene.property("selectedEntityCount") == 1,
+            "the one card to be selected",
+        )
+        until_settled(window)
         assert scene.property("selectedEntityCount") == 1
         assert checkbox.property("selected")
         actions = window.findChild(QObject, "librarySelectionActionsButton")

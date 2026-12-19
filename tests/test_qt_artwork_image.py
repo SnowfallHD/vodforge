@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from PIL import Image
@@ -19,6 +18,10 @@ def render_probe(
     from PySide6.QtGui import QColor, QGuiApplication
     from PySide6.QtQuick import QQuickView
     from PySide6.QtTest import QTest
+
+    # Run as a script, so the repository root is not on the import path yet.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tests.qt_waits import until
 
     app = QGuiApplication([])
     view = QQuickView()
@@ -48,14 +51,14 @@ def render_probe(
         artwork.setHeight(height)
         view.setHeight(height)
         artwork.setProperty("source", QUrl.fromLocalFile(str(path)))
-        deadline = time.monotonic() + 3
-        while (
-            picture.property("sourceSize").isEmpty()
-            or artwork.property("waitingForPaint")
-            or not picture.property("presentationPaintedReady")
-        ):
-            assert time.monotonic() < deadline, f"{name} did not finish painting"
-            QTest.qWait(10)
+        until(
+            lambda: (
+                not picture.property("sourceSize").isEmpty()
+                and not artwork.property("waitingForPaint")
+                and picture.property("presentationPaintedReady")
+            ),
+            f"{name} to finish painting",
+        )
         if not view.grabWindow().save(str(output / name)):
             raise RuntimeError("Artwork render capture failed")
     view.close()

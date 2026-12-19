@@ -7,9 +7,10 @@ from dataclasses import replace
 from threading import Event
 
 import pytest
-from PySide6.QtCore import QEventLoop, QObject, QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtTest import QTest
 
+from tests import qt_waits
 from tests.test_playlist_review import fixture_job, save_file
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_relink import _settle
@@ -167,31 +168,35 @@ def test_folder_rejects_changes_and_aliases(tmp_path, change):
         assert history.read_bytes() == before
 
 
-def wait(ms):
-    loop = QEventLoop()
-    QTimer.singleShot(ms, loop.quit)
-    loop.exec()
-
-
 def review_controls(window, bridge, width, height):
     def item(name):
         return window.findChild(QObject, name)
 
     def click(name):
         button = item(name)
+        qt_waits.until(
+            lambda: button.isVisible() and button.isEnabled(),
+            f"{name} to be ready for a click",
+        )
+        qt_waits.until_settled(window)
         assert button.isVisible() and button.isEnabled()
         center = button.mapToScene(QPointF(button.width() / 2, button.height() / 2))
         assert 0 < center.x() < width and 0 < center.y() < height
         QTest.mouseClick(window, Qt.LeftButton, pos=center.toPoint())
-        wait(250)
+        # Lets a popup the click opened or closed finish its transition.
+        qt_waits.until_settled(window)
 
     def until(condition):
-        for _ in range(150):
-            wait(20)
+        def reached():
             bridge._pump()
-            if condition():
-                return
-        raise AssertionError((bridge.relinkInfo, bridge.fileReview.phase))
+            return condition()
+
+        try:
+            qt_waits.until(reached, "the file review to reach the expected state")
+        except AssertionError as error:
+            raise AssertionError(
+                (bridge.relinkInfo, bridge.fileReview.phase)
+            ) from error
 
     return item, click, until
 
@@ -215,7 +220,6 @@ def test_checked_folder_handoff_and_commit(tmp_path, monkeypatch, width, height)
         bridge.navigateLibrary("playlists")
         [playlist] = bridge.libraryScene["groups"]
         bridge.navigateLibraryGroup("playlist", playlist["key"])
-        wait(250)
         click("libraryVerifyFiles")
         until(lambda: bridge.fileReview.phase == "ready")
         assert item("locateReviewedFolder").isVisible()
@@ -224,12 +228,21 @@ def test_checked_folder_handoff_and_commit(tmp_path, monkeypatch, width, height)
         assert not bridge.locateCheckedFolder(QUrl("https://example.invalid/path"))
         assert not bridge.locateCheckedFolder(QUrl(accepted.toString() + "?query"))
         item("fileReviewDialog").locate(QUrl.fromLocalFile(str(old)))
-        wait(100)
+        qt_waits.until(
+            lambda: item("fileReviewMessage").isVisible(),
+            "the review to explain the refused folder",
+        )
         assert item("fileReviewMessage").isVisible()
         assert not item("relinkPopup").property("visible")
         item("fileReviewDialog").locate(accepted)
         until(lambda: bridge.relinkInfo["phase"] == "preview")
-        wait(300)
+        qt_waits.until(
+            lambda: (
+                not item("fileReviewDialog").property("visible")
+                and item("relinkPopup").property("opened")
+            ),
+            "the review to hand over to the relink preview",
+        )
         assert not item("fileReviewDialog").property("visible")
         assert item("relinkPopup").property("visible")
         assert item("relinkFiles").property("count") == 5
@@ -283,7 +296,6 @@ def test_first_checksum_review_cancel_and_commit(tmp_path, monkeypatch, width, h
     try:
         bridge.select("Library")
         bridge.navigateLibrary("all")
-        wait(300)
         click("libraryVerifyFiles")
         until(lambda: report.phase == "ready")
         assert report.summary == "1 verified  ·  8 measured  ·  1 missing"

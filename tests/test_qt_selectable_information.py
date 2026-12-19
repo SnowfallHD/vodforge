@@ -9,6 +9,7 @@ from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_library_details_copy import detail  # noqa: F401
 from tests.test_qt_scene_port import saved, visual_item
@@ -64,8 +65,9 @@ Rectangle {
     holder.setParentItem(window.contentItem())
     holder.setPosition(QPointF(40, 110))
     holder.setZ(1000)
-    QTest.qWait(100)
+    until_settled(window)
     text = holder.findChild(QQuickItem, "selectionInformation")
+    until(lambda: text.width() > 0 and text.height() > 0, "the probe text to lay out")
     yield app, bridge, window, holder, text
     holder.deleteLater()
     _close(bridge, engine, window)
@@ -84,7 +86,10 @@ def test_drag_selection_and_standard_copy_do_not_edit_or_navigate(information):
     QTest.mousePress(window, Qt.LeftButton, pos=position(text, 3, 9))
     QTest.mouseMove(window, position(text, 180, 9))
     QTest.mouseRelease(window, Qt.LeftButton, pos=position(text, 180, 9))
-    QTest.qWait(50)
+    until(
+        lambda: text.property("selectedText") and text.hasActiveFocus(),
+        "the drag to select text and focus it",
+    )
     selection = text.property("selectedText")
     assert selection and selection != original
     assert text.hasActiveFocus()
@@ -145,7 +150,10 @@ def test_selected_text_preserves_pointer_owned_scroll(information):
     )
     outside.setTimestamp(next(_WHEEL_TIMESTAMPS))
     QGuiApplication.sendEvent(window, outside)
-    app.processEvents()
+    until(
+        lambda: outer.property("contentY") - before == pytest.approx(80),
+        "the outer view to scroll by the wheel distance",
+    )
     assert outer.property("contentY") - before == pytest.approx(80)
 
 
@@ -154,7 +162,10 @@ def test_route_hides_information_and_retires_its_keyboard_focus(information):
     text.forceActiveFocus()
     text.selectAll()
     bridge.select("Watch")
-    QTest.qWait(100)
+    until(
+        lambda: not text.isVisible() and not text.hasActiveFocus(),
+        "the hidden route to hide the text and drop its focus",
+    )
     assert not text.isVisible()
     assert not text.hasActiveFocus()
     assert not window.property("editingText")
@@ -245,6 +256,10 @@ def test_real_library_description_routes_by_current_overflow(detail):  # noqa: F
     before = outer.property("contentY")
     assert before > 0
     send(point, 40)
+    until(
+        lambda: outer.property("contentY") == pytest.approx(max(0, before - 40)),
+        "the page to scroll up by the wheel distance",
+    )
     assert outer.property("contentY") == pytest.approx(max(0, before - 40))
 
 
@@ -261,7 +276,7 @@ def test_standard_context_copy_preserves_selection_and_readonly_state(informatio
     # Offscreen has no OS-generated context events. Exercise the actual Qt menu
     # and action; packaged native right-click acceptance remains separate.
     menu.popup(text, 20.0, 9.0, None)
-    QTest.qWait(100)
+    until(lambda: menu.property("opened"), "the context menu to open")
     assert menu is not None and menu.property("visible"), {
         key: menu.property(key)
         for key in ("count", "editor", "parent", "visible", "opened", "enabled")

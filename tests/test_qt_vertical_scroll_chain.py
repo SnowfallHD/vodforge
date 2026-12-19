@@ -13,6 +13,8 @@ from PySide6.QtGui import QGuiApplication, QInputDevice, QPointingDevice, QWheel
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 
+from tests.qt_waits import watch
+
 QML_DIR = Path(__file__).resolve().parents[1] / "yt_downloader" / "qt_quick"
 
 
@@ -254,9 +256,8 @@ def test_mouse_pause_and_reversal_stay_local(scroll_scene):
     send(80)
     assert inner.property("contentY") == 380 - 24 * app.styleHints().wheelScrollLines()
     send(-80)
-    from PySide6.QtTest import QTest
-
-    QTest.qWait(250)
+    # A real pause in the gesture: the page must not take over during it.
+    watch(250, "the page stays still while the wheel pauses")
     send(-80)
     assert outer.property("contentY") == 0
 
@@ -301,8 +302,6 @@ def test_nonoverflow_after_prior_scroll_passes_without_bump(
 
 
 def test_fast_long_momentum_and_pause_never_escape_field(scroll_scene):
-    from PySide6.QtTest import QTest
-
     app, window, outer, inner_view, inner = scroll_scene
     inner.setProperty("contentY", 360)
     point = inner_view.mapToScene(QPointF(40, 40))
@@ -325,7 +324,8 @@ def test_fast_long_momentum_and_pause_never_escape_field(scroll_scene):
     send(-1200, Qt.ScrollBegin)
     for _ in range(50):
         send(-1200, Qt.ScrollUpdate)
-    QTest.qWait(250)
+    # A real pause in the gesture: the page must not take over during it.
+    watch(250, "the page stays still while the gesture pauses")
     for _ in range(20):
         send(-1200, Qt.ScrollMomentum)
     send(0, Qt.ScrollEnd)

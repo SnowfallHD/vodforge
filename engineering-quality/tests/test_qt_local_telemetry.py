@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject
 from PySide6.QtGui import QGuiApplication
 
+from tests.qt_waits import until, until_settled
 from yt_downloader.history import HistoryError
 from yt_downloader.local_audio_video import (
     LOCAL_VIDEO_PROFILE_OPTIONS,
@@ -75,16 +75,15 @@ def test_qt_local_conversion_completion_waits_for_library_commit(
         tmp_path,
         LOCAL_VIDEO_PROFILE_OPTIONS[0],
     )
-    deadline = time.monotonic() + 2
-    result: LocalAudioVideoResult | None = None
-    while time.monotonic() < deadline:
+
+    def finished() -> LocalAudioVideoResult | None:
         for kind, payload in runtime.poll():
             if kind == "done":
                 assert isinstance(payload, LocalAudioVideoResult)
-                result = payload
-        if result is not None:
-            break
-        time.sleep(0.005)
+                return payload
+        return None
+
+    result = until(finished, "the local conversion to finish")
     assert result is not None
     assert [name for name, _fields in events] == ["local_conversion_started"]
     runtime.observe_committed(result)
@@ -141,13 +140,18 @@ def test_qt_local_failure_keeps_encoder_text_private_and_sends_bounded_reason(
         tmp_path,
         LOCAL_VIDEO_PROFILE_OPTIONS[0],
     )
-    visible: str | None = None
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline and visible is None:
+
+    def failed() -> str | None:
         for kind, payload in runtime.poll():
             if kind == "error":
-                visible = str(payload)
-        time.sleep(0.005)
+                return str(payload)
+        return None
+
+    # An empty message would read as "not yet", so wait on the tuple.
+    (visible,) = until(
+        lambda: None if (message := failed()) is None else (message,),
+        "the local conversion to report its error",
+    )
     assert visible is not None
     assert "FFmpeg" not in visible
     assert "private-audio" not in visible
@@ -316,20 +320,23 @@ def test_converter_display_labels_render_and_keep_durable_selection(
         assert buttons
         assert QMetaObject.invokeMethod(buttons[0], "activated")
         app.processEvents()
-        from PySide6.QtTest import QTest
-
-        QTest.qWait(100)
 
         def visual_items(item):
             yield item
             for child in item.childItems():
                 yield from visual_items(child)
 
-        labels = {
-            child.property("label")
-            for child in visual_items(root.contentItem())
-            if child.isVisible() and isinstance(child.property("label"), str)
-        }
+        def visible_labels():
+            return {
+                child.property("label")
+                for child in visual_items(root.contentItem())
+                if child.isVisible() and isinstance(child.property("label"), str)
+            }
+
+        wanted = {"Everyday", "4K", "Broadcast", "Smaller File"}
+        until(lambda: wanted <= visible_labels(), "the profile choices to show")
+        until_settled(root)
+        labels = visible_labels()
         assert {"Everyday", "4K", "Broadcast", "Smaller File"} <= labels
         submitted = []
         monkeypatch.setattr(

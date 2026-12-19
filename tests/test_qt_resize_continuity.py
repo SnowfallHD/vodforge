@@ -9,8 +9,19 @@ from PySide6.QtGui import QAccessible, QKeySequence, QWindow
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
 from tests.test_qt_interaction_invariants import _close, _launch
+
+
+def resize(window, width, height):
+    """Resize the window and wait until the scene is laid out at that size."""
+    window.resize(width, height)
+    until(
+        lambda: window.width() == width and window.height() == height,
+        f"the window to be {width} x {height}",
+    )
+    until_settled(window)
 
 
 def test_main_header_intent_survives_toolkit_fullscreen_style_reset(run_scene):  # noqa: F811
@@ -22,9 +33,16 @@ def test_main_header_intent_survives_toolkit_fullscreen_style_reset(run_scene): 
     required = (
         Qt.WindowType.ExpandedClientAreaHint | Qt.WindowType.NoTitleBarBackgroundHint
     )
-    for transition in (window.showFullScreen, window.showNormal):
+    for transition, visibility in (
+        (window.showFullScreen, QWindow.Visibility.FullScreen),
+        (window.showNormal, QWindow.Visibility.Windowed),
+    ):
         transition()
-        QTest.qWait(30)
+        until(
+            lambda visibility=visibility: window.visibility() == visibility,
+            "the window to change its fullscreen state",
+        )
+        until_settled(window)
         assert window.flags() & required == required
 
 
@@ -37,21 +55,39 @@ def test_main_fullscreen_escape_is_window_scoped_and_preserves_modal_priority(
     assert shortcut is not None
     assert shortcut.property("context") == Qt.ShortcutContext.WindowShortcut
     window.showNormal()
-    QTest.qWait(30)
+    until(
+        lambda: (
+            window.visibility() == QWindow.Visibility.Windowed
+            and not shortcut.property("enabled")
+        ),
+        "the windowed scene to turn the Escape shortcut off",
+    )
     assert not shortcut.property("enabled")
     window.showFullScreen()
-    QTest.qWait(30)
+    until(
+        lambda: shortcut.property("enabled"),
+        "fullscreen to turn the Escape shortcut on",
+    )
     assert shortcut.property("enabled")
     assert QMetaObject.invokeMethod(popup, "open")
-    QTest.qWait(30)
+    until(
+        lambda: popup.property("opened") and not shortcut.property("enabled"),
+        "the open popup to take Escape from the shortcut",
+    )
     assert not shortcut.property("enabled"), "Escape must dismiss a popup first"
     assert QMetaObject.invokeMethod(popup, "close")
-    QTest.qWait(30)
+    until(
+        lambda: not popup.property("visible") and shortcut.property("enabled"),
+        "the closed popup to return Escape to the shortcut",
+    )
     assert shortcut.property("enabled")
     window.requestActivate()
-    QTest.qWait(30)
+    until_settled(window)
     QTest.keyClick(window, Qt.Key.Key_Escape)
-    QTest.qWait(30)
+    until(
+        lambda: window.visibility() == QWindow.Visibility.Windowed,
+        "Escape to leave fullscreen",
+    )
     assert window.visibility() == QWindow.Visibility.Windowed
 
 
@@ -69,8 +105,7 @@ def test_forge_fits_without_page_scroll(run_scene, width, height, idle):  # noqa
         bridge._runtime.active_job = None
         bridge._runtime.history = []
         bridge.runDeckChanged.emit()
-    window.resize(width, height or window.minimumHeight())
-    QTest.qWait(100)
+    resize(window, width, height or window.minimumHeight())
     viewport = window.findChild(QObject, "forgeViewport")
     scene = window.findChild(QObject, "forgeScene")
     deck = window.findChild(QObject, "forgeRunDeck")
@@ -108,8 +143,7 @@ def test_growing_frame_never_shrinks_or_displaces_forge_content(
     viewport = window.findChild(QObject, "forgeViewport")
     measurements = []
     for width, height in (before, after, before):
-        window.resize(width, height)
-        QTest.qWait(100)
+        resize(window, width, height)
         measurements.append(
             (
                 viewport.width(),
@@ -125,8 +159,7 @@ def test_growing_frame_never_shrinks_or_displaces_forge_content(
 
 def test_accepted_default_forge_insets_remain_unchanged(run_scene):  # noqa: F811
     _app, _bridge, window, _button, _popup = run_scene
-    window.resize(1100, 740)
-    QTest.qWait(100)
+    resize(window, 1100, 740)
     assert window.property("gutter") == pytest.approx(20)
     assert window.property("forgeHorizontalPad") == pytest.approx(42)
     assert window.property("forgeTopPad") == pytest.approx(26)
@@ -135,8 +168,7 @@ def test_accepted_default_forge_insets_remain_unchanged(run_scene):  # noqa: F81
 @pytest.mark.parametrize("height", [None, 640, 740, 900])  # None: window minimum
 def test_run_deck_entire_content_fits_its_scroll_extent(run_scene, height):  # noqa: F811
     _app, _bridge, window, _button, _popup = run_scene
-    window.resize(1100, height or window.minimumHeight())
-    QTest.qWait(100)
+    resize(window, 1100, height or window.minimumHeight())
     deck = window.findChild(QObject, "forgeRunDeck")
     layout = next(
         child
@@ -152,7 +184,7 @@ def test_run_deck_entire_content_fits_its_scroll_extent(run_scene, height):  # n
     flick.setProperty(
         "contentY", max(0, flick.property("contentHeight") - flick.height())
     )
-    QTest.qWait(50)
+    until_settled(window)
     bottom = deck.mapToItem(flick, QPointF(0, deck.height())).y()
     assert bottom <= flick.height() + 0.5
 
@@ -239,7 +271,7 @@ def test_native_menu_proxy_has_no_in_window_visual_or_accessible_allocation(
 
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
-        QTest.qWait(80)
+        until_settled(window)
         for _ in range(3):
             app.processEvents()
             polish_scene(window.contentItem())

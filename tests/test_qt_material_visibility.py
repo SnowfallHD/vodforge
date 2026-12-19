@@ -4,8 +4,8 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QUrl
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.qt_quick import main
 
@@ -52,7 +52,8 @@ Rectangle {
         item for item in field.childItems() if item.property("source") is not None
     )
     window.show()
-    QTest.qWait(100)
+    until(lambda: not image.property("source").isEmpty(), "the field material")
+    until_settled(window)
     yield app, bridge, window, holder, field, image, requests
     holder.deleteLater()
     window.close()
@@ -89,7 +90,10 @@ def test_hidden_ancestor_blocks_resize_material_requests_and_show_uses_latest_si
     assert image.property("source").isEmpty()
     assert not [item for item in requests if item.startswith("field/")]
     holder.setVisible(True)
-    QTest.qWait(50)
+    until(
+        lambda: "/field/337/99/normal/" in image.property("source").toString(),
+        "the shown field to request its latest size",
+    )
     assert "/field/337/99/normal/" in image.property("source").toString()
     assert any(item.startswith("field/337/99/normal/") for item in requests)
 
@@ -102,7 +106,8 @@ def test_hide_show_preserves_pixels_and_hidden_focus_theme_changes_apply_on_show
     holder.setVisible(False)
     app.processEvents()
     holder.setVisible(True)
-    QTest.qWait(50)
+    until(lambda: not image.property("source").isEmpty(), "the field material")
+    until_settled(window)
     assert _crop(window, field) == before
     holder.setVisible(False)
     app.processEvents()
@@ -113,23 +118,28 @@ def test_hide_show_preserves_pixels_and_hidden_focus_theme_changes_apply_on_show
         name for name in bridge.appearanceThemes if name != bridge.appearanceTheme
     )
     assert bridge.setAppearance(target, "#7170ff")
-    for _ in range(20):
-        if bridge.themeRevision > revision:
-            break
-        QTest.qWait(50)
+    until(lambda: bridge.themeRevision > revision, "the theme change to apply")
     assert bridge.themeRevision > revision
     assert image.property("source").isEmpty()
     assert not [item for item in requests if item.startswith("field/317/79/")]
     holder.setVisible(True)
-    QTest.qWait(50)
+    until(
+        lambda: (
+            f"/field/317/79/focus/r{bridge.themeRevision}"
+            in image.property("source").toString()
+        ),
+        "the shown field to request the focused material in the new theme",
+    )
     assert (
         f"/field/317/79/focus/r{bridge.themeRevision}"
         in image.property("source").toString()
     )
+    until_settled(window)
     focused = _crop(window, field)
     assert focused != before
     holder.setVisible(False)
     app.processEvents()
     holder.setVisible(True)
-    QTest.qWait(50)
+    until(lambda: not image.property("source").isEmpty(), "the field material")
+    until_settled(window)
     assert _crop(window, field) == focused

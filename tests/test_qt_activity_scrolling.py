@@ -1,12 +1,11 @@
 """Activity keeps its native selection while large logs are read and extended."""
 
-import time
-
 import pytest
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import wait_for_scene_frame
 from yt_downloader.qt_quick import main as qt_main
@@ -15,14 +14,13 @@ from yt_downloader.qt_quick import main as qt_main
 def _scrollable_tail(window):
     view = window.findChild(QObject, "activityLogViewport").property("contentItem")
     wait_for_scene_frame(window)
-    deadline = time.monotonic() + 3
-    while not (
-        view.property("atYEnd") and view.property("contentY") > view.property("originY")
-    ):
-        assert time.monotonic() < deadline, (
-            "The newest entry never became visible in a scrollable viewport"
-        )
-        QTest.qWait(10)
+    until(
+        lambda: (
+            view.property("atYEnd")
+            and view.property("contentY") > view.property("originY")
+        ),
+        "the newest entry to show in a scrollable viewport",
+    )
     return view
 
 

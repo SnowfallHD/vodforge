@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,10 @@ from typing import Any, ClassVar
 
 import pytest
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from tests.qt_waits import until
+from tests.test_qt_scene_port import qt_app
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.models import CookieSource
 from yt_downloader.qt_quick import analytics
@@ -68,10 +73,7 @@ class _Telemetry:
 
 
 def _await_resolution(session: analytics.QtAnalyticsSession) -> None:
-    deadline = time.monotonic() + 2
-    while not session._resolved.is_set() and time.monotonic() < deadline:
-        time.sleep(0.005)
-    assert session._resolved.is_set()
+    assert session._resolved.wait(10)
 
 
 @pytest.fixture(autouse=True)
@@ -189,15 +191,21 @@ def test_qt_first_launch_is_reported_once_after_consent(
         assert calls == []
         session.choose(True)
         session.start_first_launch_delivery()
-        deadline = time.monotonic() + 1
-        while "0.2.3" not in calls and time.monotonic() < deadline:
+        qt_app()  # the waits below run a Qt event loop
+
+        def polled(delivered):
             session.poll_first_launch_delivery()
-            time.sleep(0.005)
+            return delivered()
+
+        until(
+            lambda: polled(lambda: "0.2.3" in calls),
+            "the first launch to be delivered",
+        )
         assert calls == ["needs", "0.2.3"]
-        deadline = time.monotonic() + 1
-        while not session.telemetry.first_run_mirrors and time.monotonic() < deadline:
-            session.poll_first_launch_delivery()
-            time.sleep(0.005)
+        until(
+            lambda: polled(lambda: session.telemetry.first_run_mirrors),
+            "the first run to be mirrored",
+        )
         assert session.telemetry.first_run_mirrors == [("fixture-installation", None)]
         session.start_first_launch_delivery()
         assert calls == ["needs", "0.2.3"]

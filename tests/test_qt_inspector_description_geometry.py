@@ -3,6 +3,7 @@
 import pytest
 from PySide6.QtCore import QObject, QPointF
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app, saved
 from yt_downloader.qt_quick import main as qt_main
 
@@ -91,7 +92,6 @@ def test_first_selected_description_tracks_live_table_geometry(
 ):
     """Measure the table independently after navigation and a later resize."""
     from PySide6.QtCore import QCoreApplication, QEvent
-    from PySide6.QtTest import QTest
 
     from tests.test_qt_scene_port import polish_scene
 
@@ -117,13 +117,12 @@ def test_first_selected_description_tracks_live_table_geometry(
     window = engine.rootObjects()[0]
 
     def settle_listing():
-        for _ in range(300):
-            QTest.qWait(10)
+        def listed():
             bridge._pump()
-            if not bridge._folder_listing_pending:
-                assert not bridge._folder_listing_error
-                return
-        pytest.fail("Owned folder listing did not settle")
+            return not bridge._folder_listing_pending
+
+        until(listed, "the owned folder listing to settle")
+        assert not bridge._folder_listing_error
 
     def assert_visible_description():
         for _ in range(5):
@@ -149,7 +148,11 @@ def test_first_selected_description_tracks_live_table_geometry(
 
     try:
         window.resize(width, height)
-        QTest.qWait(20)
+        until(
+            lambda: (window.width(), window.height()) == (width, height),
+            "the window to take its size",
+        )
+        until_settled(window)
         bridge.select("Library")
         bridge.navigateLibraryFolders(mode)
         if mode == "folders":
@@ -170,7 +173,11 @@ def test_first_selected_description_tracks_live_table_geometry(
         window.findChild(QObject, "libraryFolderDescriptionTab").activated.emit()
         assert_visible_description()
         window.resize(width + 100, height + 120)
-        QTest.qWait(20)
+        until(
+            lambda: (window.width(), window.height()) == (width + 100, height + 120),
+            "the window to take its larger size",
+        )
+        until_settled(window)
         assert_visible_description()
     finally:
         window.close()

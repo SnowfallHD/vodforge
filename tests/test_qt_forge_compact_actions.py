@@ -2,8 +2,8 @@
 
 import pytest
 from PySide6.QtCore import QObject, QPointF
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_optional_sidecar_recovery import fixture
 from tests.test_qt_scene_port import polish_scene, visual_item
@@ -13,7 +13,7 @@ def settle(app, window):
     for _ in range(4):
         app.processEvents()
         polish_scene(window.contentItem())
-    QTest.qWait(100)
+    until_settled(window)
 
 
 @pytest.mark.parametrize("size", [(820, 640), (820, 800), (1100, 640), (1100, 740)])
@@ -60,6 +60,7 @@ def test_completed_optional_actions_remain_reachable_across_breakpoints(
             assert all(button.parentItem() is primary for button in buttons[:2])
             assert buttons[0].y() == buttons[1].y()
             window.findChild(QObject, "forgeMoreActions").activated.emit()
+            until(lambda: popup.property("opened"), "the more actions menu to open")
             settle(app, window)
             assert popup.property("visible")
         displayed = (
@@ -78,6 +79,7 @@ def test_completed_optional_actions_remain_reachable_across_breakpoints(
             assert point.x() >= 0 and point.x() + button.width() <= window.width()
             assert point.y() >= 0 and point.y() + button.height() <= window.height()
         popup.close()
+        until(lambda: not popup.property("visible"), "the more actions menu to close")
         window.resize(1400, 900)
         settle(app, window)
         assert all(
@@ -89,6 +91,7 @@ def test_completed_optional_actions_remain_reachable_across_breakpoints(
         assert all(button.isVisible() for button in buttons[:2])
         if overflow:
             window.findChild(QObject, "forgeMoreActions").activated.emit()
+            until(lambda: popup.property("opened"), "the more actions menu to reopen")
             settle(app, window)
             retry = visual_item(window.contentItem(), "forgeFailedRetryOverflow")
             retry.setProperty(

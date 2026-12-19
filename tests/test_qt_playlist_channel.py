@@ -4,6 +4,7 @@ import pytest
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until_settled
 from tests.test_qt_click_reliability import center
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import polish_scene, saved, visual_item
@@ -405,7 +406,7 @@ def test_channel_checks_on_request_and_only_submits_chosen_videos(
         item = ui(name)
         assert item.isEnabled() and item.isVisible(), name
         QTest.mouseClick(window, Qt.LeftButton, pos=center(item))
-        QTest.qWait(80)
+        until_settled(window)
 
     try:
         window.resize(820, 584)
@@ -417,7 +418,7 @@ def test_channel_checks_on_request_and_only_submits_chosen_videos(
         bridge.navigateLibraryGroup("channel", group["key"])
         action = ui("findChannelUpdates")
         until(lambda: action and action.isVisible() and action.width() > 0)
-        QTest.qWait(120)
+        until_settled(window)
         assert not action.property("labelTruncated")
         assert ui("librarySectionTitle").width() >= 80
         assert not calls and not jobs
@@ -542,7 +543,7 @@ def test_channel_paging_keeps_positions_selection_and_scroll(tmp_path, monkeypat
 
         until(done)
         polish_scene(window.contentItem())
-        QTest.qWait(50)
+        until_settled(window)
 
     try:
         window.resize(950, 710)

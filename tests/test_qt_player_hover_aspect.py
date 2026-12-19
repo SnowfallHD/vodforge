@@ -5,6 +5,8 @@ from PySide6.QtCore import QObject, QPoint, Qt
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until as wait_for
+from tests.qt_waits import until_settled, watch
 from tests.test_qt_floating_player_chrome import player_scene  # noqa: F401
 
 
@@ -55,7 +57,7 @@ def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
         QTest.mouseMove(presentation, QPoint(82, 72))
         timer = controls.findChild(QObject, "playerIdleTimer")
         timer.setProperty("interval", 140)
-        QTest.qWait(300)
+        watch(300, "the controls to stay up while paused")
         assert controls.isVisible() and not timer.property("running")
         QTest.keyClick(presentation, Qt.Key_Space)
         until(lambda: player.playbackState() == QMediaPlayer.PlayingState)
@@ -68,20 +70,21 @@ def test_fullscreen_fades_only_during_idle_playback(tmp_path, monkeypatch):
             presentation, button.mapToScene(button.boundingRect().center()).toPoint()
         )
         until(lambda: not controls.property("canRest"))
-        QTest.qWait(300)
+        watch(300, "the controls to stay up under the pointer")
         assert controls.isVisible()
         click(presentation, button)
         popup = window.findChild(QObject, "playerOptionsMenu")
         until(lambda: popup.property("opened"))
+        until_settled(presentation)
         QTest.mouseMove(presentation, QPoint(120, 82))
-        QTest.qWait(300)
+        watch(300, "the controls to stay up while the menu is open")
         assert controls.isVisible() and not controls.property("shortcutsActive")
         QTest.keyClick(presentation, Qt.Key_Escape)
         until(lambda: not popup.property("visible"))
         assert scene.property("presentationMode") == "fullscreen"
         seek = controls.findChild(QObject, "playerOverlaySeek")
         seek.forceActiveFocus()
-        QTest.qWait(300)
+        watch(300, "the controls to stay up while the seek bar has focus")
         assert controls.isVisible() and not controls.property("shortcutsActive")
         QTest.keyClick(presentation, Qt.Key_Escape)
         until(lambda: not presentation.isVisible())
@@ -129,7 +132,7 @@ def test_immediate_hover_and_menu_retention(player_scene):  # noqa: F811
     flush(app)
     assert not overlay.property("surfaceHovered")
     overlay.setProperty("menuOpen", False)
-    QTest.qWait(300)
+    wait_for(lambda: not overlay.isVisible(), "the controls to hide")
     assert not overlay.isVisible()
     seek = overlay.findChild(QObject, "playerOverlaySeek")
     seek.forceActiveFocus()

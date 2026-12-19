@@ -1,7 +1,6 @@
 """An explicit playlist selection survives admission, cold recovery and provider reorder."""
 
 import json
-import time
 from dataclasses import replace
 from queue import Queue
 from threading import Event
@@ -10,6 +9,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close
 from tests.test_qt_scene_port import polish_scene, qt_app, visual_item
 from tests.test_run_identity import make_job
@@ -27,6 +27,16 @@ from yt_downloader.run_state import (
 URL = "https://www.youtube.com/playlist?list=PLfixture"
 # Stable YouTube item ids are eleven characters.
 IDS = ("firstvid001", "othervid002", "lastvid0003")
+
+
+def _rows_arrived(bridge):
+    bridge._pump()
+    return bool(bridge.playlistChoices["rows"])
+
+
+def _report_saved(bridge, report):
+    bridge._pump()
+    return report.phase != "saving"
 
 
 def entry(idx):
@@ -66,7 +76,8 @@ def test_only_checked_rows_reach_worker_after_reorder_and_restart(
     window = engine.rootObjects()[0]
     window.resize(1120, 780)
     window.show()
-    QTest.qWait(100)
+    until(window.isExposed, "the window to be exposed")
+    until_settled(window)
     recorded = []
 
     def admit(job):
@@ -82,20 +93,23 @@ def test_only_checked_rows_reach_worker_after_reorder_and_restart(
         button.activated.emit()
         picker = window.findChild(QObject, "playlistPicker")
         assert picker.property("visible")
-        for _ in range(100):
-            bridge._pump()
-            app.processEvents()
-            if bridge.playlistChoices["rows"]:
-                break
-            time.sleep(0.01)
+        until(lambda: _rows_arrived(bridge), "the playlist rows")
         assert [r["position"] for r in bridge.playlistChoices["rows"]] == [1, 2, 3]
         assert not bridge.submitPlaylistChoices(URL, "MP4", [])
         assert not bridge.submitPlaylistChoices(URL, "MP4", [1, 4])
         assert not bridge.submitPlaylistChoices(URL, "MP4", [1, 1])
         assert not bridge.submitPlaylistChoices("https://example.org", "MP4", [1])
-        QTest.qWait(200)
-        polish_scene(window.contentItem())
         root = window.contentItem()
+        until(
+            lambda: all(
+                (row := visual_item(root, f"playlistChoice{pos}")) is not None
+                and row.isVisible()
+                for pos in (1, 2, 3)
+            ),
+            "the three playlist rows to show",
+        )
+        until_settled(window)
+        polish_scene(window.contentItem())
         rows = [visual_item(root, f"playlistChoice{pos}") for pos in (1, 2, 3)]
         assert all(row is not None and row.isVisible() for row in rows)
 
@@ -201,7 +215,8 @@ def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
         return window.findChild(QObject, name)
 
     try:
-        QTest.qWait(60)
+        until(window.isExposed, "the window to be exposed")
+        until_settled(window)
         prefs = bridge.downloadOptions.copy()
         primary = ui("forgeDownloadButton")
         original_bounds = (primary.x(), primary.width(), ui("forgeUrlField").width())
@@ -216,15 +231,15 @@ def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
             ui("forgeUrlField").width(),
         )
         ui("forgeUrlInput").accepted.emit()
-        for _ in range(100):
-            bridge._pump()
-            QTest.qWait(10)
-            if bridge.playlistChoices["rows"]:
-                break
+        until(lambda: _rows_arrived(bridge), "the playlist rows")
         assert not recorded
-        QTest.qWait(120)
-        polish_scene(window.contentItem())
         count = ui("playlistSelectionCount")
+        until(
+            lambda: "3 of 3 selected" in count.property("text"),
+            "the selection count to show the rows",
+        )
+        until_settled(window)
+        polish_scene(window.contentItem())
         assert "3 of 3 selected" in count.property(
             "text"
         ) and "4 unavailable" in count.property("text")
@@ -232,7 +247,7 @@ def test_link_scope_review_protects_gaps_and_never_changes_global_preferences(
         assert hole.isVisible() and not hole.isEnabled()
         assert not bridge.submitPlaylistChoices(URL, "MP4", [1, 2, 3])
         ui("submitPlaylistChoices").activated.emit()
-        QTest.qWait(130)
+        until(lambda: recorded, "the selection to be admitted")
         assert recorded[0].playlist_selection.items == (
             (1, IDS[0]),
             (3, IDS[1]),
@@ -323,13 +338,11 @@ def test_mix_lookup_preserves_only_the_verified_seed_and_public_list(
         return {"id": playlist, "entries": [entry(0), None, entry(1)]}
 
     monkeypatch.setattr(metadata_preview, "fetch_metadata_preview", fetch)
+    qt_app()
     picker = metadata_preview.QtPlaylistPicker(service.ProviderNetworkCoordinator())
     try:
         picker.begin(source, (False, None, None), None)
-        for _ in range(100):
-            if picker.poll():
-                break
-            time.sleep(0.01)
+        until(picker.poll, "the playlist lookup to finish")
         path = (
             f"watch?v={IDS[0]}&list={playlist}"
             if prefix.startswith("RD")
@@ -673,17 +686,20 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         [group] = bridge.libraryScene["groups"]
         assert group["count"] == 4 and bridge.libraryScene["counts"]["channels"] == 4
         bridge.navigateLibraryGroup("playlist", group["key"])
-        QTest.qWait(100)
+        until(
+            lambda: ui("checkSavedPlaylist").property("visible"),
+            "the saved playlist page to show its check button",
+        )
         assert ui("checkSavedPlaylist").property("visible")
         assert ui("checkSavedPlaylist").property("label") == "Find new videos"
         assert not calls
         ui("checkSavedPlaylist").activated.emit()
-        for _ in range(100):
-            bridge._pump()
-            QTest.qWait(10)
-            if bridge.playlistChoices["rows"]:
-                break
-        QTest.qWait(100)
+        until(lambda: _rows_arrived(bridge), "the playlist rows")
+        until(
+            lambda: "1 of 5 selected" in ui("playlistSelectionCount").property("text"),
+            "the selection count to show the rows",
+        )
+        until_settled(window)
         assert calls == [saved_url]
         assert "1 of 5 selected" in ui("playlistSelectionCount").property("text")
         assert ui("playlistPicker").property("selectedPositions").toVariant() == [2]
@@ -717,10 +733,16 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         hint = ui("playlistReportHint")
         hint.setProperty("delay", 0)
         QTest.mouseMove(window, point.toPoint())
-        QTest.qWait(200)
+        until(lambda: hint.property("visible"), "the report hint to show")
         assert hint.property("visible")
         QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
-        QTest.qWait(260)
+        until(
+            lambda: (
+                ui("fileReviewDialog").property("opened")
+                and not hint.property("visible")
+            ),
+            "the report to open and its hint to hide",
+        )
         assert ui("fileReviewDialog").property("visible")
         assert not hint.property("visible")
         assert not button.isEnabled()
@@ -740,10 +762,7 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         assert not bridge.previewPlaylistReport(saved_url)
         target = tmp_path / "All positions.json"
         report.save(QUrl.fromLocalFile(str(target)), "json")
-        deadline = time.monotonic() + 20
-        while report.phase == "saving" and time.monotonic() < deadline:
-            bridge._pump()
-            QTest.qWait(10)
+        until(lambda: _report_saved(bridge, report), "the report to be saved", 20)
         document = json.loads(target.read_text(encoding="utf-8"))
         assert len(document["files"]) == 6
         assert document["notListed"] == 1
@@ -759,17 +778,17 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         assert report.phase == "ready"
         playlist = original.output_dir / "Verified.m3u8"
         report.save(QUrl.fromLocalFile(str(playlist)), "m3u8")
-        deadline = time.monotonic() + 20
-        while report.phase == "saving" and time.monotonic() < deadline:
-            bridge._pump()
-            QTest.qWait(10)
+        until(lambda: _report_saved(bridge, report), "the report to be saved", 20)
         assert report.phase == "ready"
         assert playlist.read_text(encoding="utf-8").splitlines() == [
             "#EXTM3U",
             f"./Series/{video(1)}.mp4",
         ]
         QTest.keyClick(window, Qt.Key.Key_Escape)
-        QTest.qWait(260)
+        until(
+            lambda: not ui("fileReviewDialog").property("visible"),
+            "the report to close",
+        )
         assert not ui("fileReviewDialog").property("visible")
         assert ui("playlistPicker").property("visible")
         assert button.isEnabled()
@@ -782,14 +801,18 @@ def test_library_refresh_preserves_the_draft_and_selects_only_new_videos(
         clear = ui("playlistClearSearch")
         point = clear.mapToScene(QPointF(clear.width() / 2, clear.height() / 2))
         QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
-        QTest.qWait(60)
+        until(
+            lambda: ui("playlistSearch").property("text") == "",
+            "the search to clear",
+        )
+        until_settled(window)
         assert ui("playlistSearch").property("text") == ""
         assert "3 of 5 selected" in ui("playlistSelectionCount").property("text")
         assert ui("playlistOnlyNeeded").isVisible() and not clear.isVisible()
         ui("playlistOnlyNeeded").activated.emit()
         app.processEvents()
         ui("submitPlaylistChoices").activated.emit()
-        QTest.qWait(120)
+        until(lambda: recorded, "the selection to be admitted")
         assert ui("forgeUrlInput").property("text") == draft
         assert len(recorded) == 1 and recorded[0].playlist_selection.items == (
             (2, video(4)),

@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import polish_scene, qt_app, select_settings_section
 from yt_downloader import updates
 from yt_downloader.distribution import GITHUB_REPOSITORY
@@ -104,9 +105,11 @@ def test_failed_check_popup_retries_and_clears_failure(
     try:
         popup = window.findChild(QObject, "updatePopup")
         popup.open()
-        QTest.qWait(180)
+        until(lambda: popup.property("opened"), "the update popup to open")
+        until_settled(window)
         app.processEvents()
         primary = window.findChild(QObject, "updatePrimary")
+        until(lambda: primary.width() > 0, "the primary button to be laid out")
         body = window.findChild(QObject, "updateBody")
         assert primary.property("label") == "Check again"
         assert primary.property("visible") and primary.property("enabled")
@@ -167,7 +170,19 @@ def update_click(window, item):
     assert 0 < point.x() < window.width()
     assert 0 < point.y() < window.height()
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point.toPoint())
-    QTest.qWait(180)
+    # Lets a popup the click opened or closed finish its transition. Callers
+    # wait for any other result they expect from the click.
+    until(
+        lambda: (
+            not any(
+                popup.property("visible") and not popup.property("opened")
+                for popup in window.findChildren(QObject)
+                if popup.inherits("QQuickPopup")
+            )
+        ),
+        "popups to finish opening or closing after the click",
+    )
+    until_settled(window)
 
 
 UPDATER_STATES = (
@@ -271,13 +286,17 @@ def test_settings_check_opens_existing_popup_for_every_update_state(
     # Reach the real Settings form using its existing header action.
     update_click(window, window.findChild(QObject, "headerSettingsButton"))
     settings = window.findChild(QObject, "downloadSettingsPopup")
+    until(lambda: settings.property("opened"), "Settings to open")
     assert settings.property("visible")
     select_settings_section(window, "privacy")
     update_click(window, window.findChild(QObject, "settingsCheckForUpdatesButton"))
     app.processEvents()
-    assert checks == [True]
-    assert not settings.property("visible")
     popup = window.findChild(QObject, "updatePopup")
+    until(lambda: checks, "the click to ask for an update check")
+    assert checks == [True]
+    until(lambda: not settings.property("visible"), "Settings to close")
+    assert not settings.property("visible")
+    until(lambda: popup.property("opened"), "the update popup to open")
     assert popup.property("visible")
     primary = window.findChild(QObject, "updatePrimary")
     assert primary.property("visible") == (
@@ -297,6 +316,7 @@ def test_settings_check_opens_existing_popup_for_every_update_state(
     assert bridge._updates.pending_install == (state == "waiting")
     assert bridge._updates.handoff_started == (state == "handoff")
     update_click(window, window.findChild(QObject, "updateDismiss"))
+    until(lambda: not popup.property("visible"), "the update popup to close")
     assert not popup.property("visible")
 
 
@@ -329,9 +349,11 @@ def test_update_popup_primary_keeps_existing_dispatch(
         session, "request_install_now", lambda: calls.append("install") or False
     )
     bridge.updateChanged.emit()
-    window.findChild(QObject, "updatePopup").open()
-    QTest.qWait(100)
+    popup = window.findChild(QObject, "updatePopup")
+    popup.open()
+    until(lambda: popup.property("opened"), "the update popup to open")
     update_click(window, window.findChild(QObject, "updatePrimary"))
+    until(lambda: calls, "the primary button to act")
     assert calls == [expected]
 
 
@@ -340,15 +362,18 @@ def test_settings_check_keyboard_dispatch(update_notice_scene, monkeypatch, key)
     _app, bridge, window = update_notice_scene
     calls = []
     monkeypatch.setattr(bridge._updates, "check", lambda: calls.append(True) or False)
-    window.findChild(QObject, "downloadSettingsPopup").open()
-    QTest.qWait(100)
+    settings = window.findChild(QObject, "downloadSettingsPopup")
+    settings.open()
+    until(lambda: settings.property("opened"), "Settings to open")
     select_settings_section(window, "privacy")
     button = window.findChild(QObject, "settingsCheckForUpdatesButton")
     button.forceActiveFocus(Qt.TabFocusReason)
     QTest.keyClick(window, key)
-    QTest.qWait(100)
+    until(lambda: calls, "the key to ask for an update check")
     assert calls == [True]
-    assert window.findChild(QObject, "updatePopup").property("visible")
+    popup = window.findChild(QObject, "updatePopup")
+    until(lambda: popup.property("visible"), "the update popup to show")
+    assert popup.property("visible")
 
 
 @pytest.mark.parametrize(
@@ -378,7 +403,7 @@ def test_known_update_storage_status_is_not_replaced_by_generic_repair_copy(
     try:
         popup = window.findChild(QObject, "updatePopup")
         popup.open()
-        QTest.qWait(100)
+        until(lambda: popup.property("opened"), "the update popup to open")
         app.processEvents()
         body = window.findChild(QObject, "updateBody")
         assert expected in body.property("text")

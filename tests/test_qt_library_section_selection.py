@@ -1,12 +1,11 @@
 """Section switching and bulk dispatch cannot retain hidden Library targets."""
 
-import time
-
 import pytest
 from PySide6.QtCore import QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QAccessible, QAccessibleActionInterface
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close
 from tests.test_qt_scene_port import polish_scene, qt_app, saved, visual_item
 from yt_downloader.qt_quick import main as qt_main
@@ -42,7 +41,7 @@ def library(tmp_path, monkeypatch):
     window.resize(1100, 900)
     bridge.select("Library")
     app.processEvents()
-    QTest.qWait(30)
+    until_settled(window)
     # Finish pending layout before any test measures or clicks: on slow
     # software rendering the collection cards could still share one position,
     # so a click landed on the wrong card.
@@ -59,7 +58,7 @@ def click(window, name, app):
     assert item is not None and item.isVisible(), name
     item.activated.emit()
     app.processEvents()
-    QTest.qWait(20)
+    until_settled(window)
 
 
 def values(scene, name):
@@ -159,9 +158,11 @@ def test_selection_makes_the_whole_card_one_choice(library, route, prefix, popup
     app, bridge, window, scene = library
     bridge.navigateLibrary(route)
     window.requestActivate()
-    QTest.qWait(100)
+    until_settled(window)
     root = window.contentItem()
-    context = visual_item(root, prefix + "ContextArea")
+    context = until(
+        lambda: visual_item(root, prefix + "ContextArea"), "the first card to show"
+    )
     card = context.parentItem()
     more = visual_item(card, prefix + "More")
     assert more.isVisible() and context.property("enabled")
@@ -208,7 +209,10 @@ def test_search_and_history_changes_prune_media_selection(library):
     click(window, "librarySelectionBarSelectAll", app)
     bridge.setLibrarySearch("Nature")
     app.processEvents()
-    QTest.qWait(30)
+    until(
+        lambda: scene.property("selectedEntityCount") == 2,
+        "the selection to keep only the two matches",
+    )
     assert scene.property("selectedEntityCount") == 2
     assert values(scene, "selectedOwners") == [
         row["owner"] for row in bridge.libraryScene["media"]
@@ -263,9 +267,8 @@ def test_collection_context_delete_uses_existing_guard_without_selection(
     popup = window.findChild(QObject, "libraryGroupMenu")
     # Measure once the menu has opened, not after a fixed delay: on a loaded
     # runner 40 ms could pass before it opened, leaving its default position.
-    deadline = time.monotonic() + 3
-    while not popup.property("opened") and time.monotonic() < deadline:
-        QTest.qWait(10)
+    until(lambda: popup.property("opened"), "the collection menu to open")
+    until_settled(window)
     assert popup.property("opened")
     menu_position = scene.mapToScene(QPointF(popup.property("x"), popup.property("y")))
     card_position = context.mapToScene(QPointF(0, 0))
@@ -358,6 +361,9 @@ def test_group_detail_owns_member_selection_and_stale_collection_prunes(library)
     bridge._runtime.history = []
     bridge.historyChanged.emit()
     app.processEvents()
-    QTest.qWait(20)
+    until(
+        lambda: scene.property("selectedEntityCount") == 0,
+        "the selection to drop the removed collections",
+    )
     assert values(scene, "selectedGroups") == []
     assert scene.property("selectedEntityCount") == 0

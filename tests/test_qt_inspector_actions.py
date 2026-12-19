@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QUrl
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app, saved, visual_item
 from tests.test_run_identity import make_job
 from yt_downloader.history import (
@@ -40,7 +41,20 @@ def test_file_action_paths_are_separate_selectable_blocks(
     popup = window.findChild(QObject, "libraryFileActionPopup")
     popup.open()
     app.processEvents()
-    QTest.qWait(80)
+    until(lambda: popup.property("opened"), "the file action dialog to open")
+    until(
+        lambda: all(
+            (
+                block := visual_item(
+                    window.contentItem(), "fileActionPathBlock_" + str(i)
+                )
+            )
+            and block.height() > 0
+            for i in range(3)
+        ),
+        "the three path blocks to be laid out",
+    )
+    until_settled(window)
     expected = [
         str(a.path) for item in bridge._files.plan.items for a in item.artifacts
     ]
@@ -222,7 +236,10 @@ def test_issue_menu_captures_the_invoking_row_before_its_first_frame(scene, tmp_
     bridge.select("Library")
     bridge.navigateLibraryFolders("issues")
     app.processEvents()
-    QTest.qWait(120)
+    until(
+        lambda: len(bridge.libraryFolders["components"]) == 2,
+        "both failed runs to be listed",
+    )
     first, second = bridge.libraryFolders["components"]
     menu = window.findChild(QObject, "libraryIssueContextMenu")
 
@@ -230,16 +247,28 @@ def test_issue_menu_captures_the_invoking_row_before_its_first_frame(scene, tmp_
         name = "libraryFolderComponent_" + component["key"]
         return visual_item(window.contentItem(), name)
 
+    def laid_out(component):
+        item = row(component)
+        return item and item.isVisible() and item.width() > 0 and item.height() > 0
+
+    until(lambda: laid_out(first) and laid_out(second), "both rows to be laid out")
+    until_settled(window)
     first_item = row(first)
     position = first_item.mapToScene(first_item.boundingRect().center()).toPoint()
     QTest.mouseClick(window, Qt.RightButton, pos=position)
     assert menu.property("visible") and menu.property("capturedKey") == first["key"]
     menu.close()
-    QTest.qWait(180)
+    # The menu clears what it captured when its closing motion ends. A key
+    # sent before then reopens a menu that is about to lose its row.
+    until(lambda: not menu.property("visible"), "the menu to finish closing")
+    assert menu.property("capturedKey") == ""
+    until(lambda: laid_out(second), "the second row to be laid out")
     row(second).forceActiveFocus()
+    until(lambda: row(second).hasActiveFocus(), "the second row to take focus")
     QTest.keyClick(window, Qt.Key_F10, Qt.ShiftModifier)
     assert menu.property("visible") and menu.property("capturedKey") == second["key"]
-    QTest.qWait(210)
+    until(lambda: menu.property("opened"), "the menu to finish opening")
+    until_settled(window)
     assert menu.property("anchorItem") == row(second)
     assert menu.property("anchorPoint") is None
     action = menu.findChild(QObject, "issueContextRemoval")

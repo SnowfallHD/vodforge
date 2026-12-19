@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app, select_settings_section
 from yt_downloader.qt_quick import main
 
@@ -142,7 +143,8 @@ def test_help_privacy_actions_dispatch_without_exposing_identity(
     try:
         settings = window.findChild(QObject, "downloadSettingsPopup")
         settings.open()
-        QTest.qWait(180)
+        until(lambda: settings.property("opened"), "Settings to open")
+        until_settled(window)
         help_button = next(
             item
             for item in settings.findChildren(QObject)
@@ -152,12 +154,18 @@ def test_help_privacy_actions_dispatch_without_exposing_identity(
             ("helpPrivacyAccess", "access"),
             ("helpPrivacyDeletion", "deletion"),
         ):
+            # A menu still closing from the last choice must be gone first.
+            until_settled(window)
             point = help_button.mapToScene(
                 QPointF(help_button.width() / 2, help_button.height() / 2)
             ).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
-            QTest.qWait(150)
             menu = window.findChild(QObject, "helpMenu")
+            until(
+                lambda menu=menu: menu.property("opened"),
+                "the Help menu to open",
+            )
+            until_settled(window)
             assert menu.property("visible")
             button = window.findChild(QObject, name)
             assert button.isVisible() and button.property("enabled")

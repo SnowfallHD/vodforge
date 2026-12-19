@@ -2,9 +2,10 @@
 
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, QUrl
-from PySide6.QtTest import QSignalSpy
+from PySide6.QtTest import QSignalSpy, QTest
 
 from tests import test_qt_inspector_actions as inspector_actions
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_runtime_event_ownership import DormantThread
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick import runtime as runtime_module
@@ -59,9 +60,15 @@ def test_admitted_run_preparing_is_not_notice(
     assert bridge.submit(job.url, "MP4")
     app.processEvents()
     assert spy.count() == 0
-    from PySide6.QtTest import QTest
-
-    QTest.qWait(300)  # The prior list-loaded notice retracts through its animation.
+    notice = window.findChild(QObject, "operationNotice")
+    # The prior list-loaded notice retracts through its animation.
+    until(
+        lambda: (
+            (window.property("selectedForgeRun") or {}).get("kind") == "active"
+            and not notice.property("visible")
+        ),
+        "the admitted run to be selected with no notice showing",
+    )
     selected = window.property("selectedForgeRun")
     assert selected["kind"] == "active"
     assert "Preparing" in selected["status"]
@@ -74,18 +81,11 @@ def test_admitted_run_preparing_is_not_notice(
 
 
 def test_notice_retains_page_geometry_and_retracts(feedback_scene):
-    from PySide6.QtCore import QElapsedTimer
-    from PySide6.QtTest import QTest
-
     def wait_for_animation(predicate):
-        deadline = QElapsedTimer()
-        deadline.start()
-        while not predicate() and deadline.elapsed() < 2000:
-            QTest.qWait(10)
-        assert predicate()
+        until(predicate, "the notice animation to reach its end")
 
     _app, bridge, window = feedback_scene
-    QTest.qWait(100)
+    until_settled(window)
     composer = window.findChild(QObject, "forgeCommandRow")
     original = (composer.x(), composer.y(), composer.width(), composer.height())
     hero = window.findChild(QObject, "forgeHeroArtwork")
@@ -137,13 +137,11 @@ def test_system_reduced_motion_reads_mac_preference(monkeypatch, preference):
 
 @pytest.mark.parametrize("width,height", [(720, 560), (820, 560), (1100, 800)])
 def test_long_notice_floats_without_moving_page(feedback_scene, width, height):
-    from PySide6.QtCore import QElapsedTimer
-    from PySide6.QtTest import QTest
 
     _app, bridge, window = feedback_scene
     window.setWidth(width)
     window.setHeight(height)
-    QTest.qWait(100)
+    until_settled(window)
     composer = window.findChild(QObject, "forgeCommandRow")
     before = (composer.x(), composer.y(), composer.width(), composer.height())
     hero = window.findChild(QObject, "forgeHeroArtwork")
@@ -151,7 +149,8 @@ def test_long_notice_floats_without_moving_page(feedback_scene, width, height):
     notice = window.findChild(QObject, "operationNotice")
     notice.setProperty("reducedMotion", True)
     bridge.operationFeedback.emit("Settings need review before continuing. " * 20)
-    QTest.qWait(100)
+    until(lambda: notice.property("reveal") == 1, "the notice to be shown")
+    until_settled(window)
     hero_y = hero.mapToItem(window.contentItem(), QPointF(0, 0)).y()
     assert hero_y == pytest.approx(original_hero_y)
     notice_y = notice.mapToItem(window.contentItem(), QPointF(0, 0)).y()
@@ -159,15 +158,18 @@ def test_long_notice_floats_without_moving_page(feedback_scene, width, height):
     assert notice_y + notice.height() <= height - 18
     notice.setProperty("expanded", False)
     # Reveal and the containing Qt Quick layout settle on separate event-loop
-    # turns. Wait for the measured result rather than sampling after 100 ms.
-    deadline = QElapsedTimer()
-    deadline.start()
-    while (
-        abs(hero.mapToItem(window.contentItem(), QPointF(0, 0)).y() - original_hero_y)
-        > 1
-        and deadline.elapsed() < 2000
-    ):
-        QTest.qWait(10)
+    # turns. Wait for the measured result.
+    until(
+        lambda: (
+            notice.property("reveal") == 0
+            and abs(
+                hero.mapToItem(window.contentItem(), QPointF(0, 0)).y()
+                - original_hero_y
+            )
+            <= 1
+        ),
+        "the notice to retract with the artwork where it was",
+    )
     assert notice.property("reveal") == 0
     assert hero.mapToItem(window.contentItem(), QPointF(0, 0)).y() == pytest.approx(
         original_hero_y, abs=1
@@ -176,25 +178,24 @@ def test_long_notice_floats_without_moving_page(feedback_scene, width, height):
 
 
 def test_compact_notice_and_deck_fit_without_outer_dashboard_scroll(feedback_scene):
-    from PySide6.QtTest import QTest
-
     _app, bridge, window = feedback_scene
     # The smallest window users can have (fb858b9); offscreen allows less.
     window.resize(820, window.minimumHeight())
-    QTest.qWait(100)
+    until_settled(window)
     viewport = window.findChild(QObject, "forgeViewport")
     flickable = viewport.property("contentItem")
     notice = window.findChild(QObject, "operationNotice")
     notice.setProperty("reducedMotion", True)
     bridge.operationFeedback.emit("Settings need review before continuing. " * 20)
-    QTest.qWait(100)
+    until(lambda: notice.property("reveal") == 1, "the notice to be shown")
+    until_settled(window)
     assert flickable.property("contentY") == 0
     assert flickable.property("contentHeight") <= viewport.height() + 0.5
     before = notice.mapToItem(window.contentItem(), QPointF(0, 0)).y()
     # Long feedback stays in its existing bounded notice, without making the
     # static Forge dashboard a scrolling page or displacing its Run Deck.
     QTest.mouseMove(window, QPoint(2, 2))
-    QTest.qWait(100)
+    watch(100, "the notice stays where it is when the pointer moves")
     after = notice.mapToItem(window.contentItem(), QPointF(0, 0)).y()
     assert flickable.property("contentY") == 0
     assert after == pytest.approx(before, abs=1)
@@ -212,8 +213,6 @@ def test_window_close_pauses_active_download_and_retires_after_worker(
     feedback_scene, tmp_path, monkeypatch, batch, terminal
 ):
     from dataclasses import replace
-
-    from PySide6.QtTest import QTest
 
     app, bridge, window = feedback_scene
     bridge._timer.stop()
@@ -243,12 +242,12 @@ def test_window_close_pauses_active_download_and_retires_after_worker(
     assert "A download is running and 1 download is waiting" in message
     assert "paused" in message and "Resume all" in message
     window.findChild(QObject, "closeConfirmationClose").activated.emit()
-    QTest.qWait(50)
+    until(lambda: bridge._runtime._closing, "the runtime to begin closing")
     assert bridge._runtime._closing
     assert window.isVisible(), "Wait for the active worker before retiring the window"
     sink.put((terminal, "Interrupted while closing"))
     bridge._pump()
-    QTest.qWait(50)
+    until(lambda: not window.isVisible(), "the window to close after the worker")
     assert not window.isVisible()
     assert bridge._runtime.active_job is None
     assert bridge._runtime.queued == [queued]
@@ -273,7 +272,6 @@ def test_close_warns_only_when_work_would_pause(
     from dataclasses import replace
 
     from PySide6.QtCore import QObject
-    from PySide6.QtTest import QTest
 
     app, bridge, window = feedback_scene
     bridge._timer.stop()
@@ -289,7 +287,7 @@ def test_close_warns_only_when_work_would_pause(
     confirm = window.findChild(QObject, "closeConfirmation")
     if expected is None:
         assert not confirm.property("visible")
-        QTest.qWait(50)
+        until(lambda: not window.isVisible(), "the window to close")
         assert not window.isVisible()
         return
     assert confirm.property("visible") and window.isVisible()
@@ -297,7 +295,7 @@ def test_close_warns_only_when_work_would_pause(
     assert expected in message
     assert ("Resume all" in message) is (waiting > 1)
     window.findChild(QObject, "closeConfirmationKeepOpen").activated.emit()
-    QTest.qWait(50)
+    until(lambda: not confirm.property("visible"), "the confirmation to close")
     assert window.isVisible() and not confirm.property("visible")
 
 
@@ -351,7 +349,6 @@ def test_forge_notice_tab_is_drawn_above_the_page_title(feedback_scene):
     """Field report: the hero title "MP4 download" painted over the notice's tab."""
     from PySide6.QtCore import QObject
     from PySide6.QtQuick import QQuickItem
-    from PySide6.QtTest import QTest
 
     _app, bridge, window = feedback_scene
     bridge.select("Forge")
@@ -360,8 +357,12 @@ def test_forge_notice_tab_is_drawn_above_the_page_title(feedback_scene):
     from PySide6.QtCore import QMetaObject
 
     QMetaObject.invokeMethod(notice, "open")
-    QTest.qWait(400)
     drop = window.findChild(QQuickItem, "forgeNoticeDropLayer")
+    until(
+        lambda: drop.isVisible() and notice.property("reveal") == 1,
+        "the notice and its tab to be shown",
+    )
+    until_settled(window)
     title = window.findChild(QQuickItem, "forgeSelectedTitle")
     assert drop.isVisible()
     content = window.contentItem()
