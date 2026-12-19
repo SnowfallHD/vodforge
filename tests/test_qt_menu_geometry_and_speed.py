@@ -323,10 +323,7 @@ def test_keys_during_reveal_stay_on_the_chosen_row(
         index = (choices.index(selected) + 1) % len(choices)
         QTest.keyClick(window, Qt.Key_Down)
         assert choices[index].hasActiveFocus()
-        # A busy machine can take longer than the reveal's nominal time.
-        deadline = time.monotonic() + 3
-        while not menu.property("opened") and time.monotonic() < deadline:
-            QTest.qWait(20)
+        _until_opened(menu)
         assert menu.property("opened") and choices[index].hasActiveFocus()
     finally:
         _close(bridge, engine, window)
@@ -344,6 +341,13 @@ MENUS = [
     ("Settings", "settingsAppearanceThemeButton", "appearanceThemeMenu", True),
     ("Settings", "settingsArtworkButton", "appearanceArtworkMenu", True),
 ]
+
+
+def _until_opened(popup):
+    """A busy machine can take longer than the reveal's nominal time."""
+    deadline = time.monotonic() + 3
+    while not popup.property("opened") and time.monotonic() < deadline:
+        QTest.qWait(20)
 
 
 def _go(app, bridge, window, view):
@@ -564,7 +568,9 @@ def test_reveal_shows_text_once_the_surface_has_its_shape(tmp_path, monkeypatch)
         popup = window.findChild(QObject, "forgeFormatPopup")
         popup.setProperty("anchorItem", window.findChild(QObject, "forgeFormatButton"))
         popup.open()
-        QTest.qWait(250)
+        # A reveal still running would overwrite the values set below.
+        _until_opened(popup)
+        assert popup.property("opened")
         content = popup.property("contentItem")
         surface = popup.property("background")
         for reveal, opacity in ((0.3, 0.0), (0.6, 0.0), (0.8, 0.5), (1.0, 1.0)):

@@ -57,12 +57,14 @@ def qt_waits_include_drawn_frames(request, monkeypatch):
     Qt Quick positions items while preparing a frame. A busy CI machine can
     spend a whole 70 ms wait without preparing one, so tests measured rows that
     had not been laid out yet. Fast machines draw these frames during the
-    original wait. Short polling waits and native runs are left alone.
+    original wait. A popup's open or close transition is waited out the same
+    way. Short polling waits and native runs are left alone.
     """
     if not request.node.path.name.startswith("test_qt_"):
         yield
         return
     try:
+        from PySide6.QtCore import QObject
         from PySide6.QtGui import QGuiApplication
         from PySide6.QtQuick import QQuickWindow
         from PySide6.QtTest import QTest
@@ -102,6 +104,16 @@ def qt_waits_include_drawn_frames(request, monkeypatch):
                 drawn[number] < SETTLED_FRAMES and window.isExposed()
                 for number, (window, _count) in enumerate(watched)
                 if shiboken_valid(window)
+            ):
+                wait(5)
+            # A popup that is visible but not yet open, or still visible after
+            # closing, is mid-transition. A busy machine can outlast the wait.
+            while time.monotonic() < deadline and any(
+                popup.property("visible") and not popup.property("opened")
+                for window, _count in watched
+                if shiboken_valid(window)
+                for popup in window.findChildren(QObject)
+                if popup.inherits("QQuickPopup")
             ):
                 wait(5)
         finally:
