@@ -189,10 +189,13 @@ waive it by rerunning until it passes.
      any fails;
    - builds and signs the Windows installer and portable ZIP with Azure Artifact
      Signing;
-   - builds and tests an Apple silicon app and an Intel app on matching runners,
-     and collects each one's FFmpeg, ffprobe and Deno with their libraries
-     (`scripts/collect_macos_helpers.py`). These per-architecture apps stay
-     workflow artifacts for QA and are not published;
+   - builds and tests an Apple silicon app on a matching runner and collects
+     its FFmpeg, ffprobe and Deno with their libraries
+     (`scripts/collect_macos_helpers.py`). This app stays a workflow artifact
+     for QA and is not published;
+   - takes the Intel FFmpeg, ffprobe and Deno from a published release pinned
+     by SHA-256 (`scripts/extract_intel_helpers.py`), because Homebrew no
+     longer provides ready-made Intel packages;
    - builds the universal app from those helpers and a universal Python
      environment, smoke-tests it natively and under Rosetta, and attaches it as
      `VODForge-macOS-universal2-v<version>-unsigned-review.zip`;
