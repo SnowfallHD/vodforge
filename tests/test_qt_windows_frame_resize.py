@@ -23,6 +23,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until_settled
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.product_theme import THEME
 from yt_downloader.qt_quick import main as qt_main
@@ -217,7 +218,7 @@ def test_title_bar_reveals_the_same_window_backdrop(frame_scene):
     _app, window, _frame, _owner = frame_scene
     window.setColor(QColor("#ca17bd"))
     window.update()
-    QTest.qWait(80)
+    until_settled(window)
     image = window.grabWindow()
     assert not image.isNull()
     # Clear of text and caption buttons: this row must retain the window's

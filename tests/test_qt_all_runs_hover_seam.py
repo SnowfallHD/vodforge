@@ -15,6 +15,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_scene_port import (
     make_job,
     qt_app,
@@ -48,7 +49,7 @@ def run_scene(tmp_path, monkeypatch):
     window.setProperty("qaPointerPosition", window.mapToGlobal(QPoint(2, 2)))
     monkeypatch.setattr(QCursor, "pos", lambda: window.property("qaPointerPosition"))
     QTest.mouseMove(window, QPoint(2, 2))
-    QTest.qWait(120)
+    until_settled(window)
     button = window.findChild(QObject, "allRunsButton")
     popup = window.findChild(QObject, "allRunsPopup")
     yield app, bridge, window, button, popup
@@ -60,20 +61,34 @@ def run_scene(tmp_path, monkeypatch):
 
 def wait_visible(popup, visible, timeout_ms=2000):
     """Poll for the popup's state: hover timers fire later on slow runners."""
-    waited = 0
-    while popup.property("visible") != visible:
-        if waited >= timeout_ms:
-            raise AssertionError(
-                f"popup visible={popup.property('visible')}, expected {visible}"
-            )
-        QTest.qWait(10)
-        waited += 10
+    until(
+        lambda: popup.property("visible") == visible,
+        f"popup visible={visible}",
+        timeout=max(timeout_ms / 1000, 10),
+    )
+
+
+def _hover_close_timers(window):
+    deck = window.findChild(QObject, "forgeRunDeck")
+    return [
+        timer
+        for timer in (deck.findChildren(QObject) if deck else [])
+        if timer.inherits("QQmlTimer")
+    ]
 
 
 def move(window, point):
     window.setProperty("qaPointerPosition", window.mapToGlobal(point.toPoint()))
     QTest.mouseMove(window, QPoint(round(point.x()), round(point.y())))
-    QTest.qWait(160)  # Longer than the auto-close timer, including popup padding.
+    # The move is reported on the next event loop turn. It then either opens
+    # the list or starts the timer that closes it.
+    until_settled(window)
+    timers = _hover_close_timers(window)
+    until(
+        lambda: not any(timer.property("running") for timer in timers),
+        "the hover close timer to finish",
+    )
+    until_settled(window)
 
 
 def test_edge_touch_and_held_face_across_padding_and_seam(run_scene):
@@ -98,10 +113,7 @@ def test_edge_touch_and_held_face_across_padding_and_seam(run_scene):
         assert "/pressed/" in face.property("source").toString()
     move(window, QPointF(2, 2))
     assert not button.property("hovered")
-    for _ in range(20):
-        if not popup.property("visible"):
-            break
-        QTest.qWait(50)
+    until(lambda: not popup.property("visible"), "the list to close")
     settle_popups(window)
     wait_visible(popup, False)
     assert not button.property("held")
@@ -207,7 +219,8 @@ def test_hovering_overflow_ellipsis_keeps_listing_open(run_scene):
     card = visual_item(popup.property("contentItem"), "allRunsCard_0")
     action = card.findChild(QObject, "allRunsAction")
     move(window, action.mapToScene(QPointF(action.width() / 2, action.height() / 2)))
-    QTest.qWait(250)
+    until(lambda: action.property("hovered"), "the action to be hovered")
+    watch(250, "the list to stay open under the hovered action")
     assert action.property("hovered")
     wait_visible(popup, True)
 
@@ -243,12 +256,14 @@ def test_primed_hover_is_retired_on_resize_with_pointer_at_corner(
     )
     for width, height in (size, (1100, 740), size):
         window.resize(width, height)
-        QTest.qWait(150)
+        until_settled(window)
+        watch(150, "the list to stay closed after the resize")
         settle_popups(window)
         wait_visible(popup, False)
     popup.close()
     window.resize(1100, 740)
-    QTest.qWait(150)
+    until_settled(window)
+    watch(150, "the list to stay closed after the resize")
     settle_popups(window)
     wait_visible(popup, False)
 
@@ -270,7 +285,7 @@ def test_held_corner_cross_requires_release_and_new_motion(run_scene, primed):
     settle_popups(window)
     wait_visible(popup, False)
     QTest.mouseRelease(window, Qt.LeftButton, pos=center().toPoint())
-    QTest.qWait(120)
+    watch(120, "the list to stay closed after the release")
     settle_popups(window)
     wait_visible(popup, False)
     move(window, center() + QPointF(1, 0))
@@ -278,7 +293,8 @@ def test_held_corner_cross_requires_release_and_new_motion(run_scene, primed):
     popup.close()
     for size in ((1400, 900), (820, 560), (1100, 740), (820, 560)):
         window.resize(*size)
-        QTest.qWait(130)
+        until_settled(window)
+        watch(130, "the list to stay closed after the resize")
         settle_popups(window)
         wait_visible(popup, False)
     move(window, center())
@@ -300,7 +316,7 @@ def test_pending_motion_cannot_reopen_after_geometry_or_dismiss(run_scene, dismi
         window.resize(1400, 900)
     else:
         QTest.keyClick(window, Qt.Key_Escape)
-    QTest.qWait(160)
+    watch(160, "the cancelled move not to reopen the list")
     settle_popups(window)
     wait_visible(popup, False)
 
@@ -360,11 +376,12 @@ def test_all_runs_list_does_not_open_through_what_is_in_front(run_scene, cover):
         notice.setProperty("x", center.x() - 40)
         notice.setProperty("y", center.y() - 20)
         QMetaObject.invokeMethod(notice, "open")
-        QTest.qWait(400)
+        until(lambda: notice.property("visible"), "the notice to open")
+        until_settled(window)
         assert notice.property("visible")
     move(window, center)
     move(window, QPointF(center.x() + 1, center.y()))
-    QTest.qWait(200)
+    watch(200, "the list to stay closed behind what is in front")
     assert not popup.property("visible")
     assert not button.property("hovered")
 
@@ -383,7 +400,10 @@ def test_docked_mini_player_leaves_run_actions_and_saved_cards_clear(
     bridge.playbackUrlChanged.emit()
     mini = window.findChild(QObject, "miniPlayer")
     deck = window.findChild(QObject, "forgeRunDeck")
-    QTest.qWait(120)
+    until(
+        lambda: len(deck.property("allRunsRecords").toVariant()) == 5,
+        "the run deck to list five runs",
+    )
     records = deck.property("allRunsRecords").toVariant()
     assert len(records) == 5
     bridge.selectRunRecord(records[3]["selectionKey"])
@@ -392,7 +412,16 @@ def test_docked_mini_player_leaves_run_actions_and_saved_cards_clear(
         for corner in (3, 2, 0, 1):
             mini.setProperty("corner", corner)
             mini.snap(False)
-            QTest.qWait(80)
+            until(
+                lambda: (
+                    mini.isVisible()
+                    and not deck.mapRectToScene(deck.boundingRect()).intersects(
+                        mini.mapRectToScene(mini.boundingRect())
+                    )
+                ),
+                "the mini player to dock clear of the run deck",
+            )
+            until_settled(window)
             panel = deck.mapRectToScene(deck.boundingRect())
             video = mini.mapRectToScene(mini.boundingRect())
             assert mini.isVisible() and not panel.intersects(video)
@@ -422,8 +451,9 @@ def test_mini_player_blocks_only_the_covered_part_of_all_runs(run_scene, tmp_pat
     window.resize(1440, 817)
     bridge._playback_url = QUrl.fromLocalFile(str(tmp_path / "Playing.mp4"))
     bridge.playbackUrlChanged.emit()
-    QTest.qWait(160)
     mini = window.findChild(QObject, "miniPlayer")
+    until(lambda: mini.isVisible(), "the mini player to appear")
+    until_settled(window)
     video = window.findChild(QObject, "miniVideoSurface")
     center = button.mapToScene(button.boundingRect().center())
     assert not mini.contains(mini.mapFromScene(center))
@@ -454,7 +484,8 @@ def test_mini_player_blocks_only_the_covered_part_of_all_runs(run_scene, tmp_pat
 
     bridge._playback_url = QUrl()
     bridge.playbackUrlChanged.emit()
-    QTest.qWait(80)
+    until(lambda: not mini.isVisible(), "the mini player to go away")
+    until_settled(window)  # The deck lays out again without the player.
     assert not mini.isVisible() and not popup.property("visible")
     center = button.mapToScene(button.boundingRect().center())
     move(window, center)
@@ -473,7 +504,7 @@ def test_pointer_query_reports_a_control_covered_by_an_open_popup(run_scene):
     assert not bridge.isPointerOverItem(button)
     QMetaObject.invokeMethod(panel, "close")
     settle_popups(window)
-    QTest.qWait(300)
+    until(lambda: bridge.isPointerOverItem(button), "the button to be uncovered")
     assert bridge.isPointerOverItem(button)
 
 

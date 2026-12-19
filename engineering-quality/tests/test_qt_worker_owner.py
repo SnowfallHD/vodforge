@@ -19,6 +19,31 @@ from yt_downloader.qt_quick import runtime as qt_runtime
 from yt_downloader.run_state import ActiveRunStore, deserialize_download_job
 
 
+def _poll_until(
+    runtime: Any, reached: Any, what: str, timeout: float = 10.0
+) -> list[tuple[str, Any]]:
+    """Poll the runtime until ``reached(events so far)`` holds; return the events.
+
+    Between polls this blocks until a worker thread has delivered something
+    new, so it never waits for a set time.
+    """
+    deadline = time.monotonic() + timeout
+    seen: list[tuple[str, Any]] = []
+    while True:
+        seen.extend(runtime.poll())
+        if reached(seen):
+            return seen
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"Timed out after {timeout:g} s waiting for {what}"
+        recovery = runtime._recovery_thread
+        if recovery is not None and recovery.is_alive():
+            # poll() holds the recovery result back until this thread ends.
+            recovery.join(remaining)
+            continue
+        with runtime.events.not_empty:
+            runtime.events.not_empty.wait_for(runtime.events._qsize, remaining)
+
+
 def test_qt_and_pipeline_share_the_neutral_worker() -> None:
     from quality_harness.pipeline import TracingQueue, make_headless_app
 
@@ -128,10 +153,11 @@ def test_qt_recovers_legacy_run_without_retry_url_and_saves_next_source(
         # Startup inspects the interrupted run's leftover resources before new
         # work is admitted (9b7e621); the app starts it via resume_queued().
         runtime.resume_queued()
-        deadline = time.monotonic() + 5
-        while runtime.recovery_pending and time.monotonic() < deadline:
-            runtime.poll()
-            time.sleep(0.01)
+        _poll_until(
+            runtime,
+            lambda _seen: not runtime.recovery_pending,
+            "resource recovery to finish",
+        )
         assert not runtime.recovery_pending
         assert [job.run_id for job in runtime.recovered] == [legacy.run_id]
         first_source = "https://www.youtube.com/watch?v=qtRetry01A&list=PLQtRecovery01"
@@ -193,15 +219,19 @@ def test_qt_queue_survives_stopped_attempt_and_starts_next(
             job.run_id for job in ActiveRunStore(state_path).load_queued_jobs()
         ] == [second.run_id]
         first_may_finish.set()
-        terminal: list[str] = []
-        deadline = time.monotonic() + 5
-        while len(terminal) < 2 and time.monotonic() < deadline:
-            terminal.extend(
+
+        def endings(seen: list[tuple[str, Any]]) -> list[str]:
+            return [
                 kind
-                for kind, _payload in runtime.poll()
+                for kind, _payload in seen
                 if kind in {"done", "partial", "stopped", "error"}
+            ]
+
+        terminal = endings(
+            _poll_until(
+                runtime, lambda seen: len(endings(seen)) >= 2, "both runs to end"
             )
-            time.sleep(0.01)
+        )
         assert terminal == ["stopped", "done"]
         assert runtime.active_job is None
         assert runtime.queued == []
@@ -253,10 +283,11 @@ def test_qt_queue_removal_commits_durable_state_before_hiding_item(
         assert runtime.queued == []
         assert not runtime.remove_queued(queued.run_id)
         may_finish.set()
-        deadline = time.monotonic() + 5
-        while runtime.active_job is not None and time.monotonic() < deadline:
-            runtime.poll()
-            time.sleep(0.01)
+        _poll_until(
+            runtime,
+            lambda _seen: runtime.active_job is None,
+            "the active run to end",
+        )
         assert started == ["https://example.com/first"]
     finally:
         may_finish.set()
@@ -288,10 +319,11 @@ def test_qt_terminal_retry_supersedes_only_after_durable_admission(
         original = runtime.start(
             "https://example.com/video", output_dir, "MP4", "Everyday"
         )
-        deadline = time.monotonic() + 5
-        while runtime.active_job is not None and time.monotonic() < deadline:
-            runtime.poll()
-            time.sleep(0.01)
+        _poll_until(
+            runtime,
+            lambda _seen: runtime.active_job is None,
+            "the active run to end",
+        )
         assert [job.run_id for job in runtime.recovered] == [original.run_id]
         retry = runtime.retry_terminal(original.run_id)
         assert retry.run_id != original.run_id
@@ -325,10 +357,11 @@ def test_qt_terminal_retry_keeps_old_attempt_on_durable_failure(
         original = runtime.start(
             "https://example.com/video", output_dir, "MP4", "Everyday"
         )
-        deadline = time.monotonic() + 5
-        while runtime.active_job is not None and time.monotonic() < deadline:
-            runtime.poll()
-            time.sleep(0.01)
+        _poll_until(
+            runtime,
+            lambda _seen: runtime.active_job is None,
+            "the active run to end",
+        )
         assert [job.run_id for job in runtime.recovered] == [original.run_id]
         monkeypatch.setattr(
             runtime.recovery,
@@ -370,10 +403,11 @@ def test_qt_terminal_retry_queues_behind_active_run(
         original = runtime.start(
             "https://example.com/first", output_dir, "MP4", "Everyday"
         )
-        deadline = time.monotonic() + 5
-        while runtime.active_job is not None and time.monotonic() < deadline:
-            runtime.poll()
-            time.sleep(0.01)
+        _poll_until(
+            runtime,
+            lambda _seen: runtime.active_job is None,
+            "the active run to end",
+        )
         active = runtime.start(
             "https://example.com/other", output_dir, "MP4", "Everyday"
         )
@@ -415,10 +449,11 @@ def test_qt_failed_retry_uses_current_forge_settings(
         original = runtime.start(
             "https://example.com/video", output_dir, "MP4", "Everyday"
         )
-        deadline = time.monotonic() + 5
-        while runtime.active_job is not None and time.monotonic() < deadline:
-            runtime.poll()
-            time.sleep(0.01)
+        _poll_until(
+            runtime,
+            lambda _seen: runtime.active_job is None,
+            "the active run to end",
+        )
         status, url = runtime.terminal_retry_source(original.run_id)
         assert status == "Failed"
         with pytest.raises(ValueError, match="current Forge settings"):

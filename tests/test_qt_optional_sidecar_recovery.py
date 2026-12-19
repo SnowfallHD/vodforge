@@ -1,6 +1,5 @@
 import io
 import json
-import time
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
@@ -8,6 +7,7 @@ from threading import Event
 import pytest
 from PIL import Image
 
+from tests.qt_waits import until
 from tests.test_qt_scene_port import qt_app
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick import sidecar_recovery as recovery
@@ -18,6 +18,14 @@ MESSAGE = (
     "2 optional sidecar failure(s). Keep the valid files. Review Technical "
     "details for each issue and its next step."
 )
+
+
+def _until_sidecar_work_ends(bridge):
+    def ended():
+        bridge._pump()
+        return bridge._sidecar_target is None
+
+    until(ended, "the optional file recovery to end")
 
 
 def fixture(tmp_path):
@@ -104,10 +112,7 @@ def test_bridge_real_retry_route_repairs_only_artwork_and_coalesces_exact_owner(
         assert bridge.status == "Recovering optional files; saved video is unchanged."
         assert feedback[-1] == bridge.status
         assert bridge.retryTerminal(job.run_id) is False  # no queued duplicate
-        deadline = time.monotonic() + 3
-        while bridge._sidecar_target is not None and time.monotonic() < deadline:
-            bridge._pump()
-            time.sleep(0.005)
+        _until_sidecar_work_ends(bridge)
         assert runtime.recovered == []
         assert calls == [1]
         assert (tmp_path / "thumbnail.jpeg").is_file()
@@ -295,10 +300,7 @@ def test_failed_fetch_keeps_warning_and_allows_one_explicit_retry(
     try:
         for attempt in range(2):
             assert bridge.retryTerminal(job.run_id)
-            deadline = time.monotonic() + 3
-            while bridge._sidecar_target is not None and time.monotonic() < deadline:
-                bridge._pump()
-                time.sleep(0.005)
+            _until_sidecar_work_ends(bridge)
             if attempt == 0:
                 assert len(bridge._runtime.recovered) == 1
                 assert "issue are retained" in bridge.status
@@ -337,9 +339,10 @@ def test_close_retires_delayed_fetch_without_optional_writes(tmp_path, monkeypat
         bridge.close()
         release.set()
         assert finished.wait(2)
-        deadline = time.monotonic() + 2
-        while bridge._sidecar_work.busy and time.monotonic() < deadline:
-            time.sleep(0.005)
+        until(
+            lambda: not bridge._sidecar_work.busy,
+            "the abandoned artwork request to end",
+        )
         assert not (tmp_path / "thumbnail.jpeg").exists()
         assert bridge._sidecar_work.poll() is None
         assert bridge._runtime.recovered == [job]
@@ -639,10 +642,7 @@ def test_repair_feedback_stays_with_run_when_selection_changes(tmp_path, monkeyp
         assert bridge.issueOperationStatus == ""
         assert bridge.inspectorRecoveryActions["location"] == str(tmp_path / "1")
         release.set()
-        deadline = time.monotonic() + 3
-        while bridge._sidecar_target is not None and time.monotonic() < deadline:
-            bridge._pump()
-            time.sleep(0.005)
+        _until_sidecar_work_ends(bridge)
         assert "recovered" in bridge.status
         assert bridge.issueOperationStatus == ""
         assert [j.run_id for j in bridge._runtime.recovered] == [second.run_id]

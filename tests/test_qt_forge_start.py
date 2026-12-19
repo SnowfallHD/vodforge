@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -11,6 +10,7 @@ import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved
 from yt_downloader.qt_quick import main as qt_main
@@ -20,13 +20,35 @@ SINGLE = "https://www.youtube.com/watch?v=abcdefghijk"
 MIX = SINGLE + "&list=RDabcdefghijk"
 
 
+def _preview_finished(bridge):
+    def finished():
+        bridge._pump()
+        return bridge._metadata.phase != "loading"
+
+    until(finished, "the preview to finish loading")
+
+
+def _until_steady(read, what):
+    """Wait until a measurement is the same on two settled scenes in a row."""
+    last = [read()]
+
+    def steady():
+        until_settled()
+        now = read()
+        same = now == last[0]
+        last[0] = now
+        return same
+
+    until(steady, what)
+
+
 @pytest.fixture
 def scene(tmp_path, monkeypatch):
     (tmp_path / "Downloads").mkdir()
     _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     window.resize(820, window.minimumHeight())
     window.requestActivate()
-    QTest.qWait(80)
+    until_settled(window)
     try:
         yield bridge, window, lambda name: window.findChild(QObject, name)
     finally:
@@ -58,7 +80,15 @@ def test_first_paste_never_probes_or_starts_the_source(scene, monkeypatch):
     assert not calls
     button.forceActiveFocus()
     QTest.keyClick(window, Qt.Key_Return)
-    QTest.qWait(50)
+    until(
+        lambda: (
+            item("forgeUrlInput").property("text") == MIX
+            and item("forgeUrlInput").hasActiveFocus()
+            and button.property("label") == "This video"
+        ),
+        "the pasted link to fill the focused field",
+    )
+    until_settled(window)
     assert calls == ["paste"]
     assert item("forgeUrlInput").property("text") == MIX
     assert item("forgeUrlInput").hasActiveFocus()
@@ -107,7 +137,14 @@ def test_forge_modes_keep_the_primary_choices_readable(scene, width, height):
     window.resize(width, max(window.minimumHeight(), height))
     for link in ("", SINGLE, MIX):
         item("forgeUrlInput").setProperty("text", link)
-        QTest.qWait(70)
+        until(
+            lambda link=link: (
+                item("forgePreviewButton").isVisible() == (link == SINGLE)
+                and item("forgeChoosePlaylist").isVisible() == (link == MIX)
+            ),
+            "the choices for this link to show",
+        )
+        until_settled(window)
         assert item("forgePreviewButton").isVisible() == (link == SINGLE)
         assert item("forgeChoosePlaylist").isVisible() == (link == MIX)
         for row in ("forgeCommandRow", "forgeLocalRow", "forgeLocalStart"):
@@ -151,10 +188,7 @@ def test_preview_selection_and_edit_cannot_start_an_old_source(
     if when == "pending":
         item("forgeUrlInput").setProperty("text", MIX)
     event.set()
-    until = time.monotonic() + 3
-    while bridge._metadata.phase == "loading" and time.monotonic() < until:
-        bridge._pump()
-        QTest.qWait(10)
+    _preview_finished(bridge)
     assert bridge._metadata.phase == "complete"
     if when != "pending":
         assert bridge.forgeSelection["title"] == "New title"
@@ -187,10 +221,7 @@ def test_preview_track_is_local_to_one_video_and_survives_retry(
     bridge.setOutputFormat("MP4")
     bridge.setQuality("1080p Full HD")
     item("forgePreviewButton").activated.emit()
-    until = time.monotonic() + 3
-    while bridge._metadata.phase == "loading" and time.monotonic() < until:
-        bridge._pump()
-        QTest.qWait(10)
+    _preview_finished(bridge)
     facts = bridge.previewMedia(bridge.quality, bridge.exportMode)
     assert facts["audio"] == "Spanish  ·  Marked original  ·  Opus"
     assert "About 10.0 MB" in facts["transfer"]
@@ -198,11 +229,21 @@ def test_preview_track_is_local_to_one_video_and_survives_retry(
     assert not bridge.choosePreviewAudio("expired", "en:dubbed")
     assert not bridge.choosePreviewAudio(facts["owner"], "de:dubbed")
     item("forgeTrackButton").activated.emit()
-    QTest.qWait(240)
+    until(
+        lambda: item("forgePreviewTrackMenu").property("opened"),
+        "the audio track menu to open",
+    )
     assert item("forgePreviewTrackMenu").property("visible")
     QTest.keyClick(window, Qt.Key.Key_Down)
     QTest.keyClick(window, Qt.Key.Key_Return)
-    QTest.qWait(220)
+    until(
+        lambda: (
+            not item("forgePreviewTrackMenu").property("visible")
+            and "English" in item("forgeSelectedStatus").property("text")
+        ),
+        "the chosen track to show after the menu closes",
+    )
+    until_settled(window)
     assert "English" in item("forgeSelectedStatus").property("text")
     assert "Dubbed" in item("forgeSelectedStatus").property("text")
     assert "9.0 MB" in item("forgeRunDescription").property("text")
@@ -245,10 +286,7 @@ def test_preview_rejects_an_unrelated_video(scene, monkeypatch):
     )
     item("forgeUrlInput").setProperty("text", SINGLE)
     item("forgePreviewButton").activated.emit()
-    until = time.monotonic() + 3
-    while bridge._metadata.phase == "loading" and time.monotonic() < until:
-        bridge._pump()
-        QTest.qWait(10)
+    _preview_finished(bridge)
     assert bridge.forgePreview["phase"] == "failed"
     assert not bridge.previewMedia(bridge.quality, bridge.exportMode)
     assert not bridge._runtime.history
@@ -368,10 +406,7 @@ def test_preview_keeps_artwork_and_controls_in_bounds_after_reflow(scene, monkey
     )
     item("forgeUrlInput").setProperty("text", SINGLE)
     item("forgePreviewButton").activated.emit()
-    deadline = time.monotonic() + 4
-    while bridge._metadata.phase == "loading" and time.monotonic() < deadline:
-        bridge._pump()
-        QTest.qWait(10)
+    _preview_finished(bridge)
     assert bridge.forgeSelection["title"] == info["title"]
 
     def bounds(name):
@@ -403,7 +438,7 @@ def test_open_the_exact_playlist_from_a_save_and_a_captioned_player(
     tmp_path, monkeypatch, width, height
 ):
     from tests.test_playlist_review import fixture_job, save_file
-    from tests.test_qt_transcript import click, local_record, until
+    from tests.test_qt_transcript import click, local_record
     from yt_downloader.history import history_archive_owner
     from yt_downloader.qt_quick.scene_projection import saved_playlist_context
 
@@ -457,16 +492,19 @@ def test_open_the_exact_playlist_from_a_save_and_a_captioned_player(
         assert not bridge.openSavedPlaylist("retired")
         assert bridge.forgeSelection["owner"] == history_archive_owner(second)
         button = control("forgeOpenPlaylist")
-        until(button.isVisible)
+        until(button.isVisible, "the playlist button to show")
         click(window, button)
-        until(lambda: bridge.selection == "Library")
+        until(lambda: bridge.selection == "Library", "Library to open")
         current_group()
         bridge.openLibraryOwner(history_archive_owner(second))
         assert bridge.selection == "Watch"
-        until(lambda: control("playerOpenTranscript").isVisible())
+        until(
+            lambda: control("playerOpenTranscript").isVisible(),
+            "the player controls to show",
+        )
         button = control("playerOpenPlaylist")
         click(window, button)
-        until(lambda: bridge.selection == "Library")
+        until(lambda: bridge.selection == "Library", "Library to open")
         current_group()
     finally:
         _close(bridge, engine, window)
@@ -481,7 +519,14 @@ def test_forge_fills_wide_windows_like_the_other_tabs(
     _app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
     try:
         window.resize(width, 1040)
-        QTest.qWait(150)
+        until_settled(window)
+        until(
+            lambda: (
+                window.findChild(QObject, "forgeRunDeck").property("cardCapacity")
+                == cards
+            ),
+            f"the run deck to hold {cards} cards",
+        )
 
         def span(name):
             item = window.findChild(QObject, name)
@@ -504,17 +549,24 @@ def test_log_opens_below_the_artwork_when_both_fit(tmp_path, monkeypatch, size, 
     _app, bridge, engine, window = _launch(tmp_path, monkeypatch, rows)
     try:
         window.resize(*size)
-        QTest.qWait(150)
+        until_settled(window)
 
         def bounds(name):
             item = window.findChild(QObject, name)
             origin = item.mapToItem(None, QPointF(0, 0))
             return origin.x(), origin.y(), item.width(), item.height()
 
+        _until_steady(
+            lambda: bounds("forgeHeroArtwork"), "the artwork to settle after the resize"
+        )
         closed = bounds("forgeHeroArtwork")
         pane = window.findChild(QObject, "forgeActivityViewport")
         pane.setProperty("technical", True)
-        QTest.qWait(150)
+        until(pane.isVisible, "the log to show")
+        _until_steady(
+            lambda: (bounds("forgeHeroArtwork"), bounds("forgeActivityViewport")),
+            "the artwork and log to settle",
+        )
         opened = bounds("forgeHeroArtwork")
         log = bounds("forgeActivityViewport")
         assert pane.isVisible()

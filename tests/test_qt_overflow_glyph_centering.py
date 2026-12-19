@@ -6,6 +6,7 @@ from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until_settled
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.qt_quick import main
 
@@ -48,7 +49,8 @@ Rectangle {
     QTest.mouseMove(
         window, QPoint(round(center.x()), round(center.y())) if hover else QPoint(2, 2)
     )
-    QTest.qWait(100)
+    assert QTest.qWaitForWindowExposed(window)
+    until_settled(window)
     try:
         image = window.grabWindow()
         assert not image.isNull()

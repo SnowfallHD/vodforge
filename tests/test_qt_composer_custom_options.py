@@ -1,19 +1,27 @@
 """Quick Options retains its liquid morph and shared manual settings bindings."""
 
-import time
-
 import pytest
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
 
 
 def wait_for_reveal(selector, target, property_name="reveal"):
-    deadline = time.monotonic() + 2
-    while selector.property(property_name) != target and time.monotonic() < deadline:
-        QTest.qWait(20)
+    until(
+        lambda: selector.property(property_name) == target,
+        f"{property_name} to reach {target}",
+    )
     assert selector.property(property_name) == target
+
+
+def open_options(window, popup, custom):
+    """Open Options and wait until its Custom column is fully shown or hidden."""
+    popup.open()
+    until(lambda: popup.property("opened"), "Options to open")
+    wait_for_reveal(popup, 1 if custom else 0, "customReveal")
+    until_settled(window)
 
 
 def descendants(item):
@@ -26,8 +34,7 @@ def test_custom_remains_in_shared_form_and_keeps_dialog_centered(run_scene):  # 
     _app, bridge, window, _button, _popup = run_scene
     bridge.setExportMode("Everyday")
     popup = window.findChild(QObject, "optionsMenu")
-    popup.open()
-    QTest.qWait(100)
+    open_options(window, popup, custom=False)
     menu = popup
     custom = next(
         item
@@ -36,7 +43,9 @@ def test_custom_remains_in_shared_form_and_keeps_dialog_centered(run_scene):  # 
     )
     point = custom.mapToScene(QPointF(custom.width() / 2, custom.height() / 2))
     QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
-    QTest.qWait(350)
+    until(lambda: bridge.exportMode == "Manual Override", "Custom to be chosen")
+    wait_for_reveal(popup, 1, "customReveal")
+    until_settled(window)
     assert popup.property("visible")
     assert bridge.exportMode == "Manual Override"
     assert (
@@ -52,13 +61,16 @@ def test_reselecting_custom_shows_the_top_of_its_own_column(run_scene):  # noqa:
     window.resize(window.minimumWidth(), window.minimumHeight())
     bridge.setExportMode("Manual Override")
     popup = window.findChild(QObject, "optionsMenu")
-    popup.open()
-    QTest.qWait(330)
+    open_options(window, popup, custom=True)
     column = window.findChild(QObject, "composerManualMp4")
     column.findChild(QObject, "manualPresetButton").activated.emit()
     wait_for_reveal(column.findChild(QObject, "manualPresetSelector"), 1)
-    QTest.qWait(40)
     manual = window.findChild(QObject, "composerManualScroll").property("contentItem")
+    until(
+        lambda: manual.property("contentHeight") > manual.height() > 0,
+        "the Custom column to be taller than its view",
+    )
+    until_settled(window)
     manual.setProperty("contentY", manual.property("contentHeight") - manual.height())
     assert manual.property("contentY") > 0
     custom = next(
@@ -86,12 +98,11 @@ def test_custom_dropdown_morphs_and_summary_tracks_rate_control(motion_scene):
     _app, bridge, window, _button, _popup = scene
     bridge.setExportMode("Manual Override")
     popup = window.findChild(QObject, "optionsMenu")
-    popup.open()
-    QTest.qWait(300)
+    open_options(window, popup, custom=True)
     manual = window.findChild(QObject, "composerManualMp4")
     selector = manual.findChild(QObject, "manualRateControlSelector")
-    # Record each transition value instead of sampling after a wall-clock wait:
-    # a loaded CI event loop can return from qWait after the animation ends.
+    # Record each transition value: a sample taken after a wait can land
+    # after the animation has ended.
     reveal_values = []
 
     def record_reveal():
@@ -109,7 +120,10 @@ def test_custom_dropdown_morphs_and_summary_tracks_rate_control(motion_scene):
         assert any(0 < value < 1 for value in reveal_values), reveal_values
     bridge.setManualValue("manual_rate_control", "CBR")
     bridge.setManualValue("manual_video_bitrate", "8000")
-    QTest.qWait(20)
+    until(
+        lambda: bridge.manualValues["manual_video_bitrate"] == "8000",
+        "the bitrate to be stored",
+    )
     assert bridge.manualValues["manual_video_bitrate"] == "8000"
     assert popup.property("visible")
     selector.setProperty("expanded", False)
@@ -129,9 +143,8 @@ def test_custom_single_column_scrolls_with_expanded_choices(run_scene):  # noqa:
     for width, height in ((1400, 900), (820, 560)):
         window.resize(width, height)
         rate.setProperty("expanded", True)
-        QTest.qWait(350)
         wait_for_reveal(rate, 1)
-        QTest.qWait(40)
+        until_settled(window)
         assert manual.property("gridColumns") in {1, 2}
         assert popup.property("height") <= window.height() - popup.property("y")
         viewport = scroll.property("contentItem")
@@ -148,7 +161,7 @@ def test_custom_single_column_scrolls_with_expanded_choices(run_scene):  # noqa:
                 ),
             ),
         )
-        QTest.qWait(40)
+        until_settled(window)
         bottom = preset.mapToScene(QPointF(0, preset.height())).y()
         assert bottom <= scroll.mapToScene(QPointF(0, scroll.height())).y() + 1
         assert viewport.property("contentWidth") <= viewport.width() + 1
@@ -172,7 +185,13 @@ def test_rate_control_hides_unused_field_and_preserves_values(run_scene):  # noq
     bridge.setManualValue("manual_video_bitrate", "8000")
     for mode in ("CBR", "Quality", "CBR"):
         bridge.setManualValue("manual_rate_control", mode)
-        QTest.qWait(30)
+        until(
+            lambda mode=mode: (
+                crf.isVisible() == (mode == "Quality")
+                and cbr.isVisible() == (mode == "CBR")
+            ),
+            f"the {mode} field to be the one shown",
+        )
         assert crf.isVisible() == (mode == "Quality")
         assert cbr.isVisible() == (mode == "CBR")
         assert str(bridge.manualValues["manual_crf"]) == "23"
@@ -183,20 +202,21 @@ def test_options_stay_open_until_done_with_shared_selectors(run_scene):  # noqa:
     _app, bridge, window, _button, _popup = run_scene
     popup = window.findChild(QObject, "optionsMenu")
     popup.open()
-    QTest.qWait(100)
+    until(lambda: popup.property("opened"), "Options to open")
     for mode in ("Streaming", "Manual Override", "Everyday"):
         bridge.setExportMode(mode)
         bridge.setQuality("1080p Full HD")
-        QTest.qWait(30)
+        watch(30, "Options stay open after a choice")
         assert popup.property("visible")
     assert bridge.exportMode == "Everyday" and bridge.quality == "1080p Full HD"
     close = window.findChild(QObject, "composerOptionsCloseButton")
+    until_settled(window)
     QTest.mouseClick(
         window,
         Qt.LeftButton,
         pos=close.mapToScene(QPointF(close.width() / 2, close.height() / 2)).toPoint(),
     )
-    QTest.qWait(100)
+    until(lambda: not popup.property("visible"), "Options to close")
     assert not popup.property("visible")
 
 
@@ -205,23 +225,25 @@ def test_dropdown_expansion_reveals_bottom_without_scrolling_visible_choices(run
     window.resize(1000, 700)
     bridge.setExportMode("Manual Override")
     popup = window.findChild(QObject, "optionsMenu")
-    popup.open()
-    QTest.qWait(350)
+    open_options(window, popup, custom=True)
     manual = window.findChild(QObject, "composerManualMp4")
     scroll = window.findChild(QObject, "composerManualScroll")
     viewport = scroll.property("contentItem")
     rate = manual.findChild(QObject, "manualRateControlSelector")
     rate.setProperty("expanded", True)
-    QTest.qWait(350)
+    wait_for_reveal(rate, 1)
+    until_settled(window)
     assert viewport.property("contentY") >= 0
     rate.setProperty("expanded", False)
-    QTest.qWait(300)
+    wait_for_reveal(rate, 0)
+    until_settled(window)
     preset = manual.findChild(QObject, "manualPresetSelector")
     viewport.setProperty(
         "contentY", max(0, viewport.property("contentHeight") - viewport.height())
     )
     preset.setProperty("expanded", True)
-    QTest.qWait(400)
+    wait_for_reveal(preset, 1)
+    until_settled(window)
     assert viewport.property("contentY") >= 0
     assert (
         viewport.property("contentY")
@@ -238,8 +260,7 @@ def test_quick_custom_surface_morphs_without_opening_settings(motion_scene):
     _app, bridge, window, _button, _popup = scene
     bridge.setExportMode("Everyday")
     popup = window.findChild(QObject, "optionsMenu")
-    popup.open()
-    QTest.qWait(300)
+    open_options(window, popup, custom=False)
     initial_width = popup.property("width")
     initial_height = popup.property("height")
     heights = []

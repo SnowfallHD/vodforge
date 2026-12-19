@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QObject
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_update_check_guidance import update_click, update_notice_scene
 from yt_downloader.distribution import GITHUB_REPOSITORY
 from yt_downloader.qt_quick import update_session
@@ -46,7 +46,7 @@ def found(update_notice_scene, monkeypatch):
         bridge._updates.stage = "check"
         bridge._updates.events.put(("checked", release(version)))
         bridge._pump()
-        QTest.qWait(50)
+        until_settled(window)
 
     return app, bridge, window, check_finds
 
@@ -58,14 +58,17 @@ def popup(window):
 def test_update_found_at_launch_opens_the_update_window_once(found):
     _app, _bridge, window, check_finds = found
     check_finds("0.2.7")
+    until(lambda: popup(window).property("visible"), "the update window to open")
     assert popup(window).property("visible")
     heading = window.findChild(QObject, "updateHeading").property("text")
     assert heading == "Update available"
     update_click(window, window.findChild(QObject, "updateDismiss"))  # Later
     assert not popup(window).property("visible")
     check_finds("0.2.7")  # the 6-hour repeat finds the same release
+    watch(50, "the update window stays closed for the same release")
     assert not popup(window).property("visible")
     check_finds("0.2.8")  # a newer one is shown again
+    until(lambda: popup(window).property("visible"), "the update window to open")
     assert popup(window).property("visible")
 
 
@@ -75,16 +78,20 @@ def test_update_window_waits_for_an_open_dialog(found):
     update_click(window, window.findChild(QObject, "headerSettingsButton"))
     assert settings.property("visible")
     check_finds("0.2.7")
+    watch(50, "the update window waits behind Settings")
     assert not popup(window).property("visible")
     settings.setProperty("visible", False)
-    QTest.qWait(900)
+    until(
+        lambda: popup(window).property("visible"),
+        "the update window to open after Settings closes",
+    )
     assert popup(window).property("visible")
 
 
 def test_no_window_when_vodforge_is_up_to_date(found):
     _app, _bridge, window, check_finds = found
     check_finds("0.2.6")
-    QTest.qWait(500)
+    watch(500, "no update window when up to date")
     assert not popup(window).property("visible")
 
 
@@ -105,9 +112,10 @@ def test_failed_background_update_opens_repair_once(found):
         bridge._updates.busy = True
         bridge._updates.events.put(("error", ("verification failed", None)))
         bridge._pump()
-        QTest.qWait(50)
+        until_settled(window)
 
     background_failure()
+    until(lambda: popup(window).property("visible"), "the repair window to open")
     assert popup(window).property("visible")
     heading = window.findChild(QObject, "updateHeading").property("text")
     assert heading == "Update needs attention"
@@ -115,4 +123,5 @@ def test_failed_background_update_opens_repair_once(found):
     assert primary.property("label") == "Repair VODForge"
     update_click(window, window.findChild(QObject, "updateDismiss"))  # Later
     background_failure()  # the same version failing again stays quiet
+    watch(50, "the repair window stays closed for the same failure")
     assert not popup(window).property("visible")

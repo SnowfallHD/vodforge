@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_click_reliability import center
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_overflow_action_pointer import _items, _record
@@ -13,15 +14,32 @@ from tests.test_qt_scene_port import hover_pointer, saved, settle_popups, visual
 from yt_downloader.qt_quick import main as qt_main
 
 
+def resize_wide(window):
+    window.resize(1400, 900)
+    until(
+        lambda: (window.width(), window.height()) == (1400, 900),
+        "the window to take its new size",
+    )
+    until_settled(window)
+
+
 def open_menu(app, window, entry):
     if entry == "deck":
-        trigger = visual_item(window.contentItem(), "runDeckAction_0")
+        trigger = until(
+            lambda: visual_item(window.contentItem(), "runDeckAction_0"),
+            "the first run card to offer its actions",
+        )
+        until(
+            lambda: trigger.isVisible() and trigger.width() > 0,
+            "the run actions button to be laid out",
+        )
         QTest.mouseClick(window, Qt.LeftButton, pos=center(trigger))
     else:
         trigger = window.findChild(QObject, "allRunsButton")
         hover_pointer(window, center(trigger))
-        QTest.qWait(160)
         popup = window.findChild(QObject, "allRunsPopup")
+        until(lambda: popup.property("opened"), "the All runs list to open")
+        until_settled(window)
         assert popup.property("visible")
         card = next(
             item
@@ -31,8 +49,9 @@ def open_menu(app, window, entry):
         )
         QTest.mouseClick(window, Qt.RightButton, pos=center(card))
     app.processEvents()
-    QTest.qWait(160)
     popup = window.findChild(QObject, "runActionsPopup")
+    until(lambda: popup.property("opened"), "the run actions menu to open")
+    until_settled(window)
     assert popup.property("visible")
     return popup
 
@@ -54,8 +73,7 @@ def test_completed_menu_routes_exact_saved_owner(tmp_path, monkeypatch, entry, a
     )
     try:
         bridge._timer.stop()
-        window.resize(1400, 900)
-        QTest.qWait(120)
+        resize_wide(window)
         popup = open_menu(app, window, entry)
         selected = window.findChild(QObject, "forgeRunDeck").property("selectedRecord")
         if hasattr(selected, "toVariant"):
@@ -105,8 +123,7 @@ def test_missing_media_keeps_library_and_activity_without_play_or_folder(
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [row])
     try:
         bridge._timer.stop()
-        window.resize(1400, 900)
-        QTest.qWait(120)
+        resize_wide(window)
         popup = open_menu(app, window, entry)
         buttons = {
             item.property("label"): item
@@ -140,8 +157,7 @@ def test_open_menu_cannot_route_replaced_owner(tmp_path, monkeypatch, action):
     )
     try:
         bridge._timer.stop()
-        window.resize(1400, 900)
-        QTest.qWait(120)
+        resize_wide(window)
         popup = open_menu(app, window, "deck")
         selected = window.findChild(QObject, "forgeRunDeck").property("selectedRecord")
         if hasattr(selected, "toVariant"):

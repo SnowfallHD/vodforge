@@ -7,6 +7,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Q
 from PySide6.QtQml import QQmlExpression
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_scene_port import qt_app, saved
 from yt_downloader.qt_quick import main
 
@@ -147,17 +148,25 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
         assert bridge.openLibraryItem(0)
         window.resize(1280, 800)
         window.show()
-        QTest.qWait(100)
+        assert QTest.qWaitForWindowExposed(window, 3000)
+        until_settled(window)
         for _ in range(3):
             app.processEvents()
         output = window.findChild(QObject, "watchVideoSurface")
         frame = QVideoFrame(QImage(*size, QImage.Format_RGB32))
         frame.setRotation(QtVideo.Rotation(rotation))
         output.property("videoSink").setVideoFrame(frame)
-        QTest.qWait(100)
+        stage = window.findChild(QObject, "playerMediaStage")
+
+        def stage_fits_frame():
+            return stage.height() > 0 and stage.width() / stage.height() == (
+                pytest.approx(expected)
+            )
+
+        until(stage_fits_frame, "the stage to take the frame's shape")
+        until_settled(window)
         for _ in range(5):
             app.processEvents()
-        stage = window.findChild(QObject, "playerMediaStage")
         assert stage.width() / stage.height() == pytest.approx(expected)
         assert QQmlExpression(
             engine.rootContext(), output, "fillMode === 1"
@@ -170,7 +179,14 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
         right = overlay.findChild(QObject, "playerOverlayRightActions")
         for width, height in ((1280, 800), (820, 584)):
             window.resize(width, height)
-            QTest.qWait(100)
+            until(
+                lambda width=width, height=height: (
+                    window.width() == width and window.height() == height
+                ),
+                f"the window to be {width} x {height}",
+            )
+            until_settled(window)
+            until(stage_fits_frame, "the resized stage to keep the frame's shape")
             assert stage.width() / stage.height() == pytest.approx(expected)
             assert left.x() >= 0
             assert left.x() + left.width() + 4 <= right.x()
@@ -183,7 +199,11 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
         while scene.property("displayedVideoAspect") is None:
             scene = scene.parentItem()
         scene.setProperty("videoFill", True)
-        QTest.qWait(50)
+        until_settled(window)
+        until(
+            lambda: scene.property("videoAspect") == pytest.approx(expected),
+            "the filled picture to keep the frame's shape",
+        )
         assert stage.width() / stage.height() == pytest.approx(expected)
         assert scene.property("videoAspect") == pytest.approx(expected)
         if expected < 1:
@@ -191,7 +211,14 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
             assert output.width() == pytest.approx(overlay.width())
             assert output.property("contentRect").height() > output.height()
             scene.toggleFill()
-            QTest.qWait(50)
+            until(
+                lambda: (
+                    output.property("contentRect").width()
+                    == pytest.approx(stage.width())
+                ),
+                "the picture to fit the stage again",
+            )
+            until_settled(window)
             assert output.property("contentRect").width() == pytest.approx(
                 stage.width()
             )
@@ -201,7 +228,8 @@ def test_embedded_stage_follows_qt_displayed_frame_aspect(
             assert point.x() > stage.mapToScene(QPointF(stage.width(), 0)).x()
             QTest.mouseMove(window, QPoint(4, 4))
             QTest.mouseMove(window, point.toPoint())
-            QTest.qWait(150)
+            until(button.isVisible, "the pointer to reveal the options button")
+            until_settled(window)
             assert button.isVisible()
             QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
             assert window.findChild(QObject, "playerOptionsMenu").property("visible")
@@ -256,10 +284,13 @@ def test_embedded_stage_respects_decoded_sample_aspect_ratio(tmp_path, monkeypat
         window.show()
         assert bridge.openLibraryItem(0)
         stage = window.findChild(QObject, "playerMediaStage")
-        for _ in range(40):
-            QTest.qWait(50)
-            if abs(stage.width() / stage.height() - 8 / 3) < 0.001:
-                break
+        until(
+            lambda: (
+                stage.height() > 0
+                and abs(stage.width() / stage.height() - 8 / 3) < 0.001
+            ),
+            "the stage to take the decoded picture's shape",
+        )
         assert stage.width() / stage.height() == pytest.approx(8 / 3)
     finally:
         window.close()

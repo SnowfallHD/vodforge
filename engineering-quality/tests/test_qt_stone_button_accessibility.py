@@ -17,6 +17,7 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import pump, until, until_settled
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick.main import SHOWCASE_ID, Bridge, create_engine
 
@@ -84,9 +85,13 @@ def test_missing_media_explains_the_preset_change_before_redownloading(
 
 def hover_embedded_video(window_object) -> None:
     """Use real offscreen hit geometry to reveal the intentionally hover-only AX controls."""
-    QTest.qWait(100)
+    until_settled(window_object)
     surface = window_object.findChild(QObject, "watchVideoSurface")
     assert surface is not None
+    until(
+        lambda: surface.isVisible() and surface.width() > 0 and surface.height() > 0,
+        "the video surface to be laid out",
+    )
     assert surface.isVisible() and surface.width() > 0 and surface.height() > 0
     point = surface.mapToScene(QPointF(surface.width() / 2, surface.height() / 2))
     assert 0 <= point.x() < window_object.width()
@@ -96,14 +101,16 @@ def hover_embedded_video(window_object) -> None:
     # a previous test left the process-wide pointer at the same hit position.
     # Wait for the observed hover state instead of assuming an 80 ms schedule.
     QTest.mouseMove(window_object, QPoint(-20, -20))
-    deadline = time.monotonic() + 2
-    while overlay.property("controlsShown") and time.monotonic() < deadline:
-        QTest.qWait(10)
+    until(
+        lambda: not overlay.property("controlsShown"),
+        "the player controls to hide once the pointer leaves",
+    )
     assert not overlay.property("controlsShown")
     QTest.mouseMove(window_object, QPoint(round(point.x()), round(point.y())))
-    deadline = time.monotonic() + 2
+    # Polled by hand so a timeout reports the hover details below.
+    deadline = time.monotonic() + 10
     while not overlay.property("controlsShown") and time.monotonic() < deadline:
-        QTest.qWait(10)
+        pump(10)
     assert overlay.property("controlsShown"), {
         "surface_scene_center": (point.x(), point.y()),
         "surface_size": (surface.width(), surface.height()),
@@ -360,13 +367,14 @@ def test_compact_header_and_player_transport_stay_inside_minimum_window(
         bridge._runtime.active_job = None
         bridge.runDeckChanged.emit()
         assert bridge.openLibraryItem(0)
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            application.processEvents()
+
+        def refused_player():
             player = window_object.property("mediaPlayer")
             if player and player.mediaStatus() == QMediaPlayer.InvalidMedia:
-                break
-            time.sleep(0.01)
+                return player
+            return None
+
+        player = until(refused_player, "the player to refuse the fixture file")
         assert player.mediaStatus() == QMediaPlayer.InvalidMedia
         for _ in range(5):
             application.processEvents()

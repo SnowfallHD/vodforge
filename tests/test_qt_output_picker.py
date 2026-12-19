@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QUrl
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, watch
 from tests.test_qt_scene_port import qt_app
 from yt_downloader.qt_quick import main
 from yt_downloader.settings_store import save_settings
@@ -175,6 +175,18 @@ def test_home_abbreviation_remains_supported(picker_bridge, tmp_path):
     assert picker_bridge.outputPath == str(folder)
 
 
+def visible_picker(window):
+    # Each opening builds a new dialog; an earlier one may still await deletion.
+    return next(
+        (
+            dialog
+            for dialog in window.findChildren(QObject, "outputFolderDialog")
+            if dialog.property("visible")
+        ),
+        None,
+    )
+
+
 def test_actual_qml_picker_reopens_at_changed_saved_destination(
     picker_bridge, tmp_path
 ):
@@ -191,11 +203,13 @@ def test_actual_qml_picker_reopens_at_changed_saved_destination(
         for folder in (first, second, second):
             bridge.chooseOutputUrl(QUrl.fromLocalFile(str(folder)))
             assert QMetaObject.invokeMethod(button, "activated")
-            QTest.qWait(40)
-            dialog = window.findChild(QObject, "outputFolderDialog")
+            dialog = until(lambda: visible_picker(window), "the folder picker to open")
             assert Path(dialog.property("currentFolder").toLocalFile()) == folder
             assert QMetaObject.invokeMethod(dialog, "close")
-            QTest.qWait(40)
+            until(
+                lambda: visible_picker(window) is None,
+                "the folder picker to close",
+            )
             assert bridge.outputPath == str(folder)
     finally:
         window.close()
@@ -213,11 +227,10 @@ def test_repeated_trigger_does_not_replace_visible_picker(picker_bridge, tmp_pat
     button = window.findChild(QObject, "forgeDestinationField")
     try:
         assert QMetaObject.invokeMethod(button, "activated")
-        QTest.qWait(40)
-        first = window.findChild(QObject, "outputFolderDialog")
+        first = until(lambda: visible_picker(window), "the folder picker to open")
         assert first.property("visible")
         assert QMetaObject.invokeMethod(button, "activated")
-        QTest.qWait(40)
+        watch(40, "a second request does not replace the open picker")
         assert window.findChild(QObject, "outputFolderDialog") is first
         assert bridge.outputPath == str(folder)
         assert QMetaObject.invokeMethod(first, "close")

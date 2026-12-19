@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved, settle_popups, visual_item
 
@@ -18,7 +19,7 @@ def test_watch_popup_reopens_on_first_click_after_scrolling(
     try:
         window.resize(1400, 740)
         bridge.select("Watch")
-        QTest.qWait(150)
+        until_settled(window)
         popup = window.findChild(QObject, "watchHeroMorePopup")
         viewport = window.findChild(QObject, "watchViewport")
         page = viewport.property("contentItem")
@@ -33,7 +34,8 @@ def test_watch_popup_reopens_on_first_click_after_scrolling(
                 Qt.MouseButton.LeftButton,
                 pos=QPoint(round(point.x()), round(point.y())),
             )
-            QTest.qWait(30)
+            # A click that opens nothing leaves the scene at rest for the assertion.
+            until_settled(window)
 
         for _ in range(4):
             click()
@@ -53,14 +55,17 @@ def test_watch_popup_reopens_on_first_click_after_scrolling(
             page.setProperty(
                 "contentY", page.property("contentHeight") - viewport.height()
             )
-            QTest.qWait(150)
+            until(
+                lambda: not popup.property("visible"),
+                "the popup to close when the page scrolls",
+            )
             settle_popups(window)
             assert not popup.property("visible")
             if held_press:
                 QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
                 app.processEvents()
             page.setProperty("contentY", 0)
-            QTest.qWait(150)
+            until_settled(window)
             click()
             assert popup.property("visible"), popup.property("dismissedByTriggerPress")
             click()
@@ -76,19 +81,19 @@ def test_watch_projection_refresh_preserves_scroll_geometry(tmp_path, monkeypatc
     try:
         window.resize(1400, 600)
         bridge.select("Watch")
-        QTest.qWait(150)
+        until_settled(window)
         viewport = window.findChild(QObject, "watchViewport")
         page = viewport.property("contentItem")
         page.setProperty(
             "contentY", min(500, page.property("contentHeight") - viewport.height())
         )
-        QTest.qWait(100)
+        until_settled(window)
         before = page.property("contentY")
         changes = []
         page.contentYChanged.connect(lambda: changes.append(page.property("contentY")))
         for _ in range(3):
             bridge.historyChanged.emit()
-            QTest.qWait(40)
+            watch(40, "the scroll position holds across a history refresh")
         assert all(abs(y - before) < 1 for y in changes), (before, changes)
     finally:
         _close(bridge, engine, window)
@@ -110,7 +115,7 @@ def test_watch_vertical_gesture_remains_monotonic_across_rails_and_rows(
         window.resize(1400, 600)
         bridge.select("Watch")
         bridge.navigateWatch(route)
-        QTest.qWait(200)
+        until_settled(window)
         viewport = window.findChild(QObject, "watchViewport")
         page = viewport.property("contentItem")
         point = viewport.mapToScene(QPointF(120, viewport.height() / 2))
@@ -131,7 +136,7 @@ def test_watch_vertical_gesture_remains_monotonic_across_rails_and_rows(
                 )
                 changes.clear()
                 QGuiApplication.sendEvent(window, wheel)
-                QTest.qWait(10)
+                watch(10, "the scroll offset never moves against the gesture")
                 for value in changes:
                     assert (value - previous) * direction <= 1, (
                         route,

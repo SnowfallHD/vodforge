@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import time
 from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
+from tests.qt_waits import until, watch
 from tests.test_presentation_diagnostics import real_owner
 from tests.test_qt_scene_port import qt_app, saved
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
@@ -52,12 +52,8 @@ def rows(telemetry, tmp_path, feature):
 
 
 def wait_preview(preview):
-    deadline = time.monotonic() + 2
-    while time.monotonic() < deadline:
-        if preview.poll():
-            return
-        time.sleep(0.005)
-    raise AssertionError("Preview worker did not settle")
+    qt_app()  # until() runs the Qt event loop between polls.
+    until(preview.poll, "the preview worker to settle")
 
 
 def begin_preview(preview):
@@ -620,7 +616,6 @@ def test_rendered_qt_menu_selection_search_and_help_use_real_callbacks(
     tmp_path, monkeypatch
 ):
     from PySide6.QtCore import QMetaObject, QObject, Qt
-    from PySide6.QtTest import QTest
 
     from tests.test_qt_scene_port import settle_popups, visual_item
 
@@ -652,8 +647,9 @@ def test_rendered_qt_menu_selection_search_and_help_use_real_callbacks(
         assert menu.property("opened")
         QMetaObject.invokeMethod(menu, "close", Qt.DirectConnection)
         assert bridge.openSupport("feedback")
-        QTest.qWait(30)
-        assert window.findChild(QObject, "supportPopup").property("visible")
+        support_popup = window.findChild(QObject, "supportPopup")
+        until(lambda: support_popup.property("opened"), "Support to open")
+        assert support_popup.property("visible")
         library = rows_without_close(tmp_path, "library")
         assert {row["action"] for row in library} >= {
             "selection_started",
@@ -661,6 +657,17 @@ def test_rendered_qt_menu_selection_search_and_help_use_real_callbacks(
             "search_focused",
             "menu_opened",
         }
+        # "shown" is recorded when the open motion finishes.
+        until(
+            lambda: (
+                "shown"
+                in {
+                    row["action"]
+                    for row in rows_without_close(tmp_path, "help_operation")
+                }
+            ),
+            "Support to be reported as shown",
+        )
         help_rows = rows_without_close(tmp_path, "help_operation")
         assert [row["action"] for row in help_rows] == [
             "requested",
@@ -773,10 +780,12 @@ def test_relink_cancellation_observes_request_once_and_actual_cancelled_outcome(
         bridge.cancelRelink()
         assert bridge._relink.phase == "working"
         release.set()
-        deadline = time.monotonic() + 2
-        while bridge._relink.phase == "working" and time.monotonic() < deadline:
+
+        def relink_finished():
             bridge._pump()
-            time.sleep(0.005)
+            return bridge._relink.phase != "working"
+
+        until(relink_finished, "the relink worker to finish")
         assert bridge._relink.phase == "cancelled"
         assert Path(bridge._runtime.history_path).read_bytes() == original
         actual = rows(telemetry, tmp_path, "archive_relink_operation")
@@ -828,11 +837,7 @@ def test_rendered_watch_scroll_reports_input_movement_not_layout_restoration(
         )
         for _ in range(5):
             app.processEvents()
-        from PySide6.QtCore import QEventLoop, QTimer
-
-        settle = QEventLoop()
-        QTimer.singleShot(1200, settle.quit)
-        settle.exec()
+        watch(1200, "no tour opens and restoring the layout reports no scroll")
         assert not window.findChild(QObject, "editorialPopup").property("visible")
         assert not rows_without_close(tmp_path, "watch") or not any(
             row["action"] in {"rail_scrolled", "catalog_scrolled"}
@@ -878,7 +883,6 @@ def test_rendered_watch_scroll_reports_input_movement_not_layout_restoration(
 def test_rendered_related_observation_requires_actual_cards_and_live_owner(
     tmp_path, monkeypatch, others
 ):
-    from PySide6.QtTest import QTest
 
     bridge, telemetry = bridge_fixture(tmp_path, monkeypatch)
     app = qt_app()
@@ -893,7 +897,16 @@ def test_rendered_related_observation_requires_actual_cards_and_live_owner(
         bridge.recordRelatedShown("PRIVATE stale owner")
         assert not rows_without_close(tmp_path, "player")
         assert bridge.openLibraryItem(0)
-        QTest.qWait(40)
+        if others:
+            until(
+                lambda: any(
+                    row["action"] == "related_shown"
+                    for row in rows_without_close(tmp_path, "player")
+                ),
+                "the related videos to be reported",
+            )
+        else:
+            watch(40, "nothing is reported when there are no related videos")
         actual = rows(telemetry, tmp_path, "player")
         assert [row["action"] for row in actual].count("related_shown") == (
             1 if others else 0
@@ -912,7 +925,6 @@ def test_real_qml_hover_callback_waits_for_visible_ready_frame(
     from PIL import Image
     from PySide6.QtCore import QObject, QUrl
     from PySide6.QtQml import QQmlComponent
-    from PySide6.QtTest import QTest
 
     bridge, telemetry = bridge_fixture(tmp_path, monkeypatch)
     app = qt_app()
@@ -952,12 +964,12 @@ Item {
             "previews",
             [{"image": image, "status": "Ready" if available else "No preview"}],
         )
-        QTest.qWait(30)
+        watch(30, "a hidden preview reports nothing")
         assert not preview.property("visible")
         assert observed == []
         # Control only visibility; production Image status and signal run normally.
         preview.setProperty("visible", True)
-        QTest.qWait(40)
+        until(lambda: observed, "the visible preview to be reported")
         assert observed and set(observed) == {(image, available)}
         if available:
             (frame,) = [
@@ -967,7 +979,12 @@ Item {
             ]
             assert frame.property("source").toString() == image
             overlay.setProperty("previews", [{"image": "", "status": "No preview"}])
-            QTest.qWait(40)
+            until(
+                lambda: (
+                    frame.property("source").isEmpty() and observed[-1] == ("", False)
+                ),
+                "the preview to become unavailable",
+            )
             assert frame.property("source").isEmpty()
             messages = [
                 item
@@ -979,7 +996,7 @@ Item {
         overlay.setProperty("visible", False)
         observed.clear()
         overlay.setProperty("previews", [{"image": "", "status": "No preview"}])
-        QTest.qWait(20)
+        watch(20, "a hidden overlay reports nothing")
         assert observed == []
     finally:
         root.deleteLater()

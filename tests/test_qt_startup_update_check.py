@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import time
 
 import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QGuiApplication
 
+from tests import qt_waits
 from yt_downloader import cloud_funnel, product_telemetry
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.cloud_funnel import load_or_create_installation_state
@@ -61,10 +63,13 @@ def test_launch_check_is_recorded_while_region_is_rechecked(
 
     monkeypatch.setattr(update_session, "fetch_latest_release", fetch_latest_release)
     original = AnalyticsConsentOwner.resolve
+    region_may_answer = threading.Event()
 
     def resolve(self, *, opener=None, deadline=None):
         def policy(_request, timeout):
-            time.sleep(region_delay)
+            if region_delay:
+                # A slow region: it answers after the check was recorded.
+                region_may_answer.wait(10)
             body = {"mode": "default-on", "resolved": True}
             return Response(json.dumps(body).encode())
 
@@ -83,20 +88,20 @@ def test_launch_check_is_recorded_while_region_is_rechecked(
         bridge.startSession()
         started = time.monotonic()
         QTimer.singleShot(0, bridge._auto_check_updates)  # as the packaged app does
-        deadline = time.monotonic() + 6
         rows: list[dict] = []
-        while time.monotonic() < deadline:
+
+        def failure_recorded() -> bool:
             app.processEvents()
-            rows = [
+            rows[:] = [
                 event.public_payload() for event in _load_outbox(telemetry._state_path)
             ]
-            if any(
+            return any(
                 row.get("action") == "failed"
                 for row in rows
                 if row.get("feature") == "updater_operation"
-            ):
-                break
-            time.sleep(0.02)
+            )
+
+        qt_waits.until(failure_recorded, "the failed update check to be recorded")
         assert len(checks) == 1
         # The check itself never waits for the analytics answer: an available
         # update has to show as soon as the app opens.
@@ -108,11 +113,16 @@ def test_launch_check_is_recorded_while_region_is_rechecked(
         ]
         assert updater[:2] == [("check_started", "automatic"), ("failed", "automatic")]
     finally:
+        region_may_answer.set()
         bridge.close()
 
 
 def _new_install(tmp_path, monkeypatch, *, mode: str, delay: float):
-    """A new install whose region answers `mode` after `delay` seconds."""
+    """A new install whose region answers `mode`.
+
+    With a `delay` the answer is held until the returned event is set, and the
+    time it was given is appended to the returned list.
+    """
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -129,10 +139,14 @@ def _new_install(tmp_path, monkeypatch, *, mode: str, delay: float):
 
     monkeypatch.setattr(update_session, "fetch_latest_release", fetch_latest_release)
     original = AnalyticsConsentOwner.resolve
+    region_may_answer = threading.Event()
+    answered: list[float] = []
 
     def resolve(self, *, opener=None, deadline=None):
         def policy(_request, timeout):
-            time.sleep(delay)
+            if delay:
+                region_may_answer.wait(10)
+            answered.append(time.monotonic())
             body = {"mode": mode, "resolved": True}
             return Response(json.dumps(body).encode())
 
@@ -145,15 +159,16 @@ def _new_install(tmp_path, monkeypatch, *, mode: str, delay: float):
     load_or_create_installation_state(path)
     app = QGuiApplication.instance() or QGuiApplication([])
     bridge = qt_main.Bridge(None)
-    return app, bridge, checks
+    return app, bridge, checks, region_may_answer, answered
 
 
-def _run(app, bridge, seconds: float, until=lambda: False) -> None:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline and not until():
+def _until(app, bridge, condition, what: str) -> None:
+    def turn():
         app.processEvents()
         bridge._pump()
-        time.sleep(0.02)
+        return condition()
+
+    qt_waits.until(turn, what)
 
 
 def _updater_actions(bridge) -> list[str]:
@@ -170,19 +185,33 @@ def test_new_install_checks_at_once_and_again_once_analytics_answers(
     """Production 0.2.9: no new Mac reported its launch check. That check runs
     before the region answers, so it can't be recorded; it must still run at
     once, and one more check after the answer is recorded."""
-    app, bridge, checks = _new_install(
+    app, bridge, checks, region_may_answer, answered = _new_install(
         tmp_path, monkeypatch, mode="default-on", delay=0.6
     )
     try:
         bridge.startSession()
         started = time.monotonic()
         QTimer.singleShot(0, bridge._auto_check_updates)
-        _run(app, bridge, 6, until=lambda: len(_updater_actions(bridge)) >= 2)
+        _until(
+            app,
+            bridge,
+            lambda: checks and not bridge._updates.busy,
+            "the launch check to finish before the region answers",
+        )
+        assert not answered
+        region_may_answer.set()
+        _until(
+            app,
+            bridge,
+            lambda: len(_updater_actions(bridge)) >= 2,
+            "the repeated check to be recorded",
+        )
         assert checks and checks[0] - started < 0.3  # updates never wait
         assert len(checks) == 2
-        assert checks[1] - started >= 0.5  # the second check followed the answer
+        assert checks[1] >= answered[0]  # the second check followed the answer
         assert _updater_actions(bridge)[:2] == ["check_started", "failed"]
     finally:
+        region_may_answer.set()
         bridge.close()
 
 
@@ -190,15 +219,33 @@ def test_new_install_checks_at_once_and_again_once_analytics_answers(
 def test_opt_in_install_rechecks_only_after_the_person_allows(
     tmp_path, monkeypatch, allow
 ):
-    app, bridge, checks = _new_install(tmp_path, monkeypatch, mode="opt-in", delay=0)
+    app, bridge, checks, _region_may_answer, _answered = _new_install(
+        tmp_path, monkeypatch, mode="opt-in", delay=0
+    )
     try:
         bridge.startSession()
         QTimer.singleShot(0, bridge._auto_check_updates)
-        _run(app, bridge, 3.5)  # the region answers and the popup is shown
+        _until(
+            app,
+            bridge,
+            lambda: (
+                bridge._analytics._presented and checks and not bridge._updates.busy
+            ),
+            "the region answer to be shown and the launch check to finish",
+        )
         assert len(checks) == 1
         assert _updater_actions(bridge) == []  # nothing before the answer
         bridge.chooseAnalytics(allow)
-        _run(app, bridge, 3, until=lambda: len(_updater_actions(bridge)) >= 2)
+        if allow:
+            _until(
+                app,
+                bridge,
+                lambda: len(_updater_actions(bridge)) >= 2,
+                "the repeated check to be recorded",
+            )
+        else:
+            # The bridge's own timer keeps polling while this runs.
+            qt_waits.watch(3000, "no further check after analytics is declined")
         if allow:
             assert len(checks) == 2
             assert _updater_actions(bridge)[:2] == ["check_started", "failed"]

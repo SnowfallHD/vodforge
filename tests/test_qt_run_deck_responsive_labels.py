@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, QPointF
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_all_runs_hover_seam import run_scene  # noqa: F401
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import make_job, saved, visual_item, wait_for_scene_frame
@@ -34,8 +35,15 @@ def test_recently_saved_card_keeps_its_outline_over_text_and_actions(
         wait_until(
             lambda: outline.opacity() == pytest.approx(0.55), "recent card hover"
         )
-        # The fade's last step can land just after the value first matches.
-        QTest.qWait(60)
+        # The fade's last step can land just after the value first matches,
+        # so the value must also hold across a drawn frame.
+
+        def fade_at_rest():
+            before = outline.opacity()
+            until_settled(window)
+            return before == pytest.approx(0.55) and outline.opacity() == before
+
+        until(fade_at_rest, "the hover fade to come to rest")
         changes = QSignalSpy(outline.opacityChanged)
         for item in (
             visual_item(card, "runDeckCardTitle"),
@@ -209,7 +217,7 @@ def test_active_actions_share_deck_header_and_button_metrics(run_scene, context)
         # Native users cannot resize below the reviewed dashboard minimum.
         window.resize(size[0], max(size[1], window.minimumHeight()))
         polish_scene(window.contentItem())
-        QTest.qWait(30)
+        until_settled(window)
         heading = next(
             text for text in text_items(deck) if text.property("text") == "Downloads"
         )
@@ -250,28 +258,53 @@ def test_active_actions_share_deck_header_and_button_metrics(run_scene, context)
 def test_active_action_width_tracks_text_and_falls_back_when_it_cannot_fit(run_scene):  # noqa: F811
     _app, bridge, window, _button, _popup = run_scene
     window.resize(1100, 820)
-    QTest.qWait(60)
+    until_settled(window)
     inline = window.findChild(QObject, "forgeControl0")
     dropdown = window.findChild(QObject, "forgeRunActionsButton")
+    until(
+        lambda: inline.isVisible() and not dropdown.isVisible(),
+        "the inline action to show at this width",
+    )
+    until_settled(window)
     assert inline.isVisible() and not dropdown.isVisible()
     original = inline.property("label")
     original_width = inline.width()
     inline.setProperty("label", "Cancel download and preserve completed files")
-    QTest.qWait(30)
+    until(
+        lambda: (
+            inline.width() > original_width
+            and inline.width() == pytest.approx(inline.implicitWidth())
+        ),
+        "the action to grow to its longer label",
+    )
     assert inline.width() > original_width
     assert inline.width() == pytest.approx(inline.implicitWidth())
     inline.setProperty("label", "Very long translated action label " * 20)
-    QTest.qWait(30)
+    until(
+        lambda: (
+            dropdown.isVisible()
+            and not inline.isVisible()
+            and dropdown.width() == pytest.approx(dropdown.implicitWidth())
+        ),
+        "the menu button to replace an action that cannot fit",
+    )
     assert dropdown.isVisible() and not inline.isVisible()
     assert dropdown.width() == pytest.approx(dropdown.implicitWidth())
     inline.setProperty("label", original)
-    QTest.qWait(30)
+    until(
+        lambda: (
+            inline.isVisible()
+            and not dropdown.isVisible()
+            and inline.width() == pytest.approx(original_width)
+        ),
+        "the inline action to return at its first width",
+    )
     assert inline.isVisible() and not dropdown.isVisible()
     assert inline.width() == pytest.approx(original_width)
     bridge._runtime.active_job = None
     bridge.runningChanged.emit()
     bridge.runDeckChanged.emit()
-    QTest.qWait(30)
+    until(lambda: action_buttons(window) == [], "the run actions to leave")
     assert action_buttons(window) == []
 
 
@@ -292,19 +325,21 @@ def test_active_cancel_hit_region_uses_exact_current_owner(
     calls = []
     monkeypatch.setattr(bridge._runtime, "cancel", lambda: calls.append("cancel"))
     window.resize(820 if compact else 1100, 560 if compact else 820)
-    QTest.qWait(80)
+    until_settled(window)
 
     def click(item):
         polish_scene(window.contentItem())
         point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
         assert 0 <= point.x() < window.width() and 0 <= point.y() < window.height()
         QTest.mouseClick(window, Qt.LeftButton, pos=point.toPoint())
-        QTest.qWait(80)
+        # Lets a menu the click opened or closed finish its transition.
+        until_settled(window)
 
     if compact:
         dropdown = window.findChild(QObject, "forgeRunActionsButton")
         click(dropdown)
         popup = window.findChild(QObject, "runActionsPopup")
+        until(lambda: popup.property("opened"), "the run actions menu to open")
         assert popup.property("visible")
         cancel = window.findChild(QObject, "deckControl0")
         assert cancel.property("label") == "Cancel download"
@@ -314,6 +349,7 @@ def test_active_cancel_hit_region_uses_exact_current_owner(
         bridge._runtime.active_job = original
         bridge.runDeckChanged.emit()
         click(dropdown)
+        until(lambda: popup.property("opened"), "the run actions menu to reopen")
         assert popup.property("visible")
         click(cancel)
     else:

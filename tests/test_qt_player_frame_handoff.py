@@ -251,6 +251,7 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
     from PySide6.QtCore import QPoint, QUrl
     from PySide6.QtTest import QTest
 
+    from tests.qt_waits import until
     from tests.test_qt_interaction_invariants import _close, _launch
     from tests.test_qt_scene_port import visual_item, wait_for_scene_frame
 
@@ -269,7 +270,10 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
         center = title.mapToScene(title.boundingRect().center()).toPoint()
         QTest.mouseMove(window, center)
         assert title.property("wantsHint") and not hint.property("active")
-        QTest.qWait(600)
+        until(
+            lambda: hint.property("active") and card.property("hovered"),
+            "the title hint to appear after the pointer rests",
+        )
         assert hint.property("active") and card.property("hovered")
 
         # The video area covers both the caption and the More button.
@@ -297,7 +301,10 @@ def test_mini_player_covers_library_hover_and_title_hint(tmp_path, monkeypatch):
         wait_for_scene_frame(window)
         QTest.mouseMove(window, center)
         assert title.property("wantsHint")
-        QTest.qWait(600)
+        until(
+            lambda: hint.property("active") and card.property("hovered"),
+            "the title hint to appear once the player has moved away",
+        )
         assert hint.property("active") and card.property("hovered")
     finally:
         _close(bridge, engine, window)

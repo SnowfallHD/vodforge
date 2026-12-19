@@ -112,11 +112,12 @@ def test_qml_uses_physical_size_and_retains_ready_reduction_during_resize(
         draw.line((x, 0, x, 720), fill="white" if x % 4 < 2 else "black")
     image.save(source)
     script = """
-import sys,time,threading
+import sys,threading
 from pathlib import Path
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickView
+from tests.qt_waits import until,until_settled
 from yt_downloader.qt_quick.artwork import ThumbnailReductionProvider
 app=QGuiApplication([]);view=QQuickView()
 class TrackingProvider(ThumbnailReductionProvider):
@@ -139,11 +140,15 @@ assert not view.errors()
 item=view.rootObject();item.setProperty('inset',0)
 item.setWidth(152);item.setHeight(86);view.resize(152,86)
 item.setProperty('source',QUrl.fromLocalFile(sys.argv[1]));view.show()
-def settle():
- for _ in range(100):app.processEvents();time.sleep(.01)
-settle()
-assert provider.threads and threading.get_ident() not in provider.threads
+def reduced(size):
+ adopted=item.property('adoptedSource')
+ return (provider.sizes and provider.sizes[-1]==size
+  and adopted.host()=='vodforge-thumbnails'
+  and item.property('presentedSource')==adopted)
 dpr=int(sys.argv[2])
+until(lambda:reduced((152*dpr,86*dpr)),'the first reduced thumbnail to be presented')
+until_settled(view)
+assert provider.threads and threading.get_ident() not in provider.threads
 url=item.property('adoptedSource')
 assert url.host()=='vodforge-thumbnails' and item.property('presentedSource')==url
 assert provider.sizes[-1]==(152*dpr,86*dpr),provider.sizes
@@ -152,7 +157,8 @@ values=[capture.pixelColor(x,10*int(sys.argv[2])).red() for x in range(20,captur
 assert max(values)-min(values)<=4, (min(values),max(values))
 item.setWidth(61);item.setHeight(48);view.resize(61,48)
 assert item.property('adoptedSource')==url
-settle()
+until(lambda:item.property('adoptedSource')!=url and reduced((61*dpr,48*dpr)),
+ 'the resized thumbnail to replace the first one')
 assert item.property('adoptedSource').host()=='vodforge-thumbnails'
 # A callback from Qt's pixmap reader could deadlock a GUI row insertion.
 assert provider.types and set(provider.types)=={threading.get_ident()}

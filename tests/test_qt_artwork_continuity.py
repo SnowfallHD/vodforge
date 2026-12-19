@@ -64,10 +64,11 @@ def probe(root: Path, change_owner: bool, resize: bool):
 
     checkpoint("before Qt imports")
 
-    from PySide6.QtCore import QEventLoop, QMetaObject, QTimer, QUrl
+    from PySide6.QtCore import QMetaObject, QUrl
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQuick import QQuickView
 
+    from tests.qt_waits import until, watch
     from yt_downloader.qt_quick.artwork import ThumbnailReductionProvider
 
     checkpoint("imports complete")
@@ -91,16 +92,9 @@ def probe(root: Path, change_owner: bool, resize: bool):
     view.engine().addImageProvider("vodforge-thumbnails", provider)
     view.engine().rootContext().setContextProperty("thumbnailReductions", provider)
 
-    def settle(ms):
-        loop = QEventLoop()
-        QTimer.singleShot(ms, loop.quit)
-        loop.exec()
-
-    def until(condition):
-        deadline = time.monotonic() + 2
-        while not condition():
-            assert time.monotonic() < deadline
-            settle(10)
+    def center_pixel():
+        image = view.grabWindow()
+        return image.pixelColor(image.width() // 2, image.height() // 2)
 
     red = QUrl.fromLocalFile(str(root / "red.png")).toString()
     blue = QUrl.fromLocalFile(str(root / "blue.png")).toString()
@@ -138,11 +132,12 @@ Rectangle {{ id:frame; width:120;height:72;color:"#202020"
     view.setSource(QUrl.fromLocalFile(str(qml)))
     assert not view.errors()
     view.show()
-    settle(600)
+    frame = view.rootObject()
+    until(lambda: frame.property("prepared"), "the first artwork to be prepared", 4)
+    until(lambda: center_pixel().red() == 200, "the first artwork to be drawn", 4)
     before = view.grabWindow()
     checkpoint("initial frame captured")
     assert before.pixelColor(60, 36).red() == 200
-    frame = view.rootObject()
     assert frame.property("prepared")
     previous = frame.property("current")
     provider.delay = True
@@ -151,11 +146,18 @@ Rectangle {{ id:frame; width:120;height:72;color:"#202020"
     retired = 0
     if change_owner:
         QMetaObject.invokeMethod(frame, "startOldRequest")
-        until(entered.is_set)
+        until(entered.is_set, "the old request to reach the worker", 2)
         retired = frame.property("request")
         assert retired
     QMetaObject.invokeMethod(frame, "startPending")
-    settle(50)
+    if change_owner:
+        until(
+            lambda: center_pixel().red() != 200,
+            "the old owner's artwork to leave the frame",
+            2,
+        )
+    else:
+        watch(50, "the same owner's artwork stays while its derivative is pending")
     pending = view.grabWindow()
     pending.save(str(root / "pending.png"))
     checkpoint("pending frame captured")
@@ -167,7 +169,11 @@ Rectangle {{ id:frame; width:120;height:72;color:"#202020"
             "same-owner artwork cleared while derivative pending"
         )
     # Check again after debounce, during the worker's actual decode.
-    until(lambda: entered.is_set() and frame.property("request") > retired)
+    until(
+        lambda: entered.is_set() and frame.property("request") > retired,
+        "the new request to reach the worker",
+        2,
+    )
     current = frame.property("request")
     assert provider._worker.busy
     mid = view.grabWindow()
@@ -177,19 +183,21 @@ Rectangle {{ id:frame; width:120;height:72;color:"#202020"
     release.set()
     # Wait for new pixels, not just a still-red retained image.
     expected_blue = 200 if change_owner else 50
-    deadline = time.monotonic() + 4
-    while True:
-        settle(50)
-        final = view.grabWindow()
-        if (
+    frames = []
+
+    def new_pixels():
+        frames[:] = [view.grabWindow()]
+        return (
             frame.property("prepared")
             and frame.property("current") != previous
-            and final.pixelColor(final.width() // 2, final.height() // 2).blue()
+            and frames[-1]
+            .pixelColor(frames[-1].width() // 2, frames[-1].height() // 2)
+            .blue()
             == expected_blue
-        ):
-            break
-        if time.monotonic() >= deadline:
-            break
+        )
+
+    until(new_pixels, "the new artwork to be drawn", 4)
+    final = frames[-1]
     assert frame.property("prepared") and frame.property("current") != previous
     assert deliveries == [current], deliveries
     checkpoint("final frame captured")

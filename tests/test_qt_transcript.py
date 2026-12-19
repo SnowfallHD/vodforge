@@ -3,13 +3,13 @@
 import shutil
 import subprocess
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QEventLoop, QObject, QPointF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests import qt_waits
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved, visual_item, wait_for_scene_frame
 from yt_downloader.qt_quick import subtitle_session
@@ -87,12 +87,7 @@ def local_record(tmp_path, *, identified=True):
 
 
 def until(predicate):
-    deadline = time.monotonic() + 5
-    while not predicate():
-        assert time.monotonic() < deadline
-        loop = QEventLoop()
-        QTimer.singleShot(15, loop.quit)
-        loop.exec()
+    return qt_waits.until(predicate, "the expected state")
 
 
 def click(window, item):

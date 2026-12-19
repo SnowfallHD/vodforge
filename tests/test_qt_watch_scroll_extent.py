@@ -3,8 +3,8 @@
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QGuiApplication, QInputDevice, QPointingDevice, QWheelEvent
-from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch, _visual_descendants
 from tests.test_qt_scene_port import saved
 
@@ -36,7 +36,31 @@ def gesture(window, point, *, dx=0, dy=-100, touchpad=False, phase=Qt.ScrollUpda
         device,
     )
     QGuiApplication.sendEvent(window, event)
-    QTest.qWait(25)
+    until_settled(window)
+
+
+def _show_watch(bridge, window, size):
+    window.resize(*size)
+    bridge.select("Watch")
+    until(
+        lambda: (window.width(), window.height()) == size,
+        "the window to take its new size",
+    )
+    until_settled(window)
+
+
+def _rail(window, name):
+    def find():
+        return next(
+            (
+                item
+                for item in _visual_descendants(window.contentItem())
+                if item.objectName() == name
+            ),
+            None,
+        )
+
+    return until(find, f"the {name} rail to be built")
 
 
 def populated(tmp_path):
@@ -62,17 +86,11 @@ def test_watch_scroll_reaches_channels_with_mouse_or_trackpad(
         tmp_path, monkeypatch, populated(tmp_path) if has_media else []
     )
     try:
-        window.resize(*size)
-        bridge.select("Watch")
-        QTest.qWait(150)
+        _show_watch(bridge, window, size)
         viewport = window.findChild(QObject, "watchViewport")
         page = viewport.property("contentItem")
         if has_media:
-            bottom = next(
-                item
-                for item in _visual_descendants(window.contentItem())
-                if item.objectName() == "watchHomeRail_channels"
-            )
+            bottom = _rail(window, "watchHomeRail_channels")
         else:
             assert page.property("contentHeight") <= viewport.height() + 1
             assert not any(
@@ -135,18 +153,12 @@ def test_watch_rail_vertical_gesture_preserves_horizontal_scroll(
 ):
     _app, bridge, engine, window = _launch(tmp_path, monkeypatch, populated(tmp_path))
     try:
-        window.resize(*size)
-        bridge.select("Watch")
-        QTest.qWait(150)
+        _show_watch(bridge, window, size)
         viewport = window.findChild(QObject, "watchViewport")
         page = viewport.property("contentItem")
-        rail = next(
-            item
-            for item in _visual_descendants(window.contentItem())
-            if item.objectName() == "watchHomeRail_playlists"
-        )
+        rail = _rail(window, "watchHomeRail_playlists")
         page.setProperty("contentY", max(0, rail.mapToItem(page, 0, 0).y() - 60))
-        QTest.qWait(50)
+        until_settled(window)
         point = rail.mapToScene(QPointF(100, 60))
         horizontal = rail.property("contentItem")
         before = horizontal.property("contentX")

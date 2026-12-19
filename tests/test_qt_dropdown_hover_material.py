@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled
 from tests.test_qt_interaction_invariants import _close, _launch
 from yt_downloader.product_theme import THEME_NAMES
 from yt_downloader.qt_quick import main
@@ -29,6 +30,10 @@ def center(button):
     return button.mapToScene(QPointF(button.width() / 2, button.height() / 2)).toPoint()
 
 
+def shows(button, state):
+    return f"/{state}/" in face(button).property("source").toString()
+
+
 def crop(window, button):
     image = window.grabWindow()
     assert not image.isNull()
@@ -50,12 +55,12 @@ def test_format_dropdown_pointer_hover_press_focus_and_disabled_material(
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
         assert bridge.setAppearance(theme_name, "#7170ff")
-        QTest.qWait(100)
+        until_settled(window)
         popup = window.findChild(QObject, "forgeFormatPopup")
         trigger = window.findChild(QObject, "forgeFormatButton")
         # Exercise actual trigger click, not only calling Popup.open().
         QTest.mouseClick(window, Qt.LeftButton, pos=center(trigger))
-        QTest.qWait(300)
+        until(lambda: popup.property("opened"), "the format menu to open")
         assert popup.property("visible")
         assert popup.property("anchorItem") is trigger
         content = popup.property("contentItem")
@@ -72,26 +77,54 @@ def test_format_dropdown_pointer_hover_press_focus_and_disabled_material(
             material = face(button)
             geometry = (button.x(), button.y(), button.width(), button.height())
             QTest.mouseMove(window, QPoint(2, 2))
-            QTest.qWait(50)
+            until(
+                lambda button=button: shows(button, "normal"),
+                f"{label} to show its normal face",
+            )
+            until_settled(window)
             assert "/normal/" in material.property("source").toString()
             normal = crop(window, button)
             QTest.mouseMove(window, center(button))
-            QTest.qWait(60)
+            until(
+                lambda button=button: (
+                    button.property("hovered") and shows(button, "hover")
+                ),
+                f"{label} to show its hover face",
+            )
             assert button.property("hovered")
             assert "/hover/" in material.property("source").toString()
+            # The new face is loaded after its source changes.
+            until(
+                lambda button=button, normal=normal: crop(window, button) != normal,
+                f"the hover face of {label} to be drawn",
+            )
             hover = crop(window, button)
             assert hover != normal
             QTest.mousePress(window, Qt.LeftButton, pos=center(button))
-            QTest.qWait(30)
+            until(
+                lambda button=button: shows(button, "pressed"),
+                f"{label} to show its pressed face",
+            )
             assert "/pressed/" in material.property("source").toString()
+            until(
+                lambda button=button, hover=hover: crop(window, button) != hover,
+                f"the pressed face of {label} to be drawn",
+            )
             assert crop(window, button) != hover
             # Release outside this row to avoid executing an export choice.
             QTest.mouseRelease(window, Qt.LeftButton, pos=QPoint(2, 2))
-            if not popup.property("visible"):
+            if not popup.property("opened"):
+                until(
+                    lambda: not popup.property("visible"),
+                    "the format menu to finish closing",
+                )
                 popup.open()
-                QTest.qWait(300)
+            until(lambda: popup.property("opened"), "the format menu to be open")
             QTest.mouseMove(window, QPoint(2, 2))
-            QTest.qWait(50)
+            until(
+                lambda button=button: not button.property("hovered"),
+                f"the pointer to leave {label}",
+            )
             button.forceActiveFocus(Qt.TabFocusReason)
             app.processEvents()
             assert button.hasActiveFocus()
@@ -101,7 +134,10 @@ def test_format_dropdown_pointer_hover_press_focus_and_disabled_material(
             assert ring.isVisible()
             button.setEnabled(False)
             QTest.mouseMove(window, center(button))
-            QTest.qWait(50)
+            until(
+                lambda button=button: shows(button, "normal"),
+                f"disabled {label} to show its normal face",
+            )
             assert "/normal/" in material.property("source").toString()
             assert not button.property("activeFocusOnTab")
             button.setEnabled(True)
@@ -131,18 +167,30 @@ InlineSelector {
     selector.setParentItem(window.contentItem())
     selector.setZ(1000)
     try:
-        QTest.qWait(300)
-        button = next(
-            i
-            for i in walk(selector)
-            if i.objectName() == "hoverAuditSelector_option_second"
+        button = until(
+            lambda: next(
+                (
+                    i
+                    for i in walk(selector)
+                    if i.objectName() == "hoverAuditSelector_option_second"
+                    and i.width() > 0
+                    and i.height() > 0
+                ),
+                None,
+            ),
+            "the second option to be laid out",
         )
+        until(lambda: selector.property("reveal") == 1, "the selector to expand")
+        until_settled(window)
         geometry = (selector.height(), button.width(), button.height())
         QTest.mouseMove(window, QPoint(2, 2))
-        QTest.qWait(30)
+        until(lambda: shows(button, "normal"), "the option to show its normal face")
         assert "/normal/" in face(button).property("source").toString()
         QTest.mouseMove(window, center(button))
-        QTest.qWait(50)
+        until(
+            lambda: button.property("hovered") and shows(button, "hover"),
+            "the option to show its hover face",
+        )
         assert button.property("hovered")
         assert "/hover/" in face(button).property("source").toString()
         assert (selector.height(), button.width(), button.height()) == geometry

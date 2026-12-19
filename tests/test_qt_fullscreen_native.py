@@ -15,6 +15,7 @@ from PySide6.QtGui import QWindow
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests import qt_waits
 from tests.test_qt_scene_port import qt_app, saved
 from yt_downloader.playback_backend import PlaybackSnapshot
 from yt_downloader.playback_progress import PlaybackProgressOwner
@@ -55,6 +56,35 @@ def bind_source_window_control_library(source_window_control_library, monkeypatc
     yield
     window_controls._library.cache_clear()
     mac_toolbar_header._library.cache_clear()
+
+
+def _reached(predicate, seconds=10.0):
+    """Run the event loop until ``predicate()`` holds; False if it never does."""
+    deadline = time.monotonic() + seconds
+    while not predicate():
+        if time.monotonic() >= deadline:
+            return False
+        qt_waits.pump(20)
+    return True
+
+
+def _in_fullscreen_space(window):
+    import objc
+    from AppKit import NSWindowStyleMaskFullScreen
+
+    native = objc.objc_object(c_void_p=int(window.winId())).window()
+    return bool(native.styleMask() & NSWindowStyleMaskFullScreen)
+
+
+def _wait_until_out_of_fullscreen(window):
+    """Cleanup step: let AppKit finish leaving the Space before closing."""
+    _reached(
+        lambda: (
+            not _in_fullscreen_space(window)
+            and window.visibility() != QWindow.Visibility.FullScreen
+            and not window.property("pendingSpaceExit")
+        )
+    )
 
 
 def _post_escape(native):
@@ -130,12 +160,7 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
     app.installEventFilter(trace)
 
     def until(predicate):
-        for _ in range(100):
-            app.processEvents()
-            if predicate():
-                return True
-            QTest.qWait(50)
-        return False
+        return _reached(predicate)
 
     def assert_header(native):
         assert native.styleMask() & NSWindowStyleMaskFullSizeContentView
@@ -241,10 +266,10 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
         )
         print("Owned Qt key trace:", key_trace, flush=True)
         assert exited
-        QTest.qWait(400)
-        assert_header(native)
         header = window._native_window_controls
         assert until(lambda: not header.chromeState()["transition"])
+        qt_waits.until_settled(window)
+        assert_header(native)
         original = window.geometry()
         routed = QSignalSpy(header.fullscreenShortcut)
         window.toggleApplicationFullscreen()
@@ -263,7 +288,7 @@ def test_main_header_covers_native_frame_across_fullscreen_and_escape(
     finally:
         app.removeEventFilter(trace)
         window.showNormal()
-        QTest.qWait(1200)
+        _wait_until_out_of_fullscreen(window)
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -364,8 +389,11 @@ def test_retiring_fullscreen_exits_native_space(
     try:
         bridge.select("Library")
         assert bridge.openLibraryItem(0)
-        QTest.qWait(400)
         player = window.property("mediaPlayer")
+        qt_waits.until(
+            lambda: player.property("playbackState") == QMediaPlayer.PlayingState,
+            "playback to start",
+        )
         assert player.property("playbackState") == QMediaPlayer.PlayingState
         if not playing:
             player.pause()
@@ -373,14 +401,24 @@ def test_retiring_fullscreen_exits_native_space(
         scene = window.findChild(QObject, "watchPlayerScene")
         presentation = window.findChild(QObject, "watchPresentationWindow")
         scene.setPresentation("fullscreen")
-        QTest.qWait(1800)
         native = objc.objc_object(c_void_p=int(presentation.winId())).window()
+        inline = window.findChild(QObject, "watchVideoSurface")
+        elsewhere = window.findChild(QObject, "inlinePlaybackElsewhere")
+        qt_waits.until(
+            lambda: (
+                native.styleMask() & NSWindowStyleMaskFullScreen
+                and native.alphaValue() == 1
+                and not presentation.property("pendingSpaceEntry")
+                and scene.property("activeSurfaceName")
+                == "watchPresentationVideoSurface"
+                and inline.property("videoSink").videoFrame().isValid()
+            ),
+            "the player to finish entering its fullscreen Space",
+        )
         assert native.styleMask() & NSWindowStyleMaskFullScreen
         assert native.alphaValue() == 1
         # The main window is revealed before the return frame arrives. It
         # must still show the picture, not the "playing elsewhere" overlay.
-        inline = window.findChild(QObject, "watchVideoSurface")
-        elsewhere = window.findChild(QObject, "inlinePlaybackElsewhere")
         assert inline.isVisible() and not elsewhere.isVisible()
         assert inline.property("videoSink").videoFrame().isValid()
         assert scene.property("activeSurfaceName") == "watchPresentationVideoSurface"
@@ -398,7 +436,18 @@ def test_retiring_fullscreen_exits_native_space(
                 scene.closeRequested.emit()
             else:
                 scene.setPresentation("floating")
-            QTest.qWait(1800)
+            qt_waits.until(
+                lambda: (
+                    at_exit
+                    and not native.styleMask() & NSWindowStyleMaskFullScreen
+                    and not presentation.property("pendingSpaceExit")
+                    and scene.property("presentationMode") == destination
+                    and presentation.isVisible() is (destination == "floating")
+                    and (destination == "floating" or bridge.selection == "Library")
+                ),
+                f"the player to leave its Space and become {destination}",
+            )
+            qt_waits.until_settled()
         finally:
             center.removeObserver_(observer)
         # AppKit can show the old window again before the next Qt event.
@@ -412,7 +461,10 @@ def test_retiring_fullscreen_exits_native_space(
             assert window.property("miniPlayerActive") is playing
         if playing:
             position = player.property("position")
-            QTest.qWait(250)
+            qt_waits.until(
+                lambda: player.property("position") > position,
+                "playback to keep advancing",
+            )
             assert player.property("position") > position
         else:
             assert bridge.playbackUrl.isEmpty() is (destination == "embedded")
@@ -420,7 +472,7 @@ def test_retiring_fullscreen_exits_native_space(
                 _check_settings_in_front_of_floating_video(window, presentation, player)
     finally:
         presentation.showNormal()
-        QTest.qWait(1200)
+        _wait_until_out_of_fullscreen(presentation)
         presentation.close()
         window.close()
         engine.deleteLater()
@@ -454,11 +506,9 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
     native = objc.objc_object(c_void_p=int(external.winId())).window()
 
     def wait_for(predicate):
-        for _ in range(100):
-            QTest.qWait(50)
-            if predicate():
-                return
-        pytest.fail("The native player did not settle at the requested destination")
+        qt_waits.until(
+            predicate, "the native player to settle at the requested destination"
+        )
 
     def in_space():
         return bool(native.styleMask() & NSWindowStyleMaskFullScreen)
@@ -496,7 +546,7 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
             )
         )
         external.setGeometry(130, 160, 620, 360)
-        QTest.qWait(150)
+        qt_waits.until_settled(external)
         original = external.geometry()
         # Exercise the system button path, independently of the Qt command.
         native.standardWindowButton_(NSWindowZoomButton).performClick_(None)
@@ -522,7 +572,14 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
         assert not external.property("pendingSpaceExit")
         for origin in ("floating", "embedded"):
             scene.setPresentation(origin)
-            QTest.qWait(200)
+            wait_for(
+                lambda origin=origin: (
+                    scene.property("presentationMode") == origin
+                    and external.isVisible() is (origin == "floating")
+                    and not external.property("pendingSpaceExit")
+                    and not external.property("pendingSpaceEntry")
+                )
+            )
             start = len(entries)
             scene.setPresentation("fullscreen")
             wait_for(lambda start=start: len(entries) == start + 1)
@@ -545,7 +602,7 @@ def test_early_exit_and_native_popout_round_trip(tmp_path, monkeypatch):
         center.removeObserver_(observer)
         if in_space():
             external.showNormal()
-        QTest.qWait(1200)
+        _wait_until_out_of_fullscreen(external)
         external.close()
         window.close()
         engine.deleteLater()
@@ -605,12 +662,8 @@ def test_native_replay_back_keeps_watch_hero_progress_current(
     presentation = window.findChild(QObject, "watchPresentationWindow")
 
     def until(predicate):
-        for _ in range(100):
-            app.processEvents()
-            if predicate():
-                return True
-            QTest.qWait(100)
-        return False
+        # The fixture plays for several seconds before it ends.
+        return _reached(predicate, 20)
 
     try:
         watch = window.findChild(QObject, "watchBrowseScene")
@@ -651,7 +704,7 @@ def test_native_replay_back_keeps_watch_hero_progress_current(
         assert not reopened.for_record(record).completed
     finally:
         presentation.showNormal()
-        QTest.qWait(1200)
+        _wait_until_out_of_fullscreen(presentation)
         presentation.close()
         window.close()
         engine.deleteLater()
@@ -665,7 +718,7 @@ def test_qt_ended_video_retains_frame_and_replays(tmp_path, monkeypatch, surface
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("QT_QPA_PLATFORM", "cocoa")
     monkeypatch.setenv("VODFORGE_DISABLE_TELEMETRY", "1")
-    app = qt_app()
+    qt_app()
     media = saved(tmp_path, "Last frame", "MP4")
     media["duration"] = 2
     subprocess.run(
@@ -701,12 +754,7 @@ def test_qt_ended_video_retains_frame_and_replays(tmp_path, monkeypatch, surface
     presentation = window.findChild(QObject, "watchPresentationWindow")
 
     def until(predicate):
-        for _ in range(100):
-            app.processEvents()
-            if predicate():
-                return True
-            QTest.qWait(50)
-        return False
+        return _reached(predicate)
 
     try:
         bridge.selectHome("Library")
@@ -736,7 +784,7 @@ def test_qt_ended_video_retains_frame_and_replays(tmp_path, monkeypatch, surface
 
         assert until(blue_frame), "fixture must render before EndOfMedia"
         assert until(lambda: player.property("mediaStatus") == QMediaPlayer.EndOfMedia)
-        QTest.qWait(150)
+        qt_waits.watch(150, "the last frame stays on screen after playback ends")
         assert blue_frame(), (
             "ended playback must retain its frame instead of a blank surface"
         )

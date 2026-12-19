@@ -11,7 +11,6 @@ times, and every thumbnail that finished loading refreshed every view.
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +19,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import saved, select_settings_section
 from yt_downloader.qt_quick import main as qt_main
@@ -44,11 +44,11 @@ def test_modal_blocks_background_accessibility_actions_and_restores_focus(
         action = QAccessibleActionInterface.pressAction()
         assert action in interface.actionInterface().actionNames()
         interface.actionInterface().doAction(action)
-        QTest.qWait(180)
+        until_settled(window)
 
     try:
         window.requestActivate()
-        QTest.qWait(180)
+        until_settled(window)
         options = window.findChild(QObject, "forgeOptionsButton")
         details = window.findChild(QObject, "forgeDetailsButton")
         facts = window.findChild(QObject, "forgeOutputDetailsPopup")
@@ -57,22 +57,32 @@ def test_modal_blocks_background_accessibility_actions_and_restores_focus(
         options.forceActiveFocus(Qt.TabFocusReason)
         assert details.isVisible() and details.isEnabled()
         press(options)
+        until(lambda: menu.property("opened"), "the options menu to open")
         assert menu.property("opened") and window.property("dialogOpen")
         # A Mac accessibility client can retain a reference across a modal.
         # Even a direct press on that stale action must be harmless.
         press(details)
+        watch(180, "output details stay closed behind the menu")
         assert not facts.property("visible")
         assert QAccessible.queryAccessibleInterface(details).state().disabled
         more = window.findChild(QObject, "composerAllSettingsButton")
         assert more.isEnabled()
         press(more)
+        until(
+            lambda: settings.property("opened") and not menu.property("visible"),
+            "Settings to open in place of the options menu",
+        )
         assert settings.property("opened") and not menu.property("visible")
         assert not details.isEnabled()
         QTest.keyClick(window, Qt.Key_Escape)
-        QTest.qWait(200)
+        until(
+            lambda: not window.property("dialogOpen") and options.hasActiveFocus(),
+            "Settings to close and return focus to Options",
+        )
         assert not window.property("dialogOpen")
         assert options.hasActiveFocus() and details.isEnabled()
         press(details)
+        until(lambda: facts.property("opened"), "output details to open")
         assert facts.property("opened")
     finally:
         _close(bridge, engine, window)
@@ -154,13 +164,16 @@ def _open_from(app, window, trigger_name, popup_name):
     _scroll_into_view(app, trigger)
     QMetaObject.invokeMethod(trigger, "activated")
     popup = window.findChild(QObject, popup_name)
-    for _ in range(40):
-        app.processEvents()
-        if popup.property("visible") and popup.property("reveal") == 1:
-            break
-        QTest.qWait(10)
+    until(
+        lambda: (
+            popup.property("visible")
+            and popup.property("opened")
+            and popup.property("reveal") == 1
+        ),
+        f"{popup_name} to finish opening",
+    )
     assert popup.property("visible"), popup_name
-    QTest.qWait(40)
+    until_settled(window)
     return trigger, popup
 
 
@@ -183,7 +196,7 @@ def test_only_the_focused_menu_handles_arrows_and_disabled_rows(tmp_path, monkey
         trigger.forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
         popup = window.findChild(QObject, "librarySortPopup")
-        QTest.qWait(230)
+        _until_opened(popup)
         first, second = _rows(popup)
         QTest.keyClick(window, Qt.Key_Down)
         assert first.hasActiveFocus()
@@ -194,7 +207,10 @@ def test_only_the_focused_menu_handles_arrows_and_disabled_rows(tmp_path, monkey
         QTest.keyClick(window, Qt.Key_Up)
         assert second.hasActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
-        QTest.qWait(170)
+        until(
+            lambda: not popup.property("visible") and trigger.hasActiveFocus(),
+            "the sort menu to close and return focus",
+        )
         assert bridge.librarySort == "title"
         assert trigger.hasActiveFocus() and not popup.property("visible")
     finally:
@@ -212,15 +228,16 @@ def test_keyboard_can_enter_scroll_leave_and_choose_a_collection(tmp_path, monke
         trigger = _trigger(window, "libraryFilterButton")
         trigger.forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Return)
-        QTest.qWait(220)
         parent = window.findChild(QObject, "libraryFilterPopup")
         child = window.findChild(QObject, "libraryCollectionsSubmenu")
+        _until_opened(parent)
         row = _trigger(window, "libraryCollectionsFilterButton")
         QTest.keyClick(window, Qt.Key_End)
         assert row.hasActiveFocus()
         QTest.keyClick(window, Qt.Key_Right)
         QTest.keyClick(window, Qt.Key_End)
-        QTest.qWait(230)
+        _until_opened(child)
+        until_settled(window)
         assert parent.property("opened") and child.property("opened")
         last = window.activeFocusItem()
         assert last.property("label") == bridge.libraryCategories[-1]
@@ -233,14 +250,24 @@ def test_keyboard_can_enter_scroll_leave_and_choose_a_collection(tmp_path, monke
         row_left = _rect(row, window.contentItem())[0]
         assert px + pw == pytest.approx(row_left + child.property("overlap"), abs=0.5)
         QTest.keyClick(window, Qt.Key_Left)
-        QTest.qWait(170)
+        until(
+            lambda: row.hasActiveFocus() and not child.property("visible"),
+            "the submenu to close and return focus to its row",
+        )
         assert row.hasActiveFocus() and not child.property("visible")
         assert parent.property("opened") and bridge.libraryCategory == "All categories"
         QTest.keyClick(window, Qt.Key_Right)
-        QTest.qWait(230)
+        _until_opened(child)
         QTest.keyClick(window, Qt.Key_Down)
         QTest.keyClick(window, Qt.Key_Return)
-        QTest.qWait(170)
+        until(
+            lambda: (
+                not child.property("visible")
+                and not parent.property("visible")
+                and trigger.hasActiveFocus()
+            ),
+            "both menus to close and return focus to Filter",
+        )
         assert not child.property("visible") and not parent.property("visible")
         assert trigger.hasActiveFocus() and bridge.libraryCategory == "Trips 0"
         assert len(bridge.libraryScene["media"]) == 1
@@ -279,7 +306,7 @@ def test_long_choice_menu_keeps_the_focused_row_inside_its_own_viewport(
             assert y >= 0 and y + height <= popup.property("availableHeight") + 1
             assert scroll.property("contentY") == start
         QTest.keyClick(window, Qt.Key_Escape)
-        QTest.qWait(170)
+        until(lambda: not popup.property("visible"), "the language menu to close")
         assert not popup.property("visible") and trigger.property("label") == original
         assert window.findChild(QObject, "downloadSettingsPopup").property("visible")
         # A choice at the bottom must be in view on the next open, even
@@ -287,7 +314,7 @@ def test_long_choice_menu_keeps_the_focused_row_inside_its_own_viewport(
         _open_from(app, window, "translatedSubtitleButton", "translatedSubtitleMenu")
         QTest.keyClick(window, Qt.Key_End)
         QTest.keyClick(window, Qt.Key_Return)
-        QTest.qWait(170)
+        until(lambda: not popup.property("visible"), "the language menu to close")
         _open_from(app, window, "translatedSubtitleButton", "translatedSubtitleMenu")
         selected = _rows(popup)[-1]
         assert selected.property("selected") and selected.hasActiveFocus()
@@ -345,24 +372,36 @@ MENUS = [
 
 def _until_opened(popup):
     """A busy machine can take longer than the reveal's nominal time."""
-    deadline = time.monotonic() + 3
-    while not popup.property("opened") and time.monotonic() < deadline:
-        QTest.qWait(20)
+    until(lambda: popup.property("opened"), "the menu to finish opening")
+
+
+def _until_steady(read, what):
+    """Wait until a measurement is the same on two settled scenes in a row."""
+    last = [read()]
+
+    def steady():
+        until_settled()
+        now = read()
+        same = now == last[0]
+        last[0] = now
+        return same
+
+    until(steady, what)
 
 
 def _go(app, bridge, window, view):
     if view == "Settings":
         bridge.selectHome("Forge")
         app.processEvents()
-        QMetaObject.invokeMethod(
-            window.findChild(QObject, "downloadSettingsPopup"), "open"
-        )
+        settings = window.findChild(QObject, "downloadSettingsPopup")
+        QMetaObject.invokeMethod(settings, "open")
         select_settings_section(window, "output")
+        _until_opened(settings)
     else:
         bridge.selectHome(view)
     for _ in range(6):
         app.processEvents()
-    QTest.qWait(150)
+    until_settled(window)
 
 
 @pytest.mark.parametrize("view,trigger_name,popup_name,dropdown", MENUS)
@@ -463,7 +502,10 @@ def test_tall_card_menu_follows_window_header_and_avoids_its_trigger(
         popup = window.findChild(QObject, "librarySavedActionsPopup")
         for size in [(1190, 800), (1190, 584), (820, 584)]:
             window.resize(*size)
-            QTest.qWait(220)
+            _until_steady(
+                lambda: _popup_rect(popup, window.contentItem()),
+                "the menu to settle after the resize",
+            )
             assert popup.property("visible")
             x, y, width, height = _popup_rect(popup, window.contentItem())
             assert y >= window.property("integratedHeaderHeight") + 8
@@ -496,7 +538,7 @@ Item {
         row = probe.findChild(QObject, "row")
         popup = probe.findChild(QObject, "submenu")
         popup.open()
-        QTest.qWait(240)
+        _until_opened(popup)
         for left in (False, True):
             row.setX(755 if left else 40)
             popup.setProperty("reveal", 0.18)
@@ -543,7 +585,9 @@ Item {
         inner = probe.findChild(QObject, "innerProbePopup")
         for popup in (edge, inner):
             popup.open()
-        QTest.qWait(250)
+        for popup in (edge, inner):
+            _until_opened(popup)
+        until_settled(window)
         app.processEvents()
         # Pushed 8 px off the window edge...
         assert edge.property("x") == edge.property("edgeMargin")
@@ -635,11 +679,19 @@ def test_right_click_opens_its_menu_at_the_pointer_on_press(
             )
         for _ in range(6):
             app.processEvents()
-        QTest.qWait(200)
-        area = next(
-            item
-            for item in _walk(window.contentItem())
-            if item.objectName() == area_name and _shown(item)
+        until_settled(window)
+        area = until(
+            lambda: next(
+                (
+                    item
+                    for item in _walk(window.contentItem())
+                    if item.objectName() == area_name
+                    and _shown(item)
+                    and item.width() > 0
+                ),
+                None,
+            ),
+            f"{area_name} to be shown",
         )
         root = window.contentItem()
         point = area.mapToItem(root, QPointF(area.width() / 3, area.height() / 2))
@@ -649,7 +701,8 @@ def test_right_click_opens_its_menu_at_the_pointer_on_press(
         popup = window.findChild(QObject, popup_name)
         # Opens on the press, before the button comes back up.
         assert popup.property("visible")
-        QTest.qWait(250)
+        _until_opened(popup)
+        until_settled(window)
         px, py, pw, ph = _popup_rect(popup, root)
         # Like a native context menu: a corner at the pointer.
         assert min(abs(px - press.x()), abs(px + pw - press.x())) <= 1
@@ -671,7 +724,7 @@ def test_category_list_is_not_offered_when_there_are_no_categories(
         QMetaObject.invokeMethod(
             window.findChild(QObject, "libraryAnnotationPopup"), "open"
         )
-        QTest.qWait(200)
+        _until_opened(window.findChild(QObject, "libraryAnnotationPopup"))
         assert len(bridge.libraryCategories) <= 1
         button = window.findChild(QQuickItem, "annotationCategoryButton")
         assert not button.isVisible()
@@ -777,7 +830,7 @@ def test_thumbnails_arriving_one_by_one_refresh_the_library_once_per_burst(
             bridge._refresh_library_for_artwork()
         # The first arrival shows at once; the rest wait for one more refresh.
         assert len(refreshes) == 1
-        QTest.qWait(160)
+        until(lambda: len(refreshes) >= 2, "the one refresh that ends the burst")
         app.processEvents()
         assert len(refreshes) == 2
     finally:
@@ -799,7 +852,11 @@ def test_picking_a_format_never_opens_options_on_its_own(
             item for item in _rows(popup) if item.property("label") == output_format
         )
         QMetaObject.invokeMethod(row, "activated")
-        QTest.qWait(120)
+        until(
+            lambda: bridge.outputFormat == output_format,
+            f"{output_format} to become the format",
+        )
+        watch(120, "the options menu stays closed after picking a format")
         app.processEvents()
         assert bridge.outputFormat == output_format
         assert not window.findChild(QObject, "optionsMenu").property("visible")
@@ -808,14 +865,12 @@ def test_picking_a_format_never_opens_options_on_its_own(
 
 
 def _tip_settle(app):
-    for _ in range(20):
-        app.processEvents()
-        QTest.qWait(10)
+    app.processEvents()
+    until_settled()
 
 
 def test_forge_title_waits_for_intent_and_cancels_a_pass_through(tmp_path, monkeypatch):
     from tests.test_qt_click_reliability import center
-    from tests.test_qt_transcript import until
 
     record = saved(tmp_path, "River", "MP4")
     record["title"] = "Around the river bend " * 12
@@ -829,15 +884,15 @@ def test_forge_title_waits_for_intent_and_cancels_a_pass_through(tmp_path, monke
         opened = []
         tip.aboutToShow.connect(lambda: opened.append(True))
         QTest.mouseMove(window, center(title))
-        QTest.qWait(80)
+        watch(80, "the tip stays closed while the pointer passes over")
         QTest.mouseMove(window, QPoint(14, 145))
-        QTest.qWait(tip.property("delay") + 80)
+        watch(tip.property("delay") + 80, "the tip stays closed after a pass")
         assert not opened and not tip.property("visible")
         QTest.mouseMove(window, center(title))
-        until(lambda: tip.property("opened"))
+        until(lambda: tip.property("opened"), "the title tip to open")
         assert opened == [True] and tip.property("text") == record["title"]
         QTest.mouseMove(window, QPoint(14, 145))
-        until(lambda: not tip.property("visible"))
+        until(lambda: not tip.property("visible"), "the title tip to close")
     finally:
         _close(bridge, engine, window)
 
@@ -874,7 +929,7 @@ def test_tooltip_opens_at_its_item_after_layout_moves_it(tmp_path, monkeypatch):
         _tip_settle(app)
         assert tip.property("x") == pytest.approx(500 - width / 2, abs=1)
         tip.setProperty("pointerX", 100.0)
-        _tip_settle(app)
+        watch(200, "the tip stays put while the pointer moves")
         assert tip.property("x") == pytest.approx(500 - width / 2, abs=1)
         # Near an edge it stays inside the window.
         tip.setProperty("visible", False)
@@ -915,6 +970,7 @@ def test_long_hint_wraps_clear_of_its_title_then_shrinks(tmp_path, monkeypatch):
             assert text.property("truncated")
         tip.setProperty("text", "See all\nTwo items")
         _tip_settle(app)
+        until(lambda: text.property("lineCount") == 2, "the short hint to lay out")
         assert text.property("lineCount") == 2
         assert not text.property("truncated")
         assert 0 < tip.property("width") < 140

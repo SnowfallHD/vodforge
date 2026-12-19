@@ -4,6 +4,7 @@ import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
 from tests.test_qt_scene_port import qt_app, saved, settle_popups, visual_item
 
@@ -11,6 +12,22 @@ from tests.test_qt_scene_port import qt_app, saved, settle_popups, visual_item
 def center(item):
     point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
     return QPoint(round(point.x()), round(point.y()))
+
+
+def ready(window, name):
+    """Return a named item once it is shown, sized and drawn where it will stay."""
+    item = until(
+        lambda: (
+            visual_item(window.contentItem(), name) or window.findChild(QObject, name)
+        ),
+        f"{name} to exist",
+    )
+    until(
+        lambda: item.isVisible() and item.width() > 0 and item.height() > 0,
+        f"{name} to be shown",
+    )
+    until_settled(window)
+    return item
 
 
 def test_held_keys_activate_an_action_once_and_release_its_face(tmp_path, monkeypatch):
@@ -23,9 +40,9 @@ def test_held_keys_activate_an_action_once_and_release_its_face(tmp_path, monkey
     try:
         bridge.select("Library")
         bridge.navigateLibrary("all")
-        QTest.qWait(100)
-        button = window.findChild(QObject, "librarySelectButton")
+        button = ready(window, "librarySelectButton")
         button.forceActiveFocus()
+        until(button.hasActiveFocus, "the Select button to take focus")
         activations = []
         button.activated.connect(lambda: activations.append(button.property("label")))
         for key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
@@ -56,13 +73,18 @@ def test_rapid_second_click_activates_selection_toggle(tmp_path, monkeypatch):
     try:
         bridge.select("Library")
         bridge.navigateLibrary("all")
-        QTest.qWait(100)
-        button = window.findChild(QObject, "librarySelectButton")
+        button = ready(window, "librarySelectButton")
         activations = []
         button.activated.connect(lambda: activations.append(button.property("label")))
-        for _ in range(5):
+        for attempt in range(5):
             QTest.mouseDClick(window, Qt.LeftButton, pos=center(button))
-            QTest.qWait(30)
+            until(
+                lambda expected=2 * (attempt + 1): (
+                    len(activations) == expected
+                    and button.property("label") == "Select"
+                ),
+                "both clicks to toggle selection on and off",
+            )
             assert button.property("label") == "Select", activations
         assert len(activations) == 10
     finally:
@@ -93,37 +115,47 @@ def test_repeated_and_interrupted_popup_gestures(
         bridge.select(section)
         if section == "Library":
             bridge.navigateLibrary("all")
-        QTest.qWait(150)
-        trigger = visual_item(window.contentItem(), trigger_name)
+        until(lambda: window.width() == 1400, "the window to reach its new width")
+        trigger = ready(window, trigger_name)
         popup = window.findChild(QObject, popup_name)
         assert trigger is not None and trigger.isVisible()
         for _ in range(3):
             QTest.mouseMove(window, center(trigger))
             QTest.mouseDClick(window, Qt.LeftButton, pos=center(trigger), delay=10)
-            QTest.qWait(30)
             # Open-then-close: judge the settled state after the exit motion.
             settle_popups(window)
+            until(
+                lambda: not popup.property("visible"),
+                "the popup to close after the second click",
+            )
             assert not popup.property("visible")
             QTest.mouseClick(window, Qt.LeftButton, pos=center(trigger))
-            QTest.qWait(30)
+            until(lambda: popup.property("opened"), "the popup to open")
             assert popup.property("visible")
             QTest.keyClick(window, Qt.Key_Escape)
-            QTest.qWait(30)
             settle_popups(window)
+            until(
+                lambda: not popup.property("visible"),
+                "the popup to close after Escape",
+            )
             assert not popup.property("visible")
         # Cancel a held button by leaving its bounds, then ensure the next
         # complete click opens once, including after a hidden-scene transition.
         QTest.mousePress(window, Qt.LeftButton, pos=center(trigger))
         QTest.mouseMove(window, QPoint(2, 2))
         QTest.mouseRelease(window, Qt.LeftButton, pos=QPoint(2, 2))
-        QTest.qWait(30)
+        watch(30, "the popup stays closed after a cancelled press")
         settle_popups(window)
         assert not popup.property("visible")
         bridge.select("Activity" if section != "Activity" else "Forge")
         bridge.select(section)
-        QTest.qWait(100)
+        until(lambda: bridge.selection == section, "the section to be shown again")
+        ready(window, trigger_name)
         QTest.mouseClick(window, Qt.LeftButton, pos=center(trigger))
-        QTest.qWait(30)
+        until(
+            lambda: popup.property("visible"),
+            "the popup to open after returning to the section",
+        )
         assert popup.property("visible")
         popup.close()
     finally:
@@ -142,8 +174,10 @@ def test_engine_enables_button_traversal_from_text_only_policy(tmp_path, monkeyp
         try:
             bridge.select("Library")
             bridge.navigateLibrary("all")
-            QTest.qWait(100)
-            window.findChild(QObject, "headerSearchInput").forceActiveFocus()
+            ready(window, "librarySelectButton")
+            search = ready(window, "headerSearchInput")
+            search.forceActiveFocus()
+            until(search.hasActiveFocus, "the search field to take focus")
             reached = []
             for _ in range(40):
                 QTest.keyClick(window, Qt.Key_Tab)
@@ -160,8 +194,9 @@ def test_engine_enables_button_traversal_from_text_only_policy(tmp_path, monkeyp
             QTest.keyClick(window, Qt.Key_Tab, Qt.ShiftModifier)
             assert window.activeFocusItem().objectName() == "libraryFilterButton"
             QTest.keyClick(window, Qt.Key_Return)
-            QTest.qWait(40)
-            assert window.findChild(QObject, "libraryFilterPopup").property("visible")
+            filters = window.findChild(QObject, "libraryFilterPopup")
+            until(lambda: filters.property("visible"), "the filter popup to open")
+            assert filters.property("visible")
             QTest.keyClick(window, Qt.Key_Escape)
         finally:
             _close(bridge, engine, window)
@@ -180,24 +215,41 @@ def test_folder_rows_keep_distinct_double_activation(tmp_path, monkeypatch):
     try:
         bridge.select("Library")
         bridge.navigateLibrary("folders")
-        for _ in range(100):
+
+        def folder_checked():
             bridge._pump()
             app.processEvents()
-            if not bridge.libraryFolders["checkingFolder"]:
-                break
-            QTest.qWait(20)
-        QTest.qWait(100)
+            return not bridge.libraryFolders["checkingFolder"]
+
+        until(folder_checked, "the folder check to finish")
         listing = window.findChild(QObject, "libraryFolderList")
-        row = next(
-            item
-            for item in _visual_descendants(listing)
-            if item.objectName().startswith("libraryFolderComponent_")
+        row = until(
+            lambda: next(
+                (
+                    item
+                    for item in _visual_descendants(listing)
+                    if item.objectName().startswith("libraryFolderComponent_")
+                    and item.isVisible()
+                    and item.height() > 0
+                ),
+                None,
+            ),
+            "a folder row to be shown",
         )
+        until_settled(window)
         single, double = [], []
         row.activated.connect(lambda: single.append(True))
         row.doubleActivated.connect(lambda: double.append(True))
         QTest.mouseDClick(window, Qt.LeftButton, pos=center(row))
-        QTest.qWait(40)
+        until(
+            lambda: (
+                single
+                and double
+                and bridge.libraryFolders["selectedKey"]
+                and bridge.libraryDetail["title"] == "Fixture"
+            ),
+            "the double click to select and open the row",
+        )
         assert single == [True]
         assert double == [True]
         assert bridge.libraryFolders["selectedKey"]
@@ -267,12 +319,18 @@ def test_primary_action_and_selected_tab_are_visibly_distinct(tmp_path, monkeypa
         assert "/primary" not in face(options).property("source").toString()
         point = center(download)
         QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, point)
-        QTest.qWait(30)
+        until(
+            lambda: "/pressed/0/" in face(download).property("source").toString(),
+            "the pressed face to be shown",
+        )
         assert "/pressed/0/" in face(download).property("source").toString()
         away = QPoint(5, window.height() - 5)
         QTest.mouseMove(window, away)
         QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, away)
-        QTest.qWait(30)
+        until(
+            lambda: "/pressed/" not in face(download).property("source").toString(),
+            "the pressed face to be released",
+        )
         assert "/pressed/" not in face(download).property("source").toString()
         caption = next(
             item
@@ -283,6 +341,7 @@ def test_primary_action_and_selected_tab_are_visibly_distinct(tmp_path, monkeypa
         assert caption.property("color") == QColor(THEME["primary_text"])
         assert "/primary/" in face(download).property("source").toString()
         assert download.property("enabled")
+        until_settled(window)
         actual = window.grabWindow()
         location = download.mapToScene(QPointF(14, download.height() / 2))
         scale = actual.devicePixelRatio()
@@ -291,7 +350,14 @@ def test_primary_action_and_selected_tab_are_visibly_distinct(tmp_path, monkeypa
         ) == QColor(THEME["accent"])
         for selected in ("Library", "Forge"):
             bridge.select(selected)
-            QTest.qWait(30)
+            chosen = visual_item(window.contentItem(), "navigationButton_" + selected)
+            until(
+                lambda chosen=chosen: (
+                    chosen.property("selected")
+                    and "/pressed/" in face(chosen).property("source").toString()
+                ),
+                f"the {selected} tab to be shown as selected",
+            )
             for section in ("Forge", "Library", "Watch", "Activity"):
                 # 70f3668 retired the underline bar: the selected tab is the
                 # pressed, accent-labelled navigation button itself.
@@ -316,7 +382,12 @@ def test_completed_run_offers_next_actions_and_hides_unrecorded_facts(
     )
     try:
         window.resize(1400, 900)
-        QTest.qWait(100)
+        until(lambda: window.width() == 1400, "the window to reach its new width")
+        until(
+            lambda: bridge.forgeSelection["kind"] == "completed",
+            "the completed run to be selected",
+        )
+        until_settled(window)
         selection = bridge.forgeSelection
         assert selection["kind"] == "completed" and selection["owner"]
         actions = window.findChild(QObject, "forgeCompletedActions")
@@ -334,8 +405,18 @@ def test_completed_run_offers_next_actions_and_hides_unrecorded_facts(
         details_button = window.findChild(QObject, "forgeDetailsButton")
         assert details_button.property("visible")
         details_button.activated.emit()
-        QTest.qWait(40)
-        details = visual_item(window.contentItem(), "forgeSourceDetails")
+        details = until(
+            lambda: visual_item(window.contentItem(), "forgeSourceDetails"),
+            "the source details to exist",
+        )
+        until(
+            lambda: any(
+                item.objectName() == "forgeUnrecordedNote" and item.property("visible")
+                for item in _descendants(details)
+            ),
+            "the details to show the note about unrecorded facts",
+        )
+        until_settled(window)
         shown = [
             item.property("text")
             for item in _descendants(details)
@@ -349,12 +430,22 @@ def test_completed_run_offers_next_actions_and_hides_unrecorded_facts(
         )
         assert note.property("visible")
         assert note.property("text").startswith(f"{missing} detail")
-        window.findChild(QObject, "forgeOutputDetailsPopup").close()
-        QTest.qWait(40)
+        details_popup = window.findChild(QObject, "forgeOutputDetailsPopup")
+        details_popup.close()
+        until(
+            lambda: not details_popup.property("visible"),
+            "the details popup to close",
+        )
         # Show in Library opens this exact item's Library page.
-        show = window.findChild(QObject, "forgeCompletedShowInLibrary")
+        show = ready(window, "forgeCompletedShowInLibrary")
         QTest.mouseClick(window, Qt.LeftButton, pos=center(show))
-        QTest.qWait(50)
+        until(
+            lambda: (
+                bridge.selection == "Library"
+                and bridge.libraryDetail["owner"] == selection["owner"]
+            ),
+            "the item's Library page to open",
+        )
         assert bridge.selection == "Library"
         assert bridge.libraryDetail["owner"] == selection["owner"]
     finally:
@@ -366,7 +457,7 @@ def test_run_without_saved_output_keeps_status_text_and_no_next_actions(
 ):
     _app, _bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
-        QTest.qWait(50)
+        until_settled(window)
         assert not window.findChild(QObject, "forgeCompletedActions").property(
             "visible"
         )

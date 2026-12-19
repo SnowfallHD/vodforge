@@ -1,14 +1,13 @@
 """Fullscreen/native exit restores the originating surface and inline recovery."""
 
-import time
-
 import pytest
-from PySide6.QtCore import Property, QEventLoop, QObject, Qt, QTimer
+from PySide6.QtCore import Property, QObject, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QtVideo, QVideoFrame
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import until
 from tests.test_qt_floating_player_chrome import (
     player_scene as presentation_fixture,  # noqa: F401
 )
@@ -116,11 +115,10 @@ def test_initial_popout_uses_actual_rotated_frame_and_media_reset(player_scene):
     surface.property("videoSink").setVideoFrame(frame)
     # Source/content rect updates restart the initial-size timer. Wait for its
     # actual completion instead of assuming it fires within 30 ms under load.
-    deadline = time.monotonic() + 1.0
-    while floating.property("naturalSizePending") and time.monotonic() < deadline:
-        loop = QEventLoop()
-        QTimer.singleShot(10, loop.quit)
-        loop.exec()
+    until(
+        lambda: not floating.property("naturalSizePending"),
+        "the floating player to take its natural size",
+    )
     flush(app)
     assert floating.property("displayedAspect") == pytest.approx(9 / 16)
     assert floating.width() / (

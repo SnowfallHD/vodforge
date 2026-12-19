@@ -23,6 +23,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.qt_waits import pump
+from tests.test_qt_scene_port import qt_app
 from yt_downloader.analytics_consent import AnalyticsConsentOwner
 from yt_downloader.product_telemetry import ProductTelemetryOwner, _load_outbox
 from yt_downloader.qt_quick import analytics
@@ -72,9 +74,11 @@ def start_session(tmp_path, monkeypatch, answer):
 def settle(session, until=lambda: True):
     """Wait for the refresh, then for the app's own send after it."""
     assert session._resolved.wait(5)
-    deadline = time.monotonic() + 5
+    qt_app()  # the polling step below runs a Qt event loop
+    # No failure here on a timeout: the caller's assertions report what is missing.
+    deadline = time.monotonic() + 10
     while not until() and time.monotonic() < deadline:
-        time.sleep(0.01)
+        pump(10)
     assert session.telemetry.shutdown(2)
 
 
@@ -116,9 +120,9 @@ def test_answer_that_turns_analytics_off_sends_nothing_held(tmp_path, monkeypatc
     telemetry.record_baseline("app_started")
     release.set()
     settle(session)
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 10
     while not session.poll() and time.monotonic() < deadline:
-        time.sleep(0.01)
+        pump(10)
     assert sent == [] and counts == []
     assert not _load_outbox(tmp_path / "product-telemetry.json")
     session.close()

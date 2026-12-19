@@ -1,11 +1,11 @@
 """Unverified saved files offer recovery without acquiring deletion authority."""
 
 import sys
-import time
 
 import pytest
 from PySide6.QtCore import QUrl
 
+from tests.qt_waits import until
 from tests.test_qt_scene_port import make_job, qt_app, qt_main, saved
 from yt_downloader.history import history_archive_owner, save_history
 from yt_downloader.qt_quick import library_files
@@ -34,11 +34,12 @@ def test_unreachable_saved_path_can_forget_card_without_deleting_files(
         started = bridge.startFileAction("delete", owner, QUrl())
         if trash_available:
             assert started
-            for _ in range(100):
+
+            def previewed():
                 bridge._pump()
-                if bridge._files.phase == "preview":
-                    break
-                time.sleep(0.01)
+                return bridge._files.phase == "preview"
+
+            until(previewed, "the file action preview")
             assert "could not be accessed" in bridge.fileActionSummary
             assert bridge.fileActionReviewOwner == owner
         else:

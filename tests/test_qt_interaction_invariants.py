@@ -12,6 +12,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF,
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QSignalSpy, QTest
 
+from tests.qt_waits import pump, until, until_settled, watch
 from tests.test_qt_scene_port import qt_app, saved, select_settings_section
 from tests.test_run_identity import make_job
 from yt_downloader.qt_quick import main as qt_main
@@ -49,12 +50,8 @@ def _assert_popup_closed(popup):
     # Liquid exits retain visible until their 180ms transition completes.
     # Still require immediate close intent and detect a delayed reopen.
     assert not popup.property("opened"), "popup did not begin closing"
-    for _ in range(30):
-        if not popup.property("visible"):
-            break
-        QTest.qWait(10)
-    assert not popup.property("visible"), "popup did not finish closing within 300ms"
-    QTest.qWait(250)
+    until(lambda: not popup.property("visible"), "the popup to finish closing")
+    watch(250, "the popup stays closed")
     assert not popup.property("visible"), "popup reopened after closing"
 
 
@@ -80,10 +77,9 @@ def test_collection_picker_separates_single_media_from_playlist_batches(
         bridge.selectHome("Library")
         app.processEvents()
         window.findChild(QObject, "addLibraryCollectionCard").activated.emit()
-        for _ in range(4):
-            app.processEvents()
-        QTest.qWait(40)
         dialog = window.findChild(QObject, "libraryCollectionPopup")
+        until(lambda: dialog.property("opened"), "the collection dialog to open")
+        until_settled(window)
         picker_list = window.findChild(QObject, "collectionPickerList")
         cards = [
             item
@@ -93,7 +89,8 @@ def test_collection_picker_separates_single_media_from_playlist_batches(
         assert dialog.property("visible") is True
         name = window.findChild(QObject, "collectionNameInput")
         search = window.findChild(QObject, "collectionPickerSearch")
-        assert name is not None and name.hasActiveFocus()
+        assert name is not None
+        until(name.hasActiveFocus, "the collection name field to take focus")
         for field in (name, search):
             hint = field.property("placeholderTextColor")
             assert hint.alpha() >= 220 and hint.lightness() > 90
@@ -165,7 +162,7 @@ def test_library_filter_menu_keeps_type_and_collection_choices_separate(
                     - 30,
                 ),
             )
-            QTest.qWait(100)
+            until_settled(window)
             assert (
                 0 <= button.mapToItem(viewport, QPointF(0, 0)).y() < viewport.height()
             )
@@ -200,9 +197,9 @@ def test_library_filter_menu_keeps_type_and_collection_choices_separate(
         app.processEvents()
         collections = window.findChild(QObject, "libraryCollectionsFilterButton")
         collections.activated.emit()
-        app.processEvents()
-        QTest.qWait(40)
         submenu = window.findChild(QObject, "libraryCollectionsSubmenu")
+        until(lambda: submenu.property("opened"), "the collections submenu to open")
+        until_settled(window)
         assert submenu.property("visible") is True
         assert submenu.property("x") >= menu.property("x") + menu.property("width") - 8
         assert "Travel" in bridge.libraryCategories
@@ -265,8 +262,10 @@ def test_library_description_and_notes_share_height_and_copy_current_text(
         assert bridge.copyLibraryText(owner, "tags")
         assert QGuiApplication.clipboard().text() == "reef, travel"
         bridge.selectHome("Library")
-        QTest.qWait(150)
-        app.processEvents()
+        until(
+            lambda: not actions.property("opened"),
+            "the actions menu to begin closing after navigation",
+        )
         _assert_popup_closed(actions)
         bridge._playback_record = row
         assert bridge.copyLibraryText(owner, "description")
@@ -461,7 +460,10 @@ def test_card_hints_wait_for_dwell_and_yield_to_menus(page, tmp_path, monkeypatc
             window, creator.mapToScene(creator.boundingRect().center()).toPoint()
         )
         assert creator.property("wantsHint")
-        QTest.qWait(600)
+        until(
+            lambda: second.property("item") is not None,
+            "the creator hint to appear after its dwell",
+        )
         assert first.property("item") is None
         assert second.property("item").property("text") == record["channel"]
         assert card.property("hovered") and not transitions.count()
@@ -480,12 +482,18 @@ def test_saved_media_cards_embed_artwork_in_hover_face(tmp_path, monkeypatch):
         assert QTest.qWaitForWindowExposed(window, 1000)
         bridge.selectHome("Library")
         bridge.navigateLibrary("all")
-        QTest.qWait(50)
+        until_settled(window)
         repeater = window.findChild(QObject, "libraryMediaRepeater")
-        card = next(
-            item
-            for item in _visual_descendants(repeater.parent())
-            if item.property("accessibilityLabel") == "Details for Stored"
+        card = until(
+            lambda: next(
+                (
+                    item
+                    for item in _visual_descendants(repeater.parent())
+                    if item.property("accessibilityLabel") == "Details for Stored"
+                ),
+                None,
+            ),
+            "the Stored card to be created",
         )
         artwork = next(
             item
@@ -605,14 +613,15 @@ def test_folder_navigation_keeps_columns_fixed_while_async_contents_change(
             bridge._folder_browser.navigate(qt_main.ArchivePath.parse(str(target)))
             bridge._queue_folder_listing()
             bridge.historyChanged.emit()
-            deadline = time.monotonic() + 2
+            # Polled by hand because the columns are checked at every step.
+            deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
                 bridge._pump()
                 app.processEvents()
                 assert geometry() == baseline
                 if not bridge.libraryFolders["checkingFolder"]:
                     break
-                QTest.qWait(10)
+                pump(10)
             assert not bridge.libraryFolders["checkingFolder"]
         assert navigation.width() == 184
         browser = window.findChild(QObject, "libraryFolderBrowser")
@@ -680,13 +689,13 @@ def test_folder_loading_feedback_only_appears_for_a_slow_current_navigation(
         bridge.select("Library")
         bridge.navigateLibrary("folders")
         app.processEvents()
-        QTest.qWait(60)
+        until_settled(window)
         target = nested / "Empty child"
         bridge._folder_browser.navigate(qt_main.ArchivePath.parse(str(target)))
         bridge._queue_folder_listing()
         app.processEvents()
         label = window.findChild(QObject, "libraryFolderEmptyLabel")
-        QTest.qWait(40)
+        watch(40, "no loading label before its delay")
         assert bridge.libraryFolders["checkingFolder"]
         assert not label.property("visible"), (
             window.findChild(QObject, "libraryFolderBrowser").property(
@@ -700,10 +709,7 @@ def test_folder_loading_feedback_only_appears_for_a_slow_current_navigation(
         # Qt timers run on rendered frames, so CI may deliver the timeout later
         # than its 300 ms interval. Retain the no-flash assertion above and wait
         # boundedly for the delayed feedback's actual visible outcome.
-        for _ in range(20):
-            if label.property("visible"):
-                break
-            QTest.qWait(50)
+        until(lambda: label.property("visible"), "the delayed loading label")
         assert label.property("visible")
         assert label.property("text") == "Opening folder…"
 
@@ -712,7 +718,11 @@ def test_folder_loading_feedback_only_appears_for_a_slow_current_navigation(
         bridge._folder_browser.navigate(qt_main.ArchivePath.parse(str(target)))
         bridge._queue_folder_listing()
         app.processEvents()
-        QTest.qWait(40)
+        until(
+            lambda: not label.property("visible"),
+            "the loading label to hide for the new navigation",
+        )
+        watch(40, "the new navigation waits for its own delay")
         assert not label.property("visible")
         result = ArchiveWorkResult(
             2,
@@ -725,7 +735,20 @@ def test_folder_loading_feedback_only_appears_for_a_slow_current_navigation(
         monkeypatch.setattr(bridge._availability_work, "poll", lambda: result)
         bridge._pump()
         app.processEvents()
-        QTest.qWait(330)
+        outcome_text = (
+            "This folder could not be opened."
+            if outcome == "error"
+            else "This folder is empty."
+        )
+        if outcome == "file":
+            watch(330, "no label for a folder that has files")
+        else:
+            until(
+                lambda: (
+                    label.property("visible") and label.property("text") == outcome_text
+                ),
+                "the label to describe the folder result",
+            )
         assert not bridge.libraryFolders["checkingFolder"]
         if outcome == "file":
             assert not label.property("visible")
@@ -962,7 +985,8 @@ def test_existing_collection_choice_is_a_draft_until_apply(tmp_path, monkeypatch
         dialog.setProperty("selectedOwners", owners)
         for confirm in (False, True):
             dialog.open()
-            QTest.qWait(120)
+            until(lambda: dialog.property("opened"), "the collection chooser to open")
+            until_settled(window)
             assert dialog.property("height") < 350 and not apply.isEnabled()
             assert dialog.property("destination") == ""
             row = next(
@@ -1097,7 +1121,11 @@ def test_file_path_trail_is_one_line_with_reachable_hidden_parents(
         bridge._folder_browser.navigate(qt_main.ArchivePath.parse(str(nested)))
         bridge._queue_folder_listing()
         bridge.historyChanged.emit()
-        QTest.qWait(80)
+        until(
+            lambda: not bridge._folder_listing_pending,
+            "the folder listing to arrive",
+        )
+        until_settled(window)
         trail = window.findChild(QObject, "libraryFolderBreadcrumbs")
         back = window.findChild(QObject, "libraryFolderBackButton")
         assert trail.height() == 32
@@ -1119,8 +1147,8 @@ def test_file_path_trail_is_one_line_with_reachable_hidden_parents(
             button = visual_item(window.contentItem(), "libraryFolderAncestorsButton")
             assert button.isVisible()
             button.activated.emit()
-            QTest.qWait(40)
             popup = window.findChild(QObject, "libraryFolderAncestorsPopup")
+            until(lambda: popup.property("opened"), "the parent folders menu to open")
             assert popup.property("visible")
             hidden = crumbs[1]
             ancestor = visual_item(
@@ -1173,13 +1201,16 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
             bridge.historyChanged.emit()
         # Folder results can change navigationKey and close an open ancestor
         # menu; admit the settled route before comparing consecutive frames.
-        for _ in range(100):
-            app.processEvents()
-            if not bridge._folder_listing_pending:
-                break
-            QTest.qWait(20)
+        until(
+            lambda: not bridge._folder_listing_pending,
+            "the folder listing to arrive",
+        )
         assert not bridge._folder_listing_pending
-        QTest.qWait(350)
+        until(
+            lambda: not bridge.libraryFolders["checkingFolder"],
+            "the folder check to finish",
+        )
+        until_settled(window)
         popup = window.findChild(QObject, popup_name)
         opened = QSignalSpy(popup.opened)
         if popup_name == "libraryFolderAncestorsPopup":
@@ -1194,13 +1225,13 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
         assert popup.property("opened") and popup.property("reveal") == 1
         # The Options menu also animates its height after opening.
         size = None
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             current = (popup.property("width"), popup.property("height"))
             if current == size:
                 break
             size = current
-            QTest.qWait(60)
+            watch(60, "the popup size holds still")
         assert popup.property("visible")
         background = popup.property("background")
         shadow = background.findChild(QObject, "popupElevationShadow")
@@ -1222,7 +1253,7 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
             y = round(origin.y() + background.height() / 2)
             assert 0 <= x < elevated.width() and 0 <= y < elevated.height()
             shadow.setProperty("visible", False)
-            QTest.qWait(50)
+            until_settled(window)
             flat = window.grabWindow()
             assert popup.property("visible")
             assert bounds == (popup.property("width"), popup.property("height"))
@@ -1235,7 +1266,7 @@ def test_floating_surfaces_cast_shadow_outside_unchanged_input_bounds(
             )
             if samples[-1][0] < samples[-1][1]:
                 break
-            QTest.qWait(100)
+            until_settled(window)
         assert any(on < off for on, off in samples), samples
         popup.close()
         app.processEvents()
@@ -1255,7 +1286,7 @@ def test_popup_trigger_click_closes_without_reopening(tmp_path, monkeypatch, men
     nested.mkdir(parents=True)
     record = saved(nested, "Video", "MP4")
     record["vodforge_retry_job"] = {"output_dir": str(root)}
-    app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
+    _app, bridge, engine, window = _launch(tmp_path, monkeypatch, [record])
     try:
         window.resize(1600, 1000)
         if menu == "active":
@@ -1267,12 +1298,15 @@ def test_popup_trigger_click_closes_without_reopening(tmp_path, monkeypatch, men
             bridge._folder_browser.navigate(qt_main.ArchivePath.parse(str(nested)))
             bridge._queue_folder_listing()
             bridge.historyChanged.emit()
-            for _ in range(100):
-                app.processEvents()
-                if not bridge._folder_listing_pending:
-                    break
-                QTest.qWait(20)
-        QTest.qWait(350)
+            until(
+                lambda: not bridge._folder_listing_pending,
+                "the folder listing to arrive",
+            )
+            until(
+                lambda: not bridge.libraryFolders["checkingFolder"],
+                "the folder check to finish",
+            )
+        until_settled(window)
         trigger_name, popup_name = {
             "format": ("forgeUrlField", "forgeFormatPopup"),
             "options": ("forgeOptionsButton", "optionsMenu"),
@@ -1294,7 +1328,7 @@ def test_popup_trigger_click_closes_without_reopening(tmp_path, monkeypatch, men
         )
         position = QPoint(round(point.x()), round(point.y()))
         QTest.mouseMove(window, position)
-        QTest.qWait(30)
+        until_settled(window)
         states = (
             (False, True, False, True, False)
             if menu == "allruns"
@@ -1302,14 +1336,25 @@ def test_popup_trigger_click_closes_without_reopening(tmp_path, monkeypatch, men
         )
         for click, expected in enumerate(states):
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
-            QTest.qWait(50)
-            if not expected:
+            if expected:
+                until(
+                    lambda: popup.property("opened"),
+                    f"the popup to open on click {click + 1}",
+                )
+            else:
                 # Closing clears opened before the 180ms liquid exit finishes.
+                until(
+                    lambda: not popup.property("opened"),
+                    f"the popup to begin closing on click {click + 1}",
+                )
                 assert not popup.property("opened"), "trigger did not begin closing"
-            # Observe past both the 240ms enter and 180ms exit. A trigger
-            # reopen must still fail the final state, not be hidden by disabling
-            # the product transition for this interaction test.
-            QTest.qWait(250)
+                until(
+                    lambda: not popup.property("visible"),
+                    "the popup to finish closing",
+                )
+            # A trigger reopen must still fail the final state, not be hidden
+            # by disabling the product transition for this interaction test.
+            watch(250, "the popup keeps the state the click gave it")
             assert popup.property("visible") is expected, (
                 click,
                 expected,
@@ -1325,25 +1370,31 @@ def test_popup_trigger_click_closes_without_reopening(tmp_path, monkeypatch, men
         # Dismissal elsewhere must allow a new trigger click, rather than leave
         # behind a consumed-click flag from an unrelated outside press.
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
-        QTest.qWait(50)
+        until(lambda: popup.property("opened"), "the popup to open again")
         assert popup.property("visible")
         QTest.keyClick(window, Qt.Key.Key_Escape)
-        QTest.qWait(50)
+        until(lambda: not popup.property("opened"), "Escape to begin closing it")
         _assert_popup_closed(popup)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
-        QTest.qWait(50)
+        until(lambda: popup.property("opened"), "the popup to open after Escape")
         assert popup.property("visible")
         # Model a real outside-click trajectory. Synthetic clicks can teleport
         # without sending the hover exit that precedes a physical press.
         QTest.mouseMove(window, QPoint(2, 2))
-        QTest.qWait(30)
+        until_settled(window)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
-        QTest.qWait(50)
+        until(
+            lambda: not popup.property("opened"),
+            "the outside click to begin closing it",
+        )
         _assert_popup_closed(popup)
         QTest.mouseMove(window, position)
         if menu != "allruns":
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
-        QTest.qWait(50)
+        until(
+            lambda: popup.property("visible"),
+            "the popup to open after an outside dismissal",
+        )
         assert popup.property("visible")
     finally:
         _close(bridge, engine, window)
@@ -1358,7 +1409,7 @@ def test_explicit_popup_close_does_not_consume_the_next_pointer_activation(
 
     app, bridge, engine, window = _launch(tmp_path, monkeypatch, [])
     try:
-        QTest.qWait(100)
+        until_settled(window)
         trigger = visual_item(window.contentItem(), "forgeOptionsButton")
         popup = window.findChild(QObject, "optionsMenu")
         point = trigger.mapToItem(
@@ -1367,7 +1418,7 @@ def test_explicit_popup_close_does_not_consume_the_next_pointer_activation(
         position = QPoint(round(point.x()), round(point.y()))
         QTest.mouseMove(window, position)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
-        QTest.qWait(30)
+        until(lambda: popup.property("opened"), "the Options menu to open")
         assert popup.property("visible")
         # Hold a press across explicit activation, independently of Qt's
         # outside-press dismissal. Both close origins must remain distinct.
@@ -1377,7 +1428,7 @@ def test_explicit_popup_close_does_not_consume_the_next_pointer_activation(
         popup.setProperty("y", window.height() - popup.property("height"))
         QTest.mouseMove(window, QPoint(2, 2))
         QTest.mouseMove(window, position)
-        QTest.qWait(30)
+        until(lambda: trigger.property("hovered"), "the trigger to show hover")
         QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=position)
         assert bridge.isPointerPressed() and trigger.property("hovered")
         trigger.activated.emit()
@@ -1387,7 +1438,7 @@ def test_explicit_popup_close_does_not_consume_the_next_pointer_activation(
         QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
         QTest.mouseMove(window, position)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
-        QTest.qWait(30)
+        until(lambda: popup.property("visible"), "the Options menu to open again")
         assert popup.property("visible")
     finally:
         _close(bridge, engine, window)
@@ -1449,8 +1500,9 @@ def test_support_consent_is_visible_and_form_fits_its_contents(
         if diagnostics:
             bridge._latest_failure = FailureContext("Bounded sanitized diagnostic")
         assert bridge.openSupport("feedback")
-        QTest.qWait(150)
         popup = window.findChild(QObject, "supportPopup")
+        until(lambda: popup.property("opened"), "the support form to open")
+        until_settled(window)
         consent = window.findChild(QObject, "supportDiagnosticsConsent")
         body = window.findChild(QObject, "supportBody")
         fields = window.findChild(QObject, "supportFields")

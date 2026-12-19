@@ -4,19 +4,17 @@ import pytest
 from PySide6.QtCore import QEventLoop, QObject, QTimer
 from PySide6.QtTest import QTest
 
+from tests.qt_waits import TIMEOUT_SECONDS, until
 from tests.test_qt_interaction_invariants import _close, _launch
 
 
-def wait_until(condition, what, timeout_ms=2000):
-    """Poll instead of fixed waits: slow (software-rendered CI) runners start
-    and finish animations at different times, but must pass through the same
-    states."""
-    waited = 0
-    while not condition():
-        if waited >= timeout_ms:
-            raise AssertionError(f"Timed out waiting for {what}")
-        QTest.qWait(5)
-        waited += 5
+def wait_until(condition, what, timeout_ms=None):
+    """Wait for a state: slow (software-rendered CI) runners start and finish
+    animations at different times, but must pass through the same states.
+
+    ``timeout_ms`` is accepted for older callers; the shared limit applies.
+    """
+    until(condition, what)
 
 
 def midway(popup):
@@ -34,10 +32,15 @@ def wait_until_midway(popup, what):
             loop.quit()
 
     popup.revealChanged.connect(check)
-    QTimer.singleShot(2000, loop, loop.quit)
+    # Only a limit for a motion that never starts; the signal ends the wait.
+    limit = QTimer()
+    limit.setSingleShot(True)
+    limit.timeout.connect(loop.quit)
+    limit.start(int(TIMEOUT_SECONDS * 1000))
     try:
         loop.exec()
     finally:
+        limit.stop()
         popup.revealChanged.disconnect(check)
     assert midway(popup), f"Timed out waiting for {what}"
 
@@ -119,7 +122,7 @@ def test_composer_dropdown_liquid_open_close(tmp_path, monkeypatch, reduced):
         popup.open()
         assert popup.property("liquidMotion") is True
         if reduced:
-            QTest.qWait(5)
+            until(lambda: popup.property("reveal") == 1, "the popup to open")
             assert popup.property("reveal") == 1
         else:
             assert popup.property("reveal") == 0
@@ -131,7 +134,7 @@ def test_composer_dropdown_liquid_open_close(tmp_path, monkeypatch, reduced):
         assert (popup.property("width"), popup.property("height")) == (width, height)
         popup.close()
         if reduced:
-            QTest.qWait(5)
+            until(lambda: not popup.property("visible"), "the popup to close")
             assert not popup.property("visible")
         else:
             wait_until_midway(popup, "the close animation part-way")
