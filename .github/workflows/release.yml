@@ -253,7 +253,7 @@ jobs:
       # One architecture failing shouldn't hide the other's result.
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.artifacts_only && inputs.qa_macos_only && inputs.qa_intel_only && '[{"os":"macos-15-intel","architecture":"x64"}]' || '[{"os":"macos-15","architecture":"arm64"},{"os":"macos-15-intel","architecture":"x64"}]') }}
+        include: ${{ fromJSON(inputs.artifacts_only && inputs.qa_macos_only && inputs.qa_intel_only && '[{"os":"macos-15-intel","architecture":"x64"}]' || '[{"os":"macos-15","architecture":"arm64"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -335,11 +335,22 @@ jobs:
           path: build/helper-archives
           pattern: macos-helpers-*
           merge-multiple: true
-      - name: Unpack both architectures' helpers
+      - name: Unpack the Apple silicon helpers
+        run: tar -C build -xf build/helper-archives/helpers-arm64.tar
+      # Homebrew no longer provides ready-made Intel packages, so the Intel
+      # FFmpeg, ffprobe and Deno come from a published release, pinned by
+      # SHA-256 in scripts/extract_intel_helpers.py.
+      - name: Take the Intel helpers from the pinned published app
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for arch in arm64 x64; do
-            tar -C build -xf "build/helper-archives/helpers-${arch}.tar"
-          done
+          source_value() { python3 -c "import scripts.extract_intel_helpers as s; print(s.$1)"; }
+          asset="$(source_value SOURCE_ASSET)"
+          gh release download "$(source_value SOURCE_TAG)" --repo "$(source_value SOURCE_REPOSITORY)" \
+            --pattern "$asset" --dir build/intel-source
+          python3 -m scripts.extract_intel_helpers \
+            --archive "build/intel-source/$asset" --output build/helpers-x64
+          rm -rf build/intel-source
       - name: Install the universal python.org Python
         run: |
           sudo softwareupdate --install-rosetta --agree-to-license

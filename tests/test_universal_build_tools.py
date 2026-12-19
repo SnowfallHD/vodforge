@@ -221,3 +221,86 @@ def test_unresolvable_rpath_reference_fails_instead_of_being_skipped(tmp_path):
     owner.write_bytes(b"")
     with pytest.raises(FileNotFoundError, match="cannot resolve"):
         resolve("@rpath/libmissing.dylib", owner, owner, [tmp_path / "lib"])
+
+
+def test_intel_helpers_come_from_a_pinned_published_archive(tmp_path):
+    from scripts import extract_intel_helpers as intel
+
+    assert intel.SOURCE_ASSET.endswith(".zip") and intel.SOURCE_TAG.startswith("v")
+    assert len(intel.SOURCE_SHA256) == 64
+    assert set(intel.SOURCE_SHA256) <= set("0123456789abcdef")
+    other = tmp_path / intel.SOURCE_ASSET
+    other.write_bytes(b"not the published archive")
+    with pytest.raises(ValueError, match="not the pinned archive"):
+        intel.verify_archive(other)
+    with pytest.raises(ValueError, match="not the pinned archive"):
+        intel.main(["--archive", str(other), "--output", str(tmp_path / "out")])
+    assert not (tmp_path / "out").exists()
+
+
+def test_intel_helper_extraction_restores_names_and_keeps_only_intel(tmp_path):
+    from scripts import extract_intel_helpers as intel
+
+    folder = tmp_path / "Frameworks"
+    folder.mkdir()
+    archs = {
+        "ffmpeg": "x86_64 arm64",
+        "ffprobe": "x86_64 arm64",
+        "deno": "x86_64 arm64",
+        "vodforge-helper-libx265.216.dylib": "x86_64",
+        "vodforge-helper-libx265.217.dylib": "arm64",
+        "QtCore": "x86_64 arm64",
+    }
+    for name in archs:
+        (folder / name).write_bytes(name.encode())
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        tool = Path(args[0]).name
+        if tool == "lipo" and args[1] == "-archs":
+            return archs[Path(args[2]).name]
+        if tool == "lipo":
+            Path(args[-1]).write_bytes(b"thin " + Path(args[3]).read_bytes())
+        if tool == "otool" and Path(args[2]).name == "ffmpeg":
+            return (
+                "ffmpeg:\n"
+                "\t@rpath/vodforge-helper-libx265.216.dylib (compatibility version 1)\n"
+                "\t/usr/lib/libSystem.B.dylib (compatibility version 1)\n"
+            )
+        return ""
+
+    output = tmp_path / "helpers-x64"
+    receipt = intel.extract(folder, output, run=run)
+
+    assert sorted(path.name for path in output.iterdir()) == [
+        "deno",
+        "ffmpeg",
+        "ffprobe",
+        "libx265.216.dylib",
+    ]
+    assert receipt["architecture"] == "x86_64"
+    assert receipt["source"]["sha256"] == intel.SOURCE_SHA256
+    assert (output / "ffmpeg").read_bytes() == b"thin ffmpeg"
+    assert (output / "libx265.216.dylib").read_bytes() == (
+        b"vodforge-helper-libx265.216.dylib"
+    )
+    changes = [args[2:4] for args in calls if "-change" in args]
+    assert changes == [
+        ["@rpath/vodforge-helper-libx265.216.dylib", "@rpath/libx265.216.dylib"]
+    ]
+    assert (tmp_path / "helpers-x64-receipt.json").exists()
+    with pytest.raises(ValueError, match="Refusing existing output"):
+        intel.extract(folder, output, run=run)
+
+
+def test_intel_helper_extraction_requires_every_tool(tmp_path):
+    from scripts import extract_intel_helpers as intel
+
+    folder = tmp_path / "Frameworks"
+    folder.mkdir()
+    for name in ("ffmpeg", "deno"):
+        (folder / name).write_bytes(b"")
+    with pytest.raises(ValueError, match="ffprobe"):
+        intel.extract(folder, tmp_path / "out", run=lambda args: "x86_64")
+    assert not (tmp_path / "out").exists()

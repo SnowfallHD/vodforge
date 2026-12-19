@@ -585,3 +585,20 @@ def test_private_candidate_is_preserved_before_bounded_upgrade_without_release_b
     )
     assert "-LegacyHandoff" in upgrade
     assert upgrade.index("-LegacyHandoff") < upgrade.index("name: vodforge-windows")
+
+
+def test_release_build_takes_intel_helpers_from_the_pinned_archive():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    # The last entry is the matrix every release build uses.
+    release_matrix = jobs["macos"]["strategy"]["matrix"]["include"].split("||")[-1]
+    assert "macos-15-intel" not in release_matrix and '"arm64"' in release_matrix
+    steps = jobs["macos-universal"]["steps"]
+    names = [step.get("name", "") for step in steps]
+    intel = steps[names.index("Take the Intel helpers from the pinned published app")]
+    assert "scripts.extract_intel_helpers" in intel["run"]
+    assert "--output build/helpers-x64" in intel["run"]
+    assert names.index(intel["name"]) < names.index(
+        "Combine the helpers into universal binaries"
+    )
