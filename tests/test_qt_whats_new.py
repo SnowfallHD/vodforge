@@ -722,6 +722,9 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
 ):
     bridge.select("Library")
     pending = bridge._settings["whats_new_seen"]
+    # The window offers the unseen release by itself every 700 ms when idle, in
+    # this same dialog. Hold that back so a closed tour is seen as closed.
+    bridge._notice_open = True
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     popup = window.findChild(QObject, "editorialPopup")
@@ -757,55 +760,8 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         window.requestActivate()
         until(lambda: window.isActive(), "the window to be active")
         until_focused(popup)
-        from PySide6.QtGui import QGuiApplication
-
-        def dump(tag):
-            afi = window.activeFocusItem()
-            chain = []
-            it = afi
-            while it is not None:
-                chain.append((it.metaObject().className(), it.objectName()))
-                it = it.parentItem()
-            print(
-                "DBG",
-                tag,
-                "focusWindow is window:",
-                QGuiApplication.focusWindow() is window,
-                "active",
-                window.isActive(),
-                "opened",
-                popup.property("opened"),
-                "visible",
-                popup.property("visible"),
-                "activeFocus",
-                popup.property("activeFocus"),
-                "exit",
-                popup.property("exitInProgress"),
-                "completed",
-                popup.property("completed"),
-                "menuvis",
-                menu.property("visible"),
-                "chain",
-                chain,
-                "esc",
-                window.findChild(QObject, "mainFullscreenEscape").property("enabled"),
-                "modal vis",
-                [
-                    (o.objectName(), o.property("opened"))
-                    for o in window.findChildren(QObject)
-                    if o.inherits("QQuickPopup") and o.property("visible")
-                ],
-                flush=True,
-            )
-
-        dump("before")
         QTest.keyClick(window, Qt.Key_Escape)
-        dump("after")
-        try:
-            until_closed(popup)
-        except AssertionError:
-            dump("timeout")
-            raise
+        until_closed(popup)
         assert bridge._settings["whats_new_seen"] == pending
         assert bridge.openWelcomeTour()
         settle_popups(window)
@@ -816,6 +772,7 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
         until_closed(popup)
         assert bridge.selection == "Library"
         assert bridge._settings["whats_new_seen"] == pending
+        bridge._notice_open = False
         bridge.checkEditorial(True)
         assert bridge.releaseShowcase
         bridge.startWelcomeTour()
