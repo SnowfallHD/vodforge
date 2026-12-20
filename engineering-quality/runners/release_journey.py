@@ -59,13 +59,14 @@ from yt_downloader.history import sanitize_durable_url
 # Short, public, long-standing YouTube upload used by earlier QA rounds.
 DEFAULT_YOUTUBE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 # Prompts a user would dismiss: welcome tour, social invitation, rating request
-# (shown after three completed downloads, once the app is idle).
+# (shown after three completed downloads, once the app is idle) and What's New.
 FIRST_RUN_DISMISS = (
     "Get started",
     "Start using VODForge",
     "Skip tour",
     "Not now",
     "No thanks",
+    "Close What’s new",
 )
 # The link field's accessible name. 0.3.1 and earlier used the placeholder, and
 # the update journeys drive both an older release and the candidate.
@@ -1081,7 +1082,7 @@ class Journey:
             staging = [str(p) for p in self.downloads.rglob(".vfstage") if p.exists()]
             start_app()
             self.wait_ready()
-            self.dismiss_first_run()
+            dismissed = self.dismiss_first_run()
             time.sleep(3)
             stale = [
                 t
@@ -1101,7 +1102,7 @@ class Journey:
                 raise JourneyError(
                     f"A finished run is still offered as Paused/Resume: {stale}"
                 )
-            return {"exit_code": code, "saved_media": saved}
+            return {"exit_code": code, "saved_media": saved, "dismissed": dismissed}
 
         try:
             for name, action in (
