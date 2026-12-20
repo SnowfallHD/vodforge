@@ -73,6 +73,19 @@ def _normalized_origin(url: str, *, label: str) -> _Origin:
     )
 
 
+class UntrustedArtworkError(RuntimeError):
+    """None of the artwork offered for embedding is from an allowed host."""
+
+    failure_reason = "unsupported_format"
+    message = (
+        "VODForge can't safely add this source's artwork. Turn off Embed thumbnail "
+        "for MP4, or set Cover art to No Art for MP3, then retry."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
+
+
 @dataclass(frozen=True)
 class ThumbnailUrlPolicy:
     """Authority policy applied to an initial thumbnail URL and every redirect."""

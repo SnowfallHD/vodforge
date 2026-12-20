@@ -440,17 +440,37 @@ def test_player_check_failure_in_an_audio_run_also_says_update():
     assert "changed how its player works" in known_youtube_cause_message(diagnostic)
 
 
-@pytest.mark.parametrize(
-    ("native", "reason", "hint"),
-    [
-        *((code, "filesystem", "folder") for code in (51, 59, 64, 1117, 1167, 1231)),
-        (87, "unknown", ""),
-    ],
-)
-def test_windows_drive_that_drops_out_offers_another_folder(native, reason, hint):
+@pytest.mark.parametrize("native", [433, 1005, 1117, 1167, 1392])
+@pytest.mark.parametrize("filename", [None, "Q:/PRIVATE"])
+def test_windows_drive_that_drops_out_offers_another_folder(native, filename):
+    assert windows_failure(native, filename) == ("filesystem", "folder")
+
+
+@pytest.mark.parametrize("native", [51, 55, 59, 64, 1231, 1232])
+def test_windows_network_code_is_storage_only_for_a_named_path(native):
+    assert windows_failure(native, "//server/share/PRIVATE") == ("filesystem", "folder")
+    # The same code from a connection must not send the person to the folder.
+    assert windows_failure(native, None) == ("unknown", "")
+    assert windows_failure(native, None, "connection timed out") == ("network", "")
+
+
+def test_unrelated_windows_code_stays_unclassified():
+    assert windows_failure(87, "Q:/PRIVATE") == ("unknown", "")
+
+
+def windows_failure(native, filename, text="PRIVATE"):
     import errno
 
-    error = OSError(errno.EINVAL, "PRIVATE", "Q:/PRIVATE")
+    error = OSError(errno.EINVAL, text, filename)
     error.winerror = native
     facts = capture_failure(error, stage="download")
-    assert (facts.reason, recovery_hint(error, facts)) == (reason, hint)
+    return facts.reason, recovery_hint(error, facts)
+
+
+def test_untrusted_artwork_says_which_setting_to_change():
+    from yt_downloader.thumbnail_network import UntrustedArtworkError
+
+    error = UntrustedArtworkError()
+    message = download_error_message(error)
+    assert "Embed thumbnail" in message and "No Art" in message
+    assert recovery_hint(error, capture_failure(error, stage="download")) == "settings"

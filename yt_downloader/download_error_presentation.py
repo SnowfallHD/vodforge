@@ -10,6 +10,7 @@ from .failure_diagnostics import (
     classify_failure,
 )
 from .models import DownloadJob, OutputType
+from .thumbnail_network import UntrustedArtworkError
 
 BROWSER_GUIDANCE = (
     "You can try Settings → YouTube access → Browser, then select your browser. "
@@ -342,6 +343,8 @@ def download_error_message(error: object, *, subtitle_role: str = "") -> str:
         return DownloadErrorMessage(str(path_error))
     if isinstance(error, SourceCopyUnavailable):
         return SourceCopyUnavailable.message
+    if isinstance(error, UntrustedArtworkError):
+        return UntrustedArtworkError.message
     text = str(error)[:16384].lower()
     diagnostic = capture_failure(error) if isinstance(error, BaseException) else None
     reason = diagnostic.reason if diagnostic is not None else classify_failure(text)

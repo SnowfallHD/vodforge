@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import importlib
 import json
@@ -169,7 +170,11 @@ from .telemetry_features import (
     committed_export_dimensions,
     job_intent_dimensions,
 )
-from .thumbnail_network import ThumbnailUrlPolicy, download_bounded_url_bytes
+from .thumbnail_network import (
+    ThumbnailUrlPolicy,
+    UntrustedArtworkError,
+    download_bounded_url_bytes,
+)
 from .transfer_parallel import (
     FRAGMENT_WORKERS,
     bind_fragment_control,
@@ -1602,7 +1607,7 @@ def with_trusted_embedded_thumbnails(
     if refusal is None:
         return info
     if primary is None:
-        raise refusal
+        raise UntrustedArtworkError from refusal
     return {**info, "thumbnail": primary, "thumbnails": thumbnails}
 
 
@@ -2428,25 +2433,34 @@ def validate_output_directory_access(output_dir: Path, *, create: bool = True) -
     errors appear while the user is intentionally starting the run, rather than later
     during a skip or cleanup operation.
     """
-    if create:
-        try:
-            output_dir.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise ValueError(
-                "The output folder is unavailable. Reconnect the drive or choose another folder, then try again."
-            ) from exc
-    elif not output_dir.is_dir():
-        raise ValueError(
-            "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
-        )
-    probe_path = output_dir / f".vodforge-access-{uuid.uuid4().hex}.tmp"
-    descriptor: int | None = None
     try:
+        if create:
+            output_dir.mkdir(parents=True, exist_ok=True)
+        elif not output_dir.is_dir():
+            raise ValueError(
+                "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
+            )
+        probe_path = output_dir / f".vodforge-access-{uuid.uuid4().hex}.tmp"
         descriptor = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
-    probe_path.unlink()
+        os.close(descriptor)
+        probe_path.unlink()
+    except OSError as exc:
+        raise ValueError(_output_folder_problem(exc)) from exc
+
+
+def _output_folder_problem(error: OSError) -> str:
+    """Name the cause the system reported, so the next step fits it."""
+    native = getattr(error, "winerror", None)
+    if error.errno in {errno.ENOSPC, errno.EDQUOT} or native in {39, 112}:
+        return "The output drive is full. Free some space or choose another folder, then try again."
+    # Windows reports an empty or ejected drive (21) as a permission error.
+    if native != 21 and error.errno in {errno.EACCES, errno.EPERM, errno.EROFS}:
+        return "VODForge can't save to the output folder. Check its permissions or choose another folder, then try again."
+    if error.errno in {errno.EEXIST, errno.ENOTDIR}:
+        return (
+            "The output location isn't a folder. Choose another folder, then try again."
+        )
+    return "The output folder is unavailable. Reconnect the drive or choose another folder, then try again."
 
 
 def staging_output_template() -> str:
@@ -6889,10 +6903,6 @@ class DownloadWorkerCore:
 
         def prepare_refreshed(fresh: dict[str, Any]) -> dict[str, Any]:
             """Only retain still-verified selections after a media link refresh."""
-            if embeds_thumbnail:
-                fresh = with_trusted_embedded_thumbnails(
-                    fresh, source_url=item.video_url
-                )
             if job.output_type == OutputType.MP4 and not job.include_captions:
                 return without_caption_metadata(fresh)
             if "subtitleslangs" not in options:
@@ -6935,13 +6945,19 @@ class DownloadWorkerCore:
                 control_check()
                 return False
 
-            return run_cancellable_blocking_step(
+            fresh, cookies = run_cancellable_blocking_step(
                 step,
                 cancelled,
                 timeout_seconds=ANALYSIS_TIMEOUT_SECONDS,
                 poll_seconds=ANALYSIS_POLL_SECONDS,
                 label=f"{item.label} transfer metadata refresh",
             )
+            # Every refreshed transfer comes through here.
+            if embeds_thumbnail and isinstance(fresh, dict):
+                fresh = with_trusted_embedded_thumbnails(
+                    fresh, source_url=item.video_url
+                )
+            return fresh, cookies
 
         owner = self.__dict__.get("run_recovery")
         if (
