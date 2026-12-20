@@ -450,7 +450,8 @@ def test_windows_drive_that_drops_out_offers_another_folder(native, filename):
 def test_windows_network_code_is_storage_only_for_a_named_path(native):
     assert windows_failure(native, "//server/share/PRIVATE") == ("filesystem", "folder")
     # The same code from a connection must not send the person to the folder.
-    assert windows_failure(native, None) == ("unknown", "")
+    for unnamed in (None, "", b""):
+        assert windows_failure(native, unnamed) == ("unknown", "")
     assert windows_failure(native, None, "connection timed out") == ("network", "")
 
 

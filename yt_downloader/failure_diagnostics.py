@@ -892,7 +892,9 @@ WINDOWS_SHARE_LOST = frozenset(
 
 def _windows_storage_lost(error: OSError, native: int) -> bool:
     return native in WINDOWS_DEVICE_LOST or (
-        native in WINDOWS_SHARE_LOST and isinstance(error.filename, (str, bytes))
+        native in WINDOWS_SHARE_LOST
+        and isinstance(error.filename, (str, bytes))
+        and bool(error.filename)
     )
 
 
