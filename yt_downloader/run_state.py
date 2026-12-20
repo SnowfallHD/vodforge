@@ -42,6 +42,7 @@ from .process_lifecycle import (
 from .safe_output import (
     UnsafeOutputPathError,
     cleanup_abandoned_staging_transactions,
+    discard_unfinished_copy,
 )
 
 RUN_STATE_SCHEMA_VERSION = 2
@@ -1816,6 +1817,12 @@ class RunRecoveryOwner:
             )
             self._observe_write_failure(failure, job.run_id, entry="startup")
         else:
+            for stage in staging:
+                if cancelled():
+                    return
+                # Keep the partial files for Resume, but not a broken video that
+                # a crash left under its final name in the user's folder.
+                discard_unfinished_copy(stage)
             if not cancelled():
                 self.store.finish_recovery(
                     job.run_id,

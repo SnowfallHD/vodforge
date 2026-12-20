@@ -6,6 +6,7 @@ from typing import Any
 
 from .archive_paths import ArchivePath
 from .history import history_output_dir, history_output_path, history_output_type
+from .safe_output import is_macos_companion
 
 
 def resolve_library_media_path(record: dict[str, Any]) -> Path | None:
@@ -40,6 +41,7 @@ def resolve_library_media_path(record: dict[str, Any]) -> Path | None:
                 return None  # Legacy folders require explicit selection beyond the cap.
             if (
                 child.suffix.casefold() == extension
+                and not is_macos_companion(child.name)
                 and child.is_file()
                 and child.stat().st_size > 0
             ):

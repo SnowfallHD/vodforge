@@ -59,14 +59,18 @@ from yt_downloader.history import sanitize_durable_url
 # Short, public, long-standing YouTube upload used by earlier QA rounds.
 DEFAULT_YOUTUBE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 # Prompts a user would dismiss: welcome tour, social invitation, rating request
-# (shown after three completed downloads, once the app is idle).
+# (shown after three completed downloads, once the app is idle) and What's New.
 FIRST_RUN_DISMISS = (
     "Get started",
     "Start using VODForge",
     "Skip tour",
     "Not now",
     "No thanks",
+    "Close What’s new",
 )
+# The link field's accessible name. 0.3.1 and earlier used the placeholder, and
+# the update journeys drive both an older release and the candidate.
+URL_FIELD = ("Video or playlist link", "Paste a video URL")
 MEDIA_SUFFIXES = {".mp4", ".mp3", ".m4a", ".opus", ".webm"}
 
 
@@ -264,7 +268,7 @@ class WindowsDriver:
     # Controls whose macOS accessible name comes from a placeholder have no UIA
     # name; match them by the QML objectName at the end of their automation ID.
     OBJECT_NAMES: ClassVar[dict[str, str]] = {
-        "Paste a video URL": "forgeUrlInput",
+        **dict.fromkeys(URL_FIELD, "forgeUrlInput"),
         # Not "Close": that is also the window's own title-bar button.
         "fileActionDismissButton": "fileActionDismissButton",
     }
@@ -839,7 +843,7 @@ class Journey:
         wait_for(self.driver.window, 90, "the VODForge window")
         wait_for(
             lambda: (
-                self.driver.find("AXTextField", ("Paste a video URL",))
+                self.driver.find("AXTextField", URL_FIELD)
                 or self.driver.find("AXButton", FIRST_RUN_DISMISS)
             ),
             60,
@@ -847,7 +851,7 @@ class Journey:
         )
 
     def submit(self, url: str, *, format_label: str | None = None) -> str:
-        field = self.control("AXTextField", ("Paste a video URL",), 30, "the URL field")
+        field = self.control("AXTextField", URL_FIELD, 30, "the URL field")
         self.driver.set_text(field, url)
         wait_for(lambda: self.driver.text_of(field) == url, 10, "the URL to be entered")
         if format_label is not None:
@@ -1078,7 +1082,7 @@ class Journey:
             staging = [str(p) for p in self.downloads.rglob(".vfstage") if p.exists()]
             start_app()
             self.wait_ready()
-            self.dismiss_first_run()
+            dismissed = self.dismiss_first_run()
             time.sleep(3)
             stale = [
                 t
@@ -1098,7 +1102,7 @@ class Journey:
                 raise JourneyError(
                     f"A finished run is still offered as Paused/Resume: {stale}"
                 )
-            return {"exit_code": code, "saved_media": saved}
+            return {"exit_code": code, "saved_media": saved, "dismissed": dismissed}
 
         try:
             for name, action in (

@@ -1,18 +1,33 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 import shutil
 import stat
 import time
 import uuid
-from collections.abc import Callable, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows renames staged files and never copies them.
+    fcntl = None  # type: ignore[assignment]
 
 
 class UnsafeOutputPathError(RuntimeError):
     """Raised when a final output path can escape its selected root."""
+
+
+def is_macos_companion(name: str) -> bool:
+    """Whether a name is the hidden file macOS keeps beside each real one.
+
+    Drives such as exFAT can't store extended attributes, so macOS writes them to
+    ``._Video.mp4``. It has the media's suffix but holds no media.
+    """
+    return name.startswith("._")
 
 
 def is_symlink_or_reparse(stat_result: os.stat_result) -> bool:
@@ -372,6 +387,8 @@ def cleanup_private_staging_directory(staging_dir: Path) -> bool:
         return _remove_idle_staging_root(staging_root)
     if is_symlink_or_reparse(staging_stat) or not stat.S_ISDIR(staging_stat.st_mode):
         return False
+    # The staged file is the proof of what a crash left behind. Use it first.
+    discard_unfinished_copy(staging)
     shutil.rmtree(staging, ignore_errors=True)
     if os.path.lexists(staging):
         return False
@@ -413,6 +430,285 @@ def _leaf_exists_at(parent_fd: int, name: str) -> bool:
     return True
 
 
+# How a drive without hard links (exFAT, FAT32, some network shares) refuses one.
+_HARD_LINK_UNSUPPORTED = frozenset(
+    {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS}
+)
+_COPY_CHUNK_BYTES = 1024 * 1024
+# Names the file being copied, so a crash does not leave a broken output behind.
+_UNFINISHED_COPY_NOTE = "unfinished-copy.json"
+
+
+def _is_open_file_at(descriptor: int, parent_fd: int, name: str) -> bool:
+    try:
+        entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return _same_file(os.fstat(descriptor), entry)
+
+
+def _retire_unfinished_copy(
+    descriptor: int, parent_fd: int, name: str, written: int
+) -> None:
+    """Remove our unfinished copy without ever deleting by its public name.
+
+    Another program can save onto that name between a check and a delete. Move
+    the entry to a private name first, then delete it only if it is still ours.
+    """
+    if (
+        not _is_open_file_at(descriptor, parent_fd, name)
+        or os.fstat(descriptor).st_size != written
+    ):
+        return  # Replaced, or written to by another program. Leave it alone.
+    private = f".vodforge-unfinished-{uuid.uuid4().hex}"
+    try:
+        os.rename(name, private, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    except FileNotFoundError:
+        return
+    if not _is_open_file_at(descriptor, parent_fd, private):
+        # Another program saved here just now. Return its file to its name. If
+        # that name is taken again, both files stay.
+        returning = os.open(
+            private, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent_fd
+        )
+        try:
+            _copy_to_new_leaf(returning, parent_fd, name, None)
+        finally:
+            os.close(returning)
+    os.unlink(private, dir_fd=parent_fd)
+
+
+def _copy_to_new_leaf(
+    source_fd: int,
+    parent_fd: int,
+    name: str,
+    control_check: Callable[[], None] | None,
+) -> None:
+    """Copy into a file this call creates, so no existing file is replaced.
+
+    Renaming over a reserved name could destroy a file another program saved
+    there after the last check. The unfinished copy is visible meanwhile.
+    """
+    descriptor = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+        stat.S_IMODE(os.fstat(source_fd).st_mode),
+        dir_fd=parent_fd,
+    )
+    written = 0
+    try:
+        try:
+            while chunk := os.read(source_fd, _COPY_CHUNK_BYTES):
+                if control_check is not None:
+                    control_check()
+                remaining = memoryview(chunk)
+                while remaining:
+                    count = os.write(descriptor, remaining)
+                    written += count
+                    remaining = remaining[count:]
+            os.fsync(descriptor)
+            if control_check is not None:
+                control_check()
+            if (
+                not _is_open_file_at(descriptor, parent_fd, name)
+                or os.fstat(descriptor).st_size != written
+            ):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
+        except BaseException:
+            # The original failure matters more than a failed cleanup.
+            with suppress(OSError):
+                _retire_unfinished_copy(descriptor, parent_fd, name, written)
+            raise
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _noted_unfinished_copy(
+    source: Path, root_real: Path, output_parts: Sequence[str]
+) -> Iterator[None]:
+    """Name the intended output in its staging folder while it is being copied.
+
+    The lock ends with this process, however it ends, so another window can tell
+    a copy in progress from an abandoned one.
+    """
+    stage = next((p for p in source.parents if p.parent.name == ".vfstage"), None)
+    if stage is None or stage.parent.parent.resolve() != root_real:
+        yield
+        return
+    note = stage / _UNFINISHED_COPY_NOTE
+    with open(note, "x", encoding="utf-8") as stream:
+        with suppress(OSError):  # Unlockable drives are never cleaned by others.
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        json.dump(
+            {
+                "output": list(output_parts),
+                "staged": list(source.relative_to(stage).parts),
+            },
+            stream,
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+        try:
+            yield
+        finally:
+            with suppress(OSError):
+                note.unlink()
+
+
+def _noted_parts(value: object) -> tuple[str, ...]:
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(
+            isinstance(part, str)
+            and part not in {"", ".", ".."}
+            and "/" not in part
+            and "\0" not in part
+            for part in value
+        )
+    ):
+        raise ValueError("The unfinished copy note is invalid.")
+    return tuple(value)
+
+
+def _open_regular_at(directory_fd: int, name: str) -> int:
+    descriptor = os.open(
+        name,
+        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+        dir_fd=directory_fd,
+    )
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise UnsafeOutputPathError("Expected a regular file.")
+    return descriptor
+
+
+def _is_unfinished_copy(
+    output_fd: int, staged_fd: int, control_check: Callable[[], None] | None
+) -> bool:
+    """Whether the output is shorter than the staged file and matches its start."""
+    size = os.fstat(output_fd).st_size
+    if size >= os.fstat(staged_fd).st_size:
+        return False  # A complete file is never removed.
+    while chunk := os.read(output_fd, _COPY_CHUNK_BYTES):
+        if control_check is not None:
+            control_check()
+        expected = b""
+        while len(expected) < len(chunk):
+            more = os.read(staged_fd, len(chunk) - len(expected))
+            if not more:
+                return False
+            expected += more
+        if chunk != expected:
+            return False
+    return True
+
+
+def discard_unfinished_copy(
+    stage: Path, control_check: Callable[[], None] | None = None
+) -> bool:
+    """Remove the broken output a crash left while copying from ``stage``.
+
+    The noted file goes only if each byte matches the start of the staged file.
+    Anything else at that name belongs to the user or another program.
+    """
+    if os.name == "nt" or stage.parent.name != ".vfstage":
+        return False
+    try:
+        with ExitStack() as stack:
+            handle = stack.enter_context(
+                open_staging_file(stage, _UNFINISHED_COPY_NOTE)
+            )
+            note = json.loads(handle.read(64 * 1024))
+            if not isinstance(note, dict):
+                return False
+            output = _noted_parts(note.get("output"))
+            staged = _noted_parts(note.get("staged"))
+            root_fd = os.open(stage.parent.parent, _directory_open_flags())
+            stack.callback(os.close, root_fd)
+            staged_parent = _walk_directory_fds(
+                root_fd, (".vfstage", stage.name, *staged[:-1]), create=False
+            )
+            stack.callback(os.close, staged_parent)
+            staged_fd = _open_regular_at(staged_parent, staged[-1])
+            stack.callback(os.close, staged_fd)
+            parent_fd = _walk_directory_fds(root_fd, output[:-1], create=False)
+            stack.callback(os.close, parent_fd)
+            output_fd = _open_regular_at(parent_fd, output[-1])
+            stack.callback(os.close, output_fd)
+            if not _is_unfinished_copy(output_fd, staged_fd, control_check):
+                return False
+            _retire_unfinished_copy(
+                output_fd, parent_fd, output[-1], os.fstat(output_fd).st_size
+            )
+            return not _is_open_file_at(output_fd, parent_fd, output[-1])
+    except (OSError, ValueError, UnsafeOutputPathError):
+        return False
+
+
+def discard_abandoned_copies(
+    root: Path, control_check: Callable[[], None] | None = None
+) -> None:
+    """Clear copies that ended without cleanup, such as when a drive was pulled.
+
+    The run that owned one has already failed, so startup recovery no longer
+    knows it. Only a noted copy that no process holds, and whose broken output
+    matches its staged file, is removed together with that staged file.
+    """
+    if fcntl is None:
+        return
+    staging_root = Path(os.path.abspath(os.fspath(root))) / ".vfstage"
+    try:
+        stages = sorted(staging_root.iterdir())
+    except OSError:
+        return
+    for stage in stages:
+        try:
+            with open_staging_file(stage, _UNFINISHED_COPY_NOTE) as note:
+                fcntl.flock(note.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if discard_unfinished_copy(stage, control_check):
+                    cleanup_private_staging_directory(stage)
+        except (OSError, UnsafeOutputPathError):
+            continue  # No note, or another VODForge is copying.
+
+
+def _publish_new_leaf(
+    source: Path,
+    root_real: Path,
+    parent_parts: Sequence[str],
+    parent_fd: int,
+    name: str,
+    control_check: Callable[[], None] | None,
+    on_copy: Callable[[], None] | None,
+) -> None:
+    """Give a staged file its final name, or fail if that name is taken."""
+    if _leaf_exists_at(parent_fd, name):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
+    try:
+        os.link(source, name, dst_dir_fd=parent_fd, follow_symlinks=False)
+    except OSError as error:
+        if error.errno not in _HARD_LINK_UNSUPPORTED:
+            raise
+        source_fd = os.open(
+            source,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+        )
+        try:
+            if not stat.S_ISREG(os.fstat(source_fd).st_mode):
+                raise UnsafeOutputPathError("Unsafe staging file.") from error
+            if on_copy is not None:
+                on_copy()
+            with _noted_unfinished_copy(source, root_real, (*parent_parts, name)):
+                _copy_to_new_leaf(source_fd, parent_fd, name, control_check)
+        finally:
+            os.close(source_fd)
+    # The output is published. A leftover staged name is removed with its
+    # staging folder; failing here would make a retry save a duplicate.
+    with suppress(OSError):
+        source.unlink()
+
+
 def _commit_posix(
     source: Path,
     root_real: Path,
@@ -421,6 +717,7 @@ def _commit_posix(
     leaf_name: str,
     control_check: Callable[[], None] | None,
     replace_existing: bool,
+    on_copy: Callable[[], None] | None,
 ) -> None:
     try:
         root_fd = os.open(root_real, _directory_open_flags())
@@ -466,15 +763,15 @@ def _commit_posix(
             if replace_existing:
                 os.replace(source, leaf_name, dst_dir_fd=parent_fd)
             else:
-                if _leaf_exists_at(parent_fd, leaf_name):
-                    raise FileExistsError(leaf_name)
-                os.link(
+                _publish_new_leaf(
                     source,
+                    root_real,
+                    parent_parts,
+                    parent_fd,
                     leaf_name,
-                    dst_dir_fd=parent_fd,
-                    follow_symlinks=False,
+                    control_check,
+                    on_copy,
                 )
-                source.unlink()
         finally:
             os.close(parent_fd)
     finally:
@@ -561,7 +858,8 @@ def _commit_windows(
         os.rename(source, destination_absolute)
     else:
         os.link(source, destination_absolute, follow_symlinks=False)
-        source.unlink()
+        with suppress(OSError):
+            source.unlink()
 
 
 def _commit_file_beneath_once(
@@ -571,6 +869,7 @@ def _commit_file_beneath_once(
     *,
     control_check: Callable[[], None] | None = None,
     replace_existing: bool = True,
+    on_copy: Callable[[], None] | None = None,
 ) -> Path:
     """Commit a regular file beneath ``root`` without following children.
 
@@ -618,6 +917,7 @@ def _commit_file_beneath_once(
             leaf_name,
             control_check,
             replace_existing,
+            on_copy,
         )
     else:
         _commit_windows(
@@ -645,8 +945,13 @@ def commit_file_beneath(
     *,
     control_check: Callable[[], None] | None = None,
     replace_existing: bool = True,
+    on_copy: Callable[[], None] | None = None,
 ) -> Path:
-    """Retry brief Windows locks with full containment checks on every attempt."""
+    """Retry brief Windows locks with full containment checks on every attempt.
+
+    ``on_copy`` runs once if the drive has no hard links and the finished file
+    must be copied to its new name, which can take a while.
+    """
     delays = (0.1, 0.2, 0.4, 0.8)
     for attempt in range(len(delays) + 1):
         try:
@@ -656,6 +961,7 @@ def commit_file_beneath(
                 destination,
                 control_check=control_check,
                 replace_existing=replace_existing,
+                on_copy=on_copy,
             )
         except OSError as error:
             if not is_windows_sharing_violation(error) or attempt == len(delays):

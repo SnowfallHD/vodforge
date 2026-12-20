@@ -318,6 +318,7 @@ from yt_downloader.quality_e2e import (
 )
 from yt_downloader.run_identity import annotate_job_metadata, metadata_output_profile
 from yt_downloader.run_state import RunStateError, run_admission_failure_message
+from yt_downloader.safe_output import is_macos_companion
 from yt_downloader.settings_store import (
     SettingsError,
     load_settings,
@@ -2528,7 +2529,7 @@ class Bridge(QObject):
                         if cancelled.is_set() or len(entries) >= 5000:
                             break
                         try:
-                            if entry.is_symlink():
+                            if entry.is_symlink() or is_macos_companion(entry.name):
                                 continue
                             if entry.is_dir(follow_symlinks=False):
                                 entries.append((entry.name, "folder", 0))

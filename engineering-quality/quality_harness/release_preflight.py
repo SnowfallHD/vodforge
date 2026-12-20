@@ -33,6 +33,7 @@ from .telemetry_release import (
     QT_LOADED_ARTWORK,
     QT_THEME_TRANSITIONS,
     WIDGET_VOLUME_ACTIONS,
+    retired_social_actions,
     reviewed_qt_runtime,
 )
 from .telemetry_visual import (
@@ -147,6 +148,7 @@ def source_review(
     native_rules = {}
     if runtime_reviewed:
         known.update(tied_to_runtime)
+        known.update(retired_social_actions(manifest))
     # These are the same source and action groups used by the signed checker.
     # Distinguish a reviewed replacement from a name still needing investigation.
     for label, actions_for_rule, source_check in (

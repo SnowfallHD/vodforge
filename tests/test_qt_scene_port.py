@@ -1155,7 +1155,7 @@ def test_issue_inspector_retries_with_selected_settings_and_stays_until_success(
         app.processEvents()
         issue_panel = window.findChild(QObject, "libraryIssueInspector")
         scroll_content = issue_panel.property("contentItem")
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + qt_waits.TIMEOUT_SECONDS
         while scroll_content.property("contentY") <= 0 and time.monotonic() < deadline:
             qt_waits.pump(20)
         assert bridge.libraryFolderInspector["settings"]["export_mode"] == (
@@ -2299,7 +2299,7 @@ def test_transport_arrow_and_arc_have_one_connected_silhouette(
         icon.setProperty("name", direction)
         # Canvas paint and scene composition are asynchronous. A fixed delay
         # can capture the blank surface in the longer scene-suite process.
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + qt_waits.TIMEOUT_SECONDS
         pixels = set()
         while time.monotonic() < deadline and not pixels:
             qt_waits.pump(10)
@@ -6033,7 +6033,7 @@ def test_qt_visible_cards_show_resolved_local_artwork(
                 assert image.x() == inset
                 assert image.y() == inset
                 assert image.width() == image.parentItem().width() - 2 * inset
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + qt_waits.TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             bridge._pump()
             app.processEvents()
@@ -6054,7 +6054,7 @@ def test_qt_visible_cards_show_resolved_local_artwork(
             [image.property("source").toString() for image in images],
         )
         painted = False
-        deadline = time.monotonic() + 2
+        deadline = time.monotonic() + qt_waits.TIMEOUT_SECONDS
         while time.monotonic() < deadline and not painted:
             app.processEvents()
             capture = window.grabWindow()

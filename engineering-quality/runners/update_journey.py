@@ -74,6 +74,7 @@ def fixture_name(version: str) -> str:
 SCENARIOS = ("install_on_quit", "repair")
 REPAIR_HEADING = "Update needs attention"
 REPAIR_BUTTON = "Repair VODForge"
+SHOWCASE_CLOSE = ("Close What’s new",)
 
 
 class UpdateJourney(rj.Journey):
@@ -530,6 +531,39 @@ class UpdateJourney(rj.Journey):
             return True
         texts = self.all_texts()
         return any(heading in texts for heading in OFFER_HEADINGS + (REPAIR_HEADING,))
+
+    def wait_ready(self) -> None:
+        """The main window is usable, or the update window already covers it.
+
+        The automatic update can be offered before the first look. Windows then
+        stops exposing the link field behind that modal window.
+        """
+        rj.wait_for(self.driver.window, 90, "the VODForge window")
+        rj.wait_for(
+            lambda: (
+                self.driver.find("AXTextField", rj.URL_FIELD)
+                or self.driver.find("AXButton", rj.FIRST_RUN_DISMISS)
+                or self.showcase_close() is not None
+                or self.offer_visible()
+            ),
+            60,
+            "the link field, a startup prompt, What's New or the update window",
+        )
+
+    def showcase_close(self):
+        """The close button of What's New, shown once after a real update."""
+        return self.offer_control("showcaseClose", SHOWCASE_CLOSE)
+
+    def dismiss_first_run(self) -> list[str]:
+        dismissed = super().dismiss_first_run()
+        button = self.showcase_close()
+        if button is not None:
+            self.driver.press(button)
+            rj.wait_for(
+                lambda: self.showcase_close() is None, 10, "What's New to close"
+            )
+            dismissed.append(SHOWCASE_CLOSE[0])
+        return dismissed
 
     # Journey ---------------------------------------------------------------
     def run(self) -> dict[str, Any]:

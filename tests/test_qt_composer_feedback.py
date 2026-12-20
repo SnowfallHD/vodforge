@@ -97,18 +97,34 @@ def test_notice_retains_page_geometry_and_retracts(feedback_scene):
     notice.setProperty("reducedMotion", False)
     frames = []
     notice.revealChanged.connect(lambda: frames.append(notice.property("reveal")))
-    bridge.operationFeedback.emit("Choose an output folder")
-    wait_for_animation(lambda: notice.property("reveal") == 1)
-    assert any(0 < value < 1 for value in frames)
-    assert notice.property("reveal") == pytest.approx(1)
-    assert notice.width() < composer.width()
-    assert original == (composer.x(), composer.y(), composer.width(), composer.height())
-    assert hero.mapToItem(window.contentItem(), QPointF(0, 0)) == hero_origin
-    frames.clear()
-    notice.setProperty("expanded", False)
-    wait_for_animation(lambda: not notice.isVisible())
-    assert any(0 < value < 1 for value in frames)
-    assert not notice.isVisible()
+
+    def partly_shown():
+        return any(0 < value < 1 for value in frames)
+
+    # One stall longer than the animation hides every intermediate frame. Replay
+    # it; a notice that really jumps never shows one.
+    shown_gradually = hidden_gradually = False
+    for _attempt in range(5):
+        frames.clear()
+        bridge.operationFeedback.emit("Choose an output folder")
+        wait_for_animation(lambda: notice.property("reveal") == 1)
+        shown_gradually = shown_gradually or partly_shown()
+        assert notice.width() < composer.width()
+        assert original == (
+            composer.x(),
+            composer.y(),
+            composer.width(),
+            composer.height(),
+        )
+        assert hero.mapToItem(window.contentItem(), QPointF(0, 0)) == hero_origin
+        frames.clear()
+        notice.setProperty("expanded", False)
+        wait_for_animation(lambda: not notice.isVisible())
+        hidden_gradually = hidden_gradually or partly_shown()
+        if shown_gradually and hidden_gradually:
+            break
+    assert shown_gradually
+    assert hidden_gradually
     assert original == (composer.x(), composer.y(), composer.width(), composer.height())
     assert hero.mapToItem(window.contentItem(), QPointF(0, 0)) == hero_origin
 

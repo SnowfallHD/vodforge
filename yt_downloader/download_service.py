@@ -158,6 +158,8 @@ from .safe_output import (
     cleanup_private_staging_directory,
     commit_file_beneath,
     create_private_staging_directory,
+    discard_abandoned_copies,
+    is_macos_companion,
     is_regular_file_beneath,
     is_windows_sharing_violation,
     write_file_beneath,
@@ -2128,6 +2130,8 @@ def existing_output_candidate_dirs(
 
 def is_vodforge_transient_media_path(path: Path, target_file_name: str) -> bool:
     """Return whether a media-looking path is an internal encode backup or temp file."""
+    if is_macos_companion(path.name):
+        return True
     target_stem = Path(target_file_name).stem
     known_prefixes = (
         BACKEND_TEMP_OUTPUT_NAME,
@@ -2597,7 +2601,10 @@ def _find_staged_media_file(
     candidates = [
         path
         for path in staging_dir.rglob(f"*{video_id}*")
-        if path.is_file() and path.suffix.lower() in allowed and path.stat().st_size > 0
+        if path.is_file()
+        and path.suffix.lower() in allowed
+        and not is_macos_companion(path.name)
+        and path.stat().st_size > 0
     ]
     if not candidates:
         candidates = [
@@ -2605,6 +2612,7 @@ def _find_staged_media_file(
             for path in staging_dir.rglob("*")
             if path.is_file()
             and path.suffix.lower() in allowed
+            and not is_macos_companion(path.name)
             and path.stat().st_size > 0
         ]
     if not candidates:
@@ -2703,6 +2711,7 @@ def package_downloaded_media_from_staging(
     expected_extension: str | None = None,
     staged_media: list[tuple[dict[str, Any], Path]] | None = None,
     control_check: Any | None = None,
+    on_copy: Callable[[], None] | None = None,
 ) -> list[Path]:
     packaged: list[Path] = []
     if staged_media is None:
@@ -2737,6 +2746,7 @@ def package_downloaded_media_from_staging(
                     candidate,
                     control_check=control_check,
                     replace_existing=False,
+                    on_copy=on_copy,
                 )
             except FileExistsError:
                 continue
@@ -6083,6 +6093,9 @@ class DownloadWorkerCore:
                 for staged_info, staged_path, _probe in validated_staged
             ],
             control_check=control_check,
+            on_copy=lambda: self.events.put(
+                ("status", f"{label} — finalizing: copying to this drive")
+            ),
         )
         output_paths = [
             path for path in packaged_paths if path.suffix.lower() == expected_extension
@@ -7261,6 +7274,9 @@ class DownloadWorkerCore:
         preserve_completed_media = False
         try:
             self._fragment_resume = None
+            discard_abandoned_copies(
+                job.output_dir, self._raise_for_download_control_requests
+            )
             staging_dir = create_staging_dir(job.output_dir)
             recovery_owner = self.__dict__.get("run_recovery")
             if recovery_owner is not None:
