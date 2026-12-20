@@ -531,6 +531,23 @@ class UpdateJourney(rj.Journey):
         texts = self.all_texts()
         return any(heading in texts for heading in OFFER_HEADINGS + (REPAIR_HEADING,))
 
+    def wait_ready(self) -> None:
+        """The main window is usable, or the update window already covers it.
+
+        The automatic update can be offered before the first look. Windows then
+        stops exposing the link field behind that modal window.
+        """
+        rj.wait_for(self.driver.window, 90, "the VODForge window")
+        rj.wait_for(
+            lambda: (
+                self.driver.find("AXTextField", rj.URL_FIELD)
+                or self.driver.find("AXButton", rj.FIRST_RUN_DISMISS)
+                or self.offer_visible()
+            ),
+            60,
+            "the link field, a startup prompt or the update window",
+        )
+
     # Journey ---------------------------------------------------------------
     def run(self) -> dict[str, Any]:
         if self.output.exists():
