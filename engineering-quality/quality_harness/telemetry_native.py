@@ -118,7 +118,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "21a062824e1bc8fa57e3eec00d760981e150b5614a6ba0e8ac345f3374c05d7b"
+_COLLECTION_DIGEST = "adb093084a62e2e16c24651549a35cf4da493a18783731ec9ef45c289b381c69"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -153,7 +153,7 @@ _COLLECTION_METHODS = {
             "redownloadMissingTo",
             "_focus_admitted_run",
         ),
-        "ac9eecb8157aa32469b751ad6f20dd631d1fe6895fad19b1397995dca4e54b65",
+        "dab4265299900c61adc0b5f789f141a5cb3bbbc6afcc5a93950e8588fb7f8b5c",
     ),
     # reviewed_relink, Bridge
     "7d42273e27df89ba5898acfe3e478372413e86d91fcd51e609e5c37a8aca0b70": (
@@ -165,7 +165,7 @@ _COLLECTION_METHODS = {
             "rememberCheckedFiles",
             "_measurements_finished",
         ),
-        "b5b07e9840d7ad9ca6f8d6b978e3fb1a82c96329086928d5c5b64c269fe1d335",
+        "d665426c84a3081a27cb9bdaad1de7f225371a5970ed2ff2e8a3499567ae80e6",
     ),
     # reviewed_duplicate, Bridge
     "bd47fc5233ff50ce5649ce818ce3c5a649bc24d7b857b27188750bc70661f9ca": (
