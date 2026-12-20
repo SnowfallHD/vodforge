@@ -12,7 +12,7 @@ import json
 import subprocess
 import uuid
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -180,7 +180,21 @@ REVIEWED_QT_RUNTIME_DIGESTS = {
     "6faa353363a02165d3f41aa0bc5bb23590afb3b2f22094a3fcd814f037ad8a14",
     "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb",
     "a6578faaa70d9f7c0433c38d91124375f30840e040f86b869c33003098de57a1",
+    "dfe9ccfe882ac4f0ca0da12ddc8b5778b78f62e037d211f0852588153f696a25",
 }
+# 0.4.0 removed the one-time social invitation and the welcome link. Clients up
+# to 0.3.1 can still deliver these names; this reviewed source cannot send them.
+SOURCES_WITHOUT_SOCIAL_INVITATION = {
+    "dfe9ccfe882ac4f0ca0da12ddc8b5778b78f62e037d211f0852588153f696a25",
+}
+RETIRED_SOCIAL_ACTIONS = frozenset(
+    {
+        ("social", "invitation_shown"),
+        ("social", "invitation_followed"),
+        ("social", "invitation_dismissed"),
+        ("social", "welcome_opened"),
+    }
+)
 QT_THEME_TRANSITIONS = {
     ("appearance", "transition_shown"),
     ("appearance", "transition_skipped"),
@@ -236,6 +250,13 @@ def _qt_runtime_digest(manifest):
 
 def reviewed_qt_runtime(manifest):
     return _qt_runtime_digest(manifest) in REVIEWED_QT_RUNTIME_DIGESTS
+
+
+def retired_social_actions(manifest):
+    """Names that only older clients send, for source reviewed to lack them."""
+    if _qt_runtime_digest(manifest) in SOURCES_WITHOUT_SOCIAL_INVITATION:
+        return RETIRED_SOCIAL_ACTIONS
+    return frozenset()
 
 
 def _events_between_captures(data, candidate, first, last):
@@ -722,7 +743,7 @@ def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
     return {
         "database_id": PREVIEW_DATABASE_ID,
         "worker": PREVIEW_WORKER,
-        "read_at": datetime.now(timezone.utc).isoformat(),
+        "read_at": datetime.now(UTC).isoformat(),
         "install_id": install_id,
         "installations": data[0]["results"],
         "clients": data[1]["results"][0]["count"],
@@ -972,6 +993,7 @@ def validate_journey(
         required_actions.difference_update(QT_LEGACY_ACTIONS)
         if source_verified:
             manifest = candidate["source"]["manifest"]
+            required_actions.difference_update(retired_social_actions(manifest))
             try:
                 feedback_fault_qualified = _qualify_reviewed_qt_actions(
                     data, candidate, required_actions, errors

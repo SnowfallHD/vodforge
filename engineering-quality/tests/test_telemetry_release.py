@@ -743,6 +743,30 @@ def test_reviewed_legacy_semantics_require_verified_qt_applicability(
         assert not errors
 
 
+def test_retired_social_names_are_waived_only_for_the_reviewed_source(monkeypatch):
+    from quality_harness import telemetry_release as module
+
+    manifest = {"files": {"yt_downloader/app.py": {"kind": "file", "sha256": "0" * 64}}}
+    assert not module.retired_social_actions(manifest)
+    monkeypatch.setattr(
+        module,
+        "SOURCES_WITHOUT_SOCIAL_INVITATION",
+        {module._qt_runtime_digest(manifest)},
+    )
+    assert module.retired_social_actions(manifest) == {
+        ("social", "invitation_shown"),
+        ("social", "invitation_followed"),
+        ("social", "invitation_dismissed"),
+        ("social", "welcome_opened"),
+    }
+    # Any other change to the shipped source needs its own review.
+    manifest["files"]["yt_downloader/invitation.py"] = {
+        "kind": "file",
+        "sha256": "1" * 64,
+    }
+    assert not module.retired_social_actions(manifest)
+
+
 @pytest.mark.parametrize("platform", ["macos", "windows"])
 @pytest.mark.parametrize(
     "pair",

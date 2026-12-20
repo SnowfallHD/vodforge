@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from typing import TypeVar
 
-from PySide6.QtCore import QEventLoop, QObject, QTimer
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickWindow
 from shiboken6 import isValid
@@ -36,6 +36,11 @@ SETTLED_FRAMES = 3
 
 def pump(milliseconds: int = 5) -> None:
     """Run the Qt event loop briefly. A polling step, not a wait for a result."""
+    if QCoreApplication.instance() is None:
+        # Without an application a Qt event loop never ends. Tests that only
+        # poll a worker still need its thread to get time to run.
+        time.sleep(milliseconds / 1000)
+        return
     loop = QEventLoop()
     QTimer.singleShot(milliseconds, loop.quit)
     loop.exec()
