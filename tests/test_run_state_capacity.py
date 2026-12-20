@@ -9,6 +9,7 @@ import pytest
 
 from tests.test_run_state import _job
 from yt_downloader import run_state
+from yt_downloader.qt_quick.runtime import DownloadRuntime
 from yt_downloader.run_state import ActiveRunStore, RunRecoveryOwner, RunStateError
 
 LIMIT = 96 * 1024
@@ -119,3 +120,76 @@ def test_a_record_that_cannot_be_trimmed_is_still_refused_whole(store, tmp_path)
     with pytest.raises(RunStateError, match="safe size limit"):
         store.replace_queue(huge)
     assert store.path.read_bytes() == before
+
+
+def identities(jobs):
+    return [(job.run_id, job.terminal_status, job.preview_info) for job in jobs]
+
+
+@pytest.mark.parametrize("limit", [16 * 1024, run_state.MAX_RUN_STATE_BYTES])
+def test_startup_returns_exactly_what_it_saved(tmp_path, monkeypatch, limit):
+    """Recovering an interrupted run can itself push a nearly full file over."""
+    monkeypatch.setattr(run_state, "MAX_RUN_STATE_BYTES", limit)
+    store = ActiveRunStore(tmp_path / "active-run.json")
+    run = replace(_job(tmp_path), run_id="playlist")
+    store.begin(run, [replace(run, run_id="queued")])
+    store.record_terminal_attempt(*failed_item(run, 0))
+    payload = store.load()
+    template = json.dumps(payload["recovered_failures"][0])
+    payload["owner_pid"], payload["owner_birth"] = 2**30, 1.0
+
+    def encoded():
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+    room = limit - len(encoded().encode()) - 60
+    size = len(json.dumps(json.loads(template), separators=(",", ":"))) + 32
+    for number in range(1, room // size + 1):
+        payload["recovered_failures"].append(
+            json.loads(template.replace("item-0", f"item-{number}"))
+        )
+    last = payload["recovered_failures"][-1]
+    last["terminal_message"] += "x" * (limit - len(encoded().encode()) - 60)
+    before = len(payload["recovered_failures"])
+    store.path.write_text(encoded(), encoding="utf-8")
+    assert limit - 200 < store.path.stat().st_size <= limit
+
+    owner = RunRecoveryOwner(store.path)
+    returned, queued = owner.prepare_startup()
+    assert owner.recovery_notice is None and queued == []
+    saved = ActiveRunStore(store.path).load_terminal_jobs()
+    assert identities(returned) == identities(saved)
+    kept = [job for job in saved if job.run_id.startswith("item-")]
+    assert 0 < len(kept) <= before
+    assert not any(job.preview_info.get("description") for job in kept)
+    assert {"playlist", "queued"} <= {job.run_id for job in saved}
+    assert owner.store.take_failures_trimmed() is False
+
+
+def test_the_app_list_follows_a_save_that_drops_items(tmp_path, monkeypatch):
+    """A listed item whose record is gone could not be removed."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(run_state, "MAX_RUN_STATE_BYTES", LIMIT)
+    runtime = DownloadRuntime()
+    monkeypatch.setattr(runtime, "_make_worker", lambda _job: None)
+    store = runtime.recovery.store
+    run = replace(_job(tmp_path / "out"), run_id="playlist")
+    store.begin(run)
+    fill(store, run, 60)
+    store.mark_terminal("Failed", "No valid output was produced.")
+    runtime.poll()
+    assert identities(runtime.recovered) == identities(store.load_terminal_jobs())
+
+    room = LIMIT - store.path.stat().st_size
+    following = replace(run, run_id="next", tags=["t" * 500] * (room // 500 + 2))
+    shown = {job.run_id for job in runtime.recovered}
+    runtime.start_job(following)
+    saved = {job.run_id for job in store.load_terminal_jobs()}
+    assert saved < shown  # Starting this run dropped the oldest items.
+
+    assert ("recovery_changed", None) in runtime.poll()
+    assert {job.run_id for job in runtime.recovered} == saved
+    assert ("recovery_changed", None) not in runtime.poll()
+    for job in list(runtime.recovered):
+        assert runtime.dismiss_terminal(job.run_id)
+    assert runtime.recovered == [] == store.load_terminal_jobs()

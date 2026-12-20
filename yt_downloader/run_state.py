@@ -506,16 +506,17 @@ def _finished_failure(record: Any) -> bool:
     )
 
 
-def _fit_run_state(payload: Mapping[str, Any]) -> bytes:
+def _fit_run_state(payload: Mapping[str, Any]) -> tuple[bytes, bool]:
     """Keep many failed items from blocking every later download.
 
     Bulky text goes first, then the oldest failed items. The active run, queue,
     paused downloads and anything holding partial files are never dropped.
+    Also reports whether the saved failed items differ from the given ones.
     """
     encoded = _encode_run_state(payload)
     records = payload.get("recovered_failures")
     if len(encoded) <= MAX_RUN_STATE_BYTES or not isinstance(records, list):
-        return encoded
+        return encoded, False
     trimmed = []
     for record in records:
         if _finished_failure(record) and isinstance(record.get("job"), dict):
@@ -543,7 +544,7 @@ def _fit_run_state(payload: Mapping[str, Any]) -> bytes:
             break
         trimmed = kept
         encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
-    return encoded
+    return encoded, True
 
 
 class ActiveRunStore:
@@ -553,6 +554,7 @@ class ActiveRunStore:
         self.path = path
         self._lock = threading.RLock()
         self._preparation_done = False
+        self._failures_trimmed = False
 
     def _read_unlocked(self) -> dict[str, Any] | None:
         try:
@@ -590,7 +592,7 @@ class ActiveRunStore:
             return self._read_unlocked()
 
     def _write_unlocked(self, payload: Mapping[str, Any]) -> None:
-        encoded = _fit_run_state(payload)
+        encoded, trimmed = _fit_run_state(payload)
         if len(encoded) > MAX_RUN_STATE_BYTES:
             raise RunStateError(
                 "The active-run record exceeds the safe size limit.",
@@ -606,6 +608,16 @@ class ActiveRunStore:
                 cause="write_failed",
                 stage="journal_write",
             ) from exc
+        self._failures_trimmed = self._failures_trimmed or trimmed
+
+    def take_failures_trimmed(self) -> bool:
+        """Whether a save has dropped or shortened failed items since last asked.
+
+        Any save can, including a worker's, so lists loaded earlier may be stale.
+        """
+        with self._lock:
+            trimmed, self._failures_trimmed = self._failures_trimmed, False
+            return trimmed
 
     def _unlink_unlocked(self) -> None:
         try:
@@ -761,6 +773,10 @@ class ActiveRunStore:
             terminal = self._terminal_jobs(self._failure_records(payload))
             if payload != original:
                 self._write_unlocked(payload)
+                if self.take_failures_trimmed():
+                    terminal = self._terminal_jobs(
+                        self._failure_records(self._read_unlocked())
+                    )
             self._preparation_done = True
             return terminal, queued
 

@@ -904,6 +904,9 @@ class DownloadRuntime:
 
     def poll(self) -> list[tuple[str, Any]]:
         result: list[tuple[str, Any]] = []
+        if self.recovery.store.take_failures_trimmed():
+            self.recovered = self.recovery.store.load_terminal_jobs()
+            result.append(("recovery_changed", None))
         while True:
             try:
                 event = self.events.get_nowait()
