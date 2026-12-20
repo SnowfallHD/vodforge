@@ -2553,29 +2553,60 @@ def test_thumbnail_compression_limit_failure_is_explicit(tmp_path: Path):
     assert not destination.exists()
 
 
-def test_embedded_thumbnail_sources_reject_untrusted_provider_metadata() -> None:
+def test_embedded_thumbnails_skip_untrusted_hosts_and_keep_the_best_trusted_one():
+    trusted = "https://i.ytimg.com/vi/abc123/maxresdefault.jpg"
+    info = {
+        "title": "Song",
+        "thumbnail": "https://yt3.googleusercontent.com/album=w544-h544",
+        "thumbnails": [
+            {"url": "http://169.254.169.254/latest/meta-data"},
+            {"url": "https://yt3.googleusercontent.com/album=w544-h544"},
+            {"url": "https://i.ytimg.com/vi/abc123/default.jpg"},
+            {"url": trusted},
+        ],
+    }
+    original = json.dumps(info)
+    result = app_module.with_trusted_embedded_thumbnails(
+        info, source_url="https://www.youtube.com/watch?v=abc123"
+    )
+    assert result["title"] == "Song"
+    assert result["thumbnail"] == trusted
+    assert [t["url"] for t in result["thumbnails"]] == [
+        "https://i.ytimg.com/vi/abc123/default.jpg",
+        trusted,
+    ]
+    assert json.dumps(info) == original
+
+
+def test_embedded_thumbnails_refuse_when_every_host_is_untrusted() -> None:
     with pytest.raises(RuntimeError, match="not trusted"):
-        app_module.validate_embedded_thumbnail_sources(
-            {
-                "thumbnail": "https://i.ytimg.com/vi/abc123/default.jpg",
-                "thumbnails": [
-                    {"url": "http://169.254.169.254/latest/meta-data"},
-                ],
-            },
+        app_module.with_trusted_embedded_thumbnails(
+            {"thumbnails": [{"url": "http://169.254.169.254/latest/meta-data"}]},
             source_url="https://www.youtube.com/watch?v=abc123",
         )
 
 
-def test_embedded_thumbnail_sources_allow_explicit_same_origin_fixture() -> None:
-    app_module.validate_embedded_thumbnail_sources(
+def test_embedded_thumbnails_leave_trusted_metadata_unchanged() -> None:
+    for info in (
+        {},
         {
             "thumbnail": "http://127.0.0.1:48123/thumbnail.jpg",
-            "thumbnails": [
-                {"url": "http://127.0.0.1:48123/thumbnail-large.jpg"},
-            ],
+            "thumbnails": [{"url": "http://127.0.0.1:48123/thumbnail-large.jpg"}],
         },
-        source_url="http://127.0.0.1:48123/page/video",
-    )
+    ):
+        assert (
+            app_module.with_trusted_embedded_thumbnails(
+                info, source_url="http://127.0.0.1:48123/page/video"
+            )
+            is info
+        )
+
+
+def test_unavailable_new_output_folder_says_what_to_do(tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("not a folder", encoding="utf-8")
+    with pytest.raises(ValueError, match="Reconnect the drive or choose another"):
+        validate_output_directory_access(blocker / "Videos")
 
 
 def test_format_duration_uses_readable_hours_minutes_seconds():

@@ -1,6 +1,10 @@
 import pytest
 
-from yt_downloader.download_error_presentation import download_error_message
+from yt_downloader.download_error_presentation import (
+    download_error_message,
+    recovery_hint,
+)
+from yt_downloader.failure_diagnostics import capture_failure
 
 
 def test_exhausted_server_error_preserves_the_cause_and_retry_guidance():
@@ -434,3 +438,19 @@ def test_player_check_failure_in_an_audio_run_also_says_update():
     )
     assert diagnostic.failure_code == "no_audio_stream"
     assert "changed how its player works" in known_youtube_cause_message(diagnostic)
+
+
+@pytest.mark.parametrize(
+    ("native", "reason", "hint"),
+    [
+        *((code, "filesystem", "folder") for code in (51, 59, 64, 1117, 1167, 1231)),
+        (87, "unknown", ""),
+    ],
+)
+def test_windows_drive_that_drops_out_offers_another_folder(native, reason, hint):
+    import errno
+
+    error = OSError(errno.EINVAL, "PRIVATE", "Q:/PRIVATE")
+    error.winerror = native
+    facts = capture_failure(error, stage="download")
+    assert (facts.reason, recovery_hint(error, facts)) == (reason, hint)

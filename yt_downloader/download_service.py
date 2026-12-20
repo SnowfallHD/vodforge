@@ -1565,26 +1565,45 @@ def best_thumbnail_for_download(
     )
 
 
-def validate_embedded_thumbnail_sources(
+def with_trusted_embedded_thumbnails(
     info: dict[str, Any],
     *,
     source_url: str,
-) -> None:
-    """Reject any provider thumbnail URL that yt-dlp could fetch for embedding."""
+) -> dict[str, Any]:
+    """Offer yt-dlp only the thumbnails it may fetch for embedding.
+
+    YouTube lists album art from other hosts beside a music video's own
+    thumbnails. One of those must not fail the download, or be fetched.
+    """
     policy = ThumbnailUrlPolicy.for_source(source_url)
-    candidates: list[Any] = [info.get("thumbnail")]
-    candidates.extend(
-        thumb.get("url")
+    refusal: RuntimeError | None = None
+
+    def trusted(value: Any) -> bool:
+        nonlocal refusal
+        url = str(value or "")
+        if not url.strip():
+            return False
+        try:
+            policy.validate(url)
+        except RuntimeError as error:
+            refusal = refusal or error
+            return False
+        return True
+
+    thumbnails = [
+        thumb
         for thumb in info.get("thumbnails") or []
-        if isinstance(thumb, dict)
-    )
-    checked: set[str] = set()
-    for candidate in candidates:
-        url = str(candidate or "")
-        if not url.strip() or url in checked:
-            continue
-        policy.validate(url)
-        checked.add(url)
+        if isinstance(thumb, dict) and trusted(thumb.get("url"))
+    ]
+    primary = info.get("thumbnail")
+    if not trusted(primary):
+        # yt-dlp orders thumbnails from worst to best.
+        primary = thumbnails[-1]["url"] if thumbnails else None
+    if refusal is None:
+        return info
+    if primary is None:
+        raise refusal
+    return {**info, "thumbnail": primary, "thumbnails": thumbnails}
 
 
 def job_embeds_provider_thumbnail(job: DownloadJob) -> bool:
@@ -2410,7 +2429,12 @@ def validate_output_directory_access(output_dir: Path, *, create: bool = True) -
     during a skip or cleanup operation.
     """
     if create:
-        output_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ValueError(
+                "The output folder is unavailable. Reconnect the drive or choose another folder, then try again."
+            ) from exc
     elif not output_dir.is_dir():
         raise ValueError(
             "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
@@ -6815,17 +6839,17 @@ class DownloadWorkerCore:
             raise RuntimeError(
                 f"FFmpeg is required to create the {required_output} output."
             )
-        if job_embeds_provider_thumbnail(job):
-            validate_embedded_thumbnail_sources(
-                analyzed_item.preflight_info,
-                source_url=item.video_url,
-            )
         options = self._build_ydl_options(
             job,
             staging_dir=staging_dir,
             format_selector=plan.format_selector,
         )
         transfer_info = analyzed_item.preflight_info
+        embeds_thumbnail = job_embeds_provider_thumbnail(job)
+        if embeds_thumbnail:
+            transfer_info = with_trusted_embedded_thumbnails(
+                transfer_info, source_url=item.video_url
+            )
         if job.output_type == OutputType.MP4 and job.include_captions:
             transfer_info = apply_original_caption_options(
                 options, transfer_info, job.translated_subtitle_language
@@ -6865,6 +6889,10 @@ class DownloadWorkerCore:
 
         def prepare_refreshed(fresh: dict[str, Any]) -> dict[str, Any]:
             """Only retain still-verified selections after a media link refresh."""
+            if embeds_thumbnail:
+                fresh = with_trusted_embedded_thumbnails(
+                    fresh, source_url=item.video_url
+                )
             if job.output_type == OutputType.MP4 and not job.include_captions:
                 return without_caption_metadata(fresh)
             if "subtitleslangs" not in options:

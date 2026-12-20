@@ -829,6 +829,8 @@ def capture_failure(
         errno.ECONNRESET: "network",
         errno.ECONNREFUSED: "network",
     }.get(facts.get("os_error", -1))
+    if os_reason is None and facts.get("windows_error") in WINDOWS_STORAGE_LOST:
+        os_reason = "filesystem"
     http_reason = {
         401: "authentication_required",
         403: "provider_extraction" if context == "media" else None,
@@ -860,6 +862,24 @@ def capture_failure(
         facts["error_chain"] = ">".join(error_chain)
     return FailureDiagnostic(**facts)
 
+
+# Windows reports a drive or share that drops out mid-use with codes Python maps
+# to EINVAL, which alone says nothing about the cause.
+WINDOWS_STORAGE_LOST = frozenset(
+    {
+        51,  # remote computer unavailable
+        55,  # network resource no longer available
+        59,  # unexpected network error
+        64,  # network name no longer available
+        433,  # device does not exist
+        1005,  # unrecognized file system
+        1117,  # device I/O error
+        1167,  # device not connected
+        1231,  # network location unreachable
+        1232,  # host unreachable
+        1392,  # corrupted or unreadable folder
+    }
+)
 
 GENERIC_REASONS = frozenset(
     {"unknown", "provider_extraction", "authentication_required"}
