@@ -10,7 +10,10 @@ from yt_downloader.history import (
     history_identity,
     upsert_history,
 )
-from yt_downloader.library_media_recovery import LibraryMediaRecoveryOwner
+from yt_downloader.library_media_recovery import (
+    LibraryMediaRecoveryOwner,
+    retain_other_exports,
+)
 from yt_downloader.models import (
     DownloadJob,
     ExportMode,
@@ -18,7 +21,11 @@ from yt_downloader.models import (
     Mp3ExportSettings,
     OutputType,
 )
-from yt_downloader.run_identity import annotate_job_metadata, job_attempt_signature
+from yt_downloader.run_identity import (
+    OUTPUT_VARIANT_KEY,
+    annotate_job_metadata,
+    job_attempt_signature,
+)
 from yt_downloader.run_state import serialize_download_job
 
 
@@ -475,3 +482,44 @@ def test_audio_recovery_ignores_retired_inactive_mp4_preset(tmp_path, output_typ
     assert plan.job.export_mode is ExportMode.STRICT_COMPLIANCE
     assert not getattr(plan, "preset_migrated", False)
     assert plan.job.mp3_settings == original.mp3_settings
+
+
+@pytest.mark.parametrize("older", ["no_variant", "retired_preset", "both"])
+def test_redownload_replaces_missing_copy_saved_by_an_older_version(tmp_path, older):
+    """Entries from before output variants, or with a retired preset, still retire."""
+    original = _job(tmp_path)
+    original.output_type = OutputType.MP4
+    original.export_mode = (
+        ExportMode.EVERYDAY if older == "no_variant" else ExportMode.STRICT_COMPLIANCE
+    )
+    row = annotate_job_metadata(original, _missing_record(original))
+    row[RETRY_JOB_METADATA_KEY] = serialize_download_job(original)
+    if older != "retired_preset":
+        row.pop(OUTPUT_VARIANT_KEY, None)
+    other = {**row, "id": "other", "vodforge_run_id": "other-run"}
+
+    plan = LibraryMediaRecoveryOwner(run_id_factory=lambda: "fresh-run").plan(row)
+    job = plan.job
+    assert plan.can_redownload and job is not None
+    job.annotation_source_owner = plan.previous_annotation_owner
+    saved = tmp_path / "downloads" / "fresh.mp4"
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.write_bytes(b"committed")
+    replacement = annotate_job_metadata(
+        job,
+        {
+            "id": row["id"],
+            "webpage_url": row["webpage_url"],
+            "vodforge_run_id": job.run_id,
+            "vodforge_output_type": "MP4",
+            "vodforge_output_dir": str(saved.parent),
+            "vodforge_output_path": str(saved),
+        },
+    )
+
+    assert retain_other_exports([row, other], job, replacement) == [other]
+
+    # Choosing another preset for the new copy is a separate export.
+    job.export_mode = ExportMode.SHARING
+    changed = annotate_job_metadata(job, replacement)
+    assert retain_other_exports([row, other], job, changed) == [row, other]

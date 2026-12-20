@@ -126,9 +126,17 @@ def retain_other_exports(
         scoped = replace(
             job, single_video_only=saved.single_video_only, batch_mode=saved.batch_mode
         )
+        recorded = prior.get(OUTPUT_VARIANT_KEY)
+        expected = recorded
+        if recorded is None or recorded == job_output_variant(saved):
+            # Versions before 0.2.3 saved no variant, and a retired preset is
+            # redownloaded as its current equivalent. Both replace this copy.
+            expected = job_output_variant(
+                replace(saved, export_mode=_redownload_export_mode(saved, prior))
+            )
         if (
             _selected_item_url(prior, saved) != job.url
-            or job_output_variant(scoped) != prior.get(OUTPUT_VARIANT_KEY)
+            or job_output_variant(scoped) not in {recorded, expected}
             or job_output_variant(job) != replacement.get(OUTPUT_VARIANT_KEY)
         ):
             return history
