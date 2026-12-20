@@ -74,6 +74,7 @@ def fixture_name(version: str) -> str:
 SCENARIOS = ("install_on_quit", "repair")
 REPAIR_HEADING = "Update needs attention"
 REPAIR_BUTTON = "Repair VODForge"
+SHOWCASE_CLOSE = ("Close What’s new",)
 
 
 class UpdateJourney(rj.Journey):
@@ -542,11 +543,27 @@ class UpdateJourney(rj.Journey):
             lambda: (
                 self.driver.find("AXTextField", rj.URL_FIELD)
                 or self.driver.find("AXButton", rj.FIRST_RUN_DISMISS)
+                or self.showcase_close() is not None
                 or self.offer_visible()
             ),
             60,
-            "the link field, a startup prompt or the update window",
+            "the link field, a startup prompt, What's New or the update window",
         )
+
+    def showcase_close(self):
+        """The close button of What's New, shown once after a real update."""
+        return self.offer_control("showcaseClose", SHOWCASE_CLOSE)
+
+    def dismiss_first_run(self) -> list[str]:
+        dismissed = super().dismiss_first_run()
+        button = self.showcase_close()
+        if button is not None:
+            self.driver.press(button)
+            rj.wait_for(
+                lambda: self.showcase_close() is None, 10, "What's New to close"
+            )
+            dismissed.append(SHOWCASE_CLOSE[0])
+        return dismissed
 
     # Journey ---------------------------------------------------------------
     def run(self) -> dict[str, Any]:
