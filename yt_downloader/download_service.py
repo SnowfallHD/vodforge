@@ -158,6 +158,7 @@ from .safe_output import (
     cleanup_private_staging_directory,
     commit_file_beneath,
     create_private_staging_directory,
+    discard_abandoned_copies,
     is_regular_file_beneath,
     is_windows_sharing_violation,
     write_file_beneath,
@@ -7266,6 +7267,9 @@ class DownloadWorkerCore:
         preserve_completed_media = False
         try:
             self._fragment_resume = None
+            discard_abandoned_copies(
+                job.output_dir, self._raise_for_download_control_requests
+            )
             staging_dir = create_staging_dir(job.output_dir)
             recovery_owner = self.__dict__.get("run_recovery")
             if recovery_owner is not None:

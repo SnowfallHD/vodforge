@@ -303,6 +303,39 @@ def test_recovery_only_removes_an_exact_unfinished_copy(crashed, content):
     assert saved(crashed) == ({} if removed else {"Video.mp4": content})
 
 
+def test_the_next_save_clears_a_copy_whose_drive_was_pulled(crashed):
+    root = crashed.parents[2]
+    safe_output.discard_abandoned_copies(root)
+    assert saved(crashed) == {}
+    assert not (root / ".vfstage").exists()
+
+
+def test_an_abandoned_copy_with_another_file_in_its_place_is_kept(crashed):
+    save_theirs(crashed)
+    safe_output.discard_abandoned_copies(crashed.parents[2])
+    assert saved(crashed) == {"Video.mp4": THEIRS}
+    assert crashed.read_bytes() == OURS
+
+
+def test_another_windows_copy_in_progress_is_never_cleared(no_links, staged):
+    root = staged.parents[2]
+    seen = []
+
+    def other_window_starts():
+        safe_output.discard_abandoned_copies(root)
+        seen.append(saved(staged))
+
+    publish(staged, control_check=at_check(FIRST_CHUNK + 1, other_window_starts))
+    assert seen == [{"Video.mp4": OURS[:4]}]
+    assert saved(staged) == {"Video.mp4": OURS}
+
+
+def test_clearing_an_abandoned_copy_can_be_cancelled(crashed):
+    with pytest.raises(Stop):
+        safe_output.discard_abandoned_copies(crashed.parents[2], stop)
+    assert saved(crashed) == {"Video.mp4": OURS[:8]}
+
+
 def test_recovery_does_not_follow_a_link_at_the_final_name(crashed, tmp_path):
     outside = tmp_path / "outside.mp4"
     outside.write_bytes(OURS[:8])

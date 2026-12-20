@@ -7,9 +7,14 @@ import shutil
 import stat
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows renames staged files and never copies them.
+    fcntl = None  # type: ignore[assignment]
 
 
 class UnsafeOutputPathError(RuntimeError):
@@ -509,15 +514,23 @@ def _copy_to_new_leaf(
         os.close(descriptor)
 
 
-def _note_unfinished_copy(
+@contextmanager
+def _noted_unfinished_copy(
     source: Path, root_real: Path, output_parts: Sequence[str]
-) -> Path | None:
-    """Record the intended output in its staging folder before creating it."""
+) -> Iterator[None]:
+    """Name the intended output in its staging folder while it is being copied.
+
+    The lock ends with this process, however it ends, so another window can tell
+    a copy in progress from an abandoned one.
+    """
     stage = next((p for p in source.parents if p.parent.name == ".vfstage"), None)
     if stage is None or stage.parent.parent.resolve() != root_real:
-        return None
+        yield
+        return
     note = stage / _UNFINISHED_COPY_NOTE
     with open(note, "x", encoding="utf-8") as stream:
+        with suppress(OSError):  # Unlockable drives are never cleaned by others.
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         json.dump(
             {
                 "output": list(output_parts),
@@ -527,7 +540,11 @@ def _note_unfinished_copy(
         )
         stream.flush()
         os.fsync(stream.fileno())
-    return note
+        try:
+            yield
+        finally:
+            with suppress(OSError):
+                note.unlink()
 
 
 def _noted_parts(value: object) -> tuple[str, ...]:
@@ -558,12 +575,16 @@ def _open_regular_at(directory_fd: int, name: str) -> int:
     return descriptor
 
 
-def _is_unfinished_copy(output_fd: int, staged_fd: int) -> bool:
+def _is_unfinished_copy(
+    output_fd: int, staged_fd: int, control_check: Callable[[], None] | None
+) -> bool:
     """Whether the output is shorter than the staged file and matches its start."""
     size = os.fstat(output_fd).st_size
     if size >= os.fstat(staged_fd).st_size:
         return False  # A complete file is never removed.
     while chunk := os.read(output_fd, _COPY_CHUNK_BYTES):
+        if control_check is not None:
+            control_check()
         expected = b""
         while len(expected) < len(chunk):
             more = os.read(staged_fd, len(chunk) - len(expected))
@@ -575,7 +596,9 @@ def _is_unfinished_copy(output_fd: int, staged_fd: int) -> bool:
     return True
 
 
-def discard_unfinished_copy(stage: Path) -> bool:
+def discard_unfinished_copy(
+    stage: Path, control_check: Callable[[], None] | None = None
+) -> bool:
     """Remove the broken output a crash left while copying from ``stage``.
 
     The noted file goes only if each byte matches the start of the staged file.
@@ -605,7 +628,7 @@ def discard_unfinished_copy(stage: Path) -> bool:
             stack.callback(os.close, parent_fd)
             output_fd = _open_regular_at(parent_fd, output[-1])
             stack.callback(os.close, output_fd)
-            if not _is_unfinished_copy(output_fd, staged_fd):
+            if not _is_unfinished_copy(output_fd, staged_fd, control_check):
                 return False
             _retire_unfinished_copy(
                 output_fd, parent_fd, output[-1], os.fstat(output_fd).st_size
@@ -613,6 +636,32 @@ def discard_unfinished_copy(stage: Path) -> bool:
             return not _is_open_file_at(output_fd, parent_fd, output[-1])
     except (OSError, ValueError, UnsafeOutputPathError):
         return False
+
+
+def discard_abandoned_copies(
+    root: Path, control_check: Callable[[], None] | None = None
+) -> None:
+    """Clear copies that ended without cleanup, such as when a drive was pulled.
+
+    The run that owned one has already failed, so startup recovery no longer
+    knows it. Only a noted copy that no process holds, and whose broken output
+    matches its staged file, is removed together with that staged file.
+    """
+    if fcntl is None:
+        return
+    staging_root = Path(os.path.abspath(os.fspath(root))) / ".vfstage"
+    try:
+        stages = sorted(staging_root.iterdir())
+    except OSError:
+        return
+    for stage in stages:
+        try:
+            with open_staging_file(stage, _UNFINISHED_COPY_NOTE) as note:
+                fcntl.flock(note.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if discard_unfinished_copy(stage, control_check):
+                    cleanup_private_staging_directory(stage)
+        except (OSError, UnsafeOutputPathError):
+            continue  # No note, or another VODForge is copying.
 
 
 def _publish_new_leaf(
@@ -641,13 +690,8 @@ def _publish_new_leaf(
                 raise UnsafeOutputPathError("Unsafe staging file.") from error
             if on_copy is not None:
                 on_copy()
-            note = _note_unfinished_copy(source, root_real, (*parent_parts, name))
-            try:
+            with _noted_unfinished_copy(source, root_real, (*parent_parts, name)):
                 _copy_to_new_leaf(source_fd, parent_fd, name, control_check)
-            finally:
-                if note is not None:
-                    with suppress(OSError):
-                        note.unlink()
         finally:
             os.close(source_fd)
     # The output is published. A leftover staged name is removed with its
