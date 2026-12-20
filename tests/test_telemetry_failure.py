@@ -134,7 +134,9 @@ def test_actual_safe_commit_refusal_preserves_closed_cause(tmp_path, backend):
         if backend == "posix":
             if __import__("os").name == "nt":
                 pytest.skip("POSIX directory descriptors unavailable")
-            safe_output._commit_posix(source, root, leaf, (), leaf.name, None, True)
+            safe_output._commit_posix(
+                source, root, leaf, (), leaf.name, None, True, None
+            )
         else:
             safe_output._commit_windows(
                 source, root, root, leaf, (), leaf.name, None, True
