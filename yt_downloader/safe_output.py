@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 import shutil
 import stat
@@ -372,6 +373,8 @@ def cleanup_private_staging_directory(staging_dir: Path) -> bool:
         return _remove_idle_staging_root(staging_root)
     if is_symlink_or_reparse(staging_stat) or not stat.S_ISDIR(staging_stat.st_mode):
         return False
+    # The staged file is the proof of what a crash left behind. Use it first.
+    discard_unfinished_copy(staging)
     shutil.rmtree(staging, ignore_errors=True)
     if os.path.lexists(staging):
         return False
@@ -418,6 +421,8 @@ _HARD_LINK_UNSUPPORTED = frozenset(
     {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS}
 )
 _COPY_CHUNK_BYTES = 1024 * 1024
+# Names the file being copied, so a crash does not leave a broken output behind.
+_UNFINISHED_COPY_NOTE = "unfinished-copy.json"
 
 
 def _is_open_file_at(descriptor: int, parent_fd: int, name: str) -> bool:
@@ -504,8 +509,116 @@ def _copy_to_new_leaf(
         os.close(descriptor)
 
 
+def _note_unfinished_copy(
+    source: Path, root_real: Path, output_parts: Sequence[str]
+) -> Path | None:
+    """Record the intended output in its staging folder before creating it."""
+    stage = next((p for p in source.parents if p.parent.name == ".vfstage"), None)
+    if stage is None or stage.parent.parent.resolve() != root_real:
+        return None
+    note = stage / _UNFINISHED_COPY_NOTE
+    with open(note, "x", encoding="utf-8") as stream:
+        json.dump(
+            {
+                "output": list(output_parts),
+                "staged": list(source.relative_to(stage).parts),
+            },
+            stream,
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+    return note
+
+
+def _noted_parts(value: object) -> tuple[str, ...]:
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(
+            isinstance(part, str)
+            and part not in {"", ".", ".."}
+            and "/" not in part
+            and "\0" not in part
+            for part in value
+        )
+    ):
+        raise ValueError("The unfinished copy note is invalid.")
+    return tuple(value)
+
+
+def _open_regular_at(directory_fd: int, name: str) -> int:
+    descriptor = os.open(
+        name,
+        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+        dir_fd=directory_fd,
+    )
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise UnsafeOutputPathError("Expected a regular file.")
+    return descriptor
+
+
+def _is_unfinished_copy(output_fd: int, staged_fd: int) -> bool:
+    """Whether the output is shorter than the staged file and matches its start."""
+    size = os.fstat(output_fd).st_size
+    if size >= os.fstat(staged_fd).st_size:
+        return False  # A complete file is never removed.
+    while chunk := os.read(output_fd, _COPY_CHUNK_BYTES):
+        expected = b""
+        while len(expected) < len(chunk):
+            more = os.read(staged_fd, len(chunk) - len(expected))
+            if not more:
+                return False
+            expected += more
+        if chunk != expected:
+            return False
+    return True
+
+
+def discard_unfinished_copy(stage: Path) -> bool:
+    """Remove the broken output a crash left while copying from ``stage``.
+
+    The noted file goes only if each byte matches the start of the staged file.
+    Anything else at that name belongs to the user or another program.
+    """
+    if os.name == "nt" or stage.parent.name != ".vfstage":
+        return False
+    try:
+        with ExitStack() as stack:
+            handle = stack.enter_context(
+                open_staging_file(stage, _UNFINISHED_COPY_NOTE)
+            )
+            note = json.loads(handle.read(64 * 1024))
+            if not isinstance(note, dict):
+                return False
+            output = _noted_parts(note.get("output"))
+            staged = _noted_parts(note.get("staged"))
+            root_fd = os.open(stage.parent.parent, _directory_open_flags())
+            stack.callback(os.close, root_fd)
+            staged_parent = _walk_directory_fds(
+                root_fd, (".vfstage", stage.name, *staged[:-1]), create=False
+            )
+            stack.callback(os.close, staged_parent)
+            staged_fd = _open_regular_at(staged_parent, staged[-1])
+            stack.callback(os.close, staged_fd)
+            parent_fd = _walk_directory_fds(root_fd, output[:-1], create=False)
+            stack.callback(os.close, parent_fd)
+            output_fd = _open_regular_at(parent_fd, output[-1])
+            stack.callback(os.close, output_fd)
+            if not _is_unfinished_copy(output_fd, staged_fd):
+                return False
+            _retire_unfinished_copy(
+                output_fd, parent_fd, output[-1], os.fstat(output_fd).st_size
+            )
+            return not _is_open_file_at(output_fd, parent_fd, output[-1])
+    except (OSError, ValueError, UnsafeOutputPathError):
+        return False
+
+
 def _publish_new_leaf(
     source: Path,
+    root_real: Path,
+    parent_parts: Sequence[str],
     parent_fd: int,
     name: str,
     control_check: Callable[[], None] | None,
@@ -528,7 +641,13 @@ def _publish_new_leaf(
                 raise UnsafeOutputPathError("Unsafe staging file.") from error
             if on_copy is not None:
                 on_copy()
-            _copy_to_new_leaf(source_fd, parent_fd, name, control_check)
+            note = _note_unfinished_copy(source, root_real, (*parent_parts, name))
+            try:
+                _copy_to_new_leaf(source_fd, parent_fd, name, control_check)
+            finally:
+                if note is not None:
+                    with suppress(OSError):
+                        note.unlink()
         finally:
             os.close(source_fd)
     # The output is published. A leftover staged name is removed with its
@@ -591,7 +710,15 @@ def _commit_posix(
             if replace_existing:
                 os.replace(source, leaf_name, dst_dir_fd=parent_fd)
             else:
-                _publish_new_leaf(source, parent_fd, leaf_name, control_check, on_copy)
+                _publish_new_leaf(
+                    source,
+                    root_real,
+                    parent_parts,
+                    parent_fd,
+                    leaf_name,
+                    control_check,
+                    on_copy,
+                )
         finally:
             os.close(parent_fd)
     finally:

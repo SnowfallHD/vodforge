@@ -270,6 +270,75 @@ def test_a_leftover_staged_file_does_not_cause_a_duplicate(
     assert [p for p in root.rglob("*") if p.is_file()] == [output]
 
 
+@pytest.fixture
+def crashed(no_links, staged, monkeypatch):
+    """A process that dies while copying cleans up nothing."""
+    with monkeypatch.context() as dying:
+        dying.setattr(safe_output, "_retire_unfinished_copy", lambda *_args: None)
+        dying.setattr(Path, "unlink", lambda *_args, **_kwargs: None)
+        with pytest.raises(Stop):
+            publish(staged, control_check=at_check(FIRST_CHUNK + 2, stop))
+    assert saved(staged) == {"Video.mp4": OURS[:8]}
+    assert (staged.parent / "unfinished-copy.json").exists()
+    return staged
+
+
+def test_recovery_removes_the_broken_output_and_keeps_the_staged_file(crashed):
+    assert safe_output.discard_unfinished_copy(crashed.parent)
+    assert saved(crashed) == {}
+    assert crashed.read_bytes() == OURS
+
+
+def test_removing_the_run_also_removes_the_broken_output(crashed):
+    safe_output.cleanup_abandoned_staging_transactions([crashed.parent])
+    assert saved(crashed) == {}
+
+
+@pytest.mark.parametrize("content", [OURS, THEIRS, b"our", b"our fiXX", OURS + b"!"])
+def test_recovery_only_removes_an_exact_unfinished_copy(crashed, content):
+    output = crashed.parents[2] / "Video.mp4"
+    output.write_bytes(content)
+    removed = safe_output.discard_unfinished_copy(crashed.parent)
+    assert removed is (content == b"our")
+    assert saved(crashed) == ({} if removed else {"Video.mp4": content})
+
+
+def test_recovery_does_not_follow_a_link_at_the_final_name(crashed, tmp_path):
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(OURS[:8])
+    output = crashed.parents[2] / "Video.mp4"
+    output.unlink()
+    output.symlink_to(outside)
+    assert not safe_output.discard_unfinished_copy(crashed.parent)
+    assert outside.read_bytes() == OURS[:8] and output.is_symlink()
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"output": ["..", "outside.mp4"], "staged": ["media.mp4"]}',
+        '{"output": ["../outside.mp4"], "staged": ["media.mp4"]}',
+        '{"output": ["Video.mp4"], "staged": ["..", "media.mp4"]}',
+        '{"output": [], "staged": ["media.mp4"]}',
+    ],
+)
+def test_a_damaged_note_removes_nothing(crashed, tmp_path, note):
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(OURS[:8])
+    (crashed.parent / "unfinished-copy.json").write_text(note)
+    assert not safe_output.discard_unfinished_copy(crashed.parent)
+    assert saved(crashed) == {"Video.mp4": OURS[:8]}
+    assert outside.read_bytes() == OURS[:8]
+
+
+def test_a_finished_save_leaves_no_note(no_links, staged):
+    publish(staged)
+    assert not list(staged.parent.iterdir())
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Needs a macOS disk image")
 @pytest.mark.parametrize("filesystem", ["ExFAT", "MS-DOS FAT32"])
 def test_real_drive_without_hard_links(tmp_path, filesystem):
