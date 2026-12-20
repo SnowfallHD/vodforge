@@ -725,3 +725,24 @@ def test_refused_artwork_does_not_stop_the_metadata_file(tmp_path, wanted):
         assert repair().unchanged()
     assert json.loads((tmp_path / "metadata.json").read_text())["id"] == "fixture"
     assert media.read_bytes() == before
+
+
+def test_repair_uses_the_videos_own_picture_over_larger_refused_art(
+    tmp_path, monkeypatch
+):
+    from tests.test_sidecar_observations import ALBUM_ART, OWN_PICTURE
+
+    job, info, media = fixture(tmp_path)
+    info["thumbnails"] = [OWN_PICTURE, ALBUM_ART]
+    before, fetched = media.read_bytes(), []
+
+    def fetch(url, *, source_url=None, **_kwargs):
+        recovery.service.ThumbnailUrlPolicy.for_source(source_url).validate(url)
+        fetched.append(url)
+        return image_bytes()
+
+    monkeypatch.setattr(recovery.service, "download_bounded_url_bytes", fetch)
+    target = recovery.optional_target(job, [info])
+    assert recovery.repair_sidecars(target, tmp_path / "data", Event()).unchanged()
+    assert (tmp_path / "thumbnail.jpeg").is_file()
+    assert fetched == [OWN_PICTURE["url"]] and media.read_bytes() == before

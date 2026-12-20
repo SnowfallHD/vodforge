@@ -229,8 +229,7 @@ def repair_sidecars(
             raise ValueError("Existing artwork is not bounded.")
         data = existing.read_bytes()
     else:
-        thumb = service.best_thumbnail_for_download(info)
-        url = str((thumb or {}).get("url") or "")
+        url = service.allowed_thumbnail_url(info, target.job.url)
         if not url:
             raise ValueError("No saved artwork address.")
         try:

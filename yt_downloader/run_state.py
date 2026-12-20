@@ -563,7 +563,7 @@ class ActiveRunStore:
         self.path = path
         self._lock = threading.RLock()
         self._preparation_done = False
-        self._failures_trimmed = False
+        self._failures_stale = False
 
     def _read_unlocked(self) -> dict[str, Any] | None:
         try:
@@ -617,19 +617,24 @@ class ActiveRunStore:
                 cause="write_failed",
                 stage="journal_write",
             ) from exc
-        self._failures_trimmed = self._failures_trimmed or trimmed
+        self._failures_stale = self._failures_stale or trimmed
+
+    def mark_failures_stale(self) -> None:
+        """A save succeeded but reading it back did not; try again later."""
+        with self._lock:
+            self._failures_stale = True
 
     def reload_trimmed_failures(self) -> list[DownloadJob] | None:
-        """The saved failed items, when a save dropped or shortened some of them.
+        """The saved failed items, when a list loaded earlier may not match them.
 
-        Any save can, including a worker's, so lists loaded earlier may be stale.
+        Any save can drop or shorten some, including one made by a worker.
         A failed read leaves the reload due; None means nothing changed.
         """
         with self._lock:
-            if not self._failures_trimmed:
+            if not self._failures_stale:
                 return None
             jobs = self.load_terminal_jobs()
-            self._failures_trimmed = False
+            self._failures_stale = False
             return jobs
 
     def _unlink_unlocked(self) -> None:

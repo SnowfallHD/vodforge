@@ -261,3 +261,42 @@ def test_plain_failures_are_dropped_before_runs_that_saved_files(store, tmp_path
     fill(store, run)
     names = [job.run_id for job in store.load_terminal_jobs()]
     assert "item-9001" in names and "item-0" not in names and "item-199" in names
+
+
+def test_a_nearly_full_record_of_protected_work_still_takes_new_runs(store, tmp_path):
+    """Paused downloads and the queue fill most of it; failures make way."""
+    run = replace(_job(tmp_path), run_id="playlist")
+    store.begin(run)
+    paused = 0
+    while store.path.stat().st_size <= LIMIT * 9 // 10:
+        store.record_terminal_attempt(*failed_item(run, 8000 + paused, "Paused"))
+        paused += 1
+    fill(store, run, 30)
+    kept = store.load_terminal_jobs()
+    assert sum(job.terminal_status == "Paused" for job in kept) == paused
+    assert kept[-1].run_id == "item-29"  # The newest failure is still listed.
+    store.mark_terminal("Failed", "No valid output was produced.")
+    owner = RunRecoveryOwner(store.path)
+    owner.prepare_startup()
+    owner.begin(replace(run, run_id="next"))
+    assert store.load()["job"]["run_id"] == "next"
+
+
+def test_a_save_that_fails_midway_keeps_the_previous_record(
+    store, tmp_path, monkeypatch
+):
+    import errno
+
+    run = replace(_job(tmp_path), run_id="playlist")
+    store.begin(run)
+    fill(store, run, 20)
+    before = store.path.read_bytes()
+
+    def full(path, data, *args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device", str(path))
+
+    monkeypatch.setattr(run_state, "write_private_bytes", full)
+    with pytest.raises(RunStateError, match="could not be saved"):
+        store.record_terminal_attempt(*failed_item(run, 999))
+    assert store.path.read_bytes() == before
+    assert store.reload_trimmed_failures() is None

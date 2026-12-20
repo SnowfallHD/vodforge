@@ -523,3 +523,35 @@ def test_a_long_output_path_is_not_called_a_missing_drive():
 
     text = _output_folder_problem(OSError(errno.ENAMETOOLONG, "File name too long"))
     assert "too long" in text and "drive" not in text
+
+
+class _WindowsError(OSError):
+    """An OSError as Windows raises it, with its own code beside errno."""
+
+    def __init__(self, number, native, path):
+        super().__init__(number, "Windows error", path)
+        self.winerror = native
+
+
+@pytest.mark.parametrize(
+    ("native", "reason", "words"),
+    [
+        (21, "filesystem", "drive is connected"),  # Empty or ejected drive.
+        (5, "permission_denied", "permissions"),
+        (32, "permission_denied", "permissions"),  # In use by another program.
+    ],
+)
+def test_an_ejected_windows_drive_is_not_called_a_permission_problem(
+    native, reason, words
+):
+    import errno
+
+    from yt_downloader.download_service import _output_folder_problem
+
+    error = _WindowsError(errno.EACCES, native, "E:\\Videos\\a.mp4")
+    wrapped = _raised_from(RuntimeError("The output could not be saved."), error)
+    for failure in (error, wrapped):
+        assert capture_failure(failure).reason == reason
+        assert words in download_error_message(failure)
+    # The check before a download agrees with the failure during one.
+    assert ("permissions" in _output_folder_problem(error)) is (native != 21)

@@ -831,7 +831,7 @@ def capture_failure(
         errno.ECONNRESET: "network",
         errno.ECONNREFUSED: "network",
     }.get(facts.get("os_error", -1))
-    if os_reason is None and storage_lost:
+    if os_reason in {None, "permission_denied"} and storage_lost:
         os_reason = "filesystem"
     http_reason = {
         401: "authentication_required",
@@ -865,10 +865,11 @@ def capture_failure(
     return FailureDiagnostic(**facts)
 
 
-# Windows codes for storage that drops out mid-use. Python maps them to EINVAL,
-# which alone says nothing about the cause.
+# Windows codes for storage that drops out mid-use. Python maps 21 to a
+# permission error and the rest to EINVAL, which says nothing about the cause.
 WINDOWS_DEVICE_LOST = frozenset(
     {
+        21,  # drive empty or ejected
         433,  # device does not exist
         1005,  # unrecognized file system
         1117,  # device I/O error

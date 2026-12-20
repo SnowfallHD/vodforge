@@ -226,6 +226,9 @@ def test_refused_artwork_is_skipped_by_the_offered_retry(
             "the artwork retry in the panel",
         )
         until_settled(window)
+        # The person reads why before choosing.
+        reason = shown(window, "libraryIssueReason")
+        assert "separate thumbnail file" in reason.property("text")
         if route == "panel":
             click(window, shown(window, "libraryIssueRetryWithoutArtwork"))
         else:

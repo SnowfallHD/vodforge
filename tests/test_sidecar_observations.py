@@ -390,3 +390,41 @@ def test_only_unrepairable_library_pictures_are_not_issues(
         e.dimensions["sidecar_kind"]: e.dimensions["sidecar_outcome"] for e in facts()
     }
     assert outcomes.get("library_artwork") == outcome
+
+
+ALBUM_ART = {
+    "url": "https://yt3.googleusercontent.com/a.jpg",
+    "width": 3000,
+    "height": 3000,
+}
+OWN_PICTURE = {
+    "url": "https://i.ytimg.com/vi/fixture/maxresdefault.jpg",
+    "width": 1280,
+    "height": 720,
+}
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+@pytest.mark.parametrize("listed", ["both", "primary"])
+def test_larger_refused_art_does_not_hide_the_videos_own_picture(
+    sidecar_case, monkeypatch, reuse, listed
+):
+    """Music videos list bigger album art from a host VODForge never uses."""
+    _app, _owner, job, info, folder, cache, run, _facts = sidecar_case
+    if listed == "both":
+        info["thumbnails"] = [OWN_PICTURE, ALBUM_ART]
+        info["thumbnail"] = ALBUM_ART["url"]
+    else:
+        info["thumbnails"], info["thumbnail"] = [ALBUM_ART], OWN_PICTURE["url"]
+    original, fetched = app_module.download_bounded_url_bytes, []
+
+    def fetch(url, *, source_url=None, **kwargs):
+        app_module.ThumbnailUrlPolicy.for_source(source_url).validate(url)
+        fetched.append(url)
+        return original(url, source_url=source_url, **kwargs)
+
+    monkeypatch.setattr(app_module, "download_bounded_url_bytes", fetch)
+    job.write_info_json = False
+    assert run(reuse=reuse).sidecar_failure_count == 0
+    assert (folder / "thumbnail.jpeg").is_file() and cache.is_file()
+    assert set(fetched) == {OWN_PICTURE["url"]}

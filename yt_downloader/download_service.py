@@ -1530,6 +1530,33 @@ def best_thumbnail(info: dict[str, Any]) -> dict[str, Any] | None:
     )
 
 
+def allowed_thumbnail_url(info: dict[str, Any], source_url: str | None) -> str:
+    """The best thumbnail VODForge may fetch, or a refused one if that is all.
+
+    Music videos list larger album art from other hosts, which must not hide the
+    video's own picture. A refused address is returned so the fetch reports it.
+    """
+    policy = ThumbnailUrlPolicy.for_source(source_url)
+
+    def allowed(value: Any) -> bool:
+        try:
+            policy.validate(str(value or ""))
+        except RuntimeError:
+            return False
+        return True
+
+    listed = [t for t in info.get("thumbnails") or [] if isinstance(t, dict)]
+    usable = [t for t in listed if allowed(t.get("url"))]
+    primary = info.get("thumbnail")
+    if usable or allowed(primary):
+        info = {
+            **info,
+            "thumbnails": usable,
+            "thumbnail": primary if allowed(primary) else None,
+        }
+    return str((best_thumbnail_for_download(info) or {}).get("url") or "")
+
+
 def _thumbnail_declared_size(thumb: dict[str, Any]) -> int | None:
     for key in ("filesize", "filesize_approx"):
         value = thumb.get(key)
@@ -4144,8 +4171,7 @@ def save_thumbnail_image(
     output_root: Path | None = None,
     on_result: Callable[[str], None] | None = None,
 ) -> Path | None:
-    thumb = best_thumbnail_for_download(info)
-    url = str((thumb or {}).get("url") or "")
+    url = allowed_thumbnail_url(info, source_url)
     if not url:
         _report_sidecar_result(on_result, "unavailable")
         return None
