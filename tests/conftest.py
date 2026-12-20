@@ -45,6 +45,31 @@ def qt_gui_thread_collection(request):
             gc.enable()
 
 
+# These modules test the welcome, What's New, rating and notice offers.
+AUTOMATIC_OFFER_TESTS = {
+    "test_qt_app_notices.py",
+    "test_qt_scene_port.py",
+    "test_qt_whats_new.py",
+}
+
+
+@pytest.fixture(autouse=True)
+def hold_automatic_offers(request, monkeypatch):
+    """Keep offers the window makes by itself out of unrelated tests.
+
+    An idle window checks every 700 ms whether to open the welcome or another
+    offer. On a fresh test profile it does, so a test that happened to last that
+    long lost the keyboard to a dialog it never asked for.
+    """
+    main = sys.modules.get("yt_downloader.qt_quick.main")
+    if main is not None and request.node.path.name not in AUTOMATIC_OFFER_TESTS:
+        monkeypatch.setattr(
+            main.Bridge,
+            "checkEditorial",
+            lambda _bridge, _ui_ready, _empty_composer_ready=False: None,
+        )
+
+
 @pytest.fixture(autouse=True)
 def offscreen_cursor_starts_outside_windows():
     """Tests that move the real offscreen cursor must not leak it.
