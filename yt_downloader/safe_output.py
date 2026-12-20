@@ -7,7 +7,7 @@ import stat
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
 
@@ -413,6 +413,130 @@ def _leaf_exists_at(parent_fd: int, name: str) -> bool:
     return True
 
 
+# How a drive without hard links (exFAT, FAT32, some network shares) refuses one.
+_HARD_LINK_UNSUPPORTED = frozenset(
+    {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS}
+)
+_COPY_CHUNK_BYTES = 1024 * 1024
+
+
+def _is_open_file_at(descriptor: int, parent_fd: int, name: str) -> bool:
+    try:
+        entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return _same_file(os.fstat(descriptor), entry)
+
+
+def _retire_unfinished_copy(
+    descriptor: int, parent_fd: int, name: str, written: int
+) -> None:
+    """Remove our unfinished copy without ever deleting by its public name.
+
+    Another program can save onto that name between a check and a delete. Move
+    the entry to a private name first, then delete it only if it is still ours.
+    """
+    if (
+        not _is_open_file_at(descriptor, parent_fd, name)
+        or os.fstat(descriptor).st_size != written
+    ):
+        return  # Replaced, or written to by another program. Leave it alone.
+    private = f".vodforge-unfinished-{uuid.uuid4().hex}"
+    try:
+        os.rename(name, private, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+    except FileNotFoundError:
+        return
+    if not _is_open_file_at(descriptor, parent_fd, private):
+        # Another program saved here just now. Return its file to its name. If
+        # that name is taken again, both files stay.
+        returning = os.open(
+            private, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent_fd
+        )
+        try:
+            _copy_to_new_leaf(returning, parent_fd, name, None)
+        finally:
+            os.close(returning)
+    os.unlink(private, dir_fd=parent_fd)
+
+
+def _copy_to_new_leaf(
+    source_fd: int,
+    parent_fd: int,
+    name: str,
+    control_check: Callable[[], None] | None,
+) -> None:
+    """Copy into a file this call creates, so no existing file is replaced.
+
+    Renaming over a reserved name could destroy a file another program saved
+    there after the last check. The unfinished copy is visible meanwhile.
+    """
+    descriptor = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+        stat.S_IMODE(os.fstat(source_fd).st_mode),
+        dir_fd=parent_fd,
+    )
+    written = 0
+    try:
+        try:
+            while chunk := os.read(source_fd, _COPY_CHUNK_BYTES):
+                if control_check is not None:
+                    control_check()
+                remaining = memoryview(chunk)
+                while remaining:
+                    count = os.write(descriptor, remaining)
+                    written += count
+                    remaining = remaining[count:]
+            os.fsync(descriptor)
+            if control_check is not None:
+                control_check()
+            if (
+                not _is_open_file_at(descriptor, parent_fd, name)
+                or os.fstat(descriptor).st_size != written
+            ):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
+        except BaseException:
+            # The original failure matters more than a failed cleanup.
+            with suppress(OSError):
+                _retire_unfinished_copy(descriptor, parent_fd, name, written)
+            raise
+    finally:
+        os.close(descriptor)
+
+
+def _publish_new_leaf(
+    source: Path,
+    parent_fd: int,
+    name: str,
+    control_check: Callable[[], None] | None,
+    on_copy: Callable[[], None] | None,
+) -> None:
+    """Give a staged file its final name, or fail if that name is taken."""
+    if _leaf_exists_at(parent_fd, name):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
+    try:
+        os.link(source, name, dst_dir_fd=parent_fd, follow_symlinks=False)
+    except OSError as error:
+        if error.errno not in _HARD_LINK_UNSUPPORTED:
+            raise
+        source_fd = os.open(
+            source,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+        )
+        try:
+            if not stat.S_ISREG(os.fstat(source_fd).st_mode):
+                raise UnsafeOutputPathError("Unsafe staging file.") from error
+            if on_copy is not None:
+                on_copy()
+            _copy_to_new_leaf(source_fd, parent_fd, name, control_check)
+        finally:
+            os.close(source_fd)
+    # The output is published. A leftover staged name is removed with its
+    # staging folder; failing here would make a retry save a duplicate.
+    with suppress(OSError):
+        source.unlink()
+
+
 def _commit_posix(
     source: Path,
     root_real: Path,
@@ -421,6 +545,7 @@ def _commit_posix(
     leaf_name: str,
     control_check: Callable[[], None] | None,
     replace_existing: bool,
+    on_copy: Callable[[], None] | None,
 ) -> None:
     try:
         root_fd = os.open(root_real, _directory_open_flags())
@@ -466,15 +591,7 @@ def _commit_posix(
             if replace_existing:
                 os.replace(source, leaf_name, dst_dir_fd=parent_fd)
             else:
-                if _leaf_exists_at(parent_fd, leaf_name):
-                    raise FileExistsError(leaf_name)
-                os.link(
-                    source,
-                    leaf_name,
-                    dst_dir_fd=parent_fd,
-                    follow_symlinks=False,
-                )
-                source.unlink()
+                _publish_new_leaf(source, parent_fd, leaf_name, control_check, on_copy)
         finally:
             os.close(parent_fd)
     finally:
@@ -561,7 +678,8 @@ def _commit_windows(
         os.rename(source, destination_absolute)
     else:
         os.link(source, destination_absolute, follow_symlinks=False)
-        source.unlink()
+        with suppress(OSError):
+            source.unlink()
 
 
 def _commit_file_beneath_once(
@@ -571,6 +689,7 @@ def _commit_file_beneath_once(
     *,
     control_check: Callable[[], None] | None = None,
     replace_existing: bool = True,
+    on_copy: Callable[[], None] | None = None,
 ) -> Path:
     """Commit a regular file beneath ``root`` without following children.
 
@@ -618,6 +737,7 @@ def _commit_file_beneath_once(
             leaf_name,
             control_check,
             replace_existing,
+            on_copy,
         )
     else:
         _commit_windows(
@@ -645,8 +765,13 @@ def commit_file_beneath(
     *,
     control_check: Callable[[], None] | None = None,
     replace_existing: bool = True,
+    on_copy: Callable[[], None] | None = None,
 ) -> Path:
-    """Retry brief Windows locks with full containment checks on every attempt."""
+    """Retry brief Windows locks with full containment checks on every attempt.
+
+    ``on_copy`` runs once if the drive has no hard links and the finished file
+    must be copied to its new name, which can take a while.
+    """
     delays = (0.1, 0.2, 0.4, 0.8)
     for attempt in range(len(delays) + 1):
         try:
@@ -656,6 +781,7 @@ def commit_file_beneath(
                 destination,
                 control_check=control_check,
                 replace_existing=replace_existing,
+                on_copy=on_copy,
             )
         except OSError as error:
             if not is_windows_sharing_violation(error) or attempt == len(delays):

@@ -2703,6 +2703,7 @@ def package_downloaded_media_from_staging(
     expected_extension: str | None = None,
     staged_media: list[tuple[dict[str, Any], Path]] | None = None,
     control_check: Any | None = None,
+    on_copy: Callable[[], None] | None = None,
 ) -> list[Path]:
     packaged: list[Path] = []
     if staged_media is None:
@@ -2737,6 +2738,7 @@ def package_downloaded_media_from_staging(
                     candidate,
                     control_check=control_check,
                     replace_existing=False,
+                    on_copy=on_copy,
                 )
             except FileExistsError:
                 continue
@@ -6083,6 +6085,9 @@ class DownloadWorkerCore:
                 for staged_info, staged_path, _probe in validated_staged
             ],
             control_check=control_check,
+            on_copy=lambda: self.events.put(
+                ("status", f"{label} — finalizing: copying to this drive")
+            ),
         )
         output_paths = [
             path for path in packaged_paths if path.suffix.lower() == expected_extension

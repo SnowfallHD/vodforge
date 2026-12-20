@@ -1,0 +1,328 @@
+"""Saving to a drive that has no hard links, such as exFAT or FAT32.
+
+Another program is simulated by changing the final name at an exact point in the
+commit, never by timing.
+"""
+
+from __future__ import annotations
+
+import errno
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from yt_downloader import safe_output
+from yt_downloader.download_service import package_downloaded_media_from_staging
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="Windows renames instead")
+
+OURS = b"our finished video"
+THEIRS = b"another program's file"
+
+
+class Stop(Exception):
+    """Stands in for the worker's own cancellation exception."""
+
+
+@pytest.fixture
+def no_links(monkeypatch):
+    def refuse(code=errno.ENOTSUP):
+        def link(*_args, **_kwargs):
+            raise OSError(code, os.strerror(code))
+
+        monkeypatch.setattr(safe_output.os, "link", link)
+
+    refuse()
+    monkeypatch.setattr(safe_output, "_COPY_CHUNK_BYTES", 4)
+    return refuse
+
+
+@pytest.fixture
+def staged(tmp_path):
+    stage = safe_output.create_private_staging_directory(tmp_path / "out")
+    source = stage / "media.mp4"
+    source.write_bytes(OURS)
+    return source
+
+
+def publish(source, **options):
+    root = source.parents[2]
+    return safe_output.commit_file_beneath(
+        source, root, root / "Video.mp4", replace_existing=False, **options
+    )
+
+
+def saved(source):
+    root = source.parents[2]
+    return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+
+def save_theirs(source):
+    """What another program does when it saves with a temporary file."""
+    temporary = source.parents[2].parent / "theirs"
+    temporary.write_bytes(THEIRS)
+    os.replace(temporary, source.parents[2] / "Video.mp4")
+
+
+def at_check(number, action):
+    """Run ``action`` at one control check. Check 1 precedes the new file."""
+    calls = 0
+
+    def check():
+        nonlocal calls
+        calls += 1
+        if calls == number:
+            action()
+
+    return check
+
+
+# One check before the file exists, one per chunk, then one before the last look.
+FIRST_CHUNK = 2
+FINAL_CHECK = 2 + -(-len(OURS) // 4)
+
+
+@pytest.mark.parametrize(
+    "code", sorted({errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.ENOSYS})
+)
+def test_unsupported_links_fall_back_to_one_copy(no_links, staged, code):
+    no_links(code)
+    copies = []
+    publish(staged, on_copy=lambda: copies.append(True))
+    assert saved(staged) == {"Video.mp4": OURS}
+    assert copies == [True]
+    assert not staged.exists()
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.ENOSPC, errno.EIO, errno.EROFS])
+def test_other_link_failures_still_fail(no_links, staged, code):
+    no_links(code)
+    with pytest.raises(OSError) as caught:
+        publish(staged)
+    assert caught.value.errno == code
+    assert saved(staged) == {}
+    assert staged.read_bytes() == OURS
+
+
+def test_a_drive_with_links_is_never_copied_to(staged):
+    publish(staged, on_copy=lambda: pytest.fail("Copied although links work"))
+    assert saved(staged) == {"Video.mp4": OURS}
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_an_existing_file_is_kept(request, staged, links):
+    if not links:
+        request.getfixturevalue("no_links")
+    save_theirs(staged)
+    with pytest.raises(FileExistsError):
+        publish(staged)
+    assert saved(staged) == {"Video.mp4": THEIRS}
+    assert staged.read_bytes() == OURS
+
+
+def test_a_link_waiting_at_the_final_name_is_refused(no_links, staged, tmp_path):
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(THEIRS)
+    (staged.parents[2] / "Video.mp4").symlink_to(outside)
+    with pytest.raises(safe_output.UnsafeOutputPathError):
+        publish(staged)
+    assert outside.read_bytes() == THEIRS
+
+
+def test_a_file_created_after_the_last_look_is_kept(no_links, staged, monkeypatch):
+    monkeypatch.setattr(safe_output, "_leaf_exists_at", lambda *_args: False)
+    save_theirs(staged)
+    with pytest.raises(FileExistsError):
+        publish(staged)
+    assert saved(staged) == {"Video.mp4": THEIRS}
+
+
+@pytest.mark.parametrize("moment", [FIRST_CHUNK, FINAL_CHECK])
+def test_a_file_saved_over_our_copy_is_kept(no_links, staged, moment):
+    with pytest.raises(FileExistsError):
+        publish(staged, control_check=at_check(moment, lambda: save_theirs(staged)))
+    assert saved(staged) == {"Video.mp4": THEIRS}
+    assert staged.read_bytes() == OURS
+
+
+def test_a_copy_another_program_wrote_to_is_left_alone(no_links, staged):
+    def append():
+        with (staged.parents[2] / "Video.mp4").open("ab") as theirs:
+            theirs.write(b"!")
+
+    with pytest.raises(FileExistsError):
+        publish(staged, control_check=at_check(FINAL_CHECK, append))
+    assert saved(staged) == {"Video.mp4": OURS + b"!"}
+    assert staged.read_bytes() == OURS
+
+
+def stop():
+    raise Stop
+
+
+def test_cancelling_removes_the_unfinished_copy(no_links, staged):
+    with pytest.raises(Stop):
+        publish(staged, control_check=at_check(FIRST_CHUNK + 1, stop))
+    assert saved(staged) == {}
+    assert staged.read_bytes() == OURS
+
+
+def test_a_full_drive_removes_the_unfinished_copy(no_links, staged, monkeypatch):
+    real_write = os.write
+    written = []
+
+    def write(descriptor, data):
+        if len(written) == 2:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        written.append(True)
+        return real_write(descriptor, data)
+
+    monkeypatch.setattr(safe_output.os, "write", write)
+    with pytest.raises(OSError) as caught:
+        publish(staged)
+    assert caught.value.errno == errno.ENOSPC
+    assert saved(staged) == {}
+    assert staged.read_bytes() == OURS
+
+
+@pytest.mark.parametrize("taken_again", [False, True])
+def test_cleanup_returns_a_file_saved_at_that_moment(
+    no_links, staged, monkeypatch, taken_again
+):
+    real_rename = os.rename
+
+    def rename(source, target, **options):
+        save_theirs(staged)
+        real_rename(source, target, **options)
+        if taken_again:
+            (staged.parents[2] / "Video.mp4").write_bytes(b"a third file")
+
+    monkeypatch.setattr(safe_output.os, "rename", rename)
+    with pytest.raises(Stop):
+        publish(staged, control_check=at_check(FIRST_CHUNK + 1, stop))
+    files = saved(staged)
+    if taken_again:
+        assert files.pop("Video.mp4") == b"a third file"
+        ((name, content),) = files.items()
+        assert name.startswith(".vodforge-unfinished-") and content == THEIRS
+    else:
+        assert files == {"Video.mp4": THEIRS}
+
+
+def test_simultaneous_saves_have_one_winner(no_links, tmp_path):
+    root = tmp_path / "out"
+    sources = []
+    for number in range(8):
+        source = safe_output.create_private_staging_directory(root) / "media.mp4"
+        source.write_bytes(bytes([65 + number]) * 400)
+        sources.append(source)
+    start = threading.Barrier(len(sources))
+    won, refused = [], []
+
+    def save(source):
+        content = source.read_bytes()
+        start.wait()
+        try:
+            publish(source)
+            won.append(content)
+        except FileExistsError:
+            refused.append(source)
+
+    threads = [threading.Thread(target=save, args=(source,)) for source in sources]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(won) == 1 and len(refused) == len(sources) - 1
+    assert saved(sources[0]) == {"Video.mp4": won[0]}
+    assert all(source.exists() for source in refused)
+
+
+@pytest.mark.parametrize("links", [True, False])
+def test_a_leftover_staged_file_does_not_cause_a_duplicate(
+    request, tmp_path, monkeypatch, links
+):
+    if not links:
+        request.getfixturevalue("no_links")
+    real_unlink = Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if ".vfstage" in path.parts:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    root = tmp_path / "out"
+    stage = safe_output.create_private_staging_directory(root)
+    source = stage / "abc123.mp4"
+    source.write_bytes(OURS)
+    info = {"id": "abc123", "title": "Video", "channel": "Creator"}
+    (output,) = package_downloaded_media_from_staging(
+        stage, root, info, expected_extension=".mp4", staged_media=[(info, source)]
+    )
+    assert output.read_bytes() == OURS
+    monkeypatch.undo()
+    assert safe_output.cleanup_private_staging_directory(stage)
+    assert [p for p in root.rglob("*") if p.is_file()] == [output]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Needs a macOS disk image")
+@pytest.mark.parametrize("filesystem", ["ExFAT", "MS-DOS FAT32"])
+def test_real_drive_without_hard_links(tmp_path, filesystem):
+    image, mount = tmp_path / "drive.dmg", tmp_path / "drive"
+    mount.mkdir()
+
+    def hdiutil(*arguments):
+        subprocess.run(["hdiutil", *arguments], check=True, capture_output=True)
+
+    hdiutil(
+        "create", "-size", "64m", "-fs", filesystem, "-volname", "VFTEST", str(image)
+    )
+    hdiutil("attach", "-nobrowse", "-mountpoint", str(mount), str(image))
+    try:
+        root = mount / "out"
+        info = {"id": "abc123", "title": "Video", "channel": "Creator"}
+        outputs = []
+        for number in range(2):
+            stage = safe_output.create_private_staging_directory(root)
+            source = stage / "abc123.mp4"
+            source.write_bytes(OURS + bytes([number]))
+            if number == 0:
+                with pytest.raises(OSError) as caught:
+                    os.link(source, stage / "probe")
+                assert caught.value.errno == errno.ENOTSUP
+            outputs += package_downloaded_media_from_staging(
+                stage,
+                root,
+                info,
+                expected_extension=".mp4",
+                staged_media=[(info, source)],
+            )
+            assert safe_output.cleanup_private_staging_directory(stage)
+        assert [path.name for path in outputs] == ["Video.mp4", "Video (1).mp4"]
+        assert [path.read_bytes()[-1] for path in outputs] == [0, 1]
+        assert not (root / ".vfstage").exists()
+
+        def cancelled():
+            if (root / "Cancelled.mp4").exists():
+                raise Stop
+
+        stage = safe_output.create_private_staging_directory(root)
+        source = stage / "media.mp4"
+        source.write_bytes(OURS)
+        with pytest.raises(Stop):
+            safe_output.commit_file_beneath(
+                source,
+                root,
+                root / "Cancelled.mp4",
+                replace_existing=False,
+                control_check=cancelled,
+            )
+        assert not (root / "Cancelled.mp4").exists()
+        assert source.read_bytes() == OURS
+    finally:
+        hdiutil("detach", "-force", str(mount))
