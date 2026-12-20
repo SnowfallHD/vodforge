@@ -19,6 +19,7 @@ from typing import Any, cast
 from .archive_paths import ArchivePath
 from .playlist_selection import youtube_link
 from .private_files import private_document_lock, read_text, replace_file
+from .safe_output import is_macos_companion
 
 APP_NAME = "VODForge"
 HISTORY_SCHEMA_VERSION = 1
@@ -532,7 +533,7 @@ def history_media_file_state(record: dict[str, Any]) -> str:
 
     try:
         for path in output_dir.iterdir():
-            if path.suffix.casefold() != extension:
+            if path.suffix.casefold() != extension or is_macos_companion(path.name):
                 continue
             try:
                 if path.is_file() and path.stat().st_size > 0:
@@ -1037,7 +1038,11 @@ def _observed_namespace_files(output_path: Path) -> dict[str, str]:
                 if index == _NAMESPACE_SCAN_LIMIT:
                     state = "capped"
                     break
-                if Path(entry.name).suffix.lower() in _OBSERVED_MEDIA_SUFFIXES:
+                if Path(
+                    entry.name
+                ).suffix.lower() in _OBSERVED_MEDIA_SUFFIXES and not is_macos_companion(
+                    entry.name
+                ):
                     if entry.is_symlink():
                         state = "unknown"
                     elif entry.is_file(follow_symlinks=False):

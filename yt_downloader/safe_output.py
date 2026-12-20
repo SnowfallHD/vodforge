@@ -21,6 +21,15 @@ class UnsafeOutputPathError(RuntimeError):
     """Raised when a final output path can escape its selected root."""
 
 
+def is_macos_companion(name: str) -> bool:
+    """Whether a name is the hidden file macOS keeps beside each real one.
+
+    Drives such as exFAT can't store extended attributes, so macOS writes them to
+    ``._Video.mp4``. It has the media's suffix but holds no media.
+    """
+    return name.startswith("._")
+
+
 def is_symlink_or_reparse(stat_result: os.stat_result) -> bool:
     if stat.S_ISLNK(stat_result.st_mode):
         return True

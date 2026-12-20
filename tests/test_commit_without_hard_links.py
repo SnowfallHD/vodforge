@@ -16,7 +16,13 @@ from pathlib import Path
 import pytest
 
 from yt_downloader import safe_output
-from yt_downloader.download_service import package_downloaded_media_from_staging
+from yt_downloader.download_service import (
+    collect_staged_media_files,
+    is_vodforge_transient_media_path,
+    package_downloaded_media_from_staging,
+)
+from yt_downloader.history import HISTORY_MEDIA_MISSING, history_media_file_state
+from yt_downloader.media_player import resolve_library_media_path
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="Windows renames instead")
 
@@ -372,6 +378,47 @@ def test_a_finished_save_leaves_no_note(no_links, staged):
     assert not list(staged.parent.iterdir())
 
 
+def companion(path, size=4096):
+    """The hidden file macOS writes beside ``path``, newer than the media."""
+    hidden = path.with_name("._" + path.name)
+    hidden.write_bytes(b"\x00\x05\x16\x07" + bytes(size - 4))
+    later = path.stat().st_mtime + 60 if path.exists() else None
+    if later:
+        os.utime(hidden, (later, later))
+    return hidden
+
+
+@pytest.mark.parametrize("name", ["abc123.mp4", "other name.mp4"])
+def test_a_companion_file_is_never_taken_for_the_download(staged, name):
+    media = staged.rename(staged.with_name(name))
+    companion(media)
+    info = {"id": "abc123", "title": "Video"}
+    ((_, found),) = collect_staged_media_files(
+        media.parent, info, expected_extension=".mp4"
+    )
+    assert found == media
+
+
+def test_a_companion_file_is_not_a_reusable_copy(tmp_path):
+    assert is_vodforge_transient_media_path(tmp_path / "._Video.mp4", "Video.mp4")
+    assert not is_vodforge_transient_media_path(tmp_path / "Video.mp4", "Video.mp4")
+
+
+def test_a_companion_file_does_not_stand_in_for_a_saved_video(tmp_path):
+    media = tmp_path / "Video.mp4"
+    media.write_bytes(OURS)
+    companion(media)
+    row = {
+        "id": "abc123",
+        "vodforge_output_dir": str(tmp_path),
+        "vodforge_output_type": "MP4",
+    }
+    assert resolve_library_media_path(row) == media
+    media.unlink()
+    assert resolve_library_media_path(row) is None
+    assert history_media_file_state(row) == HISTORY_MEDIA_MISSING
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Needs a macOS disk image")
 @pytest.mark.parametrize("filesystem", ["ExFAT", "MS-DOS FAT32"])
 def test_real_drive_without_hard_links(tmp_path, filesystem):
@@ -393,6 +440,15 @@ def test_real_drive_without_hard_links(tmp_path, filesystem):
             stage = safe_output.create_private_staging_directory(root)
             source = stage / "abc123.mp4"
             source.write_bytes(OURS + bytes([number]))
+            # A downloaded file's attributes make macOS add a real companion.
+            subprocess.run(
+                ["xattr", "-w", "com.vodforge.test", "1", str(source)], check=True
+            )
+            assert (stage / "._abc123.mp4").exists()
+            ((_, found),) = collect_staged_media_files(
+                stage, info, expected_extension=".mp4"
+            )
+            assert found == source
             if number == 0:
                 with pytest.raises(OSError) as caught:
                     os.link(source, stage / "probe")

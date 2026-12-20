@@ -159,6 +159,7 @@ from .safe_output import (
     commit_file_beneath,
     create_private_staging_directory,
     discard_abandoned_copies,
+    is_macos_companion,
     is_regular_file_beneath,
     is_windows_sharing_violation,
     write_file_beneath,
@@ -2129,6 +2130,8 @@ def existing_output_candidate_dirs(
 
 def is_vodforge_transient_media_path(path: Path, target_file_name: str) -> bool:
     """Return whether a media-looking path is an internal encode backup or temp file."""
+    if is_macos_companion(path.name):
+        return True
     target_stem = Path(target_file_name).stem
     known_prefixes = (
         BACKEND_TEMP_OUTPUT_NAME,
@@ -2598,7 +2601,10 @@ def _find_staged_media_file(
     candidates = [
         path
         for path in staging_dir.rglob(f"*{video_id}*")
-        if path.is_file() and path.suffix.lower() in allowed and path.stat().st_size > 0
+        if path.is_file()
+        and path.suffix.lower() in allowed
+        and not is_macos_companion(path.name)
+        and path.stat().st_size > 0
     ]
     if not candidates:
         candidates = [
@@ -2606,6 +2612,7 @@ def _find_staged_media_file(
             for path in staging_dir.rglob("*")
             if path.is_file()
             and path.suffix.lower() in allowed
+            and not is_macos_companion(path.name)
             and path.stat().st_size > 0
         ]
     if not candidates:
