@@ -162,16 +162,21 @@ def test_startup_returns_exactly_what_it_saved(tmp_path, monkeypatch, limit):
     assert 0 < len(kept) <= before
     assert not any(job.preview_info.get("description") for job in kept)
     assert {"playlist", "queued"} <= {job.run_id for job in saved}
-    assert owner.store.take_failures_trimmed() is False
+    assert owner.store.reload_trimmed_failures() is None
 
 
-def test_the_app_list_follows_a_save_that_drops_items(tmp_path, monkeypatch):
-    """A listed item whose record is gone could not be removed."""
+@pytest.fixture
+def stale_runtime(tmp_path, monkeypatch):
+    """A running download whose start dropped items the app still lists."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(run_state, "MAX_RUN_STATE_BYTES", LIMIT)
     runtime = DownloadRuntime()
-    monkeypatch.setattr(runtime, "_make_worker", lambda _job: None)
+
+    def activate(job):
+        runtime.active_job = job
+
+    monkeypatch.setattr(runtime, "_make_worker", activate)
     store = runtime.recovery.store
     run = replace(_job(tmp_path / "out"), run_id="playlist")
     store.begin(run)
@@ -186,10 +191,48 @@ def test_the_app_list_follows_a_save_that_drops_items(tmp_path, monkeypatch):
     runtime.start_job(following)
     saved = {job.run_id for job in store.load_terminal_jobs()}
     assert saved < shown  # Starting this run dropped the oldest items.
+    return runtime, saved
 
+
+def test_the_app_list_follows_a_save_that_drops_items(stale_runtime):
+    """A listed item whose record is gone could not be removed."""
+    runtime, saved = stale_runtime
     assert ("recovery_changed", None) in runtime.poll()
     assert {job.run_id for job in runtime.recovered} == saved
     assert ("recovery_changed", None) not in runtime.poll()
     for job in list(runtime.recovered):
         assert runtime.dismiss_terminal(job.run_id)
-    assert runtime.recovered == [] == store.load_terminal_jobs()
+    assert runtime.recovered == [] == runtime.recovery.store.load_terminal_jobs()
+
+
+@pytest.mark.parametrize(
+    "error", [OSError("temporary"), RunStateError("temporary", cause="read_failed")]
+)
+def test_a_failed_list_refresh_is_retried_without_stopping_the_download(
+    stale_runtime, monkeypatch, error
+):
+    runtime, saved = stale_runtime
+    store = runtime.recovery.store
+    stale = runtime.recovered
+
+    def refuse():
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "load_terminal_jobs", refuse)
+        for progress in (12.0, 34.0):
+            runtime.events.put(
+                (
+                    "worker_event",
+                    {"job": runtime.active_job, "event": ("progress", progress)},
+                )
+            )
+            events = runtime.poll()
+            # The running download's own updates still arrive.
+            assert ("progress", progress) in events
+            assert ("recovery_changed", None) not in events
+            assert runtime.recovered is stale
+
+    assert ("recovery_changed", None) in runtime.poll()
+    assert {job.run_id for job in runtime.recovered} == saved
+    assert ("recovery_changed", None) not in runtime.poll()

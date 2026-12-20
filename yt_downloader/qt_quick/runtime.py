@@ -904,8 +904,14 @@ class DownloadRuntime:
 
     def poll(self) -> list[tuple[str, Any]]:
         result: list[tuple[str, Any]] = []
-        if self.recovery.store.take_failures_trimmed():
-            self.recovered = self.recovery.store.load_terminal_jobs()
+        try:
+            trimmed = self.recovery.store.reload_trimmed_failures()
+        except (OSError, RunStateError):
+            # Still due, so the next poll retries. Refreshing this list must not
+            # interrupt a running download.
+            trimmed = None
+        if trimmed is not None:
+            self.recovered = trimmed
             result.append(("recovery_changed", None))
         while True:
             try:

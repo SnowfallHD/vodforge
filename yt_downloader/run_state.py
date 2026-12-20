@@ -610,14 +610,18 @@ class ActiveRunStore:
             ) from exc
         self._failures_trimmed = self._failures_trimmed or trimmed
 
-    def take_failures_trimmed(self) -> bool:
-        """Whether a save has dropped or shortened failed items since last asked.
+    def reload_trimmed_failures(self) -> list[DownloadJob] | None:
+        """The saved failed items, when a save dropped or shortened some of them.
 
         Any save can, including a worker's, so lists loaded earlier may be stale.
+        A failed read leaves the reload due; None means nothing changed.
         """
         with self._lock:
-            trimmed, self._failures_trimmed = self._failures_trimmed, False
-            return trimmed
+            if not self._failures_trimmed:
+                return None
+            jobs = self.load_terminal_jobs()
+            self._failures_trimmed = False
+            return jobs
 
     def _unlink_unlocked(self) -> None:
         try:
@@ -773,10 +777,9 @@ class ActiveRunStore:
             terminal = self._terminal_jobs(self._failure_records(payload))
             if payload != original:
                 self._write_unlocked(payload)
-                if self.take_failures_trimmed():
-                    terminal = self._terminal_jobs(
-                        self._failure_records(self._read_unlocked())
-                    )
+                trimmed = self.reload_trimmed_failures()
+                if trimmed is not None:
+                    terminal = trimmed
             self._preparation_done = True
             return terminal, queued
 
