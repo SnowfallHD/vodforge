@@ -271,10 +271,20 @@ def test_a_nearly_full_record_of_protected_work_still_takes_new_runs(store, tmp_
     while store.path.stat().st_size <= LIMIT * 9 // 10:
         store.record_terminal_attempt(*failed_item(run, 8000 + paused, "Paused"))
         paused += 1
-    fill(store, run, 30)
-    kept = store.load_terminal_jobs()
+    # Add failures until a save has to trim, then look right after that save.
+    listed = 0
+    for number in range(200):
+        store.record_terminal_attempt(*failed_item(run, number))
+        kept = store.load_terminal_jobs()
+        failed = [job.run_id for job in kept if job.terminal_status == "Failed"]
+        if len(failed) <= listed:
+            break
+        listed = len(failed)
+    else:
+        pytest.fail("No save needed trimming")
     assert sum(job.terminal_status == "Paused" for job in kept) == paused
-    assert kept[-1].run_id == "item-29"  # The newest failure is still listed.
+    # Only the oldest went; the newest failure is still listed.
+    assert failed and failed[-1] == f"item-{number}"
     store.mark_terminal("Failed", "No valid output was produced.")
     owner = RunRecoveryOwner(store.path)
     owner.prepare_startup()

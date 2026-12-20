@@ -537,8 +537,13 @@ def _fit_run_state(payload: Mapping[str, Any]) -> tuple[bytes, bool]:
                 }
             record = {**record, "job": job}
         trimmed.append(record)
-    # Leave room for the next run instead of trimming again on every write.
+    # Leave room for the next run instead of trimming again on every write. When
+    # protected work alone is past that point, aim for the limit instead, so the
+    # newest finished runs stay listed rather than every one being dropped.
     target = MAX_RUN_STATE_BYTES * 9 // 10
+    protected = [record for record in trimmed if not _finished_run(record)]
+    if len(_encode_run_state({**payload, "recovered_failures": protected})) > target:
+        target = MAX_RUN_STATE_BYTES
     encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
     for statuses in _TRIM_ORDER:
         while len(encoded) > target:
