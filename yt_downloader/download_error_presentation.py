@@ -230,7 +230,8 @@ def _output_path_budget_error(error: object) -> object | None:
 RETRY_ACTIONS = {
     "access": "YouTube access",
     "update": "Check for updates",
-    "folder": "Review folder",
+    "folder": "Choose folder",
+    "artwork": "Retry without artwork",
     "source": "Review source",
     "preview": "Review tracks",
     "settings": "Retry settings",
@@ -244,8 +245,41 @@ def saved_retry_hint(value: object) -> str:
     return ""
 
 
+_BROWSER_COOKIES_UNREADABLE = (
+    "Your browser's sign-in information could not be read. Close the browser and "
+    "retry, or select another browser where you can play the video in Settings → "
+    "YouTube access. You can also provide cookies.txt."
+)
+
+
+def _browser_cookies_denied(error: object, facts: FailureDiagnostic) -> bool:
+    """A browser locked its cookie database; the output folder is not involved.
+
+    The system reports both as a permission error. A path can contain the word
+    "cookies" too, so only the extractor's own wording counts.
+    """
+    if (
+        facts.reason != "permission_denied"
+        or facts.failure_code != "cookies_unavailable"
+    ):
+        return False
+    current = error if isinstance(error, BaseException) else None
+    for _ in range(8):
+        if current is None:
+            return False
+        text = "" if isinstance(current, OSError) else str(current)[:16384].lower()
+        if "cookie database" in text or "cookies database" in text:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def recovery_hint(error: Exception, facts: FailureDiagnostic) -> str:
     """Hints open review controls. Never infer access or change output from provider text."""
+    if isinstance(error, UntrustedArtworkError):
+        return "artwork"
+    if _browser_cookies_denied(error, facts):
+        return "access"
     if facts.reason in {
         "disk_full",
         "output_conflict",
@@ -381,6 +415,8 @@ def download_error_message(error: object, *, subtitle_role: str = "") -> str:
             "can play the video, or provide cookies.txt. If the video needs no "
             "sign-in, choose Public."
         )
+    if diagnostic is not None and _browser_cookies_denied(error, diagnostic):
+        return _BROWSER_COOKIES_UNREADABLE
     if diagnostic is not None and diagnostic.failure_code == "http_forbidden":
         # Not a reading problem that an app update fixes: the site refused the
         # request, which is usually temporary.
@@ -411,7 +447,7 @@ def download_error_message(error: object, *, subtitle_role: str = "") -> str:
     if "no valid" in text and "output" in text:
         return "No valid output was produced. Review each failed item's reason and next step in Technical details, then retry the failed sources."
     if "could not copy chrome cookie database" in text or "issues/7271" in text:
-        return "Your browser's sign-in information could not be read. Close the browser and retry, or select another browser where you can play the video in Settings → YouTube access. You can also provide cookies.txt."
+        return _BROWSER_COOKIES_UNREADABLE
     if any(
         term in text
         for term in ("confirm your age", "age-restricted", "age restricted")

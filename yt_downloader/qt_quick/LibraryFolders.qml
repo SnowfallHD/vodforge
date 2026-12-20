@@ -373,6 +373,7 @@ Item {
             Layout.preferredHeight: Math.max(0, browser.height - 12)
             Layout.maximumHeight: Math.max(0, browser.height - 12)
             visible: browser.showInspector
+            answersRequests: browser.showInspector
             Layout.minimumWidth: Layout.preferredWidth
             Layout.preferredWidth: visible ? browser.inspectorColumnWidth : 0
             Layout.maximumWidth: Layout.preferredWidth
@@ -449,6 +450,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 12
             compact: true
+            answersRequests: !browser.showInspector
             onCloseRequested: compactIssuePopup.close()
             appBridge: browser.appBridge
             folders: browser.model

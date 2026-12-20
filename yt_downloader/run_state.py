@@ -496,20 +496,28 @@ def _encode_run_state(payload: Mapping[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
-def _finished_failure(record: Any) -> bool:
-    """A failed item kept only so it can be retried; it holds no partial files."""
+# Dropped oldest first, in this order. A "Partial" run saved its files; its
+# record only offers to finish what is missing, so it outlives plain failures.
+_TRIM_ORDER = (frozenset({"Failed", "Stopped", "Skipped"}), frozenset({"Partial"}))
+
+
+def _finished_run(
+    record: Any, statuses: frozenset[str] = _TRIM_ORDER[0] | _TRIM_ORDER[1]
+) -> bool:
+    """A finished run kept only so it can be retried; it holds no partial files."""
     return (
         isinstance(record, dict)
         and not record.get("ownership")
         and not record.get("superseded_by")
-        and record.get("terminal_status") in {"Failed", "Stopped", "Skipped"}
+        and record.get("terminal_status") in statuses
     )
 
 
 def _fit_run_state(payload: Mapping[str, Any]) -> tuple[bytes, bool]:
-    """Keep many failed items from blocking every later download.
+    """Keep many finished runs from blocking every later download.
 
-    Bulky text goes first, then the oldest failed items. The active run, queue,
+    Bulky text goes first, then the oldest failed items, then the oldest runs
+    that completed with issues. The active run, queue,
     paused downloads and anything holding partial files are never dropped.
     Also reports whether the saved failed items differ from the given ones.
     """
@@ -519,7 +527,7 @@ def _fit_run_state(payload: Mapping[str, Any]) -> tuple[bytes, bool]:
         return encoded, False
     trimmed = []
     for record in records:
-        if _finished_failure(record) and isinstance(record.get("job"), dict):
+        if _finished_run(record) and isinstance(record.get("job"), dict):
             job = dict(record["job"])
             if isinstance(job.get("preview_info"), dict):
                 job["preview_info"] = {
@@ -532,18 +540,19 @@ def _fit_run_state(payload: Mapping[str, Any]) -> tuple[bytes, bool]:
     # Leave room for the next run instead of trimming again on every write.
     target = MAX_RUN_STATE_BYTES * 9 // 10
     encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
-    while len(encoded) > target:
-        excess = len(encoded) - target
-        kept = []
-        for record in trimmed:
-            if excess > 0 and _finished_failure(record):
-                excess -= len(_encode_run_state(record))
-            else:
-                kept.append(record)
-        if len(kept) == len(trimmed):
-            break
-        trimmed = kept
-        encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
+    for statuses in _TRIM_ORDER:
+        while len(encoded) > target:
+            excess = len(encoded) - target
+            kept = []
+            for record in trimmed:
+                if excess > 0 and _finished_run(record, statuses):
+                    excess -= len(_encode_run_state(record))
+                else:
+                    kept.append(record)
+            if len(kept) == len(trimmed):
+                break
+            trimmed = kept
+            encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
     return encoded, True
 
 

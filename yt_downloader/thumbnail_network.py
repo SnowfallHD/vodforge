@@ -73,13 +73,18 @@ def _normalized_origin(url: str, *, label: str) -> _Origin:
     )
 
 
+class ThumbnailRefusedError(RuntimeError):
+    """The URL policy refused an address, first or reached by a redirect."""
+
+
 class UntrustedArtworkError(RuntimeError):
     """None of the artwork offered for embedding is from an allowed host."""
 
     failure_reason = "unsupported_format"
     message = (
-        "VODForge can't safely add this source's artwork. Turn off Embed thumbnail "
-        "for MP4, or set Cover art to No Art for MP3, then retry."
+        "VODForge can't safely add this source's artwork, so nothing was saved. "
+        "Choose Retry without artwork to save the file without a cover image or a "
+        "separate thumbnail file."
     )
 
     def __init__(self) -> None:
@@ -120,11 +125,17 @@ class ThumbnailUrlPolicy:
         return cls(channel_artwork=True)
 
     def validate(self, url: str) -> str:
+        try:
+            return self._checked(url)
+        except RuntimeError as exc:
+            raise ThumbnailRefusedError(str(exc)) from exc
+
+    def _checked(self, url: str) -> str:
         raw_url = str(url)
-        parsed = urllib.parse.urlsplit(raw_url)
-        if parsed.fragment:
-            raise RuntimeError("Thumbnail URLs must not contain fragments")
+        # First, because it also refuses an address that cannot be read at all.
         origin = _normalized_origin(raw_url, label="Thumbnail URL")
+        if urllib.parse.urlsplit(raw_url).fragment:
+            raise RuntimeError("Thumbnail URLs must not contain fragments")
         if origin.host in YOUTUBE_THUMBNAIL_HOSTS or (
             self.channel_artwork and origin.host in YOUTUBE_CHANNEL_ART_HOSTS
         ):
@@ -142,6 +153,19 @@ class _PolicyRedirectHandler(urllib.request.HTTPRedirectHandler):
     def __init__(self, policy: ThumbnailUrlPolicy) -> None:
         super().__init__()
         self._policy = policy
+
+    def http_error_302(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any
+    ) -> Any:
+        # urllib reads the new address before redirect_request can check it.
+        try:
+            urllib.parse.urlsplit(headers.get("location") or headers.get("uri") or "")
+        except ValueError as exc:
+            raise ThumbnailRefusedError("Thumbnail redirect is malformed") from exc
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_302
+    http_error_307 = http_error_308 = http_error_302
 
     def redirect_request(
         self,

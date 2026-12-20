@@ -171,6 +171,7 @@ from .telemetry_features import (
     job_intent_dimensions,
 )
 from .thumbnail_network import (
+    ThumbnailRefusedError,
     ThumbnailUrlPolicy,
     UntrustedArtworkError,
     download_bounded_url_bytes,
@@ -2456,6 +2457,8 @@ def _output_folder_problem(error: OSError) -> str:
     # Windows reports an empty or ejected drive (21) as a permission error.
     if native != 21 and error.errno in {errno.EACCES, errno.EPERM, errno.EROFS}:
         return "VODForge can't save to the output folder. Check its permissions or choose another folder, then try again."
+    if error.errno == errno.ENAMETOOLONG or native == 206:
+        return "The output folder's path is too long. Choose a folder with a shorter path, then try again."
     if error.errno in {errno.EEXIST, errno.ENOTDIR}:
         return (
             "The output location isn't a folder. Choose another folder, then try again."
@@ -4353,6 +4356,11 @@ def save_cached_thumbnail_image(
             )
             prune_thumbnail_cache(path.parent)
             return path
+        except ThumbnailRefusedError:
+            # This picture is VODForge's own extra. An address it will never fetch
+            # means none is available, not a problem for the person to repair.
+            _report_sidecar_result(on_result, "unavailable")
+            return None
         finally:
             try:
                 temporary.unlink(missing_ok=True)

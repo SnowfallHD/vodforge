@@ -14,7 +14,13 @@ Column {
     required property var recoveryActions
     property string section: "Item"
     property bool compact: false
+    // Only one of the wide and compact copies answers a request.
+    property bool answersRequests: visible
     signal closeRequested()
+    function chooseRetryFolder() {
+        issueFolderDialog.currentFolder = inspector.issueSettings.output_url || ""
+        issueFolderDialog.open()
+    }
     onRecoveryActionsChanged: {
         if (retrySettingsToggle.selectionKey !== (recoveryActions.selectionKey || "")) {
             issuePanel.contentItem.contentY = 0
@@ -27,6 +33,10 @@ Column {
         target: inspector.appBridge
         function onIssueRetrySettingsRequested() {
             Qt.callLater(function() { retrySettingsToggle.expanded = true })
+        }
+        function onIssueRetryFolderRequested() {
+            if (inspector.answersRequests)
+                Qt.callLater(inspector.chooseRetryFolder)
         }
     }
     property real targetPanelBottom: height
@@ -328,6 +338,37 @@ Column {
                 color: theme.muted; font.pixelSize: 12
             }
             StoneButton {
+                objectName: "libraryIssueChooseFolder"
+                visible: !inspector.item.sidecarsOnly && !inspector.item.retryUnavailable
+                         && inspector.issueSettings.recovery_hint === "folder"
+                width: parent.width; height: 42
+                emphasized: !inspector.issueSettings.folder_chosen
+                label: inspector.issueSettings.folder_chosen ? "Choose a different folder" : "Choose folder"
+                onActivated: inspector.chooseRetryFolder()
+            }
+            Text {
+                objectName: "libraryIssueFolderNextStep"
+                visible: !!inspector.issueSettings.folder_chosen
+                text: "New folder: " + (inspector.issueSettings.output_dir || "") + "\nSelect Download to try again."
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.WrapAnywhere
+                color: theme.text; font.pixelSize: 13
+            }
+            StoneButton {
+                objectName: "libraryIssueRetryWithoutArtwork"
+                visible: !inspector.item.sidecarsOnly && !inspector.item.retryUnavailable
+                         && inspector.issueSettings.recovery_hint === "artwork"
+                width: parent.width; height: 42
+                emphasized: true
+                label: "Retry without artwork"
+                onActivated: {
+                    inspector.appBridge.setIssueRetryFlag("embed_thumbnail", false)
+                    inspector.appBridge.setIssueRetryFlag("write_thumbnail", false)
+                    inspector.appBridge.setIssueRetryFlag("cover_art", false)
+                    inspector.appBridge.downloadSelectedIssue()
+                }
+            }
+            StoneButton {
                 objectName: "libraryIssueRetryOriginalCaptions"
                 visible: inspector.captionRetries.indexOf("original") >= 0
                 width: parent.width; height: 42
@@ -463,10 +504,7 @@ Column {
                 path: inspector.issueSettings.output_dir || "Choose output folder…"
                 interactive: true
                 accessibilityLabel: "Choose output folder for this retry"
-                onActivated: {
-                    issueFolderDialog.currentFolder = inspector.issueSettings.output_url || ""
-                    issueFolderDialog.open()
-                }
+                onActivated: inspector.chooseRetryFolder()
             }
             Text { text: "Output"; visible: !inspector.item.missing || inspector.item.canRedownload; color: theme.muted; font.pixelSize: 12; font.bold: true }
             InlineSelector {
@@ -606,6 +644,7 @@ Column {
                                 { key: "single_video_only", label: "Single video only" },
                                 { key: "use_nvenc", label: "NVIDIA encoder" },
                                 { key: "embed_thumbnail", label: "Embed thumbnail" },
+                                { key: "cover_art", label: "Cover art" },
                                 { key: "write_thumbnail", label: "Save thumbnail" },
                                 { key: "embed_metadata", label: "Embed metadata" },
                                 { key: "write_info_json", label: "Save metadata file" }
@@ -613,7 +652,12 @@ Column {
                             StoneButton {
                                 required property var modelData
                                 width: parent.width; height: 36
-                                visible: modelData.key !== "use_nvenc" || inspector.issueSettings.export_mode !== "Source copy"
+                                objectName: "libraryIssueOption_" + modelData.key
+                                // These only ever apply to MP4; a switch that does nothing would mislead.
+                                visible: ["embed_thumbnail", "write_thumbnail", "embed_metadata", "write_info_json"].indexOf(modelData.key) >= 0
+                                         ? inspector.issueSettings.output_type === "MP4"
+                                         : modelData.key === "cover_art" ? inspector.issueSettings.output_type === "MP3" && !inspector.item.missing
+                                         : modelData.key !== "use_nvenc" || inspector.issueSettings.export_mode !== "Source copy"
                                 label: (inspector.issueSettings[modelData.key] ? "✓  " : "    ") + modelData.label
                                 enabled: (!(inspector.item.missing || inspector.item.exactItemRetry || inspector.issueSettings.audio_track) || modelData.key !== "single_video_only")
                                          && (modelData.key !== "use_nvenc" || inspector.appBridge.nvencAvailable
@@ -656,6 +700,7 @@ Column {
     }
     FolderDialog {
         id: issueFolderDialog
+        objectName: "libraryIssueFolderDialog"
         title: "Choose output folder for this retry"
         onAccepted: inspector.appBridge.chooseIssueOutputUrl(selectedFolder)
     }

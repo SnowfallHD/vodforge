@@ -236,3 +236,28 @@ def test_a_failed_list_refresh_is_retried_without_stopping_the_download(
     assert ("recovery_changed", None) in runtime.poll()
     assert {job.run_id for job in runtime.recovered} == saved
     assert ("recovery_changed", None) not in runtime.poll()
+
+
+def test_runs_completed_with_issues_cannot_block_new_downloads(store, tmp_path):
+    """They pile up one per download, so they need a limit as failures do."""
+    run = replace(_job(tmp_path), run_id="playlist")
+    for number in range(200):
+        store.record_terminal_attempt(*failed_item(run, number, "Partial"))
+        assert store.path.stat().st_size <= LIMIT
+    kept = [int(job.run_id.removeprefix("item-")) for job in store.load_terminal_jobs()]
+    assert kept and kept == list(range(kept[0], 200))  # Only the oldest went.
+
+    owner = RunRecoveryOwner(store.path)
+    owner.prepare_startup()
+    assert owner.recovery_notice is None
+    owner.begin(replace(run, run_id="next"))
+    assert store.load()["job"]["run_id"] == "next"
+
+
+def test_plain_failures_are_dropped_before_runs_that_saved_files(store, tmp_path):
+    run = replace(_job(tmp_path), run_id="playlist")
+    store.begin(run)
+    store.record_terminal_attempt(*failed_item(run, 9001, "Partial"))
+    fill(store, run)
+    names = [job.run_id for job in store.load_terminal_jobs()]
+    assert "item-9001" in names and "item-0" not in names and "item-199" in names

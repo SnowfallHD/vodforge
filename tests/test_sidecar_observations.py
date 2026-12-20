@@ -312,3 +312,81 @@ def test_real_companion_destination_conflict_has_typed_outbox_cause(
     assert detail["error_type"] == "UnsafeOutputPathError"
     assert "os_error" not in detail
     assert "PRIVATE" not in str(failures[0].public_payload())
+
+
+@pytest.fixture
+def artwork_host():
+    """A trusted source whose pictures arrive, redirect away or fail."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.headers["Host"].split(":")[0] + self.path)
+            elsewhere = f"http://localhost:{self.server.server_port}/elsewhere.jpg"
+            target = {"/redirect.jpg": elsewhere, "/garbled.jpg": "https://["}
+            if self.path in target:
+                self.send_response(302)
+                self.send_header("Location", target[self.path])
+                self.end_headers()
+            else:
+                self.send_error(503)
+
+        def log_message(self, *_args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_port}", requests
+        server.shutdown()
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+@pytest.mark.parametrize(
+    ("picture", "wanted", "failures", "outcome"),
+    [
+        # VODForge's own Library picture: a refusal is not the person's problem.
+        ("refused", False, 0, "unavailable"),
+        ("redirect", False, 0, "unavailable"),
+        ("malformed", False, 0, "unavailable"),
+        ("garbled", False, 0, "unavailable"),
+        # A real failure is still reported.
+        ("broken", False, 1, "failed"),
+        ("broken", True, 2, "failed"),
+        # So is a separate thumbnail the person asked for.
+        ("refused", True, 1, "unavailable"),
+        ("redirect", True, 1, "unavailable"),
+        ("malformed", True, 1, "unavailable"),
+    ],
+)
+def test_only_unrepairable_library_pictures_are_not_issues(
+    sidecar_case, artwork_host, monkeypatch, picture, wanted, failures, outcome, reuse
+):
+    from yt_downloader.thumbnail_network import download_bounded_url_bytes
+
+    _app, _owner, job, info, _folder, cache, run, facts = sidecar_case
+    origin, requests = artwork_host
+    # The shared fixture replaces the fetch; this needs the real policy.
+    monkeypatch.setattr(
+        app_module, "download_bounded_url_bytes", download_bounded_url_bytes
+    )
+    info.pop("thumbnails", None)
+    info["thumbnail"] = {
+        "refused": "http://localhost:9/picture.jpg",
+        "redirect": origin + "/redirect.jpg",
+        "garbled": origin + "/garbled.jpg",
+        "malformed": "https://[",
+        "broken": origin + "/broken.jpg",
+    }[picture]
+    job.url = origin + "/page"
+    job.write_info_json, job.write_thumbnail = False, wanted
+
+    assert run(reuse=reuse).sidecar_failure_count == failures
+    assert not any("localhost" in request for request in requests)
+    assert not cache.exists()
+    outcomes = {
+        e.dimensions["sidecar_kind"]: e.dimensions["sidecar_outcome"] for e in facts()
+    }
+    assert outcomes.get("library_artwork") == outcome

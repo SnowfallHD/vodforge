@@ -220,6 +220,8 @@ def repair_sidecars(
         raise ValueError("Artwork cache location changed.")
     thumbnail = target.media.parent / "thumbnail.jpeg"
     # Cache/sidecar validation is bounded; unknown existing bytes are never replaced.
+    data: bytes | None = None
+    refused: service.ThumbnailRefusedError | None = None
     existing = cache if cache.exists() else thumbnail if thumbnail.exists() else None
     if existing is not None:
         file_identity(existing)
@@ -231,13 +233,18 @@ def repair_sidecars(
         url = str((thumb or {}).get("url") or "")
         if not url:
             raise ValueError("No saved artwork address.")
-        data = service.download_bounded_url_bytes(url, source_url=target.job.url)
-    service.decode_bounded_thumbnail(data).close()
+        try:
+            data = service.download_bounded_url_bytes(url, source_url=target.job.url)
+        except service.ThumbnailRefusedError as error:
+            # It can never be fetched; still restore the metadata file below.
+            refused = error
+    if data is not None:
+        service.decode_bounded_thumbnail(data).close()
     check()  # A delayed fetch must not write after cancellation/media replacement.
-    if not cache.exists():
+    if data is not None and not cache.exists():
         service.save_cached_thumbnail_bytes(info, data, data_dir=data_dir)
     check()
-    if target.thumbnail and not thumbnail.exists():
+    if data is not None and target.thumbnail and not thumbnail.exists():
         data = cache.read_bytes()
         write_file_beneath(
             target.root,
@@ -258,10 +265,13 @@ def repair_sidecars(
             control_check=check,
         )
     check()
-    file_identity(cache)
-    if cache.stat().st_size > service.THUMBNAIL_MAX_BYTES:
-        raise ValueError("Cached artwork exceeds the recovery bound.")
-    service.decode_bounded_thumbnail(cache.read_bytes()).close()
+    if refused is not None and target.missing_thumbnail:
+        raise refused
+    if refused is None:
+        file_identity(cache)
+        if cache.stat().st_size > service.THUMBNAIL_MAX_BYTES:
+            raise ValueError("Cached artwork exceeds the recovery bound.")
+        service.decode_bounded_thumbnail(cache.read_bytes()).close()
     if target.thumbnail:
         file_identity(thumbnail)
         if thumbnail.stat().st_size > service.THUMBNAIL_MAX_BYTES:
@@ -269,7 +279,7 @@ def repair_sidecars(
         service.decode_bounded_thumbnail(thumbnail.read_bytes()).close()
     if target.job.write_info_json:
         verify_metadata()
-    artifacts = [cache]
+    artifacts = [cache] if refused is None else []
     if target.thumbnail:
         artifacts.append(thumbnail)
     if target.job.write_info_json:

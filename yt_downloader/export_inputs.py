@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -177,3 +178,14 @@ def mp3_export_settings(
         embed_cover_art=cover_mode == "YouTube art",
         custom_cover_art_path=cover,
     )
+
+
+def mp3_has_cover_art(settings: Mp3ExportSettings) -> bool:
+    return settings.embed_cover_art or settings.custom_cover_art_path is not None
+
+
+def with_mp3_cover_art(settings: Mp3ExportSettings, enabled: bool) -> Mp3ExportSettings:
+    """Switch one run's artwork, keeping a custom image unless it is turned off."""
+    if enabled == mp3_has_cover_art(settings):
+        return settings
+    return replace(settings, embed_cover_art=enabled, custom_cover_art_path=None)

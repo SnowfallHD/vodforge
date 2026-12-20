@@ -699,3 +699,29 @@ def test_issue_location_matches_forge_selected_artifact_not_output_root(
         assert Path(opened[-1]) == desktop
     finally:
         bridge.close()
+
+
+@pytest.mark.parametrize("wanted", [False, True])
+def test_refused_artwork_does_not_stop_the_metadata_file(tmp_path, wanted):
+    job, info, media = fixture(tmp_path)
+    (tmp_path / "metadata.json").unlink()
+    job = replace(job, write_thumbnail=wanted, write_info_json=True)
+    info["thumbnail"] = "https://["
+    before = media.read_bytes()
+    target = recovery.optional_target(job, [info])
+
+    def repair():
+        return recovery.repair_sidecars(
+            target, tmp_path / "data", Event(), current=lambda: True
+        )
+
+    if wanted:
+        # The thumbnail the person asked for is still missing, so say so.
+        with pytest.raises(recovery.service.ThumbnailRefusedError):
+            repair()
+        left = recovery.optional_target(job, [info])
+        assert left.keep_label == "Keep video without thumbnail"
+    else:
+        assert repair().unchanged()
+    assert json.loads((tmp_path / "metadata.json").read_text())["id"] == "fixture"
+    assert media.read_bytes() == before

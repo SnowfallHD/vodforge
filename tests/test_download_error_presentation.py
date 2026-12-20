@@ -3,6 +3,8 @@ import pytest
 from yt_downloader.download_error_presentation import (
     download_error_message,
     recovery_hint,
+    retry_action_label,
+    saved_retry_hint,
 )
 from yt_downloader.failure_diagnostics import capture_failure
 
@@ -468,10 +470,56 @@ def windows_failure(native, filename, text="PRIVATE"):
     return facts.reason, recovery_hint(error, facts)
 
 
-def test_untrusted_artwork_says_which_setting_to_change():
+def test_untrusted_artwork_offers_the_retry_that_works():
     from yt_downloader.thumbnail_network import UntrustedArtworkError
 
     error = UntrustedArtworkError()
     message = download_error_message(error)
-    assert "Embed thumbnail" in message and "No Art" in message
-    assert recovery_hint(error, capture_failure(error, stage="download")) == "settings"
+    hint = recovery_hint(error, capture_failure(error, stage="download"))
+    assert hint == saved_retry_hint(hint) == "artwork"
+    # The sentence names the button the person is given.
+    assert f"Choose {retry_action_label(hint)} " in message
+
+
+def _raised_from(outer, inner):
+    outer.__cause__ = inner
+    return outer
+
+
+def test_a_locked_browser_is_not_mistaken_for_an_output_folder():
+    import errno
+
+    from yt_downloader.download_error_presentation import recovery_hint
+
+    locked = _raised_from(
+        RuntimeError("ERROR: Could not copy Chrome cookie database. See issues/7271"),
+        PermissionError(errno.EACCES, "Permission denied", "/profile/Cookies"),
+    )
+    assert recovery_hint(locked, capture_failure(locked)) == "access"
+    assert "browser" in download_error_message(locked)
+    assert "folder" not in download_error_message(locked)
+
+
+@pytest.mark.parametrize("folder", ["Videos", "Cookies", "cookie database"])
+def test_a_denied_output_folder_keeps_folder_advice_whatever_its_name(folder):
+    import errno
+
+    from yt_downloader.download_error_presentation import recovery_hint
+
+    denied = _raised_from(
+        RuntimeError("The output could not be saved."),
+        PermissionError(
+            errno.EACCES, "Permission denied", f"/Volumes/X/{folder}/a.mp4"
+        ),
+    )
+    assert recovery_hint(denied, capture_failure(denied)) == "folder"
+    assert "output folder" in download_error_message(denied)
+
+
+def test_a_long_output_path_is_not_called_a_missing_drive():
+    import errno
+
+    from yt_downloader.download_service import _output_folder_problem
+
+    text = _output_folder_problem(OSError(errno.ENAMETOOLONG, "File name too long"))
+    assert "too long" in text and "drive" not in text

@@ -40,6 +40,16 @@ Window {
         else bridge.submit(urlInput.text, window.outputFormat)
     }
 
+    // An offer opened on another page would cover the recovery controls.
+    // A pointer press already closes it; a keyboard user needs this.
+    function yieldReportOffer() {
+        if (!bridge.reviewingIssue()) return
+        if (failureReportPopup.visible && !failureReportPopup.answered) {
+            failureReportPopup.forRecovery = true
+            failureReportPopup.close()
+        } else bridge.returnFailureReport(false)
+    }
+
     // The menu bar, toolbar, shortcuts and automatic update prompt must
     // yield to the same set of dialogs, including panels owned by a page.
     readonly property var openDialogs: [
@@ -434,7 +444,9 @@ Window {
         function onSelectionChanged() {
             // Visibility bindings must settle before testing the outgoing owner.
             Qt.callLater(window.retireHiddenSceneFocus)
+            window.yieldReportOffer()
         }
+        function onLibraryViewChanged() { window.yieldReportOffer() }
         function onOperationFeedback(message) {
             operationNotice.message = message
             operationNotice.open()
@@ -753,7 +765,14 @@ Window {
         width: Math.min(370, window.width - 24)
         padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onClosed: bridge.dismissFailureReport()
+        // Dismiss, Report and Escape are answers. A press elsewhere, or
+        // opening recovery, only sets the offer aside.
+        property bool answered: false
+        property bool forRecovery: false
+        property bool setAside: false
+        onAboutToShow: { answered = false; forRecovery = false; setAside = false }
+        onAboutToHide: setAside = !answered && (forRecovery || bridge.isPointerPressed())
+        onClosed: setAside ? bridge.setAsideFailureReport(forRecovery) : bridge.dismissFailureReport()
         contentItem: ColumnLayout {
             spacing: 8
             Text {
@@ -778,7 +797,7 @@ Window {
                 StoneButton {
                     objectName: "failureReportDismiss"; label: "Dismiss"
                     Layout.preferredWidth: 88; Layout.preferredHeight: 36
-                    onActivated: failureReportPopup.close()
+                    onActivated: { failureReportPopup.answered = true; failureReportPopup.close() }
                 }
                 StoneButton {
                     objectName: "failureReportOpen"; label: "Report…"; emphasized: true
@@ -787,6 +806,7 @@ Window {
                         if (!bridge.openFailureReport()) return
                         supportPopup.reason = "Download problem"
                         supportMessage.text = "One or more videos in my download failed to export."
+                        failureReportPopup.answered = true
                         failureReportPopup.close()
                     }
                 }
@@ -2717,7 +2737,7 @@ Window {
                         visible: available && (!forgeSelectedActionRow.useOverflow || primaryAction)
                         label: window.selectedForgeRun.reviewLabel || "Issues & Recovery"
                         emphasized: !!window.selectedForgeRun.reviewLabel
-                        size: "inline"; width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : 150; deepHover: true
+                        size: "inline"; width: forgeSelectedActionRow.useOverflow ? (primaryAction ? Math.min(implicitWidth, 190) : forgeSecondaryActions.width) : Math.max(150, Math.min(implicitWidth, 190)); deepHover: true
                         onActivated: {
                             const run = window.selectedForgeRun
                             if (run.recoveryHint === "access") {
@@ -2729,6 +2749,10 @@ Window {
                                 bridge.checkForUpdates()
                             } else if (run.recoveryHint === "preview") {
                                 bridge.reviewFailedTrack(run.runId, urlInput.text)
+                            } else if (run.recoveryHint === "folder") {
+                                bridge.openRunFolderChoice(run.runId)
+                            } else if (run.recoveryHint === "artwork") {
+                                bridge.retryWithoutArtwork(run.runId)
                             } else if (run.reviewLabel && run.recoveryHint !== "source") {
                                 bridge.openRunRetrySettings(run.runId)
                             } else bridge.openRunIssues(run.runId)
@@ -3970,6 +3994,14 @@ Window {
                 size: "compact"
                 label: "Without captions"
                 onActivated: forgeRetryPopup.retryCaptions("none")
+            }
+            StoneButton {
+                objectName: "forgeRetryWithoutArtwork"
+                visible: window.selectedForgeRun.recoveryHint === "artwork"
+                width: parent.width; height: menuMetrics.row
+                size: "compact"
+                label: "Without artwork"
+                onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.retryWithoutArtwork(run) }
             }
             StoneButton {
                 objectName: "forgeRetryChangeSettings"
