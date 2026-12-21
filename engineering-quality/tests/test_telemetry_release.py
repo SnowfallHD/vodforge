@@ -402,6 +402,18 @@ def test_feedback_fault_requires_matching_source_trials_signed_form_and_preview(
         {"macos": digest},
     )
     assert qualifies()
+    failed = ("help_operation", "failed")
+    mandatory = {("help_operation", "shown"), ("run_control_operation", "admitted")}
+    controls = mandatory | module.MODAL_AND_RETIRED_ACTIONS | {failed}
+
+    def remaining():
+        required = controls.copy()
+        module._qualify_feedback_controls(data, bound["source"], required)
+        return required
+
+    assert remaining() == controls - {failed}
+    monkeypatch.setattr(module, "REVIEWED_MODAL_SOURCE", bound["source"]["commit"])
+    assert remaining() == mandatory
     last = after["events"][-1]
     for record, field, wrong in (
         (proof, "source_tests", ["granted case"]),
@@ -427,6 +439,7 @@ def test_feedback_fault_requires_matching_source_trials_signed_form_and_preview(
         with monkeypatch.context() as altered:
             altered.setitem(record, field, wrong)
             assert not qualifies(), field
+            assert remaining() == controls, field
 
 
 @pytest.mark.parametrize(

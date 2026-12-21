@@ -441,6 +441,7 @@ class HeadlessPipelineRunner:
         sampler = ResourceSampler(case_dir).start()
         started = time.monotonic()
         outcome: Any = None
+        permission_probe = None
         error: str | None = None
         cancellation_thread: threading.Thread | None = None
         before_worker: dict[str, Any] = {
@@ -533,7 +534,9 @@ class HeadlessPipelineRunner:
                 control_observation("preflight_started")
                 try:
                     app_module.validate_output_directory_access(output_dir)
-                except Exception:
+                except Exception as exc:
+                    if isinstance(exc.__cause__, PermissionError):
+                        permission_probe = exc.__cause__.filename
                     control_observation("preflight_refused")
                     raise
                 control_observation("preflight_completed")
@@ -645,6 +648,7 @@ class HeadlessPipelineRunner:
             "job_initialization_seconds": first_download_event,
             "outcome": _jsonable(outcome),
             "error": error,
+            "permission_probe": permission_probe,
             "failure_diagnostic": _jsonable(job.failure_diagnostic),
             "cancel_requested": bool(app.cancel_requested),
             "skip_video_requested": bool(app.skip_video_requested),

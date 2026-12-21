@@ -279,8 +279,9 @@ def _network(raw, root, check):
                 and c.get("payload_sha256") == fixture["sha256"]
             )
             if i == 0
-            else c.get("exception_type") == "RuntimeError"
-            and "not trusted" in c.get("rejection", "")
+            else c.get("exception_type") == "ThumbnailRefusedError"
+            and c.get("rejection")
+            == "ThumbnailRefusedError: Thumbnail URL authority is not trusted for this source"
             and c.get("payload_size") == 0
             and c.get("payload_sha256") == hashlib.sha256(b"").hexdigest(),
             "Allowed fetch returns exact known payload; both forbidden routes reject without returning bytes",
