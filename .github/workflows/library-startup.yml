@@ -1,0 +1,46 @@
+name: Diagnose Library window loading
+on:
+  push:
+    branches: [codex/library-startup]
+permissions:
+  contents: read
+jobs:
+  startup:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdb ffmpeg libegl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0
+          python -m pip install -q -r requirements-dev.txt
+      - name: Capture native stacks if startup stops
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QT_QUICK_CONTROLS_STYLE: Basic
+          VODFORGE_DISABLE_TELEMETRY: "1"
+          PYTHONPATH: .
+        run: |
+          python -u - <<'PY'
+          import os, pathlib, subprocess, sys, tempfile
+          path = pathlib.Path("tests/test_qt_library_thumbnail_reflow.py")
+          code = path.read_text().replace('phase("window_loaded")', 'os._exit(0)')
+          for i in range(60):
+              with tempfile.TemporaryDirectory() as folder:
+                  print("Window", i)
+                  env = dict(os.environ, HOME=folder, LOCALAPPDATA=folder)
+                  child = subprocess.Popen([sys.executable, "-c", code, "--probe", folder, "2000", "90000"], env=env)
+                  try:
+                      assert child.wait(timeout=24) == 0
+                  except subprocess.TimeoutExpired:
+                      print("Window stalled")
+                      os.execlp("gdb", "gdb", "-nx", "-batch", "-p", str(child.pid),
+                                "-ex", "thread apply all bt 45", "-ex", "kill", "-ex", "quit 1")
+          PY
