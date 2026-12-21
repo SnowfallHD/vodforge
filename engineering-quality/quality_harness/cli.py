@@ -7,7 +7,7 @@ import os
 import shlex
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -217,7 +217,7 @@ def _parser() -> argparse.ArgumentParser:
     telemetry.add_argument(
         "--feedback-request-id-evidence",
         type=Path,
-        help="Reviewed source and signed form record for the 0.3.1 request-ID fault",
+        help="Reviewed source tests and signed feedback and control observations",
     )
     telemetry.add_argument(
         "--active-work-update",
@@ -336,7 +336,7 @@ def _tool_versions() -> dict[str, str | None]:
 
 
 def _run_id(profile: str, commit: str | None) -> str:
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     return f"{timestamp}-{(commit or 'unknown')[:8]}-{profile}"
 
 

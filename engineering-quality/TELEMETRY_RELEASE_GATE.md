@@ -410,7 +410,29 @@ The verifier checks the source manifest, app version, platform, build revision a
 operation steps in the scoped preview readbacks. A change to the history write path
 keeps the historical requirements until its behavior is qualified.
 
-Qt Help panel replacement and shared download output reuse remain required.
+Shared download output reuse remains required. For signed 0.4.0 source
+`9be0cc0` only, the reviewed `--feedback-request-id-evidence` records extend
+the request-ID check to Help dispatch and retired run controls. A modal
+feedback form prevents a second selection. Closing a retired run menu clears
+its action before a late press can dispatch it.
+
+* Run the feedback fault, Help lifecycle and run ownership cases against the
+  exact source. Preserve the 22 results, including forced busy, replacement,
+  failed request-ID creation and stale dispatch, plus the test file hashes.
+* On each signed platform, cancel the optional feedback form with both sharing
+  choices off. In a separate session, invoke the prior review control while
+  feedback is open. Confirm feedback stays open until cancelled. Cancel an
+  active run, then finish another with its menu open. Invoke its retired
+  Cancel control and verify the saved run remains intact without another request.
+* Bind those observations to the signed package and original preview rows
+  from the same installation. Both feedback operations must reach closure
+  and the active cancellation must be admitted. Preserve the additional
+  Windows menu events. Review and pin each complete record independently.
+
+The receipt reports source and signed control evidence separately. These
+checks do not claim that the signed apps emitted blocked, replaced, rejected
+or fault-injected events. Other sources still require their own observations.
+
 Applicability does not waive ordered native launches, consent/privacy controls,
 operation correlation, exact candidate binding, or preview-D1 readbacks. An absent
 producer alone never makes an action inapplicable.

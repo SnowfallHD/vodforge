@@ -208,9 +208,19 @@ QT_ARTWORK_CAPTURES = {
     "watch": ("library_organization_observed", "player_features_observed"),
 }
 QT_LOADED_ARTWORK = {("archive", "artwork_loaded"), ("watch", "artwork_loaded")}
-# Reviewed records for the specific 0.3.1 feedback request-ID fault, by signed source.
-# Each contains both source trials and the native observation for one package.
+# The 0.4.0 records also bind the 22 source cases, two signed feedback
+# sessions, a late native Cancel and their original preview event sequences.
+REVIEWED_MODAL_SOURCE = "9be0cc04108c632d8e1cbb9f4710c46495de770e"
+MODAL_AND_RETIRED_ACTIONS = {
+    ("help_operation", "blocked"),
+    ("help_operation", "replaced"),
+    ("run_control_operation", "rejected"),
+}
 FEEDBACK_REQUEST_ID_EVIDENCE = {
+    REVIEWED_MODAL_SOURCE: {
+        "macos": "a71d5750123265a427a3588d84fc70b499827922d3762f88d96ba3f39499ee13",
+        "windows": "86e31eae8b3f137fdb6e93d0bed0fe29e8dcea0ba6357a0eeb731bcf61d8f7b8",
+    },
     "184eba5f726deeb6e0098da2ee57e8fde7b3197e": {
         "macos": "37a05bb84a58223afa167052078eaaf6e1eeac5ba6866f2be1fca902f31ade1a",
         "windows": "716b4b8cf4da286e848155b1d62c16e64d802057b184a652ed754640e019a817",
@@ -373,8 +383,7 @@ def _feedback_request_id_qualified(data, source):
     ):
         return False
 
-    # The reviewed records include every field of the four original, correlated
-    # events. Later, unrelated activity in this installation may also be present.
+    # Compare every recorded field. Later activity may share this installation.
     expected = {row["event_id"]: row for row in proof["preview_events"]}
     events = [row for row in after["events"] if row.get("event_id") in expected]
     return (
@@ -450,10 +459,17 @@ def _qualify_reviewed_qt_actions(data, candidate, required, errors) -> bool:
         required.difference_update(FORMER_FOLDER_OPERATIONS)
     if signed_storage_navigation(data, candidate):
         required.discard(FORMER_DRIVE_SELECTION)
-    if _feedback_request_id_qualified(data, candidate["source"]):
-        required.discard(("help_operation", "failed"))
-        return True
-    return False
+    return _qualify_feedback_controls(data, candidate["source"], required)
+
+
+def _qualify_feedback_controls(data, source, required) -> bool:
+    if not _feedback_request_id_qualified(data, source):
+        return False
+    required.discard(("help_operation", "failed"))
+    # Older reviewed digests only cover the feedback request-ID fault.
+    if source["commit"] == REVIEWED_MODAL_SOURCE:
+        required.difference_update(MODAL_AND_RETIRED_ACTIONS)
+    return True
 
 
 def _module_bindings(tree: ast.Module) -> Counter[str]:
@@ -1060,6 +1076,14 @@ def validate_journey(
             and ("help_operation", "failed") not in observed_actions
         ):
             coverage["feedback_request_id_evidence"] = "source fault and signed form"
+        if (
+            feedback_fault_qualified
+            and candidate["source"]["commit"] == REVIEWED_MODAL_SOURCE
+        ):
+            coverage["source_and_signed_controls"] = sorted(
+                f"{feature}.{action}"
+                for feature, action in MODAL_AND_RETIRED_ACTIONS - observed_actions
+            )
     if missing:
         errors.append("Missing feature/action preview-D1 observations: " + str(missing))
     attempts: dict[str, set[str]] = {}

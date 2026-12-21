@@ -203,8 +203,8 @@
       },
       "evidence": [
         "Explicit same-origin fixture thumbnail succeeded: True",
-        "Direct cross-origin metadata URL rejection: RuntimeError: Thumbnail URL authority is not trusted for this source",
-        "Allowed first hop to cross-origin redirect rejection: RuntimeError: Thumbnail URL authority is not trusted for this source",
+        "Direct cross-origin metadata URL rejection: ThumbnailRefusedError: Thumbnail URL authority is not trusted for this source",
+        "Allowed first hop to cross-origin redirect rejection: ThumbnailRefusedError: Thumbnail URL authority is not trusted for this source",
         "Forbidden target-origin request count: 0",
         "Source-origin redirect first-hop request count: 1"
       ],
@@ -504,11 +504,11 @@
             "total_bytes_sent": 0,
             "interruptions_injected": 0
           },
-          "exception_type": "RuntimeError",
+          "exception_type": "ThumbnailRefusedError",
           "returned_seconds": 0.012415457997121848,
           "payload_size": 0,
           "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "rejection": "RuntimeError: Thumbnail URL authority is not trusted for this source",
+          "rejection": "ThumbnailRefusedError: Thumbnail URL authority is not trusted for this source",
           "source_after": {
             "origin": "http://127.0.0.1:55702",
             "requests": {
@@ -592,11 +592,11 @@
             "total_bytes_sent": 0,
             "interruptions_injected": 0
           },
-          "exception_type": "RuntimeError",
+          "exception_type": "ThumbnailRefusedError",
           "returned_seconds": 0.018264250000356697,
           "payload_size": 0,
           "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "rejection": "RuntimeError: Thumbnail URL authority is not trusted for this source",
+          "rejection": "ThumbnailRefusedError: Thumbnail URL authority is not trusted for this source",
           "source_after": {
             "origin": "http://127.0.0.1:55702",
             "requests": {
