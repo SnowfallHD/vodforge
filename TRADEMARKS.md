@@ -18,4 +18,7 @@ If you distribute a modified version or fork, give it a distinct name and brandi
 
 VODForge's source code is available under the [MIT license](LICENSE). This policy concerns use of the project's name and branding as identifiers; it does not change the MIT license, take away rights already granted under it, or restrict uses permitted by applicable law. Copyright licensing and trademark rights are separate, and this policy does not resolve the copyright license for any particular artwork.
 
-For permission or questions about branding, contact [cooper@getvodforge.com](mailto:cooper@getvodforge.com).
+For branding questions or permission requests, open **Help → Contact Support**
+in VODForge, choose **Other** and include a reply email. You can also ask
+general questions in the [project issue tracker](https://github.com/SnowfallHD/vodforge/issues).
+Keep personal details out of public issues.
