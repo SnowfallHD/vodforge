@@ -1,6 +1,12 @@
 import pytest
 
-from yt_downloader.download_error_presentation import download_error_message
+from yt_downloader.download_error_presentation import (
+    download_error_message,
+    recovery_hint,
+    retry_action_label,
+    saved_retry_hint,
+)
+from yt_downloader.failure_diagnostics import capture_failure
 
 
 def test_exhausted_server_error_preserves_the_cause_and_retry_guidance():
@@ -434,3 +440,118 @@ def test_player_check_failure_in_an_audio_run_also_says_update():
     )
     assert diagnostic.failure_code == "no_audio_stream"
     assert "changed how its player works" in known_youtube_cause_message(diagnostic)
+
+
+@pytest.mark.parametrize("native", [433, 1005, 1117, 1167, 1392])
+@pytest.mark.parametrize("filename", [None, "Q:/PRIVATE"])
+def test_windows_drive_that_drops_out_offers_another_folder(native, filename):
+    assert windows_failure(native, filename) == ("filesystem", "folder")
+
+
+@pytest.mark.parametrize("native", [51, 55, 59, 64, 1231, 1232])
+def test_windows_network_code_is_storage_only_for_a_named_path(native):
+    assert windows_failure(native, "//server/share/PRIVATE") == ("filesystem", "folder")
+    # The same code from a connection must not send the person to the folder.
+    for unnamed in (None, "", b""):
+        assert windows_failure(native, unnamed) == ("unknown", "")
+    assert windows_failure(native, None, "connection timed out") == ("network", "")
+
+
+def test_unrelated_windows_code_stays_unclassified():
+    assert windows_failure(87, "Q:/PRIVATE") == ("unknown", "")
+
+
+def windows_failure(native, filename, text="PRIVATE"):
+    import errno
+
+    error = OSError(errno.EINVAL, text, filename)
+    error.winerror = native
+    facts = capture_failure(error, stage="download")
+    return facts.reason, recovery_hint(error, facts)
+
+
+def test_untrusted_artwork_offers_the_retry_that_works():
+    from yt_downloader.thumbnail_network import UntrustedArtworkError
+
+    error = UntrustedArtworkError()
+    message = download_error_message(error)
+    hint = recovery_hint(error, capture_failure(error, stage="download"))
+    assert hint == saved_retry_hint(hint) == "artwork"
+    # The sentence names the button the person is given.
+    assert f"Choose {retry_action_label(hint)} " in message
+
+
+def _raised_from(outer, inner):
+    outer.__cause__ = inner
+    return outer
+
+
+def test_a_locked_browser_is_not_mistaken_for_an_output_folder():
+    import errno
+
+    from yt_downloader.download_error_presentation import recovery_hint
+
+    locked = _raised_from(
+        RuntimeError("ERROR: Could not copy Chrome cookie database. See issues/7271"),
+        PermissionError(errno.EACCES, "Permission denied", "/profile/Cookies"),
+    )
+    assert recovery_hint(locked, capture_failure(locked)) == "access"
+    assert "browser" in download_error_message(locked)
+    assert "folder" not in download_error_message(locked)
+
+
+@pytest.mark.parametrize("folder", ["Videos", "Cookies", "cookie database"])
+def test_a_denied_output_folder_keeps_folder_advice_whatever_its_name(folder):
+    import errno
+
+    from yt_downloader.download_error_presentation import recovery_hint
+
+    denied = _raised_from(
+        RuntimeError("The output could not be saved."),
+        PermissionError(
+            errno.EACCES, "Permission denied", f"/Volumes/X/{folder}/a.mp4"
+        ),
+    )
+    assert recovery_hint(denied, capture_failure(denied)) == "folder"
+    assert "output folder" in download_error_message(denied)
+
+
+def test_a_long_output_path_is_not_called_a_missing_drive():
+    import errno
+
+    from yt_downloader.download_service import _output_folder_problem
+
+    text = _output_folder_problem(OSError(errno.ENAMETOOLONG, "File name too long"))
+    assert "too long" in text and "drive" not in text
+
+
+class _WindowsError(OSError):
+    """An OSError as Windows raises it, with its own code beside errno."""
+
+    def __init__(self, number, native, path):
+        super().__init__(number, "Windows error", path)
+        self.winerror = native
+
+
+@pytest.mark.parametrize(
+    ("native", "reason", "words"),
+    [
+        (21, "filesystem", "drive is connected"),  # Empty or ejected drive.
+        (5, "permission_denied", "permissions"),
+        (32, "permission_denied", "permissions"),  # In use by another program.
+    ],
+)
+def test_an_ejected_windows_drive_is_not_called_a_permission_problem(
+    native, reason, words
+):
+    import errno
+
+    from yt_downloader.download_service import _output_folder_problem
+
+    error = _WindowsError(errno.EACCES, native, "E:\\Videos\\a.mp4")
+    wrapped = _raised_from(RuntimeError("The output could not be saved."), error)
+    for failure in (error, wrapped):
+        assert capture_failure(failure).reason == reason
+        assert words in download_error_message(failure)
+    # The check before a download agrees with the failure during one.
+    assert ("permissions" in _output_folder_problem(error)) is (native != 21)

@@ -21,6 +21,7 @@ from PySide6.QtQuick import QQuickImageProvider
 from yt_downloader.archive_work import ArchiveWorkOwner
 from yt_downloader.download_service import (
     THUMBNAIL_MAX_BYTES,
+    allowed_thumbnail_url,
     best_thumbnail_for_download,
     cached_thumbnail_path,
     existing_cached_thumbnail_path,
@@ -443,24 +444,23 @@ class QtArtwork:
             and role in {"hero", "run"}
             and not cancelled.is_set()
             and not is_local_preview()
+            and best_thumbnail_for_download(record)
         ):
-            thumbnail = best_thumbnail_for_download(record)
-            url = str((thumbnail or {}).get("url") or "").strip()
-            if url:
-                try:
-                    data = download_bounded_url_bytes(
-                        url,
-                        source_url=str(record.get("webpage_url") or "") or None,
-                        timeout_seconds=15,
+            try:
+                source_url = str(record.get("webpage_url") or "") or None
+                data = download_bounded_url_bytes(
+                    allowed_thumbnail_url(record, source_url),
+                    source_url=source_url,
+                    timeout_seconds=15,
+                )
+                if not cancelled.is_set() and current():
+                    path = save_cached_thumbnail_bytes(
+                        record, data, data_dir=self._source.cache_dir.parent
                     )
-                    if not cancelled.is_set() and current():
-                        path = save_cached_thumbnail_bytes(
-                            record, data, data_dir=self._source.cache_dir.parent
-                        )
-                        if path is not None:
-                            return QUrl.fromLocalFile(str(path)).toString()
-                except (OSError, RuntimeError, ValueError):
-                    pass
+                    if path is not None:
+                        return QUrl.fromLocalFile(str(path)).toString()
+            except (OSError, RuntimeError, ValueError):
+                pass
         return (
             QUrl.fromLocalFile(str(asset.path)).toString() if asset is not None else ""
         )

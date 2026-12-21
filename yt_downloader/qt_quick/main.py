@@ -127,7 +127,9 @@ from yt_downloader.export_inputs import (
     MP3_SAMPLE_RATE_OPTIONS,
     manual_export_settings,
     mp3_export_settings,
+    mp3_has_cover_art,
     validate_custom_cover_art,
+    with_mp3_cover_art,
 )
 from yt_downloader.export_planning import (
     EXPORT_MODES,
@@ -334,6 +336,7 @@ from yt_downloader.support_diagnostics import (
 )
 from yt_downloader.telemetry_features import settings_dimensions, time_bucket
 from yt_downloader.telemetry_policy import telemetry_site_origin
+from yt_downloader.thumbnail_network import ThumbnailRefusedError
 from yt_downloader.updates import (
     RELEASES_PAGE,
     acquire_update_lease,
@@ -527,6 +530,7 @@ class Bridge(QObject):
     outputPathChanged = Signal()
     selectionChanged = Signal()
     issueRetrySettingsRequested = Signal()
+    issueRetryFolderRequested = Signal()
     issueReviewRequested = Signal(str)
     progressChanged = Signal()
     runningChanged = Signal()
@@ -628,6 +632,8 @@ class Bridge(QObject):
         self._latest_failure: FailureContext | None = None
         self._pending_failure_report: tuple[str, FailureContext] | None = None
         self._failure_report_offered = False
+        self._set_aside_report: tuple[str, FailureContext] | None = None
+        self._failure_report_returned = False
         self._engagement = EngagementState(
             installation_state_path(data_dir=self._runtime.history_path.parent)
         )
@@ -2761,7 +2767,9 @@ class Bridge(QObject):
                     "exactItemRetry": exact_retry,
                     "retryUnavailable": exact_retry
                     and not self._issue_settings.get("source"),
-                    "issueMessage": saved_failure_message(
+                    "issueMessage": str(row["vodforge_optional_issue_message"])
+                    if row.get("vodforge_optional_issue_message")
+                    else saved_failure_message(
                         str(row.get("vodforge_terminal_message") or "")
                     )
                     if job and job.terminal_status
@@ -2974,6 +2982,7 @@ class Bridge(QObject):
             row.pop("vodforge_optional_issue_run_id", None)
             row.pop("vodforge_optional_issue_label", None)
             row.pop("vodforge_optional_keep_label", None)
+            row.pop("vodforge_optional_issue_message", None)
         # Keep one saved-media owner. Optional repair is a projection annotation,
         # not a second completed card or a change to persisted history.
         for job in self._runtime.recovered:
@@ -2985,6 +2994,10 @@ class Bridge(QObject):
                     row["vodforge_optional_issue_run_id"] = job.run_id
                     row["vodforge_optional_issue_label"] = target.label
                     row["vodforge_optional_keep_label"] = target.keep_label
+                    row["vodforge_optional_issue_message"] = (
+                        f"Your video is saved. {target.warning_label}. Choose "
+                        f"{target.label} or {target.keep_label}."
+                    )
         return rows
 
     @Property(str, notify=libraryCategoryChanged)
@@ -4520,6 +4533,8 @@ class Bridge(QObject):
             "suggested_quality": job.retry_hint
             if job.retry_hint in QUALITY_OPTIONS
             else "",
+            "recovery_hint": job.retry_hint,
+            "cover_art": mp3_has_cover_art(job.mp3_settings),
             "audio_track": track_label(job.audio_track) if job.audio_track else "",
             "output_dir": output_dir,
             "output_url": QUrl.fromLocalFile(output_dir).toString(),
@@ -4649,6 +4664,7 @@ class Bridge(QObject):
             "write_thumbnail",
             "embed_metadata",
             "write_info_json",
+            "cover_art",
         } or (key == "use_nvenc" and value and not self._nvenc_available):
             return
         if (
@@ -4672,6 +4688,7 @@ class Bridge(QObject):
             self._set_status("Select an existing output folder.")
             return
         self._issue_settings["output_dir"] = str(path)
+        self._issue_settings["folder_chosen"] = True
         self._issue_settings["output_url"] = QUrl.fromLocalFile(str(path)).toString()
         self.libraryViewChanged.emit()
 
@@ -4770,7 +4787,7 @@ class Bridge(QObject):
                     },
                 ),
                 manual_settings,
-                job.mp3_settings,
+                with_mp3_cover_art(job.mp3_settings, bool(config.get("cover_art"))),
                 urls=job.urls if job.batch_mode else [previous_source],
                 batch_mode=job.batch_mode,
                 batch_list_path=job.batch_list_path,
@@ -5622,11 +5639,49 @@ class Bridge(QObject):
     @Slot()
     def dismissFailureReport(self) -> None:
         self._pending_failure_report = None
+        self._set_aside_report = None
+
+    @Slot(bool)
+    def setAsideFailureReport(self, for_recovery: bool) -> None:
+        """The offer closed without an answer, perhaps on the way to recovery.
+
+        It returns only after the person visits this download in recovery. If
+        they never do, it stays away, and Contact Support still has the failure.
+        """
+        self._set_aside_report = self._pending_failure_report
+        self._pending_failure_report = None
+        self.returnFailureReport(for_recovery)
+
+    @Slot(bool)
+    def returnFailureReport(self, for_recovery: bool) -> None:
+        """Offer it once more after recovery, but never more than that.
+
+        ``for_recovery`` means the app closed an offer nobody had answered, so
+        any recovery visit brings it back. When the person closed it with a
+        press elsewhere, only a visit to that same download does.
+        """
+        report = self._set_aside_report
+        if (
+            report is None
+            or self._failure_report_returned
+            or not self._reviewing_issue()
+            or not (for_recovery or report[0] == self._issue_run_id)
+        ):
+            return
+        self._pending_failure_report, self._set_aside_report = report, None
+        self._failure_report_offered = False
+        self._failure_report_returned = True
 
     def _observe_download_report(
         self, job: DownloadJob, kind: str, message: Any
     ) -> None:
         # A completed retry can retire a queued invitation before it is shown.
+        if (
+            kind == "done"
+            and self._set_aside_report
+            and job.retry_of_run_id == self._set_aside_report[0]
+        ):
+            self._set_aside_report = None
         if (
             kind == "done"
             and self._pending_failure_report
@@ -5734,6 +5789,19 @@ class Bridge(QObject):
         self.editorialRequested.emit()
         return True
 
+    @Slot(result=bool)
+    def reviewingIssue(self) -> bool:
+        return self._reviewing_issue()
+
+    def _reviewing_issue(self) -> bool:
+        """An offer would cover the controls a person is using to recover."""
+        return (
+            self._selection == "Library"
+            and self._library_scene_route == "folders"
+            and self._folder_browser.mode == "issues"
+            and bool(self._issue_run_id or self._missing_issue_owner)
+        )
+
     @Slot(bool)
     @Slot(bool, bool)
     def checkEditorial(
@@ -5752,6 +5820,7 @@ class Bridge(QObject):
             or self._runtime.busy
             or self._runtime.queued
             or self._playback_binding is not None
+            or self._reviewing_issue()
         ):
             self._notice_idle_since = time.monotonic()
             return
@@ -7758,6 +7827,22 @@ class Bridge(QObject):
         self.issueRetrySettingsRequested.emit()
         return True
 
+    @Slot(str, result=bool)
+    def openRunFolderChoice(self, run_id: str) -> bool:
+        """Show the failed run and go straight to choosing its next folder."""
+        if not self.openRunRetrySettings(run_id):
+            return False
+        self.issueRetryFolderRequested.emit()
+        return True
+
+    @Slot(str, result=bool)
+    def retryWithoutArtwork(self, run_id: str) -> bool:
+        """Repeat a run that failed only because its artwork was refused."""
+        job = next((j for j in self._runtime.recovered if j.run_id == run_id), None)
+        if job is None or job.retry_hint != "artwork":
+            return False
+        return self._admit_retry(run_id, without_artwork=True)
+
     def _run_removal_refusal(self, run_id: str) -> str:
         """Why this run cannot be removed right now, or "" when it can.
 
@@ -7872,6 +7957,7 @@ class Bridge(QObject):
         stay_in_issues: bool = False,
         quiet: bool = False,
         caption_choice: str = "",
+        without_artwork: bool = False,
     ) -> bool:
         try:
             if self._closed:
@@ -7946,15 +8032,18 @@ class Bridge(QObject):
                     DownloadPreferences(
                         single_video_only=job.single_video_only,
                         use_nvenc=job.use_nvenc,
-                        embed_thumbnail=job.embed_thumbnail,
-                        write_thumbnail=job.write_thumbnail,
+                        embed_thumbnail=job.embed_thumbnail and not without_artwork,
+                        # The same refused address; asking again cannot save it.
+                        write_thumbnail=job.write_thumbnail and not without_artwork,
                         embed_metadata=job.embed_metadata,
                         write_info_json=job.write_info_json,
                         include_captions=job.include_captions
                         and caption_choice != "none",
                     ),
                     job.manual_settings,
-                    job.mp3_settings,
+                    with_mp3_cover_art(job.mp3_settings, False)
+                    if without_artwork
+                    else job.mp3_settings,
                     urls=job.urls if job.batch_mode else [url],
                     batch_mode=job.batch_mode,
                     batch_list_path=job.batch_list_path,
@@ -8088,6 +8177,12 @@ class Bridge(QObject):
                     self._status = (
                         "Files recovered; the retained issue could not be cleared."
                     )
+            elif repaired.error == ThumbnailRefusedError.__name__ and target:
+                self._status = (
+                    "VODForge can't safely fetch this source's thumbnail, so "
+                    "retrying won't help. Your video is saved. Choose Keep video "
+                    "without thumbnail in Issues & Recovery."
+                )
             else:
                 self._status = "Artwork recovery did not finish. The saved video and issue are retained."
             self._sidecar_feedback = (target.job.run_id if target else "", self._status)

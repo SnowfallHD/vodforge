@@ -150,6 +150,7 @@ class DownloadRuntime:
         self.history = self._history_store.download_history
         self.recovery = RunRecoveryOwner(run_state_file_path())
         self.recovered, self.queued = self.recovery.prepare_startup()
+        self._resources_stale = False
         self.recovery_job: DownloadJob | None = None
         self._recovery_thread: threading.Thread | None = None
         self._recovery_cancel = threading.Event()
@@ -197,6 +198,25 @@ class DownloadRuntime:
             self._start_resource_recovery()
         elif self.queued:
             self._launch_next_queued()
+
+    def _reload_recovered(self) -> None:
+        """Follow a save that already succeeded; a failed read is retried later.
+
+        Stopping here would leave the finished run active and the queue stuck.
+        """
+        try:
+            self.recovered = self.recovery.store.load_terminal_jobs()
+        except (OSError, RunStateError):
+            self.recovery.store.mark_failures_stale()
+
+    def _reload_resources(self) -> None:
+        """Until this succeeds, no queued download may start over held files."""
+        try:
+            self._refresh_resource_recoveries()
+        except (OSError, RunStateError):
+            self._resources_stale = True
+        else:
+            self._resources_stale = False
 
     def _refresh_resource_recoveries(self) -> None:
         self.resource_recoveries = {
@@ -904,6 +924,17 @@ class DownloadRuntime:
 
     def poll(self) -> list[tuple[str, Any]]:
         result: list[tuple[str, Any]] = []
+        if self._resources_stale:
+            self._reload_resources()
+        try:
+            trimmed = self.recovery.store.reload_trimmed_failures()
+        except (OSError, RunStateError):
+            # Still due, so the next poll retries. Refreshing this list must not
+            # interrupt a running download.
+            trimmed = None
+        if trimmed is not None:
+            self.recovered = trimmed
+            result.append(("recovery_changed", None))
         while True:
             try:
                 event = self.events.get_nowait()
@@ -926,8 +957,8 @@ class DownloadRuntime:
                     self.recovery_notice = "Recovery state could not be saved. Queued work remains preserved; check app-data access."
                 self.recovery_job = None
                 self._recovery_thread = None
-                self._refresh_resource_recoveries()
-                self.recovered = self.recovery.store.load_terminal_jobs()
+                self._reload_resources()
+                self._reload_recovered()
                 result.append(("recovery_changed", None))
                 continue
             if kind == "worker_event":
@@ -1061,7 +1092,12 @@ class DownloadRuntime:
                     event = kind, payload
                 self._finish(kind, str(payload))
             result.append(event)
-        if self.active_job is None and not self._closing and not self.busy:
+        if (
+            self.active_job is None
+            and not self._closing
+            and not self.busy
+            and not self._resources_stale
+        ):
             self.resume_queued()
         return result
 
@@ -1088,7 +1124,7 @@ class DownloadRuntime:
         if status is None:
             return False
         self.recovery.terminal_attempt(terminal, status, terminal.terminal_message)
-        self.recovered = self.recovery.store.load_terminal_jobs()
+        self._reload_recovered()
         self._activity_upsert(terminal, status, terminal.terminal_message)
         return True
 
@@ -1212,11 +1248,11 @@ class DownloadRuntime:
                     activity_lines=job.activity_lines,
                     retry_hint=job.retry_hint,
                 )
-            self.recovered = self.recovery.store.load_terminal_jobs()
+            self._reload_recovered()
         if status not in {"Failed", "Stopped", "Paused", "Partial"}:
             self.recovery.finished(job.run_id, application_closing=self._closing)
-            self.recovered = self.recovery.store.load_terminal_jobs()
-        self._refresh_resource_recoveries()
+            self._reload_recovered()
+        self._reload_resources()
         if status == "Completed" and job.recovery_reason == "missing_media":
             telemetry = self.product_telemetry
             if telemetry is not None:

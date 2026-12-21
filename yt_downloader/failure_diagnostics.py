@@ -702,6 +702,7 @@ def capture_failure(
     text_reason = "unknown"
     error_chain: list[str] = []
     extractor_seen = False
+    storage_lost = False
     while pending and len(seen) < 8:
         current = pending.pop(0)
         if id(current) in seen:
@@ -765,6 +766,7 @@ def capture_failure(
             and 0 <= native_error <= 65535
         ):
             facts["windows_error"] = native_error
+            storage_lost = storage_lost or _windows_storage_lost(current, native_error)
         if isinstance(current, UnsafeOutputPathError):
             facts["reason"] = "output_conflict"
             facts.pop("failure_code", None)
@@ -829,6 +831,8 @@ def capture_failure(
         errno.ECONNRESET: "network",
         errno.ECONNREFUSED: "network",
     }.get(facts.get("os_error", -1))
+    if os_reason in {None, "permission_denied"} and storage_lost:
+        os_reason = "filesystem"
     http_reason = {
         401: "authentication_required",
         403: "provider_extraction" if context == "media" else None,
@@ -859,6 +863,40 @@ def capture_failure(
     if len(error_chain) > 1 or "ExtractorError" in error_chain:
         facts["error_chain"] = ">".join(error_chain)
     return FailureDiagnostic(**facts)
+
+
+# Windows codes for storage that drops out mid-use. Python maps 21 to a
+# permission error and the rest to EINVAL, which says nothing about the cause.
+WINDOWS_DEVICE_LOST = frozenset(
+    {
+        21,  # drive empty or ejected
+        433,  # device does not exist
+        1005,  # unrecognized file system
+        1117,  # device I/O error
+        1167,  # device not connected
+        1392,  # corrupted or unreadable folder
+    }
+)
+# Shared folders and ordinary connections both use these, so they count as
+# storage only when the failed call named a file or folder.
+WINDOWS_SHARE_LOST = frozenset(
+    {
+        51,  # remote computer unavailable
+        55,  # network resource no longer available
+        59,  # unexpected network error
+        64,  # network name no longer available
+        1231,  # network location unreachable
+        1232,  # host unreachable
+    }
+)
+
+
+def _windows_storage_lost(error: OSError, native: int) -> bool:
+    return native in WINDOWS_DEVICE_LOST or (
+        native in WINDOWS_SHARE_LOST
+        and isinstance(error.filename, (str, bytes))
+        and bool(error.filename)
+    )
 
 
 GENERIC_REASONS = frozenset(

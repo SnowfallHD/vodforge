@@ -164,7 +164,7 @@ def probe(output: Path, count: int, scroll: int) -> None:
     phase("bridge_created")
     bridge._engagement.presented_welcome()
     bridge._settings["whats_new_seen"] = main.SHOWCASE_ID
-    bridge._runtime.history = [
+    records = [
         {
             "id": str(i),
             "title": f"Video {i:04d}",
@@ -185,16 +185,24 @@ def probe(output: Path, count: int, scroll: int) -> None:
         image.save(str(path))
         url = QUrl.fromLocalFile(str(path)).toString()
         urls[str(i)], expected[url] = url, color.name()
-    bridge._artwork.request = lambda record, *_a, **_k: urls[str(record["id"])]
-    bridge._artwork.state = lambda *_a: "ready"
     phase("fixture_images_ready")
     engine = main.create_engine(bridge)
     window = engine.rootObjects()[0]
+    phase("window_loaded")
     try:
         window.resize(1100, 740)
         window.show()
         bridge.select("Library")
         bridge.navigateLibrary("videos")
+        # The fixture returns ready file URLs synchronously. Publishing it
+        # during QML construction starts unrelated Forge image loads before
+        # the event loop runs. Populate the mounted Library through its normal
+        # history notification instead.
+        bridge._artwork.request = lambda record, *_a, **_k: urls[str(record["id"])]
+        bridge._artwork.state = lambda *_a: "ready"
+        bridge._runtime.history = records
+        bridge.historyChanged.emit()
+        phase("history_published")
         pump(300)
         flow = window.findChild(QObject, "libraryMediaFlow")
         viewport = window.findChild(QObject, "libraryViewport")
@@ -202,7 +210,9 @@ def probe(output: Path, count: int, scroll: int) -> None:
         scene = flow.parentItem()
         while scene.property("selectedOwners") is None:
             scene = scene.parentItem()
-        owner = bridge.libraryScene["media"][0]["owner"]
+        media = bridge.libraryScene["media"]
+        assert len(media) == count
+        owner = media[0]["owner"]
         scene.setProperty("selectedOwners", [owner])
         scene.setProperty("selectionMode", True)
         pump(100)

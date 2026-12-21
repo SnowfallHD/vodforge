@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import importlib
 import json
@@ -169,7 +170,12 @@ from .telemetry_features import (
     committed_export_dimensions,
     job_intent_dimensions,
 )
-from .thumbnail_network import ThumbnailUrlPolicy, download_bounded_url_bytes
+from .thumbnail_network import (
+    ThumbnailRefusedError,
+    ThumbnailUrlPolicy,
+    UntrustedArtworkError,
+    download_bounded_url_bytes,
+)
 from .transfer_parallel import (
     FRAGMENT_WORKERS,
     bind_fragment_control,
@@ -1524,6 +1530,33 @@ def best_thumbnail(info: dict[str, Any]) -> dict[str, Any] | None:
     )
 
 
+def allowed_thumbnail_url(info: dict[str, Any], source_url: str | None) -> str:
+    """The best thumbnail VODForge may fetch, or a refused one if that is all.
+
+    Music videos list larger album art from other hosts, which must not hide the
+    video's own picture. A refused address is returned so the fetch reports it.
+    """
+    policy = ThumbnailUrlPolicy.for_source(source_url)
+
+    def allowed(value: Any) -> bool:
+        try:
+            policy.validate(str(value or ""))
+        except RuntimeError:
+            return False
+        return True
+
+    listed = [t for t in info.get("thumbnails") or [] if isinstance(t, dict)]
+    usable = [t for t in listed if allowed(t.get("url"))]
+    primary = info.get("thumbnail")
+    if usable or allowed(primary):
+        info = {
+            **info,
+            "thumbnails": usable,
+            "thumbnail": primary if allowed(primary) else None,
+        }
+    return str((best_thumbnail_for_download(info) or {}).get("url") or "")
+
+
 def _thumbnail_declared_size(thumb: dict[str, Any]) -> int | None:
     for key in ("filesize", "filesize_approx"):
         value = thumb.get(key)
@@ -1565,26 +1598,45 @@ def best_thumbnail_for_download(
     )
 
 
-def validate_embedded_thumbnail_sources(
+def with_trusted_embedded_thumbnails(
     info: dict[str, Any],
     *,
     source_url: str,
-) -> None:
-    """Reject any provider thumbnail URL that yt-dlp could fetch for embedding."""
+) -> dict[str, Any]:
+    """Offer yt-dlp only the thumbnails it may fetch for embedding.
+
+    YouTube lists album art from other hosts beside a music video's own
+    thumbnails. One of those must not fail the download, or be fetched.
+    """
     policy = ThumbnailUrlPolicy.for_source(source_url)
-    candidates: list[Any] = [info.get("thumbnail")]
-    candidates.extend(
-        thumb.get("url")
+    refusal: RuntimeError | None = None
+
+    def trusted(value: Any) -> bool:
+        nonlocal refusal
+        url = str(value or "")
+        if not url.strip():
+            return False
+        try:
+            policy.validate(url)
+        except RuntimeError as error:
+            refusal = refusal or error
+            return False
+        return True
+
+    thumbnails = [
+        thumb
         for thumb in info.get("thumbnails") or []
-        if isinstance(thumb, dict)
-    )
-    checked: set[str] = set()
-    for candidate in candidates:
-        url = str(candidate or "")
-        if not url.strip() or url in checked:
-            continue
-        policy.validate(url)
-        checked.add(url)
+        if isinstance(thumb, dict) and trusted(thumb.get("url"))
+    ]
+    primary = info.get("thumbnail")
+    if not trusted(primary):
+        # yt-dlp orders thumbnails from worst to best.
+        primary = thumbnails[-1]["url"] if thumbnails else None
+    if refusal is None:
+        return info
+    if primary is None:
+        raise UntrustedArtworkError from refusal
+    return {**info, "thumbnail": primary, "thumbnails": thumbnails}
 
 
 def job_embeds_provider_thumbnail(job: DownloadJob) -> bool:
@@ -2409,20 +2461,36 @@ def validate_output_directory_access(output_dir: Path, *, create: bool = True) -
     errors appear while the user is intentionally starting the run, rather than later
     during a skip or cleanup operation.
     """
-    if create:
-        output_dir.mkdir(parents=True, exist_ok=True)
-    elif not output_dir.is_dir():
-        raise ValueError(
-            "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
-        )
-    probe_path = output_dir / f".vodforge-access-{uuid.uuid4().hex}.tmp"
-    descriptor: int | None = None
     try:
+        if create:
+            output_dir.mkdir(parents=True, exist_ok=True)
+        elif not output_dir.is_dir():
+            raise ValueError(
+                "The saved output folder is unavailable. Reconnect the drive or review the folder in Issues & Recovery."
+            )
+        probe_path = output_dir / f".vodforge-access-{uuid.uuid4().hex}.tmp"
         descriptor = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
-    probe_path.unlink()
+        os.close(descriptor)
+        probe_path.unlink()
+    except OSError as exc:
+        raise ValueError(_output_folder_problem(exc)) from exc
+
+
+def _output_folder_problem(error: OSError) -> str:
+    """Name the cause the system reported, so the next step fits it."""
+    native = getattr(error, "winerror", None)
+    if error.errno in {errno.ENOSPC, errno.EDQUOT} or native in {39, 112}:
+        return "The output drive is full. Free some space or choose another folder, then try again."
+    # Windows reports an empty or ejected drive (21) as a permission error.
+    if native != 21 and error.errno in {errno.EACCES, errno.EPERM, errno.EROFS}:
+        return "VODForge can't save to the output folder. Check its permissions or choose another folder, then try again."
+    if error.errno == errno.ENAMETOOLONG or native == 206:
+        return "The output folder's path is too long. Choose a folder with a shorter path, then try again."
+    if error.errno in {errno.EEXIST, errno.ENOTDIR}:
+        return (
+            "The output location isn't a folder. Choose another folder, then try again."
+        )
+    return "The output folder is unavailable. Reconnect the drive or choose another folder, then try again."
 
 
 def staging_output_template() -> str:
@@ -4103,8 +4171,7 @@ def save_thumbnail_image(
     output_root: Path | None = None,
     on_result: Callable[[str], None] | None = None,
 ) -> Path | None:
-    thumb = best_thumbnail_for_download(info)
-    url = str((thumb or {}).get("url") or "")
+    url = allowed_thumbnail_url(info, source_url)
     if not url:
         _report_sidecar_result(on_result, "unavailable")
         return None
@@ -4315,6 +4382,11 @@ def save_cached_thumbnail_image(
             )
             prune_thumbnail_cache(path.parent)
             return path
+        except ThumbnailRefusedError:
+            # This picture is VODForge's own extra. An address it will never fetch
+            # means none is available, not a problem for the person to repair.
+            _report_sidecar_result(on_result, "unavailable")
+            return None
         finally:
             try:
                 temporary.unlink(missing_ok=True)
@@ -6815,17 +6887,17 @@ class DownloadWorkerCore:
             raise RuntimeError(
                 f"FFmpeg is required to create the {required_output} output."
             )
-        if job_embeds_provider_thumbnail(job):
-            validate_embedded_thumbnail_sources(
-                analyzed_item.preflight_info,
-                source_url=item.video_url,
-            )
         options = self._build_ydl_options(
             job,
             staging_dir=staging_dir,
             format_selector=plan.format_selector,
         )
         transfer_info = analyzed_item.preflight_info
+        embeds_thumbnail = job_embeds_provider_thumbnail(job)
+        if embeds_thumbnail:
+            transfer_info = with_trusted_embedded_thumbnails(
+                transfer_info, source_url=item.video_url
+            )
         if job.output_type == OutputType.MP4 and job.include_captions:
             transfer_info = apply_original_caption_options(
                 options, transfer_info, job.translated_subtitle_language
@@ -6907,13 +6979,19 @@ class DownloadWorkerCore:
                 control_check()
                 return False
 
-            return run_cancellable_blocking_step(
+            fresh, cookies = run_cancellable_blocking_step(
                 step,
                 cancelled,
                 timeout_seconds=ANALYSIS_TIMEOUT_SECONDS,
                 poll_seconds=ANALYSIS_POLL_SECONDS,
                 label=f"{item.label} transfer metadata refresh",
             )
+            # Every refreshed transfer comes through here.
+            if embeds_thumbnail and isinstance(fresh, dict):
+                fresh = with_trusted_embedded_thumbnails(
+                    fresh, source_url=item.video_url
+                )
+            return fresh, cookies
 
         owner = self.__dict__.get("run_recovery")
         if (

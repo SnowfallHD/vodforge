@@ -46,7 +46,7 @@ from .safe_output import (
 )
 
 RUN_STATE_SCHEMA_VERSION = 2
-MAX_RUN_STATE_BYTES = 512 * 1024
+MAX_RUN_STATE_BYTES = 2 * 1024 * 1024
 INTERRUPTED_FAILURE_MESSAGE = (
     "VODForge closed before this run finished. Review the run in Issues & Recovery."
 )
@@ -485,6 +485,82 @@ def _serialize_executable_job(job: DownloadJob) -> dict[str, Any]:
     return payload
 
 
+def _encode_run_state(payload: Mapping[str, Any]) -> bytes:
+    return (
+        json.dumps(
+            {**payload, "schema_version": RUN_STATE_SCHEMA_VERSION},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        + "\n"
+    ).encode("utf-8")
+
+
+# Dropped oldest first, in this order. A "Partial" run saved its files; its
+# record only offers to finish what is missing, so it outlives plain failures.
+_TRIM_ORDER = (frozenset({"Failed", "Stopped", "Skipped"}), frozenset({"Partial"}))
+
+
+def _finished_run(
+    record: Any, statuses: frozenset[str] = _TRIM_ORDER[0] | _TRIM_ORDER[1]
+) -> bool:
+    """A finished run kept only so it can be retried; it holds no partial files."""
+    return (
+        isinstance(record, dict)
+        and not record.get("ownership")
+        and not record.get("superseded_by")
+        and record.get("terminal_status") in statuses
+    )
+
+
+def _fit_run_state(payload: Mapping[str, Any]) -> tuple[bytes, bool]:
+    """Keep many finished runs from blocking every later download.
+
+    Bulky text goes first, then the oldest failed items, then the oldest runs
+    that completed with issues. The active run, queue,
+    paused downloads and anything holding partial files are never dropped.
+    Also reports whether the saved failed items differ from the given ones.
+    """
+    encoded = _encode_run_state(payload)
+    records = payload.get("recovered_failures")
+    if len(encoded) <= MAX_RUN_STATE_BYTES or not isinstance(records, list):
+        return encoded, False
+    trimmed = []
+    for record in records:
+        if _finished_run(record) and isinstance(record.get("job"), dict):
+            job = dict(record["job"])
+            if isinstance(job.get("preview_info"), dict):
+                job["preview_info"] = {
+                    key: value
+                    for key, value in job["preview_info"].items()
+                    if key not in {"description", "tags"}
+                }
+            record = {**record, "job": job}
+        trimmed.append(record)
+    # Leave room for the next run instead of trimming again on every write. When
+    # protected work alone is past that point, aim for the limit instead, so the
+    # newest finished runs stay listed rather than every one being dropped.
+    target = MAX_RUN_STATE_BYTES * 9 // 10
+    protected = [record for record in trimmed if not _finished_run(record)]
+    if len(_encode_run_state({**payload, "recovered_failures": protected})) > target:
+        target = MAX_RUN_STATE_BYTES
+    encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
+    for statuses in _TRIM_ORDER:
+        while len(encoded) > target:
+            excess = len(encoded) - target
+            kept = []
+            for record in trimmed:
+                if excess > 0 and _finished_run(record, statuses):
+                    excess -= len(_encode_run_state(record))
+                else:
+                    kept.append(record)
+            if len(kept) == len(trimmed):
+                break
+            trimmed = kept
+            encoded = _encode_run_state({**payload, "recovered_failures": trimmed})
+    return encoded, True
+
+
 class ActiveRunStore:
     """One sequential-run journal shared by UI, staging, and child ownership."""
 
@@ -492,6 +568,7 @@ class ActiveRunStore:
         self.path = path
         self._lock = threading.RLock()
         self._preparation_done = False
+        self._failures_stale = False
 
     def _read_unlocked(self) -> dict[str, Any] | None:
         try:
@@ -529,14 +606,7 @@ class ActiveRunStore:
             return self._read_unlocked()
 
     def _write_unlocked(self, payload: Mapping[str, Any]) -> None:
-        encoded = (
-            json.dumps(
-                {**payload, "schema_version": RUN_STATE_SCHEMA_VERSION},
-                ensure_ascii=False,
-                indent=2,
-            )
-            + "\n"
-        ).encode("utf-8")
+        encoded, trimmed = _fit_run_state(payload)
         if len(encoded) > MAX_RUN_STATE_BYTES:
             raise RunStateError(
                 "The active-run record exceeds the safe size limit.",
@@ -552,6 +622,25 @@ class ActiveRunStore:
                 cause="write_failed",
                 stage="journal_write",
             ) from exc
+        self._failures_stale = self._failures_stale or trimmed
+
+    def mark_failures_stale(self) -> None:
+        """A save succeeded but reading it back did not; try again later."""
+        with self._lock:
+            self._failures_stale = True
+
+    def reload_trimmed_failures(self) -> list[DownloadJob] | None:
+        """The saved failed items, when a list loaded earlier may not match them.
+
+        Any save can drop or shorten some, including one made by a worker.
+        A failed read leaves the reload due; None means nothing changed.
+        """
+        with self._lock:
+            if not self._failures_stale:
+                return None
+            jobs = self.load_terminal_jobs()
+            self._failures_stale = False
+            return jobs
 
     def _unlink_unlocked(self) -> None:
         try:
@@ -707,6 +796,9 @@ class ActiveRunStore:
             terminal = self._terminal_jobs(self._failure_records(payload))
             if payload != original:
                 self._write_unlocked(payload)
+                trimmed = self.reload_trimmed_failures()
+                if trimmed is not None:
+                    terminal = trimmed
             self._preparation_done = True
             return terminal, queued
 
