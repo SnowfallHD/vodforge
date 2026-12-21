@@ -30,6 +30,9 @@ jobs:
         run: |
           python -u - <<'PY'
           import os, pathlib, subprocess, sys, tempfile
+          import runpy
+          runpy.run_path("tests/conftest.py")["pytest_configure"]()
+          assert os.environ["QT_AUDIO_BACKEND"] == "pulseaudio"
           path = pathlib.Path("tests/test_qt_library_thumbnail_reflow.py")
           code = path.read_text().replace('phase("window_loaded")', 'os._exit(0)')
           for i in range(60):
@@ -42,6 +45,8 @@ jobs:
                   try:
                       out, err = child.communicate(timeout=24)
                       assert child.returncode == 0, err
+                      assert b"pw.conf" not in err, err
+                      if i == 0: print(err)
                   except subprocess.TimeoutExpired as error:
                       print(error.stdout, error.stderr)
                       print("Window stalled")
