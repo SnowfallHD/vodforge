@@ -18,11 +18,11 @@
         "Observed error: Could not reset the batch failure report. Check that the log folder is writable, then retry."
       ],
       "artifacts": [
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/interaction-observation.json"
+        "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
+        "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/interaction-observation.json"
       ],
       "error": null,
-      "raw_result": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/interaction-observation.json",
+      "raw_result": "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/interaction-observation.json",
       "raw_result_sha256": "f52b3f0408bcb0f555552a32386dc2a1242927b0cbb4ad8f413e8c51437fc9fc",
       "interaction_coverage": {
         "status": "unproven",
@@ -65,7 +65,7 @@
           "https://www.youtube.com/watch?v=one",
           "https://www.youtube.com/watch?v=two"
         ],
-        "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/output"
+        "output_dir": "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/output"
       },
       "observations": [
         {
@@ -73,7 +73,7 @@
           "elapsed_seconds": 1.2080126907676458e-06,
           "run_id": "c4a790fc0d5c4c9facbf1572d95c8edf",
           "report": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
+            "path": "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -88,7 +88,7 @@
           "elapsed_seconds": 0.0001102920068660751,
           "run_id": "c4a790fc0d5c4c9facbf1572d95c8edf",
           "report": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
+            "path": "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -103,7 +103,7 @@
           "elapsed_seconds": 0.0003999170003226027,
           "run_id": "c4a790fc0d5c4c9facbf1572d95c8edf",
           "report": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
+            "path": "/tmp/vfq-txp19655/cases/reliability-batch-report-reset/batch-url-failures.txt",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -120,7 +120,7 @@
         }
       ]
     },
-    "case_root": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases",
+    "case_root": "/tmp/vfq-txp19655/cases",
     "folder": "reliability-batch-report-reset",
     "workers": {}
   },
@@ -158,12 +158,12 @@
         "The owning cleanup removed the final private root: True"
       ],
       "artifacts": [
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/skip-staging-trace.json",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/successor-staging-trace.json",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/interaction-observation.json"
+        "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/skip-staging-trace.json",
+        "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/successor-staging-trace.json",
+        "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/interaction-observation.json"
       ],
       "error": null,
-      "raw_result": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/interaction-observation.json",
+      "raw_result": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/interaction-observation.json",
       "raw_result_sha256": "95a2244fd1ac6ace5b0309885f049355fe084bd5b900e28124016f41a812e2ab",
       "interaction_coverage": {
         "status": "unproven",
@@ -206,13 +206,13 @@
           "phase": "before_skip",
           "elapsed_seconds": 8.300412446260452e-08,
           "root": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
             "exists": true,
             "symlink": false,
             "mode": 448
           },
           "metadata": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/.DS_Store",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/.DS_Store",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -224,7 +224,7 @@
           "phase": "after_skip",
           "elapsed_seconds": 0.9689670829975512,
           "root": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
             "exists": false
           }
         },
@@ -232,7 +232,7 @@
           "phase": "after_commit",
           "elapsed_seconds": 2.0098519580060383,
           "root": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
             "exists": false
           }
         },
@@ -240,13 +240,13 @@
           "phase": "before_library_removal",
           "elapsed_seconds": 2.018908875004854,
           "stage": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65",
             "exists": true,
             "symlink": false,
             "mode": 448
           },
           "sentinel": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65/active-owner-sentinel",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65/active-owner-sentinel",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -254,7 +254,7 @@
             "sha256": "bf257c6a58812887dcb4d9e2bf5d9371287e241ead186a3e170c404017c69978"
           },
           "media": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/saved-library-item.mp4",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/saved-library-item.mp4",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -266,8 +266,8 @@
               "id": "saved-staging-fixture",
               "title": "Saved staging lifecycle fixture",
               "vodforge_output_type": "MP4",
-              "vodforge_output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
-              "vodforge_output_path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/saved-library-item.mp4"
+              "vodforge_output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+              "vodforge_output_path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/saved-library-item.mp4"
             }
           ]
         },
@@ -275,13 +275,13 @@
           "phase": "after_library_removal",
           "elapsed_seconds": 2.0195646659994964,
           "stage": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65",
             "exists": true,
             "symlink": false,
             "mode": 448
           },
           "sentinel": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65/active-owner-sentinel",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65/active-owner-sentinel",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -289,7 +289,7 @@
             "sha256": "bf257c6a58812887dcb4d9e2bf5d9371287e241ead186a3e170c404017c69978"
           },
           "media": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/saved-library-item.mp4",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/saved-library-item.mp4",
             "exists": true,
             "symlink": false,
             "mode": 420,
@@ -302,27 +302,27 @@
           "phase": "after_owner_cleanup",
           "elapsed_seconds": 2.020189000002574,
           "stage": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/49ccde65",
             "exists": false
           },
           "root": {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage",
             "exists": false
           }
         }
       ],
       "workers": {
         "skipped": {
-          "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-skip/pipeline-result.json",
+          "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-skip/pipeline-result.json",
           "sha256": "d26529dd5e70e0c229659e3fa0050298ad74fa1182859f7bf493b1663c714be0"
         },
         "completed": {
-          "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-successor/pipeline-result.json",
+          "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-successor/pipeline-result.json",
           "sha256": "72de1514944cd4c6468ddbb5782b3cea148371b8a85426dfa4ea9966f100adc9"
         }
       }
     },
-    "case_root": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases",
+    "case_root": "/tmp/vfq-txp19655/cases",
     "folder": "lifecycle-staging-transitions",
     "workers": {
       "skipped": {
@@ -343,7 +343,7 @@
           "embed_thumbnail": false,
           "embed_metadata": true,
           "requested_mp3_bitrate_kbps": null,
-          "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output"
+          "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output"
         },
         "duration_seconds": 0.9584,
         "job_initialization_seconds": 0.6917,
@@ -365,7 +365,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -447,7 +447,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -529,7 +529,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -611,7 +611,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -787,7 +787,7 @@
                 "vodforge_attempt_signature": "6230ad2517802b6fd8c3a438043f4c0bc74eb0803638f27baf483b8ea1ac6522",
                 "vodforge_output_variant": "MP4 720p CTV [98feca74f9a0c650]",
                 "vodforge_output_profile": "MP4 \u2022 720p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "vodforge_encoding_summary": {
                   "source": {
                     "Source format selector used": "hls-2100",
@@ -844,7 +844,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -932,7 +932,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1020,7 +1020,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1108,7 +1108,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1201,7 +1201,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1294,7 +1294,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1397,7 +1397,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1573,7 +1573,7 @@
                 "vodforge_attempt_signature": "6230ad2517802b6fd8c3a438043f4c0bc74eb0803638f27baf483b8ea1ac6522",
                 "vodforge_output_variant": "MP4 720p CTV [98feca74f9a0c650]",
                 "vodforge_output_profile": "MP4 \u2022 720p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "vodforge_encoding_summary": {
                   "source": {
                     "Source format selector used": "hls-2100",
@@ -1631,7 +1631,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -1775,7 +1775,7 @@
                   "vodforge_attempt_signature": "6230ad2517802b6fd8c3a438043f4c0bc74eb0803638f27baf483b8ea1ac6522",
                   "vodforge_output_variant": "MP4 720p CTV [98feca74f9a0c650]",
                   "vodforge_output_profile": "MP4 \u2022 720p \u2022 CTV",
-                  "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                  "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                   "vodforge_encoding_summary": {
                     "source": {
                       "Source format selector used": "hls-2100",
@@ -1961,7 +1961,7 @@
                 "vodforge_attempt_signature": "6230ad2517802b6fd8c3a438043f4c0bc74eb0803638f27baf483b8ea1ac6522",
                 "vodforge_output_variant": "MP4 720p CTV [98feca74f9a0c650]",
                 "vodforge_output_profile": "MP4 \u2022 720p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "vodforge_encoding_summary": {
                   "source": {
                     "Source format selector used": "hls-2100",
@@ -2023,7 +2023,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/slow/page",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "720p",
                 "export_mode": "Auto CBR",
@@ -2119,7 +2119,7 @@
             "total_bytes": 6591468.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           },
           {
             "elapsed_seconds": 0.7598,
@@ -2128,7 +2128,7 @@
             "total_bytes": 6594540.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           },
           {
             "elapsed_seconds": 0.76,
@@ -2137,7 +2137,7 @@
             "total_bytes": 6600684.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           },
           {
             "elapsed_seconds": 0.7601,
@@ -2146,7 +2146,7 @@
             "total_bytes": 6612972.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           },
           {
             "elapsed_seconds": 0.7898,
@@ -2155,7 +2155,7 @@
             "total_bytes": 6637548.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           },
           {
             "elapsed_seconds": 0.846,
@@ -2164,7 +2164,7 @@
             "total_bytes": 6686700.0,
             "speed_bytes_per_second": 218918.19664719093,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           },
           {
             "elapsed_seconds": 0.9605,
@@ -2173,7 +2173,7 @@
             "total_bytes": 6785004.0,
             "speed_bytes_per_second": 345531.16272024997,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4"
           }
         ],
         "control_trace": [
@@ -2323,7 +2323,7 @@
           "vodforge_attempt_signature": "6230ad2517802b6fd8c3a438043f4c0bc74eb0803638f27baf483b8ea1ac6522",
           "vodforge_output_variant": "MP4 720p CTV [98feca74f9a0c650]",
           "vodforge_output_profile": "MP4 \u2022 720p \u2022 CTV",
-          "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+          "vodforge_output_profile_details": "MP4 \u2022 720p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
           "vodforge_encoding_summary": {
             "source": {
               "Source format selector used": "hls-2100",
@@ -2644,8 +2644,8 @@
         "active_children_before_harness_cleanup": [],
         "active_children_after_harness_cleanup": [],
         "harness_emergency_cleanup_used": false,
-        "diagnostics_path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/production-state/diagnostics/latest.log",
-        "diagnostic_excerpt": "[2026-10-10T09:11:01.010] playlist detection skipped: Ignore playlists is active\n[2026-10-10T09:11:01.010] single video detected\n[2026-10-10T09:11:01.010] Video 1 of 1 preflight runtime path: ffmpeg=/opt/homebrew/bin/ffmpeg\n[2026-10-10T09:11:01.010] Video 1 of 1 preflight runtime path: deno=/opt/homebrew/bin/deno\n[2026-10-10T09:11:01.010] Video 1 of 1 preflight Deno/bundled-EJS enabled\n[2026-10-10T09:11:01.011] Video 1 of 1 preflight options: {\n  \"extract_flat\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"fragment_retries\": 0,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"noplaylist\": true,\n  \"quiet\": true,\n  \"retries\": 0,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"skip_download\": true,\n  \"socket_timeout\": 30\n}\n[2026-10-10T09:11:01.011] Video 1 of 1 analysis start\n[2026-10-10T09:11:01.286] preflight yt-dlp DEBUG: [generic] Extracting URL: http://127.0.0.1:54940/slow/page\n[2026-10-10T09:11:01.286] preflight yt-dlp DEBUG: [generic] page: Downloading webpage\n[2026-10-10T09:11:01.296] preflight yt-dlp WARNING: [generic] Falling back on generic information extractor\n[2026-10-10T09:11:01.297] preflight yt-dlp DEBUG: [generic] page: Extracting information\n[2026-10-10T09:11:01.405] preflight yt-dlp DEBUG: [html5] page: Downloading m3u8 information\n[2026-10-10T09:11:01.658] Video 1 of 1 analysis completed elapsed_seconds=0.647\n[2026-10-10T09:11:01.688] compact output folder selected: primary_length=269 fallback=/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026 [page-1] - MP4 720p CTV [98feca74f9a0c650] filename=A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026.mp4\n[2026-10-10T09:11:01.689] compact output folder selected: primary_length=269 fallback=/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026 [page-1] - MP4 720p CTV [98feca74f9a0c650] filename=A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026.mp4\n[2026-10-10T09:11:01.693] Video 1 of 1 download options: {\n  \"concurrent_fragment_downloads\": 1,\n  \"embed_infojson\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"format\": \"hls-2100/best\",\n  \"fragment_retries\": 15,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"merge_output_format\": \"mp4\",\n  \"noplaylist\": true,\n  \"noprogress\": true,\n  \"outtmpl\": \"%(id)s.%(ext)s\",\n  \"paths\": {\n    \"home\": \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b\",\n    \"temp\": \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b\"\n  },\n  \"postprocessor_args\": {\n    \"metadata+ffmpeg_o\": [\n      \"-metadata\",\n      \"keywords=vodforge-quality,synthetic-fixture,unicode-\\u0394\"\n    ]\n  },\n  \"postprocessors\": [\n    {\n      \"key\": \"FFmpegVideoConvertor\",\n      \"preferedformat\": \"mp4\"\n    },\n    {\n      \"add_chapters\": true,\n      \"add_metadata\": true,\n      \"key\": \"FFmpegMetadata\"\n    }\n  ],\n  \"progress_hooks\": [\n    \"<callable traced_progress>\"\n  ],\n  \"restrictfilenames\": false,\n  \"retries\": 15,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"fragment\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"http\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"windowsfilenames\": true,\n  \"writeinfojson\": false,\n  \"writethumbnail\": false\n}\n[2026-10-10T09:11:01.722] yt-dlp DEBUG: [info] page-1: Downloading 1 format(s): hls-2100\n[2026-10-10T09:11:01.723] yt-dlp DEBUG: [hlsnative] Downloading m3u8 manifest\n[2026-10-10T09:11:01.758] yt-dlp DEBUG: [hlsnative] Total fragments: 3\n[2026-10-10T09:11:01.758] yt-dlp DEBUG: [download] Destination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4\n[2026-10-10T09:11:01.968] QUALITY CASE lifecycle-staging-skip 48476f8115cd4e23a273dff05b1d87a2 END\n"
+        "diagnostics_path": "/tmp/vfq-txp19655/production-state/diagnostics/latest.log",
+        "diagnostic_excerpt": "[2026-10-10T09:11:01.010] playlist detection skipped: Ignore playlists is active\n[2026-10-10T09:11:01.010] single video detected\n[2026-10-10T09:11:01.010] Video 1 of 1 preflight runtime path: ffmpeg=/opt/homebrew/bin/ffmpeg\n[2026-10-10T09:11:01.010] Video 1 of 1 preflight runtime path: deno=/opt/homebrew/bin/deno\n[2026-10-10T09:11:01.010] Video 1 of 1 preflight Deno/bundled-EJS enabled\n[2026-10-10T09:11:01.011] Video 1 of 1 preflight options: {\n  \"extract_flat\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"fragment_retries\": 0,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"noplaylist\": true,\n  \"quiet\": true,\n  \"retries\": 0,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"skip_download\": true,\n  \"socket_timeout\": 30\n}\n[2026-10-10T09:11:01.011] Video 1 of 1 analysis start\n[2026-10-10T09:11:01.286] preflight yt-dlp DEBUG: [generic] Extracting URL: http://127.0.0.1:54940/slow/page\n[2026-10-10T09:11:01.286] preflight yt-dlp DEBUG: [generic] page: Downloading webpage\n[2026-10-10T09:11:01.296] preflight yt-dlp WARNING: [generic] Falling back on generic information extractor\n[2026-10-10T09:11:01.297] preflight yt-dlp DEBUG: [generic] page: Extracting information\n[2026-10-10T09:11:01.405] preflight yt-dlp DEBUG: [html5] page: Downloading m3u8 information\n[2026-10-10T09:11:01.658] Video 1 of 1 analysis completed elapsed_seconds=0.647\n[2026-10-10T09:11:01.688] compact output folder selected: primary_length=269 fallback=/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026 [page-1] - MP4 720p CTV [98feca74f9a0c650] filename=A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026.mp4\n[2026-10-10T09:11:01.689] compact output folder selected: primary_length=269 fallback=/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026 [page-1] - MP4 720p CTV [98feca74f9a0c650] filename=A_B test \u2014 \u0394\u03bf\u03ba\u03b9\u03bc\u03ae_\u65e5\u2026.mp4\n[2026-10-10T09:11:01.693] Video 1 of 1 download options: {\n  \"concurrent_fragment_downloads\": 1,\n  \"embed_infojson\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"format\": \"hls-2100/best\",\n  \"fragment_retries\": 15,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"merge_output_format\": \"mp4\",\n  \"noplaylist\": true,\n  \"noprogress\": true,\n  \"outtmpl\": \"%(id)s.%(ext)s\",\n  \"paths\": {\n    \"home\": \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b\",\n    \"temp\": \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b\"\n  },\n  \"postprocessor_args\": {\n    \"metadata+ffmpeg_o\": [\n      \"-metadata\",\n      \"keywords=vodforge-quality,synthetic-fixture,unicode-\\u0394\"\n    ]\n  },\n  \"postprocessors\": [\n    {\n      \"key\": \"FFmpegVideoConvertor\",\n      \"preferedformat\": \"mp4\"\n    },\n    {\n      \"add_chapters\": true,\n      \"add_metadata\": true,\n      \"key\": \"FFmpegMetadata\"\n    }\n  ],\n  \"progress_hooks\": [\n    \"<callable traced_progress>\"\n  ],\n  \"restrictfilenames\": false,\n  \"retries\": 15,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"fragment\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"http\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"windowsfilenames\": true,\n  \"writeinfojson\": false,\n  \"writethumbnail\": false\n}\n[2026-10-10T09:11:01.722] yt-dlp DEBUG: [info] page-1: Downloading 1 format(s): hls-2100\n[2026-10-10T09:11:01.723] yt-dlp DEBUG: [hlsnative] Downloading m3u8 manifest\n[2026-10-10T09:11:01.758] yt-dlp DEBUG: [hlsnative] Total fragments: 3\n[2026-10-10T09:11:01.758] yt-dlp DEBUG: [download] Destination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/dd3fd80b/page-1.mp4\n[2026-10-10T09:11:01.968] QUALITY CASE lifecycle-staging-skip 48476f8115cd4e23a273dff05b1d87a2 END\n"
       },
       "completed": {
         "case_id": "lifecycle-staging-successor",
@@ -2665,7 +2665,7 @@
           "embed_thumbnail": false,
           "embed_metadata": true,
           "requested_mp3_bitrate_kbps": null,
-          "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output"
+          "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output"
         },
         "duration_seconds": 0.9964,
         "job_initialization_seconds": 0.1495,
@@ -2687,7 +2687,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -2769,7 +2769,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -2851,7 +2851,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -2933,7 +2933,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3109,7 +3109,7 @@
                 "vodforge_attempt_signature": "5f37b9758c8f0e6b195d6d1a7d0fe4b7e549356741d0f71bf9691c998f1ff976",
                 "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
                 "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "vodforge_encoding_summary": {
                   "source": {
                     "Source format selector used": "hls-1100",
@@ -3164,7 +3164,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3252,7 +3252,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3340,7 +3340,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3433,7 +3433,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3526,7 +3526,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3639,7 +3639,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3815,17 +3815,17 @@
                 "vodforge_attempt_signature": "5f37b9758c8f0e6b195d6d1a7d0fe4b7e549356741d0f71bf9691c998f1ff976",
                 "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
                 "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "requested_downloads": [
                   {
-                    "_filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
-                    "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "_filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
                     "__postprocessors": [
                       "<yt_dlp.postprocessor.ffmpeg.FFmpegFixupM3u8PP object at 0x1157cc2f0>"
                     ],
                     "__real_download": true,
-                    "__finaldir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
-                    "filepath": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "__finaldir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
+                    "filepath": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
                     "__write_download_archive": true
                   }
                 ],
@@ -3893,7 +3893,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -3991,7 +3991,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4082,7 +4082,7 @@
             "elapsed_seconds": 0.9652,
             "kind": "download_folders",
             "payload": [
-              "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
+              "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
             ]
           },
           {
@@ -4091,7 +4091,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4170,7 +4170,7 @@
                 "nvenc_applicable": null,
                 "translated_subtitle_language": null
               },
-              "line": "Video 1 of 1: packaged media file /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4"
+              "line": "Video 1 of 1: packaged media file /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4"
             }
           },
           {
@@ -4184,7 +4184,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4272,7 +4272,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4448,17 +4448,17 @@
                 "vodforge_attempt_signature": "5f37b9758c8f0e6b195d6d1a7d0fe4b7e549356741d0f71bf9691c998f1ff976",
                 "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
                 "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "requested_downloads": [
                   {
-                    "_filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
-                    "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "_filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
                     "__postprocessors": [
                       "<yt_dlp.postprocessor.ffmpeg.FFmpegFixupM3u8PP object at 0x1157cc2f0>"
                     ],
                     "__real_download": true,
-                    "__finaldir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
-                    "filepath": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "__finaldir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
+                    "filepath": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
                     "__write_download_archive": true
                   }
                 ],
@@ -4484,7 +4484,7 @@
                   },
                   "output": {
                     "Output status": "Final Output",
-                    "Output file path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
+                    "Output file path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
                     "Output container": "mp4",
                     "Output resolution": "640x360",
                     "Output frame rate": "30 fps",
@@ -4507,7 +4507,7 @@
                   },
                   "warnings": []
                 },
-                "_vodforge_output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
+                "_vodforge_output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
               }
             }
           },
@@ -4517,7 +4517,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4605,7 +4605,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4781,17 +4781,17 @@
                 "vodforge_attempt_signature": "5f37b9758c8f0e6b195d6d1a7d0fe4b7e549356741d0f71bf9691c998f1ff976",
                 "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
                 "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+                "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
                 "requested_downloads": [
                   {
-                    "_filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
-                    "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "_filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
                     "__postprocessors": [
                       "<yt_dlp.postprocessor.ffmpeg.FFmpegFixupM3u8PP object at 0x1157cc2f0>"
                     ],
                     "__real_download": true,
-                    "__finaldir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
-                    "filepath": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+                    "__finaldir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
+                    "filepath": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
                     "__write_download_archive": true
                   }
                 ],
@@ -4817,7 +4817,7 @@
                   },
                   "output": {
                     "Output status": "Final Output",
-                    "Output file path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
+                    "Output file path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
                     "Output container": "mp4",
                     "Output resolution": "640x360",
                     "Output frame rate": "30 fps",
@@ -4840,9 +4840,9 @@
                   },
                   "warnings": []
                 },
-                "_vodforge_output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
+                "_vodforge_output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
               },
-              "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
+              "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
             }
           },
           {
@@ -4851,7 +4851,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -4930,7 +4930,7 @@
                 "nvenc_applicable": null,
                 "translated_subtitle_language": null
               },
-              "line": "Video 1 of 1: saved compact video metadata /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/metadata.json"
+              "line": "Video 1 of 1: saved compact video metadata /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/metadata.json"
             }
           },
           {
@@ -4939,7 +4939,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -5018,7 +5018,7 @@
                 "nvenc_applicable": null,
                 "translated_subtitle_language": null
               },
-              "line": "Video 1 of 1: saved thumbnail /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/thumbnail.jpeg"
+              "line": "Video 1 of 1: saved thumbnail /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/thumbnail.jpeg"
             }
           },
           {
@@ -5037,7 +5037,7 @@
             "payload": {
               "job": {
                 "url": "http://127.0.0.1:54940/page/unicode?staging-lifecycle=successor",
-                "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output",
+                "output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output",
                 "output_type": "MP4",
                 "quality_label": "360p",
                 "export_mode": "Auto CBR",
@@ -5133,7 +5133,7 @@
             "total_bytes": 875140.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1875,
@@ -5142,7 +5142,7 @@
             "total_bytes": 876164.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1877,
@@ -5151,7 +5151,7 @@
             "total_bytes": 878212.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1879,
@@ -5160,7 +5160,7 @@
             "total_bytes": 882308.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1881,
@@ -5169,7 +5169,7 @@
             "total_bytes": 890500.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1883,
@@ -5178,7 +5178,7 @@
             "total_bytes": 906884.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1885,
@@ -5187,7 +5187,7 @@
             "total_bytes": 939652.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1888,
@@ -5196,7 +5196,7 @@
             "total_bytes": 1005188.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1891,
@@ -5205,7 +5205,7 @@
             "total_bytes": 1136260.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1896,
@@ -5214,7 +5214,7 @@
             "total_bytes": 1398404.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1906,
@@ -5223,7 +5223,7 @@
             "total_bytes": 1750280.0,
             "speed_bytes_per_second": 0,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           },
           {
             "elapsed_seconds": 0.1917,
@@ -5232,7 +5232,7 @@
             "total_bytes": 875140,
             "speed_bytes_per_second": 161494267.34832153,
             "eta_seconds": null,
-            "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
+            "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4"
           }
         ],
         "control_trace": [
@@ -5362,17 +5362,17 @@
           "vodforge_attempt_signature": "5f37b9758c8f0e6b195d6d1a7d0fe4b7e549356741d0f71bf9691c998f1ff976",
           "vodforge_output_variant": "MP4 360p CTV [3a352b362be3df98]",
           "vodforge_output_profile": "MP4 \u2022 360p \u2022 CTV",
-          "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
+          "vodforge_output_profile_details": "MP4 \u2022 360p \u2022 CTV\nDestination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output\nEmbedded metadata: Yes\nEmbedded thumbnail: No\nSeparate thumbnail: Yes\nMetadata file: Yes\nTranslated subtitles: Off\nTags: vodforge-quality, synthetic-fixture, unicode-\u0394",
           "requested_downloads": [
             {
-              "_filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
-              "filename": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+              "_filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+              "filename": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
               "__postprocessors": [
                 "<yt_dlp.postprocessor.ffmpeg.FFmpegFixupM3u8PP object at 0x1157cc2f0>"
               ],
               "__real_download": true,
-              "__finaldir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
-              "filepath": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
+              "__finaldir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a",
+              "filepath": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4",
               "__write_download_archive": true
             }
           ],
@@ -5398,7 +5398,7 @@
             },
             "output": {
               "Output status": "Final Output",
-              "Output file path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
+              "Output file path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
               "Output container": "mp4",
               "Output resolution": "640x360",
               "Output frame rate": "30 fps",
@@ -5421,11 +5421,11 @@
             },
             "warnings": []
           },
-          "_vodforge_output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
+          "_vodforge_output_dir": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]"
         },
         "outputs": [
           {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/A_B test \u2014\u2026.mp4",
             "size_bytes": 1348706,
             "sha256": "7be849e119b91ee9d28f51eccf82e2baf224f1edba97fe00359879c34fa22443",
             "ffprobe": {
@@ -5522,12 +5522,12 @@
             "readable": true
           },
           {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/metadata.json",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/metadata.json",
             "size_bytes": 2562,
             "sha256": "7e3ce29245bb74e33281d1cd61843b13b4c6785ad8b5d3b348ad211c70f107d1"
           },
           {
-            "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/thumbnail.jpeg",
+            "path": "/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Ch\u2026/videos - no playlist/A_B test\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98]/thumbnail.jpeg",
             "size_bytes": 1926,
             "sha256": "d2df2d2feb8fe3eb5bed9005ba3e10bbca2e07797a3d7090933fb788348f158b"
           }
@@ -5894,8 +5894,8 @@
         "active_children_before_harness_cleanup": [],
         "active_children_after_harness_cleanup": [],
         "harness_emergency_cleanup_used": false,
-        "diagnostics_path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/production-state/diagnostics/latest.log",
-        "diagnostic_excerpt": "[2026-10-10T09:11:01.981] playlist detection skipped: Ignore playlists is active\n[2026-10-10T09:11:01.981] single video detected\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight runtime path: ffmpeg=/opt/homebrew/bin/ffmpeg\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight runtime path: deno=/opt/homebrew/bin/deno\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight Deno/bundled-EJS enabled\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight options: {\n  \"extract_flat\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"fragment_retries\": 0,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"noplaylist\": true,\n  \"quiet\": true,\n  \"retries\": 0,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"skip_download\": true,\n  \"socket_timeout\": 30\n}\n[2026-10-10T09:11:01.982] Video 1 of 1 analysis start\n[2026-10-10T09:11:02.016] preflight yt-dlp DEBUG: [generic] Extracting URL: http://127.0.0.1:54940/page/unicode\n[2026-10-10T09:11:02.016] preflight yt-dlp DEBUG: [generic] unicode?staging-lifecycle=successor: Downloading webpage\n[2026-10-10T09:11:02.021] preflight yt-dlp WARNING: [generic] Falling back on generic information extractor\n[2026-10-10T09:11:02.021] preflight yt-dlp DEBUG: [generic] unicode?staging-lifecycle=successor: Extracting information\n[2026-10-10T09:11:02.023] preflight yt-dlp DEBUG: [html5] unicode?staging-lifecycle=successor: Downloading m3u8 information\n[2026-10-10T09:11:02.031] Video 1 of 1 analysis completed elapsed_seconds=0.049\n[2026-10-10T09:11:02.113] compact output folder selected: primary_length=261 fallback=/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98] filename=A_B test \u2014\u2026.mp4\n[2026-10-10T09:11:02.115] compact output folder selected: primary_length=261 fallback=/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98] filename=A_B test \u2014\u2026.mp4\n[2026-10-10T09:11:02.120] Video 1 of 1 download options: {\n  \"concurrent_fragment_downloads\": 1,\n  \"embed_infojson\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"format\": \"hls-1100/best\",\n  \"fragment_retries\": 15,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"merge_output_format\": \"mp4\",\n  \"noplaylist\": true,\n  \"noprogress\": true,\n  \"outtmpl\": \"%(id)s.%(ext)s\",\n  \"paths\": {\n    \"home\": \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a\",\n    \"temp\": \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a\"\n  },\n  \"postprocessor_args\": {\n    \"metadata+ffmpeg_o\": [\n      \"-metadata\",\n      \"keywords=vodforge-quality,synthetic-fixture,unicode-\\u0394\"\n    ]\n  },\n  \"postprocessors\": [\n    {\n      \"key\": \"FFmpegVideoConvertor\",\n      \"preferedformat\": \"mp4\"\n    },\n    {\n      \"add_chapters\": true,\n      \"add_metadata\": true,\n      \"key\": \"FFmpegMetadata\"\n    }\n  ],\n  \"progress_hooks\": [\n    \"<callable traced_progress>\"\n  ],\n  \"restrictfilenames\": false,\n  \"retries\": 15,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"fragment\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"http\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"windowsfilenames\": true,\n  \"writeinfojson\": false,\n  \"writethumbnail\": false\n}\n[2026-10-10T09:11:02.150] yt-dlp DEBUG: [info] unicode?staging-lifecycle=successor-1: Downloading 1 format(s): hls-1100\n[2026-10-10T09:11:02.151] yt-dlp DEBUG: [hlsnative] Downloading m3u8 manifest\n[2026-10-10T09:11:02.156] yt-dlp DEBUG: [hlsnative] Total fragments: 1\n[2026-10-10T09:11:02.156] yt-dlp DEBUG: [download] Destination: /private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\n[2026-10-10T09:11:02.162] yt-dlp DEBUG: [download] Download completed\n[2026-10-10T09:11:02.261] yt-dlp DEBUG: [FixupM3u8] Fixing MPEG-TS in MP4 container of \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\"\n[2026-10-10T09:11:02.305] yt-dlp DEBUG: [VideoConvertor] Not converting media file \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\"; already is in target format mp4\n[2026-10-10T09:11:02.305] yt-dlp DEBUG: [Metadata] Adding metadata to \"/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\"\n[2026-10-10T09:11:02.343] Video 1 of 1 download and yt-dlp post-processing elapsed_seconds=0.223\n[2026-10-10T09:11:02.344] Video 1 of 1 ffmpeg command: ['/opt/homebrew/bin/ffmpeg', '-y', '-nostdin', '-hide_banner', '-loglevel', 'warning', '-threads:v:0', '4', '-filter_threads', '4', '-filter_complex_threads', '4', '-i', '/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4', '-map', '0:v:0', '-map', '0:a:0?', '-map', '0:s?', '-c:v', 'libx264', '-preset', 'medium', '-b:v', '1500k', '-minrate', '1500k', '-maxrate', '1500k', '-bufsize', '3000k', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-x264-params', 'nal-hrd=cbr:force-cfr=1:8x8dct=1', '-force_key_frames:v:0', 'expr:gte(t,n_forced*2)', '-g:v:0', '60', '-fps_mode:v:0', 'cfr', '-r:v:0', '30.00000000', '-threads:v:0', '4', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2', '-c:s', 'mov_text', '-map_metadata', '0', '-nostats', '-progress', 'pipe:1', '/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/__vodforge-tmp.mp4']\n[2026-10-10T09:11:02.898] Video 1 of 1 transcode elapsed_seconds=0.554\n[2026-10-10T09:11:02.931] Video 1 of 1 artifact validation elapsed_seconds=0.033\n[2026-10-10T09:11:02.936] Video 1 of 1 atomic output commit elapsed_seconds=0.004\n[2026-10-10T09:11:02.975] QUALITY CASE lifecycle-staging-successor fcb1cc7e0acb4ba2bd371e0289c572f0 END\n"
+        "diagnostics_path": "/tmp/vfq-txp19655/production-state/diagnostics/latest.log",
+        "diagnostic_excerpt": "[2026-10-10T09:11:01.981] playlist detection skipped: Ignore playlists is active\n[2026-10-10T09:11:01.981] single video detected\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight runtime path: ffmpeg=/opt/homebrew/bin/ffmpeg\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight runtime path: deno=/opt/homebrew/bin/deno\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight Deno/bundled-EJS enabled\n[2026-10-10T09:11:01.982] Video 1 of 1 preflight options: {\n  \"extract_flat\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"fragment_retries\": 0,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"noplaylist\": true,\n  \"quiet\": true,\n  \"retries\": 0,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"skip_download\": true,\n  \"socket_timeout\": 30\n}\n[2026-10-10T09:11:01.982] Video 1 of 1 analysis start\n[2026-10-10T09:11:02.016] preflight yt-dlp DEBUG: [generic] Extracting URL: http://127.0.0.1:54940/page/unicode\n[2026-10-10T09:11:02.016] preflight yt-dlp DEBUG: [generic] unicode?staging-lifecycle=successor: Downloading webpage\n[2026-10-10T09:11:02.021] preflight yt-dlp WARNING: [generic] Falling back on generic information extractor\n[2026-10-10T09:11:02.021] preflight yt-dlp DEBUG: [generic] unicode?staging-lifecycle=successor: Extracting information\n[2026-10-10T09:11:02.023] preflight yt-dlp DEBUG: [html5] unicode?staging-lifecycle=successor: Downloading m3u8 information\n[2026-10-10T09:11:02.031] Video 1 of 1 analysis completed elapsed_seconds=0.049\n[2026-10-10T09:11:02.113] compact output folder selected: primary_length=261 fallback=/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98] filename=A_B test \u2014\u2026.mp4\n[2026-10-10T09:11:02.115] compact output folder selected: primary_length=261 fallback=/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/Unknown Channel/videos - no playlist/A_B\u2026 [unicode_staging-lifecycle=succe\u2026] - MP4 360p CTV [3a352b362be3df98] filename=A_B test \u2014\u2026.mp4\n[2026-10-10T09:11:02.120] Video 1 of 1 download options: {\n  \"concurrent_fragment_downloads\": 1,\n  \"embed_infojson\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"format\": \"hls-1100/best\",\n  \"fragment_retries\": 15,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"merge_output_format\": \"mp4\",\n  \"noplaylist\": true,\n  \"noprogress\": true,\n  \"outtmpl\": \"%(id)s.%(ext)s\",\n  \"paths\": {\n    \"home\": \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a\",\n    \"temp\": \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a\"\n  },\n  \"postprocessor_args\": {\n    \"metadata+ffmpeg_o\": [\n      \"-metadata\",\n      \"keywords=vodforge-quality,synthetic-fixture,unicode-\\u0394\"\n    ]\n  },\n  \"postprocessors\": [\n    {\n      \"key\": \"FFmpegVideoConvertor\",\n      \"preferedformat\": \"mp4\"\n    },\n    {\n      \"add_chapters\": true,\n      \"add_metadata\": true,\n      \"key\": \"FFmpegMetadata\"\n    }\n  ],\n  \"progress_hooks\": [\n    \"<callable traced_progress>\"\n  ],\n  \"restrictfilenames\": false,\n  \"retries\": 15,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"fragment\": \"<callable ytdlp_retry_sleep_seconds>\",\n    \"http\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"windowsfilenames\": true,\n  \"writeinfojson\": false,\n  \"writethumbnail\": false\n}\n[2026-10-10T09:11:02.150] yt-dlp DEBUG: [info] unicode?staging-lifecycle=successor-1: Downloading 1 format(s): hls-1100\n[2026-10-10T09:11:02.151] yt-dlp DEBUG: [hlsnative] Downloading m3u8 manifest\n[2026-10-10T09:11:02.156] yt-dlp DEBUG: [hlsnative] Total fragments: 1\n[2026-10-10T09:11:02.156] yt-dlp DEBUG: [download] Destination: /tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\n[2026-10-10T09:11:02.162] yt-dlp DEBUG: [download] Download completed\n[2026-10-10T09:11:02.261] yt-dlp DEBUG: [FixupM3u8] Fixing MPEG-TS in MP4 container of \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\"\n[2026-10-10T09:11:02.305] yt-dlp DEBUG: [VideoConvertor] Not converting media file \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\"; already is in target format mp4\n[2026-10-10T09:11:02.305] yt-dlp DEBUG: [Metadata] Adding metadata to \"/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4\"\n[2026-10-10T09:11:02.343] Video 1 of 1 download and yt-dlp post-processing elapsed_seconds=0.223\n[2026-10-10T09:11:02.344] Video 1 of 1 ffmpeg command: ['/opt/homebrew/bin/ffmpeg', '-y', '-nostdin', '-hide_banner', '-loglevel', 'warning', '-threads:v:0', '4', '-filter_threads', '4', '-filter_complex_threads', '4', '-i', '/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/unicode\uff1fstaging-lifecycle=successor-1.mp4', '-map', '0:v:0', '-map', '0:a:0?', '-map', '0:s?', '-c:v', 'libx264', '-preset', 'medium', '-b:v', '1500k', '-minrate', '1500k', '-maxrate', '1500k', '-bufsize', '3000k', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-x264-params', 'nal-hrd=cbr:force-cfr=1:8x8dct=1', '-force_key_frames:v:0', 'expr:gte(t,n_forced*2)', '-g:v:0', '60', '-fps_mode:v:0', 'cfr', '-r:v:0', '30.00000000', '-threads:v:0', '4', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2', '-c:s', 'mov_text', '-map_metadata', '0', '-nostats', '-progress', 'pipe:1', '/tmp/vfq-txp19655/cases/lifecycle-staging-transitions/output/.vfstage/454a9a9a/__vodforge-tmp.mp4']\n[2026-10-10T09:11:02.898] Video 1 of 1 transcode elapsed_seconds=0.554\n[2026-10-10T09:11:02.931] Video 1 of 1 artifact validation elapsed_seconds=0.033\n[2026-10-10T09:11:02.936] Video 1 of 1 atomic output commit elapsed_seconds=0.004\n[2026-10-10T09:11:02.975] QUALITY CASE lifecycle-staging-successor fcb1cc7e0acb4ba2bd371e0289c572f0 END\n"
       }
     }
   },

@@ -34,10 +34,10 @@
       "This scenario does not treat generic URL support as promised VODForge behavior; it tests boundary cleanliness."
     ],
     "artifacts": [
-      "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/production-state/diagnostics/latest.log"
+      "/tmp/vfq-3uwyflbi/production-state/diagnostics/latest.log"
     ],
     "error": "_DownloadItemExecutionError: ERROR: [generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with  --extractor-args \"generic:impersonate\"",
-    "raw_result": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/cases/public-w3c-sintel/pipeline-result.json",
+    "raw_result": "/tmp/vfq-3uwyflbi/cases/public-w3c-sintel/pipeline-result.json",
     "raw_result_sha256": "daa823f1cc199613fc8576287cf0104d6f84df0fe5d8e006d9776567d33c0c3a",
     "interaction_coverage": {
       "status": "unproven",
@@ -88,7 +88,7 @@
       "embed_thumbnail": false,
       "embed_metadata": true,
       "requested_mp3_bitrate_kbps": null,
-      "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/cases/public-w3c-sintel/output"
+      "output_dir": "/tmp/vfq-3uwyflbi/cases/public-w3c-sintel/output"
     },
     "duration_seconds": 0.5506,
     "job_initialization_seconds": null,
@@ -129,7 +129,7 @@
         "payload": {
           "job": {
             "url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
-            "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/cases/public-w3c-sintel/output",
+            "output_dir": "/tmp/vfq-3uwyflbi/cases/public-w3c-sintel/output",
             "output_type": "MP4",
             "quality_label": "480p",
             "export_mode": "Auto CBR",
@@ -211,7 +211,7 @@
         "payload": {
           "job": {
             "url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
-            "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/cases/public-w3c-sintel/output",
+            "output_dir": "/tmp/vfq-3uwyflbi/cases/public-w3c-sintel/output",
             "output_type": "MP4",
             "quality_label": "480p",
             "export_mode": "Auto CBR",
@@ -293,7 +293,7 @@
         "payload": {
           "job": {
             "url": "https://media.w3.org/2010/05/sintel/trailer.mp4",
-            "output_dir": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/cases/public-w3c-sintel/output",
+            "output_dir": "/tmp/vfq-3uwyflbi/cases/public-w3c-sintel/output",
             "output_type": "MP4",
             "quality_label": "480p",
             "export_mode": "Auto CBR",
@@ -527,9 +527,9 @@
     "active_children_before_harness_cleanup": [],
     "active_children_after_harness_cleanup": [],
     "harness_emergency_cleanup_used": false,
-    "diagnostics_path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/production-state/diagnostics/latest.log",
+    "diagnostics_path": "/tmp/vfq-3uwyflbi/production-state/diagnostics/latest.log",
     "diagnostic_excerpt": "[2026-10-10T10:15:59.766] playlist detection skipped: Ignore playlists is active\n[2026-10-10T10:15:59.767] single video detected\n[2026-10-10T10:15:59.767] Video 1 of 1 preflight runtime path: ffmpeg=/opt/homebrew/bin/ffmpeg\n[2026-10-10T10:15:59.767] Video 1 of 1 preflight runtime path: deno=/opt/homebrew/bin/deno\n[2026-10-10T10:15:59.767] Video 1 of 1 preflight Deno/bundled-EJS enabled\n[2026-10-10T10:15:59.767] Video 1 of 1 preflight options: {\n  \"extract_flat\": false,\n  \"extractor_retries\": 5,\n  \"ffmpeg_location\": \"/opt/homebrew/bin\",\n  \"fragment_retries\": 0,\n  \"ignore_no_formats_error\": true,\n  \"js_runtimes\": {\n    \"deno\": {\n      \"path\": \"/opt/homebrew/bin/deno\"\n    }\n  },\n  \"noplaylist\": true,\n  \"quiet\": true,\n  \"retries\": 0,\n  \"retry_sleep_functions\": {\n    \"extractor\": \"<callable ytdlp_retry_sleep_seconds>\"\n  },\n  \"skip_download\": true,\n  \"socket_timeout\": 30\n}\n[2026-10-10T10:15:59.767] Video 1 of 1 analysis start\n[2026-10-10T10:16:00.056] preflight yt-dlp DEBUG: [generic] Extracting URL: https://media.w3.org/2010/05/sintel/trailer.mp4\n[2026-10-10T10:16:00.056] preflight yt-dlp DEBUG: [generic] trailer: Downloading webpage\n[2026-10-10T10:16:00.217] preflight yt-dlp ERROR: ERROR: [generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with  --extractor-args \"generic:impersonate\"\n[2026-10-10T10:16:00.315] download worker error: DownloadError: ERROR: [generic] Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with  --extractor-args \"generic:impersonate\"\n[2026-10-10T10:16:00.315] QUALITY CASE public-w3c-sintel 8de6474fac2243c78f03c3acf1aae3f7 END\n"
   },
-  "old_root": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-3uwyflbi/cases/public-w3c-sintel",
+  "old_root": "/tmp/vfq-3uwyflbi/cases/public-w3c-sintel",
   "original_hash": "daa823f1cc199613fc8576287cf0104d6f84df0fe5d8e006d9776567d33c0c3a"
 }

@@ -10,6 +10,10 @@ creates new files and restarts testing.
 
 ## Preparing an independent fork
 
+Apply the [privacy and portability rules](README.md#privacy-and-portability)
+to the fork and its release downloads. Inspect the contents of packaged files
+and the text visible in screenshots before publishing.
+
 An independent distribution needs its own application identity, update feed and signing credentials. The checked-in workflow and scripts target the official product. Adapt and commit the following in your fork before running its first draft.
 
 - Give the fork its own name, icons, macOS bundle identifiers, Windows installer AppId and application data directories so it can coexist with an official installation. See the [trademark policy](../TRADEMARKS.md) and [Windows installer definition](../installer_windows.iss).

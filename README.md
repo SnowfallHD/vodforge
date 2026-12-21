@@ -542,6 +542,9 @@ and relaunches the app with rollback.
 
 ## Development
 
+Follow the [privacy and portability rules](docs/README.md#privacy-and-portability)
+for code, tests, documentation and assets.
+
 See the [architecture map](docs/architecture.md), [UI catalog](docs/ui-components.md),
 [current product guide](docs/current-design.md), [harness guide](engineering-quality/HARNESS_GUIDE.md)
 and [release checks](engineering-quality/RELEASE_GATE.md).

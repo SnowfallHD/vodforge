@@ -22,14 +22,14 @@
         "Batch-failure mode: 0o600"
       ],
       "artifacts": [
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/activity.log",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/interaction-observation.json"
+        "/tmp/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
+        "/tmp/vfq-9xcecmdo/cases/security-url-secret/activity.log",
+        "/tmp/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
+        "/tmp/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
+        "/tmp/vfq-9xcecmdo/cases/security-url-secret/interaction-observation.json"
       ],
       "error": null,
-      "raw_result": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/interaction-observation.json",
+      "raw_result": "/tmp/vfq-9xcecmdo/cases/security-url-secret/interaction-observation.json",
       "raw_result_sha256": "ae9911ef1e07fd034d88bf3f6701919e932b746ade17de317b368a0cb76ba9c6",
       "interaction_coverage": {
         "status": "unproven",
@@ -75,19 +75,19 @@
           "elapsed_seconds": 3.7500140024349093e-06,
           "files": [
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
               "exists": false
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/activity.log",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/activity.log",
               "exists": false
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
               "exists": false
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
               "exists": false
             }
           ]
@@ -105,7 +105,7 @@
           },
           "files": [
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
               "exists": true,
               "symlink": false,
               "mode": 384,
@@ -113,7 +113,7 @@
               "sha256": "b2f244466238e70bef9b00885959a99b947a55344edd4ca745aae646c89c125a"
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/activity.log",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/activity.log",
               "exists": true,
               "symlink": false,
               "mode": 384,
@@ -121,7 +121,7 @@
               "sha256": "0d5320151efc21422a6aaa2242768753ecd44680585b2fe1eff274374f997b29"
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
               "exists": true,
               "symlink": false,
               "mode": 384,
@@ -129,7 +129,7 @@
               "sha256": "b5ff2d46fbac2db0c0453755327b9ed1ed69780720e59400bc313f1a7f633b85"
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
               "exists": true,
               "symlink": false,
               "mode": 420,
@@ -143,7 +143,7 @@
           "elapsed_seconds": 0.0025291670026490465,
           "files": [
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/batch-url-failures.txt",
               "exists": true,
               "symlink": false,
               "mode": 384,
@@ -151,7 +151,7 @@
               "sha256": "b2f244466238e70bef9b00885959a99b947a55344edd4ca745aae646c89c125a"
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/activity.log",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/activity.log",
               "exists": true,
               "symlink": false,
               "mode": 384,
@@ -159,7 +159,7 @@
               "sha256": "0d5320151efc21422a6aaa2242768753ecd44680585b2fe1eff274374f997b29"
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/diagnostics.log",
               "exists": true,
               "symlink": false,
               "mode": 384,
@@ -167,7 +167,7 @@
               "sha256": "b5ff2d46fbac2db0c0453755327b9ed1ed69780720e59400bc313f1a7f633b85"
             },
             {
-              "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
+              "path": "/tmp/vfq-9xcecmdo/cases/security-url-secret/metadata/metadata.json",
               "exists": true,
               "symlink": false,
               "mode": 420,
@@ -184,7 +184,7 @@
         }
       ]
     },
-    "old_run_root": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo",
+    "old_run_root": "/tmp/vfq-9xcecmdo",
     "folder": "security-url-secret"
   },
   {
@@ -209,10 +209,10 @@
         "Source-origin redirect first-hop request count: 1"
       ],
       "artifacts": [
-        "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-thumbnail-network/interaction-observation.json"
+        "/tmp/vfq-9xcecmdo/cases/security-thumbnail-network/interaction-observation.json"
       ],
       "error": null,
-      "raw_result": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/cases/security-thumbnail-network/interaction-observation.json",
+      "raw_result": "/tmp/vfq-9xcecmdo/cases/security-thumbnail-network/interaction-observation.json",
       "raw_result_sha256": "9f5926fc1da085a8d2a767a45da1650e3cbe85e3295e3e9147bacf3d7254401f",
       "interaction_coverage": {
         "status": "unproven",
@@ -646,7 +646,7 @@
         }
       ],
       "fixture": {
-        "path": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo/fixtures/thumbnail.jpg",
+        "path": "/tmp/vfq-9xcecmdo/fixtures/thumbnail.jpg",
         "exists": true,
         "symlink": false,
         "mode": 420,
@@ -654,7 +654,7 @@
         "sha256": "38df719fc1e0ed14acd92a722575320ced151930deb322cf8ddf875d0b4c0979"
       }
     },
-    "old_run_root": "/private/var/folders/h3/mk90sh3d3r788x4r5stp5vwm0000gn/T/vfq-9xcecmdo",
+    "old_run_root": "/tmp/vfq-9xcecmdo",
     "folder": "security-thumbnail-network"
   }
 ]

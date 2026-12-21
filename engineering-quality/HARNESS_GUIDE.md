@@ -238,6 +238,11 @@ independent assertions and negative controls.
 
 ## Evidence quality and limits
 
+Follow the [repository privacy and portability rules](../docs/README.md#privacy-and-portability).
+Keep raw receipts local. Build shared fixtures from fictional data and replace
+local paths in embedded commands, tracebacks, XML and nested JSON. Verify the
+fixture still exercises the same assertions under a different temporary root.
+
 Use monotonic ordering within a process and explicit correlation across processes.
 Bind observations to the current operation and owner/generation. Record clock
 limitations, sampling gaps, dropped observations, observer errors, and capture
@@ -262,6 +267,10 @@ through delayed decode, resize and view reuse. A solid-color image or final
 width assertion cannot detect this class.
 
 ## Updating a check or adding a feature
+
+Include the [documentation check](../docs/README.md#keep-documentation-current)
+in the change. Review command examples, expected results and release requirements
+against the checks that actually run.
 
 1. Preserve the report, artifact identity and reproducer before editing. User
    observations can reopen acceptance without requiring the user to supply a
