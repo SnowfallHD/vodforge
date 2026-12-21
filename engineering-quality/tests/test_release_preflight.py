@@ -98,6 +98,13 @@ def test_job_must_belong_to_the_exact_push_and_all_results_are_visible():
         check(run, [*jobs, jobs[0]])
     names = required_jobs((Path(__file__).resolve().parents[2] / WORKFLOW).read_bytes())
     assert "fast-static" in names
+    assert len(names) == 37
+    assert {
+        f"{system}{version} ({group})"
+        for system in ("macos", "windows", "ubuntu")
+        for version in ("311", "313")
+        for group in ("core-scene-updater", "qt-1", "qt-2", "qt-3", "qt-4")
+    } <= names
     assert {
         f"test ({system}-latest, {version})"
         for system in ("macos", "windows", "ubuntu")

@@ -18,6 +18,9 @@ WORKFLOW = ".github/workflows/tests.yml"
 
 def required_jobs(workflow: bytes) -> set[str]:
     jobs = yaml.safe_load(workflow)["jobs"]
+    if "test" not in jobs:
+        return _split_jobs(jobs)
+    # Historical candidates used one matrix job per OS and Python version.
     matrix = jobs["test"]["strategy"]["matrix"]
     if set(matrix) != {"os", "python-version"} or "name" in jobs["test"]:
         raise ValueError("The Tests matrix changed. Review its required job names.")
@@ -29,6 +32,32 @@ def required_jobs(workflow: bytes) -> set[str]:
     if not names or "fast-static" not in jobs:
         raise ValueError("The Tests workflow has no complete release matrix.")
     return names | {job.get("name", key) for key, job in jobs.items() if key != "test"}
+
+
+def _split_jobs(jobs: dict[str, Any]) -> set[str]:
+    """Require both the protected summaries and every underlying check."""
+    names = {"fast-static"}
+    groups = ["core-scene-updater", "qt-1", "qt-2", "qt-3", "qt-4"]
+    if "fast-static" not in jobs:
+        raise ValueError("Missing static checks")
+    for system in ("ubuntu", "windows", "macos"):
+        for version in ("3.11", "3.13"):
+            key = system + version.replace(".", "")
+            job = jobs[key]
+            gate = jobs[f"check-{key}"]
+            label = f"test ({system}-latest, {version})"
+            if (
+                job["runs-on"] != f"{system}-latest"
+                or job["env"]["PYTHON_VERSION"] != version
+                or job["strategy"]["matrix"] != {"group": groups}
+                or "name" in job
+                or gate["name"] != label
+                or gate["needs"] != key
+            ):
+                raise ValueError("Review the required split test matrix.")
+            names.add(label)
+            names.update(f"{key} ({group})" for group in groups)
+    return names
 
 
 def _github(path: str) -> dict[str, Any]:

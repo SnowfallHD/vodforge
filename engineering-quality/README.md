@@ -42,8 +42,20 @@ probe compares compressed packets before and after export and independently
 decodes the result. [Corpus policy](corpus/manifest.json) ·
 [Original-audio probe](../scripts/verify_original_audio.py)
 
-CI runs the core, Qt, scene and updater test groups in separate processes. The
-group runner also accepts `--collect-only` to inspect the selection.
+Each OS and Python combination runs four Qt component jobs and one job for
+core, scene and updater tests in separate processes. Rerun the failed group
+in GitHub Actions. Its required platform check runs again automatically.
+
+Use `python engineering-quality/runners/ci_tests.py qt --shard qt-1` to run
+one group locally. Omit `--shard` for every Qt component test or add
+`--collect-only` to inspect the selection. Release builds still run full groups.
+
+The runner assigns whole modules to the least loaded group, longest first.
+[Module timings](runners/qt_module_seconds.json) are rounded mean seconds
+from [Ubuntu 3.11, macOS 3.11 and Windows 3.13](https://github.com/SnowfallHD/vodforge/actions/runs/50707560341).
+They estimate elapsed time between consecutive verbose pytest results,
+including setup between tests. Refresh them from successful jobs if the groups
+drift apart. Discovery determines membership even without timing data.
 [CI test grouping](runners/ci_tests.py)
 
 ## Reading a result
