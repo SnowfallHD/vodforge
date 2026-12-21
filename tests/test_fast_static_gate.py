@@ -7,6 +7,7 @@ a scanner warning, because FAST was first run after the draft was signed.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -111,12 +112,36 @@ def test_ci_groups_collect_each_test_module_once():
     assert spec and spec.loader
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)
-    commands = [
-        step["run"].split()[-1]
-        for step in _workflow("tests.yml")["jobs"]["test"]["steps"]
-        if "engineering-quality/runners/ci_tests.py" in step.get("run", "")
-    ]
-    assert commands == ["core", "qt", "scene", "updater"]
+    jobs = _workflow("tests.yml")["jobs"]
+    for system in ("ubuntu", "windows", "macos"):
+        for version in ("311", "313"):
+            key = system + version
+            job = jobs[key]
+            assert job["strategy"] == {
+                "fail-fast": False,
+                "matrix": {"group": ["core-scene-updater", *runner.QT_SHARDS]},
+            }
+            gate = jobs["check-" + key]
+            assert gate["needs"] == key and gate["if"] == "always()"
+            assert (
+                gate["steps"][0]["run"]
+                == """test "${{ join(needs.*.result, ',') }}" = success"""
+            )
+            steps = [
+                (step["if"], step["run"].split("ci_tests.py ")[1])
+                for step in job["steps"]
+                if "engineering-quality/runners/ci_tests.py" in step.get("run", "")
+            ]
+            assert steps == [
+                ("matrix.group == 'core-scene-updater'", "core"),
+                (
+                    "matrix.group != 'core-scene-updater'",
+                    "qt --shard ${{ matrix.group }}",
+                ),
+                ("matrix.group == 'core-scene-updater'", "scene"),
+                ("matrix.group == 'core-scene-updater'", "updater"),
+            ]
+    commands = ["core", "qt", "scene", "updater"]
     all_modules = {
         module.relative_to(ROOT).as_posix()
         for suite in runner.SUITES
@@ -133,3 +158,17 @@ def test_ci_groups_collect_each_test_module_once():
     assert set(selected) == excluded <= all_modules
     assert all(count == 1 for count in selected.values())
     assert set(runner.selectors("scene")) == {"tests/test_qt_scene_port.py"}
+    timings = json.loads(path.with_name("qt_module_seconds.json").read_text())
+    qt = runner.selectors("qt")
+    for weights in (timings, {}):
+        shards = runner.qt_shards(qt, weights)
+        assert set(shards) == set(runner.QT_SHARDS)
+        assert all(shards.values())
+        assert Counter(item for shard in shards.values() for item in shard) == Counter(
+            qt
+        )
+        assert all(shard == sorted(shard) for shard in shards.values())
+    # Stale timings cannot add removed modules or omit new ones.
+    sample = runner.qt_shards(["a", "b", "c", "d", "e"], {"a": 100, "gone": 900})
+    assert sample["qt-1"] == ["a"]
+    assert sorted(item for shard in sample.values() for item in shard) == list("abcde")

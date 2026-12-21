@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  QT_QUICK_BACKEND: software
+  QT_QUICK_CONTROLS_STYLE: Basic
+
 jobs:
   # The FAST release gate's blocking static checks, so a failure appears on the
   # commit that caused it, not during release testing.
@@ -33,25 +37,22 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python scripts/fast_static_checks.py
 
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.13"]
-    runs-on: ${{ matrix.os }}
-    # Bound each matrix job independently if a renderer or updater stalls.
-    # Windows runners alone need about an hour for the Qt component tests.
+  # Separate matrices let each protected check depend only on its own
+  # platform and Python version. A rerun repeats the failed job and its gate.
+  ubuntu311:
+    runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      QT_QUICK_BACKEND: software
-      QT_QUICK_CONTROLS_STYLE: Basic
-
-    steps:
+      PYTHON_VERSION: "3.11"
+    strategy: &groups
+      fail-fast: false
+      matrix:
+        group: [core-scene-updater, qt-1, qt-2, qt-3, qt-4]
+    steps: &test-steps
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt -r engineering-quality/requirements.txt
@@ -71,10 +72,98 @@ jobs:
       - name: Compile source
         run: python -m compileall -q yt_downloader main.py
       - name: Run backend, harness and encoder tests
+        if: matrix.group == 'core-scene-updater'
         run: python engineering-quality/runners/ci_tests.py core
       - name: Run Qt component tests in a fresh process
-        run: python engineering-quality/runners/ci_tests.py qt
+        if: matrix.group != 'core-scene-updater'
+        run: python engineering-quality/runners/ci_tests.py qt --shard ${{ matrix.group }}
       - name: Run Qt scene tests in a fresh process
+        if: matrix.group == 'core-scene-updater'
         run: python engineering-quality/runners/ci_tests.py scene
       - name: Run platform updater fault cases
+        if: matrix.group == 'core-scene-updater'
         run: python engineering-quality/runners/ci_tests.py updater
+
+  ubuntu313:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: "3.13"
+    strategy: *groups
+    steps: *test-steps
+
+  windows311:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: "3.11"
+    strategy: *groups
+    steps: *test-steps
+
+  windows313:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: "3.13"
+    strategy: *groups
+    steps: *test-steps
+
+  macos311:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: "3.11"
+    strategy: *groups
+    steps: *test-steps
+
+  macos313:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: "3.13"
+    strategy: *groups
+    steps: *test-steps
+
+  check-ubuntu311:
+    name: test (ubuntu-latest, 3.11)
+    needs: ubuntu311
+    if: always()
+    runs-on: ubuntu-latest
+    steps: &verify
+      - name: Require every group to succeed
+        run: test "${{ join(needs.*.result, ',') }}" = success
+
+  check-ubuntu313:
+    name: test (ubuntu-latest, 3.13)
+    needs: ubuntu313
+    if: always()
+    runs-on: ubuntu-latest
+    steps: *verify
+
+  check-windows311:
+    name: test (windows-latest, 3.11)
+    needs: windows311
+    if: always()
+    runs-on: ubuntu-latest
+    steps: *verify
+
+  check-windows313:
+    name: test (windows-latest, 3.13)
+    needs: windows313
+    if: always()
+    runs-on: ubuntu-latest
+    steps: *verify
+
+  check-macos311:
+    name: test (macos-latest, 3.11)
+    needs: macos311
+    if: always()
+    runs-on: ubuntu-latest
+    steps: *verify
+
+  check-macos313:
+    name: test (macos-latest, 3.13)
+    needs: macos313
+    if: always()
+    runs-on: ubuntu-latest
+    steps: *verify

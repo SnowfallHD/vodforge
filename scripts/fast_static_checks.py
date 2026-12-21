@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "engineering-quality"))
 from quality_harness.release_gate import FAST_REQUIRED_COMMANDS
 from quality_harness.static_analysis import tool_commands
 
-# Run by the Tests workflow's pytest steps on all six jobs.
+# Run by the Tests workflow's pytest steps on each OS and Python combination.
 PYTEST_GROUPS = ("pytest", "pytest_qt_components", "pytest_qt_scene", "pytest_harness")
 
 
