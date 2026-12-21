@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from itertools import pairwise
 from typing import Any
@@ -445,10 +446,17 @@ def evaluate_refusal(
         check(
             "after",
             "owned_permission_refusal",
-            "error" in raw,
-            isinstance(raw.get("error"), str)
-            and raw["error"].startswith("PermissionError:")
-            and job.get("output_dir", "") + "/.vodforge-access-" in raw["error"],
+            "error" in raw and "permission_probe" in raw,
+            raw.get("error")
+            == "ValueError: VODForge can't save to the output folder. Check its permissions or choose another folder, then try again."
+            and isinstance(raw.get("permission_probe"), str)
+            and bool(job.get("output_dir"))
+            and re.fullmatch(
+                re.escape(str(job.get("output_dir")))
+                + r"/\.vodforge-access-[a-f0-9]{32}\.tmp",
+                raw["permission_probe"],
+            )
+            is not None,
             "Permission error identifies the actual output-directory access probe",
         )
     else:

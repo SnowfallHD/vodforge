@@ -94,6 +94,8 @@ FAULTS += [
         "wrong_mode",
         "dispatched_after_refusal",
         "wrong_permission_error",
+        "unrelated_probe",
+        "missing_cause",
     ]
 ]
 FAULTS += [("reliability.unwritable_output_directory", "preflight_refused", "unproven")]
@@ -214,6 +216,12 @@ def mutate(raw, name):
         raw["control_trace"].insert(
             -1, dict(raw["control_trace"][-2], phase="worker_dispatched")
         )
+    elif name == "unrelated_probe":
+        raw["permission_probe"] = raw["permission_probe"].replace(
+            "/.vodforge", "/other/.vodforge"
+        )
+    elif name == "missing_cause":
+        raw["permission_probe"] = None
     elif name == "wrong_permission_error":
         raw["error"] = "PermissionError: unrelated path"
     elif name == "preflight_refused":
