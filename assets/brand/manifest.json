@@ -1,5 +1,5 @@
 {
-  "source": "docs/references/approved-vf-matte-logo.png",
+  "source": "assets/brand-sources/original/approved-vf-matte-logo.png",
   "source_sha256": "4ea899554339f84c07366c2aa511b03fc96a077aab199a66c4779f50cd595c7f",
   "method": "Original RGB crops; background alpha traced from relative tint; proportional Lanczos resizing",
   "tile_crop": [

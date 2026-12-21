@@ -1,0 +1,245 @@
+{
+  "version": "0.4.0",
+  "sourceCommit": "9be0cc04108c632d8e1cbb9f4710c46495de770e",
+  "captured": "2026-12-21",
+  "screenshots": [
+    {
+      "file": "mac/forge.jpg",
+      "sha256": "5a4e89c442f9d0421afad8ca494f99d70db51e1e256b36946127197996bc2af1",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "0dbdec8e710599a4e0a25b5b618fb90699fa825adbd122069e623324f208a911"
+    },
+    {
+      "file": "mac/library-detail.jpg",
+      "sha256": "2268507db2534c6546c6d77d9fae638801c0eba520781159549d150610941fac",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "71ad94ed538e843871e859bc0a7e38fae24f3b15cc59aba53a4d0014522eb0b3"
+    },
+    {
+      "file": "mac/library.jpg",
+      "sha256": "06aa8ec433b1898af63239a32c0be5bde8b9c72f84e62c9962416f37b50ec30f",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "c2750b385b35605ed90535a1ba382b7c0352a09f1dd6fc60badbfb5ffb204739"
+    },
+    {
+      "file": "mac/my-files.jpg",
+      "sha256": "418c55899f9dedbdee84500e480005baac0374e195892dea1221f207dc1feaa3",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "0000054145e47a00da101424d0eb5e228de615a498ef1611aaeb8737dad9dc3e"
+    },
+    {
+      "file": "mac/player.jpg",
+      "sha256": "6ea13257f00c144c6aa2b37179c9d8bc380fc0b2d643b547eb9bdbd68868bd5f",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "22181be255e35786ab90c57e8376359f6142aed929fed95a41b9c082dfd4f076"
+    },
+    {
+      "file": "mac/recovery.jpg",
+      "sha256": "e25a5e5d585f65a9e074301171bbd7210119054a7ba7273f91f15fe4d3e0a040",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "56aacbbb4aad49fef2eacdfaeab239688b54525ab5867a088463a568f934058e"
+    },
+    {
+      "file": "mac/watch.jpg",
+      "sha256": "1cec01149112fab77d3e6e63789c9efbd6ac7a351167aafcfb4181af5cdf52da",
+      "platform": "macos",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/catalina-Night.jpg",
+      "windowSha256": "1f1af410115d9d1b2df933aa16b4f4677cd7550771d13b25b3e2339966d3055c"
+    },
+    {
+      "file": "windows/forge.jpg",
+      "sha256": "8c9c1edb6b4f7fafd0760c422236dada89f3b8b3959e7063979ca25aec336b31",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "d8c1fa55bbaf16280190066866a8315ad8d2818dd697993d01354f99fe6e2f0e"
+    },
+    {
+      "file": "windows/library-detail.jpg",
+      "sha256": "4410a8c197730e4c5c03df41b9c17578bc1aacb31bc3cfb0cc18c412f3eca29a",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "4d7a715981896c553dfbef2dbd0f731a17d66ccc39d3ab202e7a2c5dcddf446f"
+    },
+    {
+      "file": "windows/library.jpg",
+      "sha256": "08da8d33d2fdc37bfd53139518eb795046c6fc2bc460b63956b6e8879c6b804a",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "c8997c2a5cc5b1eae866e23fbcd423527f3e6bd24857e3f64f7d2f5209928794"
+    },
+    {
+      "file": "windows/my-files.jpg",
+      "sha256": "e74862052804133e445cfd96a8997c62534c137cfbc0e880d947a94f7a5a3cf3",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "401b8cf2f37c060fbad81a03b4ee4ec8e01a157fbc166e1e4548c4dd20b8b026"
+    },
+    {
+      "file": "windows/player.jpg",
+      "sha256": "d5e9052b5fe72adb1ba7858dccadc428c0d8ce7cb2fe4c7cd9b8b102ec496978",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "1f5be6e3377e5870273e4acd1ac36f1356b751a866c81be5990fd0e4a932c3a8"
+    },
+    {
+      "file": "windows/recovery.jpg",
+      "sha256": "63ad397df6f444393b42495b8b551a5e288ae4a07da90d23aa7ad900c6635d34",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "1bbb82804c3cc87ae6b6d579bc6ecaafb89e7a66c5641e702dad5d51d93ad861"
+    },
+    {
+      "file": "windows/watch.jpg",
+      "sha256": "96088e9644c82a228871fe8bfb488d6067b2c2016afc588fa5565121565b5f44",
+      "platform": "windows",
+      "appearance": "dark",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "c464931eda15d99899637c6419b98185a67d03d57bcc4b3a652138d69ab4f951"
+    },
+    {
+      "file": "light/mac/recovery.jpg",
+      "sha256": "75de08fcd1f85b1805e64c071e9631927fc6278e9b71360248ca9dd24f29bdce",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "2208a23eab079d3c3746844d2f7577f9220d3c7f1b12e2093c00f9f36bf27ddb"
+    },
+    {
+      "file": "light/mac/watch.jpg",
+      "sha256": "23bcf80ff59431b1ab2963905318dcd9e600978a12473d42ba47c5569793b1ee",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "b474489dbce8e6bb8e0a39bd8ff15b6cdfa6c3c72e6d06df8b146f72e067116b"
+    },
+    {
+      "file": "light/mac/library-detail.jpg",
+      "sha256": "dd21dca9c91f939133c6b9ee2784d78d5fc1fefc45a9d7ad5b027034dbce7346",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "c48bac450d9b8acb7377718ebec6c06a402823e486ed796c11cddcbb66d2a383"
+    },
+    {
+      "file": "light/mac/library.jpg",
+      "sha256": "ca52ec238f0b2d58e077489278c0392ca14c70247769c4f3314e1e2465996781",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "987d04444c4de8924bd09f1d248b1c4bb0a9fe63a1b715ce533e92ac743b9074"
+    },
+    {
+      "file": "light/mac/my-files.jpg",
+      "sha256": "39afa07fafb0b6a77d702cbfd72509214207ea3ae3a8c92dc13b1438d99cda94",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "90793143e2c5cfabb57efa037db9b6d3dc3bd51e50c871792f1ec47976bd12f6"
+    },
+    {
+      "file": "light/mac/forge.jpg",
+      "sha256": "0431b748e19ba3843fba45c32808e2e457751db55276897c326d1908c5fd7cf6",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "dd741c7e4f3308f9abdd33660e7a0cc5574c4fc02042822ffe9d92cbd6eb2004"
+    },
+    {
+      "file": "light/mac/player.jpg",
+      "sha256": "b908e6b51efcc73accdfa89383fff3e71576329c926bdf1a2c2cb663e674f578",
+      "platform": "macos",
+      "appearance": "light",
+      "wallpaper": "wallpapers/catalina-Day.jpg",
+      "windowSha256": "52c4f9342389372ef14e491693776a6b1bad72c6ee4872f2defe151ab4fac969"
+    },
+    {
+      "file": "light/windows/recovery.jpg",
+      "sha256": "4b40d51e3f063725e22625786a6c816b17a47834b5fda8e31a8d0213dcd9035b",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "44170c837bdacd6f8dafb29ed86932cf4e6d1e7633b0b50deb37252d91ca442a"
+    },
+    {
+      "file": "light/windows/watch.jpg",
+      "sha256": "90d571578ef25adca68d1cc01cd08041d09ee79885ecacf9eec497e3130d8126",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "a13ee1b25769ef2ceca8bca7e6d982e55183912e1afdcd8fbdfc4b474fb25c3b"
+    },
+    {
+      "file": "light/windows/library-detail.jpg",
+      "sha256": "f42df14075be06405ef51245904e9b6a62dc1bc8d300d3c6dd2a8f56a058d696",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "57da831abca6d68a7010ec81579c5f1feeac040c67887376e5a2b074b298df3e"
+    },
+    {
+      "file": "light/windows/library.jpg",
+      "sha256": "44dfc3bddaa0bf00059950815d86f9527d18061a6bfa396ac929cc975967359f",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "debebff250edd2f209d30a8d3ba35c0dd5a3cbf2bb26a5622d43772ac5755c97"
+    },
+    {
+      "file": "light/windows/my-files.jpg",
+      "sha256": "559f949df9350afeb254664bcbbfe5c6cfde02dbae8821d235fc2fe711789875",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "562e33dcc52468b7f379e694886774900f14acd7da30fe13bd4212dfc4730d67"
+    },
+    {
+      "file": "light/windows/forge.jpg",
+      "sha256": "95316bc771b4276854e04d5e6f789e6ebbe6ffe3da4e54af35bf24f484339523",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "fdc6d78f0851c4e1db5d36790cc2ed3d367add6978fb1b919c18935d1b8883f6"
+    },
+    {
+      "file": "light/windows/player.jpg",
+      "sha256": "36c1c0935ab4d58f9674c038cd4fc3a0482516305d93799247fac419469e9e0e",
+      "platform": "windows",
+      "appearance": "light",
+      "wallpaper": "wallpapers/windows-desktop.jpg",
+      "windowSha256": "e1f8f444cfa8ddf8e6ecd78ff71c7a23803dc80c3c91815fd3dff233288c9f9c"
+    }
+  ],
+  "wallpapers": [
+    {
+      "file": "wallpapers/catalina-Day.jpg",
+      "sha256": "d943a2dd89718c3e98d0f3eccca4a512c3cca72042096d5a20e137e0db851549"
+    },
+    {
+      "file": "wallpapers/catalina-Night.jpg",
+      "sha256": "ca7911fc9f8747e1bbaef871fb1b871bdb17613fb3ef1fa89a808ac514058d21"
+    },
+    {
+      "file": "wallpapers/windows-desktop.jpg",
+      "sha256": "a63ed4cf89181233746c694bd4c0ffe697c7fc137be8a0387671e49b725d3d7e"
+    }
+  ]
+}

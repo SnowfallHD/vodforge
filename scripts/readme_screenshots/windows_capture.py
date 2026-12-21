@@ -3,28 +3,44 @@
 Run in the logged-in desktop session (for example from a scheduled task with
 /IT), after scripts/seed_public_design_profile.py has made the sample profile:
 
-    python windows_capture.py [width height]
+    python windows_capture.py APP HOME OUT [width height]
 
 It drives the app by clicking (UI Automation invoke doesn't switch views),
-saves one PNG per screen to OUT, and quits the app. Telemetry is off. APP,
-HOME and OUT are the QA test PC's folders; change them for another machine.
+saves one PNG per screen to OUT, and quits the app. Telemetry is off. Use the
+release executable, the seeded sample home and a separate output directory.
 """
 
+import argparse
 import ctypes
 import ctypes.wintypes as wt
+import json
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 from PIL import ImageGrab
 from pywinauto import Application, Desktop, mouse
 
-APP = Path(r"E:\VODForgeQA\artifacts\cand-030\portable\VODForge\VODForge.exe")
-HOME = Path(r"E:\VODForgeQA\readme-home")
-OUT = Path(r"E:\VODForgeQA\readme-shots")
-OUT.mkdir(exist_ok=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("app", type=Path)
+parser.add_argument("home", type=Path)
+parser.add_argument("out", type=Path)
+parser.add_argument("width", type=int, nargs="?", default=1280)
+parser.add_argument("height", type=int, nargs="?", default=820)
+args = parser.parse_args()
+APP = args.app.resolve(strict=True)
+HOME = args.home.resolve(strict=True)
+OUT = args.out.resolve()
+marker = HOME / "fixture-provenance.json"
+if (
+    HOME in {Path.home(), Path(os.environ["LOCALAPPDATA"]).resolve()}
+    or not marker.is_file()
+):
+    parser.error("Choose an isolated profile created by seed_public_design_profile.py")
+if json.loads(marker.read_text(encoding="utf-8")).get("fictional") is not True:
+    parser.error("The profile must contain fictional media")
+OUT.mkdir(parents=True, exist_ok=True)
 LOG = OUT / "capture.log"
 
 
@@ -58,8 +74,8 @@ user32.MoveWindow(
     hwnd,
     60,
     40,
-    int(sys.argv[1]) if len(sys.argv) > 1 else 1280,
-    int(sys.argv[2]) if len(sys.argv) > 2 else 820,
+    args.width,
+    args.height,
     True,
 )
 user32.SetForegroundWindow(hwnd)

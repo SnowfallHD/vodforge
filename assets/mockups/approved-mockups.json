@@ -1,0 +1,30 @@
+{
+  "library-populated": {
+    "sha256": "f33465a529a84ce5c3d8ab544e728fa6f6e41992b1b9578d327e952d934d4a1e",
+    "file": "library-populated.png"
+  },
+  "library-empty": {
+    "sha256": "4622f7567804853028c7be065f6c2eef8303618b7082bc8fbfe11744932af72b",
+    "file": "library-empty.png"
+  },
+  "library-item-details": {
+    "sha256": "983dea51e6b27d817ebe7f28942a4628ae0a693bf2c014b4e53797713fad78e1",
+    "file": "library-item-details.png"
+  },
+  "watch-populated": {
+    "sha256": "871bb5a2c36d1bdc9ba682fe01ea6118eadd39fe0d37dcca13084a8a927b5e31",
+    "file": "watch-populated.png"
+  },
+  "watch-empty": {
+    "sha256": "c04a0b7a0144e25482aa6e1be9b27cd7c5f2faa38745b897d57482ce7af9ea6c",
+    "file": "watch-empty.png"
+  },
+  "watch-channel": {
+    "sha256": "cf34db4b3cf3f8a5b0a16b034040b1c52b719d0af5ebcb755cb5a2cac9e7d6cd",
+    "file": "watch-channel.png"
+  },
+  "player": {
+    "sha256": "1dd3135148b176eea2fe9c69a0b44ba099236046929b4ea7171355644db20c7f",
+    "file": "player.png"
+  }
+}

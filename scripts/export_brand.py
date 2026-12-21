@@ -130,7 +130,7 @@ def light_page_mark(mark: Image.Image) -> Image.Image:
 
 
 def export(site: Path | None, font_path: Path) -> dict:
-    source = ROOT / "docs/references/approved-vf-matte-logo.png"
+    source = ROOT / "assets/brand-sources/original/approved-vf-matte-logo.png"
     assert hashlib.sha256(source.read_bytes()).hexdigest() == APPROVED_SHA, (
         "Unapproved source artwork"
     )
