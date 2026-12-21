@@ -33,13 +33,17 @@ jobs:
           path = pathlib.Path("tests/test_qt_library_thumbnail_reflow.py")
           code = path.read_text().replace('phase("window_loaded")', 'os._exit(0)')
           for i in range(60):
-              with tempfile.TemporaryDirectory() as folder:
+              with tempfile.TemporaryDirectory(prefix="pytest-of-runner-") as tmp:
+                  folder = pathlib.Path(tmp) / "pytest-1/test_library_column_reflow_kee2"
+                  folder.mkdir(parents=True)
                   print("Window", i)
                   env = dict(os.environ, HOME=folder, LOCALAPPDATA=folder)
-                  child = subprocess.Popen([sys.executable, "-c", code, "--probe", folder, "2000", "90000"], env=env)
+                  child = subprocess.Popen([sys.executable, "-c", code, "--probe", folder, "2000", "90000"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                   try:
-                      assert child.wait(timeout=24) == 0
-                  except subprocess.TimeoutExpired:
+                      out, err = child.communicate(timeout=24)
+                      assert child.returncode == 0, err
+                  except subprocess.TimeoutExpired as error:
+                      print(error.stdout, error.stderr)
                       print("Window stalled")
                       os.execlp("gdb", "gdb", "-nx", "-batch", "-p", str(child.pid),
                                 "-ex", "thread apply all bt 45", "-ex", "kill", "-ex", "quit 1")
