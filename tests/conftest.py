@@ -14,6 +14,11 @@ def pytest_configure():
     # the run; native opt-in runs choose their own platform.
     if os.environ.get("VODFORGE_NATIVE_UI_TESTS") != "1":
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        if sys.platform == "linux" and os.environ["QT_QPA_PLATFORM"] == "offscreen":
+            # Headless Ubuntu can have the PipeWire library but no client
+            # configuration. Qt can hang stopping its loop during audio
+            # discovery. Select the fallback before the first QAudioOutput.
+            os.environ.setdefault("QT_AUDIO_BACKEND", "pulseaudio")
     # Windows offscreen Qt does not discover the native font directory itself.
     # Use installed fonts so geometry checks measure Segoe UI, not fallback boxes.
     if sys.platform == "win32":
