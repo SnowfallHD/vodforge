@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_brand_exports_match_approved_source_pixels():
-    source = ROOT / "docs/references/approved-vf-matte-logo.png"
+    source = ROOT / "assets/brand-sources/original/approved-vf-matte-logo.png"
     assert (
         hashlib.sha256(source.read_bytes()).hexdigest()
         == "4ea899554339f84c07366c2aa511b03fc96a077aab199a66c4779f50cd595c7f"

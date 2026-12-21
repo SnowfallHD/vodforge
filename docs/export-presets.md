@@ -9,7 +9,7 @@
 
 **Output mode** offers Everyday, Streaming, Editing, Sharing, Source copy, CTV and Custom. Everyday is the default for a fresh profile. Existing Auto CBR preferences continue as CTV and manual preferences continue as Custom.
 
-## Source copy (development preview)
+## Source copy
 
 Select this mode to preserve the supplied video and audio streams in MP4. It uses the quality ceiling and chosen track, requires an exact format selection, and accepts SDR H.264, VP9 or AV1 with AAC or Opus. A player must support both codecs in MP4. The source may itself have been compressed by the provider. This mode cannot recover the camera original.
 

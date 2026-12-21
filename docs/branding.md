@@ -1,7 +1,12 @@
-# Approved matte VF branding
+# VODForge branding
 
-The approved branding is the extended-F matte artwork in
-[the original reference](references/approved-vf-matte-logo.png).
+Use the [finished artwork](../assets/brand/) for current product imagery.
+The [original matte artwork](../assets/brand-sources/original/approved-vf-matte-logo.png)
+predates the cleaned-up exports. Keep it unchanged as the input to
+[`export_brand.py`](../scripts/export_brand.py). The exporter verifies the source
+before cropping the tile, mark and wordmark. Only the exported brand directory
+is included in the desktop packages.
+
 The rich mark must retain its original texture, sculpted shading, geometry and
 muted lavender material. The rejected polygon reconstruction is not a master.
 The current statement is **Your media. Your way.**
@@ -65,8 +70,8 @@ palette tint. This does not change canonical raster masters or platform icon exp
 Public imagery uses native captures from an isolated fictional nature library.
 See [current design](current-design.md) and the [UI contract](ui-components.md).
 Generated images supply composition references only; they cannot stand in for an app screen.
-The README's captures (seven screens on macOS and Windows) are in
-`assets/readme/current-design/`, with platform, build and SHA-256 in its manifest. The website uses the same original captures
+The README's captures (seven screens per platform and theme) are in
+`assets/readme/latest/`, with platform, build and SHA-256 in its manifest. The website uses the same original captures
 and provides full-size editorial downloads at `/press/`. Do not use personal
 library records, screenshots containing other apps, or generated UI as product proof.
 The current-folder emblem is a semantic UI symbol, not a redesign of the VF brand.

@@ -446,26 +446,25 @@ These constraints give new features a consistent starting point and concrete
 acceptance criteria. They do not promise that arbitrary new UI automatically looks
 good without reviewing its content, layout and actual rendered states.
 
-## Approved scene references and later instructions
+## Original scene mockups
 
-Use the actual approved VODForge mockups for whole-scene comparison:
+These early mockups document the intended layout. For the current interface,
+use the [signed screenshots](../assets/readme/README.md) and the behavior
+described in this guide.
 
 | View | Approved reference |
 | --- | --- |
-| Library populated | [Library populated](references/library-populated.png) |
-| Library empty | [Library empty](references/library-empty.png) |
-| Library item details | [Item details](references/library-item-details.png) |
-| Watch populated | [Watch populated](references/watch-populated.png) |
-| Watch empty | [Watch empty](references/watch-empty.png) |
-| Watch channel | [Channel page](references/watch-channel.png) |
-| Player | [Player reference](references/player.png) |
+| Library populated | [Library populated](../assets/mockups/library-populated.png) |
+| Library empty | [Library empty](../assets/mockups/library-empty.png) |
+| Library item details | [Item details](../assets/mockups/library-item-details.png) |
+| Watch populated | [Watch populated](../assets/mockups/watch-populated.png) |
+| Watch empty | [Watch empty](../assets/mockups/watch-empty.png) |
+| Watch channel | [Channel page](../assets/mockups/watch-channel.png) |
+| Player | [Player reference](../assets/mockups/player.png) |
 
-[Reference identities](references/approved-mockups.json) retain supplied
-filenames and SHA-256 hashes for these scene mockups. The brand source,
-`references/approved-vf-matte-logo.png`, is covered separately in
-[branding.md](branding.md). These are generated design references, not evidence
-that the running application has passed a usability review. Earlier application
-screenshots are regression observations, not replacement design specifications.
+The [mockup manifest](../assets/mockups/approved-mockups.json) records file
+names and hashes. See [branding](branding.md) for the original logo and its
+current exports.
 
 Library uses the sidebar for category navigation, leaving room for recent saves
 and collections. Library, Watch and recent saves use the whole card as a

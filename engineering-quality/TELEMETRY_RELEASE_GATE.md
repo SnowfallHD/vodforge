@@ -568,12 +568,14 @@ release state plus the enabled guidance and appearance interactions.
 ## Isolated updater feed before publication
 
 The public updater still uses only the official stable GitHub feed. For the
-pre-publication journey, serve the final signed artifacts on the same QA machine:
+pre-publication journey, set `VERSION` to the candidate version without the leading `v` and `ARTIFACT_DIR`
+to the folder containing the signed packages. Serve the matching file on the
+same QA machine.
 
 ```sh
 PYTHONPATH=engineering-quality .venv/bin/python -m quality_harness.update_fixture \
-  --version 0.2.2 \
-  --asset /absolute/path/VODForge-macOS-arm64-v0.2.2.zip \
+  --version "$VERSION" \
+  --asset "$ARTIFACT_DIR/VODForge-macOS-universal2-v${VERSION}.zip" \
   --output build/qa-update-feed
 ```
 

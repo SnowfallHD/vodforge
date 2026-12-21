@@ -1,5 +1,6 @@
 import json
-from pathlib import PurePosixPath, PureWindowsPath
+import re
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 from quality_harness.observation_fixtures import relocate_observation
@@ -33,3 +34,19 @@ def test_relocation_serializes_paths_without_corrupting_bound_fixture_values(
     assert decoded["message"] == f"Destination: {destination}\nDone"
     assert original["path"] == "/recorded/root/child/cases.json"
     assert moved is not original and moved["command"] is not original["command"]
+
+
+def test_observation_fixtures_use_portable_paths():
+    # Scan serialized text too. Nested JSON, tracebacks and XML can retain paths.
+    local_path = re.compile(
+        r"/(?:users|home)/(?!(?:private|example)(?:/|$))[^/\s]+"
+        r"|/var/folders/|pytest-of-",
+        re.IGNORECASE,
+    )
+    fixtures = sorted(Path(__file__).parent.glob("*observation*.json"))
+    assert fixtures
+    for fixture in fixtures:
+        text = fixture.read_text(encoding="utf-8")
+        normalized = re.sub(r"\\+", "/", text)
+        if local_path.search(normalized):
+            pytest.fail(f"Replace machine-specific paths in {fixture.name}")

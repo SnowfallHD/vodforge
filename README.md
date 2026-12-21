@@ -15,13 +15,13 @@ Paste a YouTube link. Save **MP4 video**, **MP3 audio** or the **original audio 
 Choose a few recordings from a playlist or bring in files you already have.
 Browse them together in Library and play them offline in Watch.
 
-**Development preview** · Find new videos in saved playlists, browse a channel’s
+**VODForge 0.4.0** · Find new videos in saved playlists, browse a channel’s
 latest uploads and playlists, resume an interrupted selection, verify saved
 files and search embedded captions. See the [latest release notes](https://github.com/SnowfallHD/vodforge/releases/latest)
 for features available in packaged downloads.
 Only save material you have permission to download.
 
-![Forge saves an MP4 and resumes a playlist. Library verifies the files and Watch shows the local collection.](assets/readme/forge-library-watch.gif)
+![Forge saves an MP4 and resumes a playlist. Library verifies the files and Watch shows the local collection.](assets/readme/latest/forge-library-watch.gif)
 
 This accelerated recording uses local sample videos. A simulated source lists
 four playlist entries, one unavailable. The app closes after saving two videos.
@@ -29,14 +29,14 @@ Resume checks the saved files and fetches the third. Library verifies all four
 files, including the first, separate MP4. [Recording notes](assets/readme/README.md)
 
 <details>
-<summary>Earlier release screenshots on macOS and Windows</summary>
+<summary>VODForge 0.4.0 in light and dark mode</summary>
 
-![VODForge Watch on macOS with a fictional nature library](assets/readme/current-design/mac/watch.jpg)
+| macOS | Windows |
+| --- | --- |
+| ![Watch on macOS in light mode](assets/readme/latest/light/mac/watch.jpg) | ![Watch on Windows in light mode](assets/readme/latest/light/windows/watch.jpg) |
+| ![Watch on macOS in dark mode](assets/readme/latest/mac/watch.jpg) | ![Watch on Windows in dark mode](assets/readme/latest/windows/watch.jpg) |
 
-![VODForge Watch on Windows with a fictional nature library](assets/readme/current-design/windows/watch.jpg)
-
-These images show VODForge 0.3.0 with fictional media. Browse the [Windows screenshots](assets/readme/current-design/windows),
-[screenshot provenance](assets/readme/current-design/manifest.json) and [press assets](https://getvodforge.com/press/).
+[All screenshots and backgrounds](assets/readme/README.md) · [Press kits](https://getvodforge.com/press/)
 
 </details>
 
@@ -45,11 +45,6 @@ These images show VODForge 0.3.0 with fictional media. Browse the [Windows scree
 [Architecture](docs/architecture.md) · [Fine-tuning](fine-tuning/README.md)
 
 ## The desktop app
-
-The sections below describe the development version. The playlist picker shipped
-in 0.3.1. That release uses **Choose videos** and **Download selected** or
-**Queue selected**. File checks, playlist comparison, explicit audio track choices
-and transcript search are part of the development preview.
 
 ### Forge: save and follow every run
 
@@ -86,7 +81,7 @@ unfinished work and optional extras. Hover over the **All items** count to
 browse runs, or focus it and press ↑ or ↓. Click the count or press Enter to
 open Library.
 
-![Forge shows a finished MP4, where it was saved and how to play it](assets/onboarding/forge.png)
+![Forge shows a finished MP4, where it was saved and how to play it](assets/readme/latest/light/mac/forge.jpg)
 
 ### Library: find it and keep the details
 
@@ -145,7 +140,7 @@ there and shows which files match saved or remembered checksums. Confirm
 to update just those Library locations. This leaves the media and any edited
 copies in place. For a renamed file, use **Find this file** on its Library card.
 
-![Library opens on recent saves, collections and local storage](assets/onboarding/library.png)
+![Library opens on recent saves, collections and local storage](assets/readme/latest/windows/library.jpg)
 
 ### Watch: a place for your saved media
 
@@ -159,7 +154,7 @@ text track, open **Transcript**, find a phrase and select the timestamp to jump
 there. Copy a line to take its timestamp with you. Transcript search works
 locally and requires no speech recognition service.
 
-![Watch opens on a ready-to-play video and a row of recent saves](assets/onboarding/watch.png)
+![Watch opens on a ready-to-play video and a row of recent saves](assets/readme/latest/mac/watch.jpg)
 
 ### Settings
 
@@ -196,7 +191,7 @@ ancestors through its overflow menu; compact **Back** sits below it. The right s
 shows the current folder or selected file and **Open this folder** opens that exact
 location. Select a video, thumbnail or metadata file for its relevant details.
 
-![My Files browsing the saved folders](assets/readme/current-design/mac/my-files.jpg)
+![My Files browsing the saved folders](assets/readme/latest/mac/my-files.jpg)
 
 ### Issues & Recovery: resolve interrupted runs and missing files
 
@@ -347,16 +342,16 @@ VODForge gets a fresh link once and continues; when YouTube is limiting requests
 it says so and asks you to wait. A video that fails inside a playlist shows its
 reason in Issues & Recovery and can be retried on its own.
 
-With automatic updates on (the default), a new release downloads and is verified
-in the background, then installs when you quit; **Install now** restarts sooner.
-A downloaded update is also offered in a window when you next open the app.
-Installation waits while downloads, queued runs or local conversions are active,
-and the app reopens on the new version afterwards. Windows targets the running app’s folder even when another copy is registered,
-and the helper runs without a PowerShell console. If installation fails, use
-**Repair VODForge** where offered to download and verify the latest official
-installer. Repair backs up saved app data and checks preservation before relaunch;
-it does not move or delete your media. **Open download page** provides a manual
-route. See [updater recovery](docs/update-handoff.md).
+With automatic updates on (the default), VODForge downloads and verifies the
+new release in the background. Quit normally to install it and leave the app
+closed. Choose **Install now** to restart after installation. If a downloaded
+update is still pending at startup, VODForge offers it again. Installation
+waits for active downloads, queued runs and local conversions to finish.
+
+If installation fails, choose **Repair VODForge** where offered or **Open
+download page** for manual installation. Repair checks that saved app data
+is preserved and leaves your media in place. See [how updates install and
+recover](docs/update-handoff.md).
 
 ### A Library that stays yours
 
@@ -541,6 +536,9 @@ Authenticode timestamp; macOS also checks notarization and Gatekeeper, then swap
 and relaunches the app with rollback.
 
 ## Development
+
+Follow the [privacy and portability rules](docs/README.md#privacy-and-portability)
+for code, tests, documentation and assets.
 
 See the [architecture map](docs/architecture.md), [UI catalog](docs/ui-components.md),
 [current product guide](docs/current-design.md), [harness guide](engineering-quality/HARNESS_GUIDE.md)

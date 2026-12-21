@@ -77,6 +77,12 @@ recording a corrected run. [Release gate](RELEASE_GATE.md) ·
 
 ## When and how to strengthen the harness
 
+Follow the [documentation maintenance](../docs/README.md#keep-documentation-current)
+and [privacy rules](../docs/README.md#privacy-and-portability). When a command,
+test group, release gate or evidence format changes, update this README, the
+main README and affected guides together. Verify examples against the CLI and
+workflow definitions.
+
 Reproduce the observable failure through its real entry point. Make the test
 fail for the original behavior and pass for the repair. Cover the effects that
 matter to the person using the app, including files retained or removed,

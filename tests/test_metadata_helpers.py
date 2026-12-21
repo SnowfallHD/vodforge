@@ -1244,7 +1244,7 @@ def test_long_windows_paths_keep_full_media_filename_with_compact_title_folder(
         "playlist_title": long_title,
         "playlist_id": "PL123",
     }
-    output_dir = Path("C:/Users/DequanBrown/Downloads")
+    output_dir = Path("C:/Users/ExampleUser/Downloads")
 
     target_dir = app_module.resolved_video_output_dir(
         output_dir, info, f"{long_title}.mp4"

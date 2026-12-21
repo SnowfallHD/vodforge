@@ -109,15 +109,11 @@ fixed public account URL, without media or installation context.
 
 ## Public screenshots and reproduction
 
-The current development preview and the historical release captures have
-[separate recording notes](../assets/readme/README.md). The earlier release
-has seven screens on macOS and Windows in
-`assets/readme/current-design/mac/` and `windows/`: Forge, Library, Watch, the
-player, Library details, My Files and Issues & Recovery. They are unmodified
-window captures of VODForge 0.3.0 placed on a desktop wallpaper, made from a
-fictional sample library (`scripts/seed_public_design_profile.py`); the JSON
-manifest records each file's hash, platform and build. How to retake them is in
-`assets/readme/README.md`.
+[Capture notes](../assets/readme/README.md) cover the walkthrough, the signed
+0.4.0 screenshots and the archived releases. The [manifest](../assets/readme/latest/manifest.json)
+records both themes on macOS and Windows, including original window hashes,
+framed images and desktop backgrounds.
+
 Generated reference images guide website composition and are not public product captures.
 
 `scripts/seed_public_design_profile.py` creates an isolated sample HOME using the
