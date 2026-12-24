@@ -1,7 +1,9 @@
 """Private universal signing. Only the bundled Deno may generate code.
 
 The app itself has no entitlements on either architecture. Deno's JavaScript
-engine cannot start under the hardened runtime without ``allow-jit``.
+engine cannot start under the hardened runtime without permission to create
+executable memory: ``allow-jit`` on Apple silicon, and
+``allow-unsigned-executable-memory`` on Intel, where ``allow-jit`` is not enough.
 """
 
 from __future__ import annotations
@@ -14,12 +16,15 @@ from pathlib import Path
 
 from scripts.macos_native_closure import audit_payload
 
-JIT_ENTITLEMENTS = {"com.apple.security.cs.allow-jit": True}
+DENO_ENTITLEMENTS = {
+    "com.apple.security.cs.allow-jit": True,
+    "com.apple.security.cs.allow-unsigned-executable-memory": True,
+}
 
 
-def check_deno_executes(deno: Path, run) -> None:
-    """Run a script on both architectures. ``--version`` never starts the engine."""
-    for arch in ["arm64", "x86_64"]:
+def check_deno_executes(deno: Path, run, architectures=("arm64", "x86_64")) -> None:
+    """Run a script on each architecture. ``--version`` never starts the engine."""
+    for arch in architectures:
         output = run(
             ["/usr/bin/arch", f"-{arch}", str(deno), "eval", "console.log(6 * 7)"]
         )
@@ -59,7 +64,7 @@ def sign(app: Path, output: Path, *, identity: str, profile: str, run=None):
     # Re-sign Deno alone, then reseal the app around it without --deep, which
     # would replace Deno's entitlement again.
     jit = output / "deno-entitlements.plist"
-    jit.write_bytes(plistlib.dumps(JIT_ENTITLEMENTS))
+    jit.write_bytes(plistlib.dumps(DENO_ENTITLEMENTS))
     deno = app / "Contents" / "Frameworks" / "deno"
     for target, allowed in [(deno, jit), (app, empty)]:
         run(
@@ -99,7 +104,7 @@ def sign(app: Path, output: Path, *, identity: str, profile: str, run=None):
         if entitlements[arch]:
             raise ValueError("Unexpected universal executable entitlement")
         deno_entitlements[arch] = read_entitlements(deno, arch)
-        if deno_entitlements[arch] != JIT_ENTITLEMENTS:
+        if deno_entitlements[arch] != DENO_ENTITLEMENTS:
             raise ValueError("Unexpected Deno entitlement")
     check_deno_executes(deno, run)
     run(
@@ -161,7 +166,7 @@ def sign(app: Path, output: Path, *, identity: str, profile: str, run=None):
         "entitlements": entitlements,
         "deno_entitlements": deno_entitlements,
         "notary": result,
-        "scope": "Private Developer ID/notarized candidate with an unentitled app and allow-jit on Deno only; native/Intel runtime compatibility not established",
+        "scope": "Private Developer ID/notarized candidate with an unentitled app and executable-memory entitlements on Deno only; native/Intel runtime compatibility not established",
     }
     (output / "signing-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     return receipt

@@ -380,7 +380,9 @@ def _validator(raw, root, check):
             "after",
             label + "_actual_outcome",
             "exception_type" in call and "source_after" in call,
-            call.get("exception_type") == (None if spec["accepted"] else "RuntimeError")
+            call.get("exception_type")
+            # 0.4.1 names the refusal more precisely; it is still a RuntimeError.
+            in ((None,) if spec["accepted"] else ("RuntimeError", "OutputCheckError"))
             and call.get("source_after") == before,
             "Production validator accepts matching data and rejects the targeted mismatch without changing the source bytes",
         )
