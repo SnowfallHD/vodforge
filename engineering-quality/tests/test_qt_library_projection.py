@@ -51,6 +51,7 @@ def test_search_and_type_filter_keep_play_bound_to_original_history(
         def __init__(self, *, product_telemetry: Any) -> None:
             self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
+            self.history_repair_notice = ""
             self.history_path = tmp_path / "download-history.json"
             self.history = records
             self.activity: list[dict[str, str]] = []
@@ -185,6 +186,7 @@ def test_qt_annotation_editor_preserves_malformed_private_ledger(
         def __init__(self, *, product_telemetry: Any) -> None:
             self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
+            self.history_repair_notice = ""
             self.history_path = tmp_path / "download-history.json"
             self.history = [{"title": "Saved item", "vodforge_output_type": "MP4"}]
             self.activity: list[dict[str, str]] = []
@@ -249,6 +251,7 @@ def test_qt_library_uses_shared_projection_for_active_queued_and_terminal_rows(
         def __init__(self, *, product_telemetry: Any) -> None:
             self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
+            self.history_repair_notice = ""
             self.history_path = tmp_path / "history.json"
             self.history = [
                 {"id": "saved", "title": "Saved", "vodforge_output_type": "MP4"}

@@ -181,13 +181,13 @@ REVIEWED_QT_RUNTIME_DIGESTS = {
     "9f5ec0e8bd18863562323ad1a0b34e9472f5f13a192c499379fda3c76b872deb",
     "a6578faaa70d9f7c0433c38d91124375f30840e040f86b869c33003098de57a1",
     "d2176ec6068a3b33f0403788fddcf00f53e61b8b3fbd41436be0d3071d3e6154",
-    "67d9479eb37882b798b3324c1fc9be21f25baeb03ed48fae37bc8b30b5361b8a",
+    "549ce970dad1f6f480abd4f25b1faf8fd71c62c726a2639bb80f9b82236a8acb",
 }
 # 0.4.0 removed the one-time social invitation and the welcome link. Clients up
 # to 0.3.1 can still deliver these names; this reviewed source cannot send them.
 SOURCES_WITHOUT_SOCIAL_INVITATION = {
     "d2176ec6068a3b33f0403788fddcf00f53e61b8b3fbd41436be0d3071d3e6154",
-    "67d9479eb37882b798b3324c1fc9be21f25baeb03ed48fae37bc8b30b5361b8a",
+    "549ce970dad1f6f480abd4f25b1faf8fd71c62c726a2639bb80f9b82236a8acb",
 }
 RETIRED_SOCIAL_ACTIONS = frozenset(
     {
@@ -642,6 +642,8 @@ def _qt_publishes_history_immediately(manifest, revision=None) -> bool:
                 if not isinstance(parent, ast.Attribute):
                     return False
                 members.add(parent.attr)
+    # 0.4.1 added two reads for a damaged or unreadable list; neither can write.
+    members -= {"repair_notice", "unreadable"}
     if members != {"load", "publish", "blocked", "download_history", "notice"}:
         return False
     history = ast.parse(sources[HISTORY_SOURCE_FILES[1]])

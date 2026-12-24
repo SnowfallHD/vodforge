@@ -46,6 +46,7 @@ def bridge(tmp_path: Path, monkeypatch: Any) -> qt_main.Bridge:
         def __init__(self, *, product_telemetry: Any) -> None:
             self.recovery = Mock(spec=RunRecoveryOwner)
             self.recovery_notice = None
+            self.history_repair_notice = ""
             self.history_path = tmp_path / "history.json"
             self.history = save_history(self.history_path, [record])
             self.active_job = None

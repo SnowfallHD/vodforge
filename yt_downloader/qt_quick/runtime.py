@@ -149,11 +149,12 @@ class DownloadRuntime:
         A newer version may be able to read it, so this must not hold up an
         update.
         """
-        history, runs = self._history_store, self.recovery
+        library_unreadable = self._history_store.unreadable
+        runs_unreadable = self.recovery.unreadable
         return (
-            (history.unreadable or runs.unreadable)
-            and (history.unreadable or not history.blocked)
-            and (runs.unreadable or not runs.recovery_notice)
+            (library_unreadable or runs_unreadable)
+            and (library_unreadable or not self._history_store.blocked)
+            and (runs_unreadable or not self.recovery.recovery_notice)
         )
 
     def __init__(self, *, product_telemetry: Any | None = None) -> None:
