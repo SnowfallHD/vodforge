@@ -7,8 +7,8 @@ jsonschema>=4.25,<5
 PyYAML>=6,<7
 # Static-check tools are pinned so FAST on the signing Mac and CI's fast-static
 # job give the same answer; a newer release can add rules. Upgrade them deliberately.
-ruff==0.17.7
-mypy==2.4.1
+ruff==0.17.8
+mypy==2.5.0
 bandit==1.9.4
 pip-audit==2.10.1
 radon>=6,<7

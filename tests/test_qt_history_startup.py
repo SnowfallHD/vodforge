@@ -30,7 +30,7 @@ def test_admission_guidance_uses_failure_owner_without_private_error_text(cause)
 @pytest.mark.parametrize(
     "document,raw",
     [
-        ("main", b'{"PRIVATE":'),
+        ("main", b'{"schema_version":1,"items":{"PRIVATE":1}}'),
         ("main", b'{"schema_version":999,"items":[]}'),
         ("pending", b'{"PRIVATE":'),
     ],
@@ -69,7 +69,7 @@ def test_bridge_damaged_ledger_admission_reports_compatible_restoration(
 @pytest.mark.parametrize(
     "document,raw",
     [
-        ("main", b'{"PRIVATE":'),
+        ("main", b'{"schema_version":1,"items":{"PRIVATE":1}}'),
         ("main", b'{"schema_version":999,"items":[]}'),
         ("pending", b'{"PRIVATE":'),
     ],
@@ -140,7 +140,7 @@ def test_library_startup_observes_recovery_with_existing_consent(
 
     monkeypatch.setattr(analytics, "ProductTelemetryOwner", local_outbox)
     history = module.history_file_path()
-    private = b'{"PRIVATE_LIBRARY_URL":'
+    private = b'{"schema_version":1,"items":{"PRIVATE_LIBRARY_URL":1}}'
     if damaged:
         history.parent.mkdir(parents=True, exist_ok=True)
         history.write_bytes(private)
@@ -182,9 +182,10 @@ def test_library_startup_observes_recovery_with_existing_consent(
         ]
         if damaged:
             assert dimensions[1]["history_document"] == "main"
-            assert dimensions[1]["history_phase"] == "parse"
+            assert dimensions[1]["history_phase"] == "validate"
             assert (
-                events[1]["failure_detail"]["failure_code"] == "history_malformed_json"
+                events[1]["failure_detail"]["failure_code"]
+                == "history_invalid_structure"
             )
         else:
             assert dimensions[1]["item_count"] == "1"

@@ -9,6 +9,13 @@ from typing import Any
 
 from .util import run_command
 
+# CVE-2026-137940 is in Pillow's ImageMath, which VODForge does not use, and no
+# Pillow release fixes it yet. tests/test_image_files.py fails once one does.
+PIP_AUDIT_ARGUMENTS = (
+    *("pip_audit", "-r", "requirements.txt", "-f", "json"),
+    *("--ignore-vuln", "CVE-2026-137940"),
+)
+
 
 def _tool_command(python: str, module: str, *args: str) -> list[str]:
     return [python, "-m", module, *args]
@@ -142,7 +149,7 @@ def tool_commands(python: str) -> list[tuple[str, list[str], float]]:
         ("pip_check", _tool_command(python, "pip", "check"), 120),
         (
             "pip_audit",
-            _tool_command(python, "pip_audit", "-r", "requirements.txt", "-f", "json"),
+            _tool_command(python, *PIP_AUDIT_ARGUMENTS),
             300,
         ),
     ]

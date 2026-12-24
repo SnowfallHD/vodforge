@@ -91,6 +91,27 @@ def replace_file(source: Path, destination: Path) -> None:
     retry_while_file_is_busy(lambda: os.replace(source, destination), destination.name)
 
 
+def replace_text_durably(temporary: Path, path: Path, text: str) -> None:
+    """Write `temporary`, force it to the disk, then move it over `path`.
+
+    Without the flush, a power cut can keep the move but lose the bytes, which
+    leaves an empty or scrambled file under the real name.
+    """
+    with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if os.name != "nt":
+        temporary.chmod(0o600)
+    replace_file(temporary, path)
+    if os.name != "nt":
+        directory = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
 def read_text(path: Path) -> str:
     """UTF-8 text of a file another thread may be replacing at this moment."""
     return retry_while_file_is_busy(lambda: path.read_text(encoding="utf-8"), path.name)

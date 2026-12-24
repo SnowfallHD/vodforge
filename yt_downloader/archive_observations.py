@@ -121,7 +121,9 @@ def history_operation(
             dimensions.update(
                 history_document=error.document, history_phase=error.phase
             )
-            detail = history_failure(error)
+            # A repaired Library reports what was wrong, but it is not a failure.
+            if action == "failed":
+                detail = history_failure(error)
         if item_count is not None:
             dimensions["item_count"] = str(min(5000, max(0, item_count)))
         return operation(

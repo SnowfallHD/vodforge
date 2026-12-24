@@ -129,6 +129,10 @@ The closed `failure_code` values, as defined in `yt_downloader/failure_diagnosti
 - Network: `tls_certificate`, `tls_handshake`, `dns_lookup`, `timeout`,
   `connection_refused`, `connection_reset`, `http_error`, `http_forbidden`.
 - Local: `encoder_unavailable`, `disk_full`.
+- Final file check (added in 0.4.1): `output_changed`, `output_incomplete`,
+  `output_bitrate_mismatch`, `output_audio_mismatch`, `output_size_mismatch`,
+  `output_codec_mismatch`, and `output_mismatch` for anything else. No measured
+  or expected value is sent.
 - Source availability (added in 0.2.6): `age_restricted`, `private_video`,
   `members_only`, `geo_restricted`, `live_not_started`, `video_unavailable`,
   `unsupported_url`.

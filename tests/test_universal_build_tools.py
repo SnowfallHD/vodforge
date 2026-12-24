@@ -234,8 +234,17 @@ def test_intel_helpers_come_from_a_pinned_published_archive(tmp_path):
     with pytest.raises(ValueError, match="not the pinned archive"):
         intel.verify_archive(other)
     with pytest.raises(ValueError, match="not the pinned archive"):
-        intel.main(["--archive", str(other), "--output", str(tmp_path / "out")])
+        intel.main(
+            [
+                *("--archive", str(other), "--deno-archive", str(other)),
+                *("--output", str(tmp_path / "out")),
+            ]
+        )
     assert not (tmp_path / "out").exists()
+    assert intel.DENO_TAG.startswith("v") and intel.DENO_ASSET.endswith(".zip")
+    assert len(intel.DENO_SHA256) == 64
+    with pytest.raises(ValueError, match="not the pinned archive"):
+        intel.verify_archive(other, intel.DENO_SHA256)
 
 
 def test_intel_helper_extraction_restores_names_and_keeps_only_intel(tmp_path):
@@ -271,7 +280,14 @@ def test_intel_helper_extraction_restores_names_and_keeps_only_intel(tmp_path):
         return ""
 
     output = tmp_path / "helpers-x64"
-    receipt = intel.extract(folder, output, run=run)
+    official = tmp_path / "official" / "deno"
+    official.parent.mkdir()
+    official.write_bytes(b"official deno")
+    with pytest.raises(ValueError, match="not an Intel executable"):
+        intel.extract(folder, output, official, run=run)
+    assert not output.exists()
+    archs["deno"] = "x86_64"
+    receipt = intel.extract(folder, output, official, run=run)
 
     assert sorted(path.name for path in output.iterdir()) == [
         "deno",
@@ -281,6 +297,8 @@ def test_intel_helper_extraction_restores_names_and_keeps_only_intel(tmp_path):
     ]
     assert receipt["architecture"] == "x86_64"
     assert receipt["source"]["sha256"] == intel.SOURCE_SHA256
+    assert receipt["deno"]["sha256"] == intel.DENO_SHA256
+    assert (output / "deno").read_bytes() == b"official deno"
     assert (output / "ffmpeg").read_bytes() == b"thin ffmpeg"
     assert (output / "libx265.216.dylib").read_bytes() == (
         b"vodforge-helper-libx265.216.dylib"
@@ -291,7 +309,7 @@ def test_intel_helper_extraction_restores_names_and_keeps_only_intel(tmp_path):
     ]
     assert (tmp_path / "helpers-x64-receipt.json").exists()
     with pytest.raises(ValueError, match="Refusing existing output"):
-        intel.extract(folder, output, run=run)
+        intel.extract(folder, output, official, run=run)
 
 
 def test_intel_helper_extraction_requires_every_tool(tmp_path):
@@ -302,5 +320,7 @@ def test_intel_helper_extraction_requires_every_tool(tmp_path):
     for name in ("ffmpeg", "deno"):
         (folder / name).write_bytes(b"")
     with pytest.raises(ValueError, match="ffprobe"):
-        intel.extract(folder, tmp_path / "out", run=lambda args: "x86_64")
+        intel.extract(
+            folder, tmp_path / "out", folder / "deno", run=lambda args: "x86_64"
+        )
     assert not (tmp_path / "out").exists()

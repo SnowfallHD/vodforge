@@ -18,6 +18,16 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$
 # Highlights per public version. Add an entry before rendering a new release so
 # published notes never fall back to another version's text.
 HIGHLIGHTS = {
+    "0.4.1": """- On Mac, fixed the main cause of refused YouTube downloads and missing formats. The part of VODForge that solves YouTube’s player check could not start in the signed app.
+- When your connection drops, VODForge now waits and tries again, and keeps the parts it already has. Before, it gave up on a video after three dropped connections.
+- If the connection stays down, a playlist or list of links now stops with a clear message instead of failing every remaining video.
+- A finished download is no longer rejected when another program, such as a backup or sync tool, touches the file while VODForge checks it.
+- Videos whose last caption ends just after the picture no longer fail their final check.
+- If a power cut damages your Library list, VODForge restores the items it can still read, keeps the damaged file and carries on. Before, it refused every new download. The list is now also saved in a way that survives a power cut.
+- If saved data can’t be read, you can still install an update.
+- Videos with an odd width or height can now be converted.
+- Updated bundled components, including the YouTube solver’s runtime on Intel Macs (Deno 2.9.10).
+""",
     "0.4.0": """- Search what was said in a saved video. Open **Transcript** in the player, search the saved captions and pick a line to jump to that moment.
 - Catch up on a saved playlist. In **Library → Playlists**, open a playlist and choose **Find new videos** to pick what to download. A channel page can also list that channel’s videos and playlists.
 - Each channel appears once in Library and Watch, with its saved playlists above its videos.

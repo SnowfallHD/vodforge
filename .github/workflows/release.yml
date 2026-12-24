@@ -338,8 +338,8 @@ jobs:
       - name: Unpack the Apple silicon helpers
         run: tar -C build -xf build/helper-archives/helpers-arm64.tar
       # Homebrew no longer provides ready-made Intel packages, so the Intel
-      # FFmpeg, ffprobe and Deno come from a published release, pinned by
-      # SHA-256 in scripts/extract_intel_helpers.py.
+      # FFmpeg and ffprobe come from a published release and Deno from its own
+      # official release, both pinned by SHA-256 in scripts/extract_intel_helpers.py.
       - name: Take the Intel helpers from the pinned published app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -348,8 +348,12 @@ jobs:
           asset="$(source_value SOURCE_ASSET)"
           gh release download "$(source_value SOURCE_TAG)" --repo "$(source_value SOURCE_REPOSITORY)" \
             --pattern "$asset" --dir build/intel-source
+          deno="$(source_value DENO_ASSET)"
+          gh release download "$(source_value DENO_TAG)" --repo "$(source_value DENO_REPOSITORY)" \
+            --pattern "$deno" --dir build/intel-source
           python3 -m scripts.extract_intel_helpers \
-            --archive "build/intel-source/$asset" --output build/helpers-x64
+            --archive "build/intel-source/$asset" \
+            --deno-archive "build/intel-source/$deno" --output build/helpers-x64
           rm -rf build/intel-source
       - name: Install the universal python.org Python
         run: |

@@ -225,6 +225,8 @@ try:
     from PIL import Image as _PILImage
     from PIL import ImageOps as _PILImageOps
 
+    from .image_files import open_image
+
     Image: Any = _PILImage
     ImageOps: Any = _PILImageOps
 except Exception:  # noqa: BLE001  # pragma: no cover - optional rendering boundary
@@ -3067,7 +3069,8 @@ def build_vod_ffmpeg_command(
         # Convert the picture samples, including full-range H.264 (yuvj420p).
         # Only filter the main video. Attached cover art stays byte-for-byte.
         "-filter:v:0",
-        "scale=out_range=tv",
+        # H.264 needs an even width and height; this drops one odd edge line.
+        "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_range=tv",
         *video_args,
         *software_output_args,
         "-movflags",
@@ -4157,7 +4160,7 @@ def decode_bounded_thumbnail(data: bytes) -> Any:
         with warnings.catch_warnings():
             decompression_warning = getattr(Image, "DecompressionBombWarning", Warning)
             warnings.simplefilter("error", decompression_warning)
-            with Image.open(BytesIO(data)) as source:
+            with open_image(BytesIO(data)) as source:
                 width, height = source.size
                 if (
                     width <= 0
@@ -4170,7 +4173,7 @@ def decode_bounded_thumbnail(data: bytes) -> Any:
                         "Thumbnail dimensions exceed the safe preview limit"
                     )
                 source.verify()
-            with Image.open(BytesIO(data)) as source:
+            with open_image(BytesIO(data)) as source:
                 source.load()
                 return source.copy()
     except RuntimeError:
@@ -4460,7 +4463,7 @@ def save_custom_cached_thumbnail_image(
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(f".{destination.stem}.{uuid.uuid4().hex}.tmp")
         try:
-            with Image.open(source_path) as source:
+            with open_image(source_path) as source:
                 normalized = ImageOps.exif_transpose(source).convert("RGB")
                 normalized.thumbnail(
                     (1600, 1600), getattr(Image, "Resampling", Image).LANCZOS
@@ -4486,7 +4489,7 @@ def prepare_custom_cover_art(source_path: Path, staging_dir: Path) -> Path:
         raise RuntimeError("Pillow is required to prepare custom cover art.")
     destination = staging_dir / "__vodforge-custom-cover.jpeg"
     try:
-        with Image.open(source_path) as source:
+        with open_image(source_path) as source:
             normalized = ImageOps.exif_transpose(source).convert("RGB")
             normalized.thumbnail(
                 (1600, 1600), getattr(Image, "Resampling", Image).LANCZOS

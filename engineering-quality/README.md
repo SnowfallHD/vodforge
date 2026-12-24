@@ -99,8 +99,8 @@ covered for as long as released clients or installations depend on them.
 
 ## Failure paths need the shipped configuration
 
-Two defects passed every check because the check could not tell them apart from
-correct behavior:
+These defects passed every check because the check could not tell them apart from
+correct behavior, or never met the conditions real computers have:
 
 - A transfer ignored its 15 configured retries and always stopped after two. Its test
   set the retry count to one, where both behaviors look the same, and cut responses
@@ -110,3 +110,11 @@ correct behavior:
 - The signed Mac app's Deno could not run any script. The smoke check asked only for
   its version. A capability check must use the capability, on the signed file, on
   each architecture.
+- The final file check refused good downloads when a sync, backup or tagging program
+  changed the file's times, and when a caption ended within a second after the video.
+  Test a check against harmless outside activity as well as real damage, and prove
+  that bytes are unchanged by comparing them. See `tests/test_output_check_tolerance.py`.
+- A Library list damaged by a power cut blocked every download with no way forward,
+  and unreadable saved data also held up the update that could fix it. A test that
+  proves the app stops safely must also show what the person can do next. See
+  `tests/test_history_repair.py` and `tests/test_qt_unreadable_data_update.py`.

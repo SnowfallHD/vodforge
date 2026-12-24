@@ -138,6 +138,24 @@ class DownloadRuntime:
     def history_recovery_required(self) -> bool:
         return self._history_store.blocked
 
+    @property
+    def history_repair_notice(self) -> str:
+        return self._history_store.repair_notice
+
+    @property
+    def only_unreadable_data(self) -> bool:
+        """Saved data this version can't read is all that stops new work.
+
+        A newer version may be able to read it, so this must not hold up an
+        update.
+        """
+        history, runs = self._history_store, self.recovery
+        return (
+            (history.unreadable or runs.unreadable)
+            and (history.unreadable or not history.blocked)
+            and (runs.unreadable or not runs.recovery_notice)
+        )
+
     def __init__(self, *, product_telemetry: Any | None = None) -> None:
         self.annotation_snapshot: (
             Callable[[], Mapping[str, LibraryAnnotation]] | None

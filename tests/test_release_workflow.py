@@ -599,6 +599,8 @@ def test_release_build_takes_intel_helpers_from_the_pinned_archive():
     intel = steps[names.index("Take the Intel helpers from the pinned published app")]
     assert "scripts.extract_intel_helpers" in intel["run"]
     assert "--output build/helpers-x64" in intel["run"]
+    assert "source_value DENO_TAG" in intel["run"]
+    assert "--deno-archive" in intel["run"]
     assert names.index(intel["name"]) < names.index(
         "Combine the helpers into universal binaries"
     )

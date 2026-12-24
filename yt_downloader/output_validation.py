@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from .failure_diagnostics import OutputCheckError
 from .models import (
     AudioExportPlan,
     ExportMode,
@@ -22,8 +23,19 @@ from .platform_services import file_change_time_ns
 from .safe_output import is_symlink_or_reparse
 
 
-class OutputIntegrityError(RuntimeError):
+class OutputIntegrityError(OutputCheckError):
     """The file or its identity changed while its bytes were being read."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, code="output_changed")
+
+
+class _OutputTouchedError(OutputIntegrityError):
+    """Only the file's times moved, so its bytes may still be the same.
+
+    Sync, backup, security and tagging programs all update a file's change time
+    without writing to it.
+    """
 
 
 def saved_output_integrity(value: Any) -> dict[str, Any] | None:
@@ -41,7 +53,12 @@ def saved_output_integrity(value: Any) -> dict[str, Any] | None:
 
 
 @contextmanager
-def _stable_output(path: Path) -> Iterator[BinaryIO]:
+def _stable_output(path: Path, *, allow_touch: bool = False) -> Iterator[BinaryIO]:
+    """Open one regular file and refuse it if it was replaced or rewritten.
+
+    `allow_touch` accepts changed file times. Use it only where a checksum
+    already proves the bytes.
+    """
     before = path.lstat()
     if is_symlink_or_reparse(before) or not stat.S_ISREG(before.st_mode):
         raise OutputIntegrityError("The output is not a regular media file.")
@@ -52,7 +69,8 @@ def _stable_output(path: Path) -> Iterator[BinaryIO]:
         | getattr(os, "O_NONBLOCK", 0)
         | getattr(os, "O_BINARY", 0),
     )
-    with os.fdopen(descriptor, "rb") as source:
+    # Unbuffered, so reading the file again always reads the disk's copy.
+    with os.fdopen(descriptor, "rb", buffering=0) as source:
         opened = os.fstat(descriptor)
         if not os.path.samestat(before, opened) or not stat.S_ISREG(opened.st_mode):
             raise OutputIntegrityError("The output changed before validation.")
@@ -63,14 +81,14 @@ def _stable_output(path: Path) -> Iterator[BinaryIO]:
         if (
             is_symlink_or_reparse(visible)
             or not os.path.samestat(after, visible)
-            or (opened.st_size, opened.st_mtime_ns, change_time)
-            != (
-                after.st_size,
-                after.st_mtime_ns,
-                file_change_time_ns(descriptor, after),
-            )
+            or opened.st_size != after.st_size
         ):
             raise OutputIntegrityError("The output changed during validation.")
+        if not allow_touch and (opened.st_mtime_ns, change_time) != (
+            after.st_mtime_ns,
+            file_change_time_ns(descriptor, after),
+        ):
+            raise _OutputTouchedError("The output changed during validation.")
 
 
 def _read_output_digest(
@@ -95,15 +113,31 @@ def current_output_digest(
     path: Path, *, check: Callable[[], None] | None = None
 ) -> dict[str, Any]:
     """Measure a regular file for an explicit local report, without trusting it."""
-    with _stable_output(path) as source:
-        return _read_output_digest(source, check)
+    try:
+        with _stable_output(path) as source:
+            return _read_output_digest(source, check)
+    except _OutputTouchedError:
+        return _repeated_output_digest(path, lambda: None, check)[0]
+
+
+def _repeated_output_digest(
+    path: Path, between: Callable[[], Any], check: Callable[[], None] | None
+) -> tuple[dict[str, Any], Any]:
+    """Prove by content that nothing was written while `between` ran."""
+    with _stable_output(path, allow_touch=True) as source:
+        before = _read_output_digest(source, check)
+        result = between()
+        source.seek(0)
+        if _read_output_digest(source, check) != before:
+            raise OutputIntegrityError("The output changed during validation.")
+    return before, result
 
 
 def matches_saved_output(
     path: Path, expected: dict[str, Any], *, check: Callable[[], None] | None = None
 ) -> bool:
     """Recheck a Library receipt without decoding or rewriting the user's file."""
-    with _stable_output(path) as source:
+    with _stable_output(path, allow_touch=True) as source:
         return (
             os.fstat(source.fileno()).st_size == expected["bytes"]
             and _read_output_digest(source, check) == expected
@@ -113,7 +147,7 @@ def matches_saved_output(
 def verify_published_output(path: Path, expected: dict[str, Any]) -> None:
     # Publication has already happened. Finish recording the committed bytes
     # even when a stop arrives between the atomic move and this readback.
-    with _stable_output(path) as source:
+    with _stable_output(path, allow_touch=True) as source:
         if _read_output_digest(source, None) != expected:
             raise RuntimeError("The published output differs from the validated file.")
 
@@ -127,15 +161,35 @@ def qualify_output_bytes(
     control_check: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Tie the export settings and stream checks to these exact, readable bytes."""
-    with _stable_output(path) as source:
-        if known is not None and os.fstat(source.fileno()).st_size != known["bytes"]:
-            raise RuntimeError("The saved file size differs from the validated export.")
+
+    def inspect_and_decode() -> dict[str, Any]:
         probe = inspect()
-        if known is None:
-            decode(probe)
-        proof = _read_output_digest(source, control_check)
-        if known is not None and proof != known:
-            raise RuntimeError("The saved file differs from the validated export.")
+        decode(probe)
+        return probe
+
+    if known is not None:
+        with _stable_output(path, allow_touch=True) as source:
+            if os.fstat(source.fileno()).st_size != known["bytes"]:
+                raise OutputCheckError(
+                    "The saved file size differs from the validated export.",
+                    code="output_changed",
+                )
+            probe = inspect()
+            proof = _read_output_digest(source, control_check)
+            if proof != known:
+                raise OutputCheckError(
+                    "The saved file differs from the validated export.",
+                    code="output_changed",
+                )
+        return {**probe, "vodforge_output_integrity": proof}
+    try:
+        with _stable_output(path) as source:
+            probe = inspect_and_decode()
+            proof = _read_output_digest(source, control_check)
+    except _OutputTouchedError:
+        # Another program updated the file's times or tags. Check again, and
+        # compare the bytes themselves before and after.
+        proof, probe = _repeated_output_digest(path, inspect_and_decode, control_check)
     return {**probe, "vodforge_output_integrity": proof}
 
 
@@ -172,6 +226,7 @@ def decode_output_streams(
     duration = _media_seconds(probe["format"]["duration"])
     start = _media_seconds(probe["format"].get("start_time"))
     ends = []
+    declared_ends = []
     for position, stream in enumerate(probe["streams"]):
         kind = stream.get("codec_type")
         if kind not in {"audio", "video"} or int(
@@ -223,21 +278,33 @@ def decode_output_streams(
             or progress.get("progress") != "end"
             or not elapsed.isdecimal()
         ):
-            raise RuntimeError(
+            raise OutputCheckError(
                 f"The saved {kind} stream could not be decoded through its end."
-                + _decode_failure_reason(result, progress, path)
+                + _decode_failure_reason(result, progress, path),
+                code="output_incomplete",
             )
         end = int(elapsed) / 1_000_000
         declared = _media_seconds(stream.get("duration"))
         if end <= 0 or declared < 0 or end + max(0.25, declared * 0.001) < declared:
-            raise RuntimeError(
-                f"The saved {kind} stream ends before its recorded duration."
+            raise OutputCheckError(
+                f"The saved {kind} stream ends before its recorded duration.",
+                code="output_incomplete",
             )
-        ends.append(
-            _media_seconds(stream.get("start_time"), default=start) - start + end
-        )
+        offset = _media_seconds(stream.get("start_time"), default=start) - start
+        ends.append(offset + end)
+        declared_ends.append(offset + declared if declared > 0 else duration)
+    if any(
+        stream.get("codec_type") not in {"audio", "video"}
+        for stream in probe["streams"]
+    ):
+        # The file's length also counts captions that run up to a second past
+        # the last picture and sound, so compare with the tracks that play.
+        duration = min(duration, max(declared_ends, default=duration))
     if not ends or max(ends) + max(0.25, duration * 0.02) < duration:
-        raise RuntimeError("The saved media ends before the recorded output duration.")
+        raise OutputCheckError(
+            "The saved media ends before the recorded output duration.",
+            code="output_incomplete",
+        )
 
 
 @dataclass(frozen=True)
@@ -589,14 +656,13 @@ def _video_geometry_mismatches(
     plan: ExportPlan,
 ) -> list[str]:
     mismatches: list[str] = []
-    if plan.output_width and int(view.video.get("width") or 0) != int(
-        plan.output_width
+    # H.264 stores even sizes only, so an odd source size moves by one.
+    for name, expected in (
+        ("width", plan.output_width),
+        ("height", plan.output_height),
     ):
-        mismatches.append(f"the output width does not match {plan.output_width}")
-    if plan.output_height and int(view.video.get("height") or 0) != int(
-        plan.output_height
-    ):
-        mismatches.append(f"the output height does not match {plan.output_height}")
+        if expected and abs(int(view.video.get(name) or 0) - int(expected)) > 1:
+            mismatches.append(f"the output {name} does not match {expected}")
     return mismatches
 
 
@@ -880,6 +946,20 @@ def _validate_mp4_structure(
         )
 
 
+def _mismatch_code(mismatch: str) -> str:
+    """Which kind of check failed, as a closed vocabulary without any values."""
+    text = mismatch.lower()
+    for code, words in (
+        ("output_bitrate_mismatch", ("bitrate", "kbps", "rate-control")),
+        ("output_audio_mismatch", ("sample rate", "sample_rate", "channel")),
+        ("output_size_mismatch", (" width ", " height ")),
+        ("output_codec_mismatch", ("codec", "profile", "pixel", "container", "stream")),
+    ):
+        if any(word in text for word in words):
+            return code
+    return "output_mismatch"
+
+
 def _raise_plan_mismatches(
     label: str,
     data: dict[str, Any],
@@ -897,9 +977,10 @@ def _raise_plan_mismatches(
         expected_tags=expected_tags,
     )
     if mismatches:
-        raise RuntimeError(
+        raise OutputCheckError(
             f"the {label} output does not match its export plan: "
-            + "; ".join(mismatches)
+            + "; ".join(mismatches),
+            code=_mismatch_code(mismatches[0]),
         )
 
 

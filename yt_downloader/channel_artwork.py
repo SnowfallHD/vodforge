@@ -17,8 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from PIL import Image
-
+from .image_files import open_image
 from .platform_services import hidden_window_subprocess_kwargs
 from .private_files import write_private_bytes
 from .thumbnail_network import validated_channel_url
@@ -170,7 +169,7 @@ class ChannelArtworkOwner:
                 if not isinstance(encoded, str) or len(encoded) > 4 * 1024 * 1024:
                     continue
                 data = base64.b64decode(encoded, validate=True)
-                with Image.open(io.BytesIO(data)) as image:
+                with open_image(io.BytesIO(data)) as image:
                     if image.width * image.height > 4_000_000:
                         continue
                     image.verify()

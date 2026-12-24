@@ -20,6 +20,7 @@ from PIL import Image, ImageOps
 
 from .failure_diagnostics import FailureDiagnostic, capture_failure
 from .history import application_data_dir
+from .image_files import open_image
 from .local_video_labels import (
     local_video_profile_label,
     local_video_profile_text,
@@ -33,7 +34,7 @@ from .output_validation import (
     verify_published_output,
 )
 from .platform_services import hidden_window_subprocess_kwargs
-from .private_files import replace_file
+from .private_files import replace_text_durably
 from .process_lifecycle import (
     ActiveChildProcessRegistry,
     capture_owned_process,
@@ -548,7 +549,7 @@ def _default_probe_reader(ffprobe: str, path: Path) -> dict[str, Any]:
 def load_local_still_image(
     source_path: Path,
     *,
-    formats: tuple[str, ...] | None = None,
+    formats: tuple[str, ...] = ("JPEG", "PNG", "WEBP"),
     preserve_alpha: bool = False,
 ) -> Image.Image:
     """Decode one bounded local still without trusting its extension."""
@@ -563,9 +564,9 @@ def load_local_still_image(
         with warnings.catch_warnings():
             decompression_warning = getattr(Image, "DecompressionBombWarning", Warning)
             warnings.simplefilter("error", decompression_warning)
-            with Image.open(source_path, formats=formats) as source:
+            with open_image(source_path, formats) as source:
                 source.verify()
-            with Image.open(source_path, formats=formats) as source:
+            with open_image(source_path, formats) as source:
                 width, height = source.size
                 if width <= 0 or height <= 0 or width * height > MAX_LOCAL_IMAGE_PIXELS:
                     raise LocalAudioVideoError(
@@ -611,13 +612,11 @@ class LocalConversionRecoveryOwner:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(f".{self.path.name}.{uuid.uuid4().hex}.tmp")
         try:
-            temporary.write_text(
+            replace_text_durably(
+                temporary,
+                self.path,
                 json.dumps(dict(payload), indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
             )
-            if os.name != "nt":
-                temporary.chmod(0o600)
-            replace_file(temporary, self.path)
         finally:
             temporary.unlink(missing_ok=True)
 

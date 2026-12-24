@@ -1683,6 +1683,16 @@ class RunRecoveryOwner:
         self._startup_pending = True
 
     @property
+    def unreadable(self) -> bool:
+        """The saved run list can't be read, so nothing was resumed from it."""
+        return (
+            not self._available
+            and self._failure is not None
+            and self._failure.cause
+            in {"malformed_json", "unsupported_schema", "size_limit", "invalid_record"}
+        )
+
+    @property
     def recovery_notice(self) -> str | None:
         if self._available or self._failure is None:
             return None
