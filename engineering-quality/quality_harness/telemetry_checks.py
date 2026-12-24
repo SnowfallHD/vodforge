@@ -658,7 +658,8 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
 
                 producer_events = []
                 for document, raw, cause in (
-                    ("main", '{"PRIVATE":', "malformed_json"),
+                    # Damage is repaired since 0.4.1; the rest stops new work.
+                    ("main", '{"PRIVATE":', None),
                     ("main", '{"schema_version":999}', "unsupported_schema"),
                     ("pending", '{"PRIVATE":', "malformed_json"),
                 ):
@@ -673,9 +674,25 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
                     damaged.write_text(raw)
                     library = LibraryHistory(history_path, usage)
                     previous = len(delivered)
-                    assert not library.load()
+                    assert library.load() is (cause is None)
                     assert usage.shutdown(10), "History producer did not drain"
                     observed = delivered[previous:]
+                    assert "PRIVATE" not in json.dumps(observed)
+                    producer_events.extend(observed)
+                    if cause is None:
+                        assert [event["action"] for event in observed] == [
+                            "started",
+                            "recovered",
+                            "completed",
+                        ]
+                        repaired = observed[1]
+                        assert repaired["dimensions"]["history_document"] == document
+                        assert repaired["dimensions"]["history_phase"] == "parse"
+                        assert repaired["dimensions"]["item_count"] == "0"
+                        assert "failure_detail" not in repaired
+                        [kept] = fixture.glob("PRIVATE-history.damaged-*.json")
+                        assert kept.read_text() == raw and not library.blocked
+                        continue
                     assert [event["action"] for event in observed] == [
                         "started",
                         "failed",
@@ -688,8 +705,6 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
                     assert failure["failure_detail"]["source_module"] == "history"
                     assert failure["dimensions"]["operation_step"] == "2"
                     assert damaged.read_text() == raw and library.blocked
-                    assert "PRIVATE" not in json.dumps(observed)
-                    producer_events.extend(observed)
                 (case_dir / "history-producer-events.json").write_text(
                     json.dumps(producer_events, indent=2)
                 )
@@ -931,7 +946,7 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
             "Real Python HTTP → real Worker owner → local D1 migrations.",
             "One installation, one observed update, exact failure retries deduplicated.",
             "Real 404/500 worker failures stored only bounded machine facts.",
-            "Actual app history failures preserve main/pending, parse/schema cause, source frame, revision and ordered operation steps in D1.",
+            "Actual app history failures preserve main/pending, parse/schema cause, source frame, revision and ordered operation steps in D1. A damaged main list is repaired and reports that.",
             "Six actual canonical Library copy producers store only bounded action names; source/personal content is absent.",
             "All five installation entry points preserve credential ownership across retries and exclude legacy writes.",
         ],
