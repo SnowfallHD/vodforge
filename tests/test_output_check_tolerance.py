@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -93,6 +94,9 @@ def test_rewritten_bytes_are_still_refused(saved, restore_times, size):
     saved.write_bytes(os.urandom(size))
 
     def rewrite(_data):
+        # Windows' file clock moves in steps of about 16 ms. Real files finish
+        # long before they are checked; this one was written a moment ago.
+        time.sleep(0.05)
         before = saved.stat()
         with saved.open("r+b") as stream:
             stream.seek(1024)
