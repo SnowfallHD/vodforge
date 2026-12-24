@@ -1981,6 +1981,10 @@ class YouTubeAccessRequiredError(RuntimeError):
         self.message = message
 
 
+class NetworkStoppedError(RuntimeError):
+    """A playlist stopped because the connection failed item after item."""
+
+
 class OutputPathBudgetError(ValueError):
     """A new media path cannot fit beneath the selected output root."""
 
@@ -3668,6 +3672,19 @@ def _bind_optional_captions(
     lifetime.callback(delattr, processor, "run")
 
 
+def transfer_observation(tracks: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Which reader fetched the item's tracks, and how often it had to retry."""
+    if not tracks:
+        return {}
+    whole = any(track["method"] == "whole" for track in tracks.values())
+    return {
+        "transfer_method": "whole" if whole else "ranges",
+        "transfer_retry_count": str(
+            min(10000, sum(track["retries"] for track in tracks.values()))
+        ),
+    }
+
+
 def _download_preflight_result_step(
     ytdlp_module: Any,
     ydl_options: dict[str, Any],
@@ -4694,6 +4711,9 @@ class _DownloadItemResult:
     # Consecutive items YouTube blocked with its bot check, and the last one.
     access_block_streak: int = 0
     access_block_index: int = 0
+    # Consecutive items lost to the connection, and the last one.
+    network_streak: int = 0
+    network_index: int = 0
     # One successful position can write multiple outputs. Reuse also counts
     # an item even when a previous attempt already saved its Library record.
     saved_items: int = 0
@@ -4703,6 +4723,31 @@ class _DownloadItemResult:
 # Stop a playlist after this many videos in a row hit YouTube's bot check:
 # later items almost always fail the same way until YouTube access changes.
 ACCESS_BLOCK_STOP_STREAK = 3
+# Each of these items already used its own retries, so the connection is down.
+NETWORK_STOP_STREAK = 3
+
+
+def _connection_failed(diagnostic: FailureDiagnostic | None) -> bool:
+    return (
+        diagnostic is not None
+        and diagnostic.reason == "network"
+        and diagnostic.stage in {"preparation", "analysis", "download"}
+    )
+
+
+def network_stopped_message(stopped_after: int, kept: int = 0) -> str:
+    saved = (
+        ""
+        if not kept
+        else "1 finished video was kept. "
+        if kept == 1
+        else f"{kept} finished videos were kept. "
+    )
+    return (
+        f"{saved}The connection failed on {stopped_after} videos in a row, so "
+        "VODForge stopped before the rest. Check your internet connection, then "
+        "choose Retry. Videos you already saved won't download again."
+    )
 
 
 @dataclass(frozen=True)
@@ -4710,6 +4755,7 @@ class _DownloadBatchResult:
     outcome: DownloadOutcome
     failures: tuple[tuple[str, str], ...] = ()
     control_kind: _DownloadControlKind | None = None
+    network_stopped_after: int = 0
 
 
 class _DownloadItemExecutionError(RuntimeError):
@@ -4769,6 +4815,13 @@ def _download_batch_terminal_event(
         )
     if result.control_kind is not None:
         return ("stopped", "Batch stopped without producing an output.")
+    if result.network_stopped_after:
+        message = network_stopped_message(
+            result.network_stopped_after, outcome.success_count
+        )
+        if not outcome.success_count:
+            raise NetworkStoppedError(message)
+        return ("partial", message)
     if outcome.success_count == 0:
         if outcome.failure_count:
             raise BatchProducedNoOutputError(
@@ -5570,6 +5623,7 @@ class DownloadWorkerCore:
     _active_progress_context: tuple[int, int, float, float] | None
     video_output_dirs_by_id: dict[str, Path]
     _failure_report_incomplete = False
+    _transfer_facts: dict[str, dict[str, Any]]
 
     def _append_failure_report(
         self, job: DownloadJob, url: str, error: Exception
@@ -5608,6 +5662,7 @@ class DownloadWorkerCore:
         """Run child sources without acquiring the batch terminal event."""
         outcome = job.batch_outcome
         failures: list[tuple[str, str]] = []
+        network_streak = 0
         for index, url in enumerate(urls, start=1):
             if index <= job.completed_batch_items:
                 continue
@@ -5649,6 +5704,7 @@ class DownloadWorkerCore:
                     re_raise=True,
                 )
                 outcome = outcome.combined_with(item_outcome)
+                network_streak = 0
             except _DownloadControlRequestError as control_request:
                 if control_request.result is not None:
                     outcome = outcome.combined_with(
@@ -5689,6 +5745,22 @@ class DownloadWorkerCore:
                 failures.append((item_url, issue))
                 outcome = outcome.combined_with(DownloadOutcome(failure_count=1))
                 self._append_failure_report(job, item_url, provider_error)
+                network_streak = (
+                    network_streak + 1
+                    if _connection_failed(child.failure_diagnostic)
+                    else 0
+                )
+                if network_streak >= NETWORK_STOP_STREAK and index < len(urls):
+                    self._emit_job_log(
+                        job,
+                        f"WARNING: The connection failed on {network_streak} videos in "
+                        f"a row; stopped before the remaining {len(urls) - index} URL(s).",
+                    )
+                    return _DownloadBatchResult(
+                        outcome=outcome,
+                        failures=tuple(failures),
+                        network_stopped_after=network_streak,
+                    )
                 write_diagnostic(
                     f"batch URL {index} of {len(urls)} failed but batch will continue: "
                     f"{type(provider_error).__name__}: {provider_error}"
@@ -5754,7 +5826,7 @@ class DownloadWorkerCore:
             # When every item failed, the first item's cause is the run's cause;
             # the summary error itself says nothing about why.
             if not (
-                isinstance(exc, BatchProducedNoOutputError)
+                isinstance(exc, (BatchProducedNoOutputError, NetworkStoppedError))
                 and job.failure_diagnostic is not None
             ):
                 job.failure_diagnostic = capture_failure(exc, stage="batch")
@@ -5762,7 +5834,12 @@ class DownloadWorkerCore:
             write_diagnostic(
                 f"batch download worker error: {type(exc).__name__}: {exc}"
             )
-            self.events.put(("error", format_ytdlp_user_error(exc)))
+            message = (
+                str(exc)
+                if isinstance(exc, NetworkStoppedError)
+                else format_ytdlp_user_error(exc)
+            )
+            self.events.put(("error", message))
 
     def _try_reuse_existing_output(
         self,
@@ -6503,6 +6580,7 @@ class DownloadWorkerCore:
         *,
         emit_done: bool,
         access_stopped_after: int | None = None,
+        network_stopped_after: int = 0,
     ) -> DownloadOutcome:
         job.terminal_failed_items = outcome.failure_count
         access_message = (
@@ -6515,6 +6593,10 @@ class DownloadWorkerCore:
         if outcome.success_count == 0:
             if outcome.failure_count and access_message is not None:
                 raise YouTubeAccessRequiredError(access_message)
+            if network_stopped_after:
+                raise NetworkStoppedError(
+                    network_stopped_message(network_stopped_after)
+                )
             if outcome.failure_count:
                 raise RuntimeError(
                     f"No valid {job.output_type.value} output was produced; "
@@ -6537,6 +6619,15 @@ class DownloadWorkerCore:
                     (
                         "partial",
                         access_message.with_kept(outcome.success_count),
+                    )
+                )
+            elif network_stopped_after:
+                self.events.put(
+                    (
+                        "partial",
+                        network_stopped_message(
+                            network_stopped_after, outcome.success_count
+                        ),
                     )
                 )
             elif (
@@ -7286,6 +7377,15 @@ class DownloadWorkerCore:
             result = replace(
                 result, access_block_streak=streak, access_block_index=item.index
             )
+        connection_failed = _connection_failed(job.failure_diagnostic)
+        if connection_failed:
+            result = replace(
+                result,
+                network_streak=result.network_streak + 1
+                if result.network_index == item.index - 1
+                else 1,
+                network_index=item.index,
+            )
         exact_retry_url = None
         if result.metadata is None:
             metadata, exact_retry_url = _early_playlist_item_failure_context(job, item)
@@ -7322,6 +7422,18 @@ class DownloadWorkerCore:
                 f"WARNING: YouTube's bot check blocked {result.access_block_streak} "
                 f"videos in a row; stopped before the remaining "
                 f"{item.total - item.index} video(s). Change YouTube access, then retry.",
+            )
+            return replace(result, outcome=failed_outcome, stop_source=True)
+        if (
+            connection_failed
+            and result.network_streak >= NETWORK_STOP_STREAK
+            and item.index < item.total
+        ):
+            self._emit_job_log(
+                job,
+                f"WARNING: The connection failed on {result.network_streak} videos in a "
+                f"row; stopped before the remaining {item.total - item.index} video(s). "
+                "Check your internet connection, then retry.",
             )
             return replace(result, outcome=failed_outcome, stop_source=True)
         self._emit_job_log(
@@ -7598,6 +7710,10 @@ class DownloadWorkerCore:
                 ),
                 **dict(dimensions or {}),
             }
+            if action in {"failed", "committed"}:
+                facts.update(
+                    transfer_observation(self.__dict__.get("_transfer_facts") or {})
+                )
             if output_path is not None:
                 facts.update(
                     DownloadWorkerCore._observed_output_dimensions(
@@ -7868,6 +7984,7 @@ class DownloadWorkerCore:
         primary_intent_active = False
         job.telemetry_operation_id = str(uuid.uuid4())
         job.selection_dimensions = {}
+        self._transfer_facts = {}
         DownloadWorkerCore._observe_download_operation(
             self,
             job,
@@ -8017,12 +8134,18 @@ class DownloadWorkerCore:
     ) -> DownloadOutcome:
         self._active_progress_context = None
         user_error = format_ytdlp_user_error(error, job=job, result=result)
-        job.failure_diagnostic = capture_failure(
-            error, stage=job.failure_stage, extractor_warnings=job.extractor_warnings
-        )
+        if job.failure_diagnostic is None or not isinstance(error, NetworkStoppedError):
+            # That summary has no cause of its own; the last item's still applies.
+            job.failure_diagnostic = capture_failure(
+                error,
+                stage=job.failure_stage,
+                extractor_warnings=job.extractor_warnings,
+            )
         job.retry_hint = recovery_hint(error, job.failure_diagnostic)
         if isinstance(error, YouTubeAccessRequiredError):
             user_error = error.message
+        elif isinstance(error, NetworkStoppedError):
+            user_error = str(error)
         elif (
             not isinstance(user_error, YouTubeAccessMessage)
             and not result.outcome.failure_count
@@ -8166,6 +8289,12 @@ class DownloadWorkerCore:
                 result.stop_source
                 and result.access_block_streak >= ACCESS_BLOCK_STOP_STREAK
             )
+            network_stopped = (
+                result.stop_source
+                and not access_stopped
+                and result.network_streak >= NETWORK_STOP_STREAK
+                and result.network_index == item.index
+            )
             self._describe_selection_result(job, result)
             return self._finish_download_run_outcome(
                 job,
@@ -8174,6 +8303,7 @@ class DownloadWorkerCore:
                 access_stopped_after=result.access_block_streak
                 if access_stopped
                 else None,
+                network_stopped_after=result.network_streak if network_stopped else 0,
             )
         except _DownloadControlRequestError as control_request:
             self._active_progress_context = None
@@ -8370,6 +8500,17 @@ class DownloadWorkerCore:
     def _progress_hook(self, data: dict[str, Any]) -> None:
         self._raise_for_download_control_requests()
         status = data.get("status")
+        transfer = data.get("vodforge_transfer")
+        if transfer is not None:
+            tracks = self.__dict__.setdefault("_transfer_facts", {})
+            name = str(data.get("filename") or "")
+            retried = transfer["retries"] > tracks.get(name, transfer)["retries"]
+            if name not in tracks:
+                retried = transfer["retries"] > 0
+            tracks[name] = transfer
+            if retried:
+                self.events.put(("status", "Connection interrupted — trying again"))
+                return
         if status == "downloading":
             now = time.monotonic()
             last_event_at = getattr(self, "_last_progress_event_at", 0.0)
@@ -8609,6 +8750,34 @@ def _smoke_ytdlp_stack() -> tuple[str, str, tuple[str, ...]]:
     return ytdlp_version, ejs_version, tuple(verified_resources)
 
 
+def _smoke_deno_javascript(path: str) -> None:
+    """Run a script the way yt-dlp does. ``--version`` never starts the engine."""
+    result = subprocess.run(  # nosec B603
+        [
+            path,
+            "run",
+            "--ext=js",
+            "--no-code-cache",
+            "--no-prompt",
+            "--no-remote",
+            "--no-lock",
+            "--node-modules-dir=none",
+            "--no-config",
+            "-",
+        ],
+        input="console.log(6 * 7)",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+        **hidden_window_subprocess_kwargs(),
+    )
+    if result.returncode or result.stdout.strip() != "42":
+        raise RuntimeError(f"JavaScript did not run (exit {result.returncode})")
+
+
 def _smoke_impersonation_targets() -> tuple[str, ...]:
     """Prove the bundled TLS backend loads and exposes real browser targets."""
     module = load_yt_dlp()
@@ -8662,6 +8831,8 @@ def runtime_smoke() -> int:
             continue
         try:
             version = probe_runtime_version(name, path)
+            if name == "deno":
+                _smoke_deno_javascript(path)
         except Exception as exc:  # noqa: BLE001 - smoke probe must receipt any runtime failure
             _runtime_smoke_output(
                 f"{name}={path} execution_failed={type(exc).__name__}: {exc}"

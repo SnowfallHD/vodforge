@@ -725,3 +725,12 @@ The existing diagnostic capture/validation owner supplies these facts; consent,
 transport, durable event identity and retry ownership are unchanged. Compatible
 backend admission must be deployed before a client emits the fields. Historical
 records cannot be enriched retroactively.
+
+## Transfer method and retries
+
+A `download_operation` `failed` or `committed` event for a direct YouTube track adds
+`transfer_method` (`ranges` or `whole`) and `transfer_retry_count` (0 to 10000, summed
+over the item's tracks). Compare retry counts on saved and failed items before
+blaming a connection. Items fetched another way, reused or stopped before the
+transfer omit both fields. The receiver must accept these fields before a release
+sends them, because it rejects an event with an unknown dimension.

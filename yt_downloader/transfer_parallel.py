@@ -17,6 +17,12 @@ from .private_files import replace_file
 
 FRAGMENT_WORKERS = 4
 _MIB = 1024 * 1024
+# Retrying stops once this long passes without a single byte arriving. The
+# configured retry count alone would hold a dead connection for eight minutes.
+TRANSFER_STALL_SECONDS = 180.0
+# A cut full response starts over from zero, so bound how much is fetched again.
+WHOLE_TRACK_RESTARTS = 4
+_RETRY_POLL_SECONDS = 0.1
 
 
 def public_recording(info: dict) -> bool:
@@ -146,6 +152,51 @@ class _IncompleteTrack(Exception):
     """A media response ended before its declared extent."""
 
 
+class _TransferRetries:
+    """Apply yt-dlp's configured retry count and waits to one selected track."""
+
+    def __init__(self, params, control_check, on_retry):
+        self.limit = params.get("retries") or 0
+        self._sleep = (params.get("retry_sleep_functions") or {}).get("http")
+        self._control_check = control_check
+        self._on_retry = on_retry
+        self._lock = threading.Lock()
+        self._last_byte = time.monotonic()
+        self.count = 0
+
+    def received(self):
+        self._last_byte = time.monotonic()
+
+    def wait(self, attempt, stop=None):
+        """Wait before retry number ``attempt``. False means stop trying."""
+        stalled = time.monotonic() - self._last_byte
+        if attempt > self.limit or stalled >= TRANSFER_STALL_SECONDS:
+            return False
+        with self._lock:
+            self.count += 1
+        self._on_retry()
+        # yt-dlp numbers the first retry zero, which makes it immediate.
+        delay = self._sleep(n=attempt - 1) if self._sleep else 0
+        deadline = time.monotonic() + (delay or 0)
+        while True:
+            self._control_check()
+            if stop is not None and stop.is_set():
+                return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(_RETRY_POLL_SECONDS, remaining))
+
+
+def _retryable(error):
+    """A dropped connection or a server fault, never a refusal."""
+    from yt_dlp.networking.exceptions import HTTPError, TransportError
+
+    if isinstance(error, HTTPError):
+        return error.status == 408 or error.status >= 500
+    return isinstance(error, TransportError)
+
+
 def _copy_bytes(response, output, count, advance, control_check, stop=None):
     while count:
         control_check()
@@ -196,6 +247,7 @@ def _download_track(downloader, name, info, *, chunk, control_check):
     url = info["url"]
     started = time.monotonic()
     received = 0
+    method = "ranges"
     lock = threading.Lock()
     stop = threading.Event()
 
@@ -212,11 +264,16 @@ def _download_track(downloader, name, info, *, chunk, control_check):
                 "total_bytes": size,
                 "elapsed": elapsed,
                 "speed": received / elapsed,
+                "vodforge_transfer": {"method": method, "retries": retries.count},
             }
+            if amount:
+                retries.received()
             downloader._hook_progress(event, info)
 
-    def read_extent(response, output, count):
-        _copy_bytes(response, output, count, progress, control_check, stop)
+    retries = _TransferRetries(downloader.params, control_check, progress)
+
+    def read_extent(response, output, count, advance=progress):
+        _copy_bytes(response, output, count, advance, control_check, stop)
         if not stop.is_set() and response.read(1):
             raise _IncompleteTrack
 
@@ -229,6 +286,51 @@ def _download_track(downloader, name, info, *, chunk, control_check):
     def copy_ranges(temporary, original, version):
         offsets = iter(range(chunk, size, chunk))
 
+        def fetch_extent(part, start, response=None):
+            """Fetch one part, keeping the others when its connection drops."""
+            nonlocal received
+            end = min(start + chunk, size) - 1
+            attempt = 0
+            while not stop.is_set():
+                control_check()
+                copied = 0
+
+                def advance(amount):
+                    nonlocal copied
+                    copied += amount
+                    progress(amount)
+
+                try:
+                    if response is None:
+                        response = ydl.urlopen(request(start, end, version))
+                    with response:
+                        if not _matches_extent(response, url, start, end, size) or (
+                            _version_validator(response.headers, info) != version
+                        ):
+                            stop.set()
+                            return
+                        part.seek(start)
+                        read_extent(response, part, end - start + 1, advance)
+                    return
+                except (HTTPError, TransportError) as exc:
+                    refused = isinstance(exc, HTTPError)
+                    if refused and exc.status in (403, 429):
+                        stop.set()
+                        raise
+                    if refused:
+                        exc.close()
+                    attempt += 1
+                    if not _retryable(exc):
+                        stop.set()
+                        return
+                    with lock:
+                        received -= copied
+                    response = None
+                    if not retries.wait(attempt, stop):
+                        stop.set()
+                except _IncompleteTrack:
+                    stop.set()
+
         def fetch():
             with temporary.open("r+b", buffering=0) as part:
                 while not stop.is_set():
@@ -236,24 +338,7 @@ def _download_track(downloader, name, info, *, chunk, control_check):
                         start = next(offsets, None)
                     if start is None:
                         return
-                    control_check()
-                    end = min(start + chunk, size) - 1
-                    try:
-                        with ydl.urlopen(request(start, end, version)) as response:
-                            if not _matches_extent(response, url, start, end, size) or (
-                                _version_validator(response.headers, info) != version
-                            ):
-                                stop.set()
-                                return
-                            part.seek(start)
-                            read_extent(response, part, end - start + 1)
-                    except HTTPError as exc:
-                        stop.set()
-                        if exc.status in (403, 429):
-                            raise
-                        exc.close()
-                    except (TransportError, _IncompleteTrack):
-                        stop.set()
+                    fetch_extent(part, start)
 
         workers = max(
             1,
@@ -269,7 +354,7 @@ def _download_track(downloader, name, info, *, chunk, control_check):
                 pool = active.enter_context(ThreadPoolExecutor(max_workers=workers - 1))
                 pending = [pool.submit(fetch) for _ in range(workers - 1)]
             try:
-                read_extent(original, first, chunk)
+                fetch_extent(first, 0, original)
                 fetch()
                 for task in pending:
                     task.result()
@@ -288,18 +373,31 @@ def _download_track(downloader, name, info, *, chunk, control_check):
     control_check()
     with tempfile.TemporaryDirectory(prefix="r", dir=target.parent) as scratch:
         temporary = Path(scratch) / "track"
+        attempt = 0
+        while True:
+            try:
+                first = ydl.urlopen(request(0, chunk - 1))
+                break
+            except (HTTPError, TransportError) as exc:
+                refused = isinstance(exc, HTTPError)
+                if refused and not _retryable(exc) and exc.status not in (400, 416):
+                    raise
+                if refused:
+                    exc.close()
+                attempt += 1
+                if not _retryable(exc) or not retries.wait(attempt):
+                    first = None
+                    break
         try:
-            with ydl.urlopen(request(0, chunk - 1)) as first:
-                if _whole_response(first, size):
-                    copy_whole(first, temporary)
-                elif _matches_extent(first, url, 0, chunk - 1, size):
-                    version = _version_validator(first.headers, info)
-                    if version:
-                        copy_ranges(temporary, first, version)
-        except HTTPError as exc:
-            if exc.status not in (400, 416):
-                raise
-            exc.close()
+            if first is not None:
+                with first:
+                    if _whole_response(first, size):
+                        method = "whole"
+                        copy_whole(first, temporary)
+                    elif _matches_extent(first, url, 0, chunk - 1, size):
+                        version = _version_validator(first.headers, info)
+                        if version:
+                            copy_ranges(temporary, first, version)
         except (_IncompleteTrack, TransportError):
             stop.set()
 
@@ -308,15 +406,23 @@ def _download_track(downloader, name, info, *, chunk, control_check):
                 "Restarting the selected media track from a single response because its ranges could not be verified."
             )
             stop.clear()
-            for attempt in range(2 if ydl.params.get("retries", 0) else 1):
+            method = "whole"
+            attempt = restarts = 0
+            while True:
                 control_check()
                 received = 0
                 try:
                     with ydl.urlopen(Request(url, headers=headers)) as whole:
                         copy_whole(whole, temporary)
                     break
-                except (_IncompleteTrack, TransportError) as exc:
-                    if attempt or not ydl.params.get("retries", 0):
+                except (_IncompleteTrack, HTTPError, TransportError) as exc:
+                    if isinstance(exc, HTTPError):
+                        if not _retryable(exc):
+                            raise
+                        exc.close()
+                    attempt += 1
+                    restarts += received > 0
+                    if restarts > WHOLE_TRACK_RESTARTS or not retries.wait(attempt):
                         raise DownloadError(
                             "The full media transfer was interrupted before the track could be verified."
                         ) from exc

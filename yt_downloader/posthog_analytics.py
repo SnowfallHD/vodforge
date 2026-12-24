@@ -207,6 +207,7 @@ def capture_payload(event: ProductTelemetryEvent) -> dict[str, Any] | None:
         "skipped_count",
         "sidecar_failure_count",
         "observation_drop_count",
+        "transfer_retry_count",
         "verified_count",
         "unresolved_count",
         "collision_count",

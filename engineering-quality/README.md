@@ -96,3 +96,17 @@ covered for as long as released clients or installations depend on them.
 | Transfers and recovery | [Transfer refresh](TRANSFER_REFRESH.md), [recovery scenarios](RECOVERY_REGRESSION_CLASSES.md), [completed media locks](COMPLETED_MEDIA_LOCKS.md) |
 | Native UI | [Scene regressions](SCENE_REGRESSION_CLASSES.md), [output picker](OUTPUT_PICKER_RELIABILITY.md), [pointer scrolling](POINTER_OWNED_VERTICAL_SCROLL.md) |
 | Packaging and consent | [Universal macOS](UNIVERSAL_MACOS.md), [analytics coverage](acceptance/TELEMETRY_COVERAGE.md) |
+
+## Failure paths need the shipped configuration
+
+Two defects passed every check because the check could not tell them apart from
+correct behavior:
+
+- A transfer ignored its 15 configured retries and always stopped after two. Its test
+  set the retry count to one, where both behaviors look the same, and cut responses
+  short instead of timing out. Build failure tests from the production options, use a
+  count that separates the policy from a constant, and include timeouts, resets and
+  server errors. See `tests/test_transfer_retries.py`.
+- The signed Mac app's Deno could not run any script. The smoke check asked only for
+  its version. A capability check must use the capability, on the signed file, on
+  each architecture.

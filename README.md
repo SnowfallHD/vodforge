@@ -338,7 +338,9 @@ to **Technical** for the recorded cause and process details; older records that
 lack those details say so. NVIDIA failures explain how to retry with CPU encoding.
 When YouTube's player check fails, the message says it is a YouTube change and
 suggests checking for updates. If YouTube refuses a transfer partway through,
-VODForge gets a fresh link once and continues; when YouTube is limiting requests,
+VODForge gets a fresh link once and continues. A dropped connection is retried with
+short waits, keeping the parts already received; if three videos in a row lose the
+connection, the playlist stops so you can retry later. When YouTube is limiting requests,
 it says so and asks you to wait. A video that fails inside a playlist shows its
 reason in Issues & Recovery and can be retried on its own.
 

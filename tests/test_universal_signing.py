@@ -1,5 +1,6 @@
 import json
 import plistlib
+from pathlib import Path
 
 import pytest
 
@@ -7,11 +8,17 @@ from scripts.sign_universal_macos import sign
 
 
 @pytest.mark.parametrize(
-    "unexpected,notary,accepted",
-    [(False, "Accepted", True), (True, "Accepted", False), (False, "Invalid", False)],
+    "unexpected,notary,accepted,deno_allowed,deno_runs",
+    [
+        (False, "Accepted", True, True, True),
+        (True, "Accepted", False, True, True),
+        (False, "Invalid", False, True, True),
+        (False, "Accepted", False, False, True),
+        (False, "Accepted", False, True, False),
+    ],
 )
 def test_universal_signing_never_broadens_permissions(
-    tmp_path, monkeypatch, unexpected, notary, accepted
+    tmp_path, monkeypatch, unexpected, notary, accepted, deno_allowed, deno_runs
 ):
     monkeypatch.setattr(
         "scripts.sign_universal_macos.audit_payload", lambda *_: {"qualified": True}
@@ -20,6 +27,12 @@ def test_universal_signing_never_broadens_permissions(
 
     def run(args):
         calls.append(args)
+        if "--display" in args and args[-1].endswith("deno"):
+            return plistlib.dumps(
+                {"com.apple.security.cs.allow-jit": True} if deno_allowed else {}
+            ).decode()
+        if args[0] == "/usr/bin/arch":
+            return "42\n" if deno_runs else ""
         if "--display" in args:
             return plistlib.dumps(
                 {"com.apple.security.cs.allow-unsigned-executable-memory": True}
@@ -53,8 +66,18 @@ def test_universal_signing_never_broadens_permissions(
         assert not any("stapler" in row for row in calls)
     assert plistlib.loads((output / "empty-entitlements.plist").read_bytes()) == {}
     signing = [row for row in calls if "--sign" in row]
-    assert len(signing) == 1 and "--options" in signing[0]
-    if unexpected:
+    assert all("--options" in row for row in signing)
+    # Deno gets its one entitlement last but one; the app is resealed around it.
+    assert [Path(row[-1]).name for row in signing] == [
+        "VODForge.app",
+        "deno",
+        "VODForge.app",
+    ]
+    assert ["--deep" in row for row in signing] == [True, False, False]
+    assert plistlib.loads((output / "deno-entitlements.plist").read_bytes()) == {
+        "com.apple.security.cs.allow-jit": True
+    }
+    if unexpected or not deno_allowed or not deno_runs:
         assert not any("notarytool" in row for row in calls)
 
 

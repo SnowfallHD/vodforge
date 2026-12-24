@@ -330,6 +330,7 @@ DIMENSION_RANGES = {
         "skipped_count",
         "sidecar_failure_count",
         "observation_drop_count",
+        "transfer_retry_count",
     )
 }
 DIMENSION_RANGES.update(
@@ -359,6 +360,7 @@ DIMENSION_RANGES.update(
     }
 )
 DIMENSION_CHOICES: dict[str, frozenset[str]] = {
+    "transfer_method": frozenset({"ranges", "whole"}),
     "exception_kind": frozenset(
         {
             "type_error",
