@@ -382,6 +382,10 @@ jobs:
           app=build/universal/dist/VODForge.app/Contents/MacOS/VODForge
           "$app" --runtime-smoke
           arch -x86_64 "$app" --runtime-smoke
+      # The unsigned app runs without the hardened runtime, which stopped Deno in
+      # the signed app until 0.4.1.
+      - name: Run Deno under the signed app's rules
+        run: python3 -m scripts.check_deno_entitlements build/universal/dist/VODForge.app/Contents/Frameworks/deno
       - name: Open the app the way a user does, on macOS 15
         # Running the binary directly skips the check macOS makes when a person
         # opens an app: is this system new enough for the minimum the app states?

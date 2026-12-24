@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.sign_universal_macos import sign
+from scripts.sign_universal_macos import DENO_ENTITLEMENTS, sign
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,9 @@ def test_universal_signing_never_broadens_permissions(
         calls.append(args)
         if "--display" in args and args[-1].endswith("deno"):
             return plistlib.dumps(
-                {"com.apple.security.cs.allow-jit": True} if deno_allowed else {}
+                DENO_ENTITLEMENTS
+                if deno_allowed
+                else {"com.apple.security.cs.allow-jit": True}
             ).decode()
         if args[0] == "/usr/bin/arch":
             return "42\n" if deno_runs else ""
@@ -67,15 +69,17 @@ def test_universal_signing_never_broadens_permissions(
     assert plistlib.loads((output / "empty-entitlements.plist").read_bytes()) == {}
     signing = [row for row in calls if "--sign" in row]
     assert all("--options" in row for row in signing)
-    # Deno gets its one entitlement last but one; the app is resealed around it.
+    # Deno gets its entitlements last but one; the app is resealed around it.
     assert [Path(row[-1]).name for row in signing] == [
         "VODForge.app",
         "deno",
         "VODForge.app",
     ]
     assert ["--deep" in row for row in signing] == [True, False, False]
+    # Intel needs the second one: with allow-jit alone, every script crashes there.
     assert plistlib.loads((output / "deno-entitlements.plist").read_bytes()) == {
-        "com.apple.security.cs.allow-jit": True
+        "com.apple.security.cs.allow-jit": True,
+        "com.apple.security.cs.allow-unsigned-executable-memory": True,
     }
     if unexpected or not deno_allowed or not deno_runs:
         assert not any("notarytool" in row for row in calls)

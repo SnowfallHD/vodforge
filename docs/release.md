@@ -202,7 +202,8 @@ waive it by rerunning until it passes.
      (`scripts/extract_intel_helpers.py`), because Homebrew no longer provides
      ready-made Intel packages;
    - builds the universal app from those helpers and a universal Python
-     environment, smoke-tests it natively and under Rosetta, and attaches it as
+     environment, smoke-tests it natively and under Rosetta, runs its Deno under
+     the signed app's rules (`scripts/check_deno_entitlements.py`), and attaches it as
      `VODForge-macOS-universal2-v<version>-unsigned-review.zip`;
    - creates a **draft** release. Nothing is public yet.
 2. **Mac signing.** On the signing Mac, from clean `main` with the development
@@ -214,12 +215,17 @@ waive it by rerunning until it passes.
 
    Use the numeric ID from the approved **Build Release Draft** run URL. Configure a required reviewer on the GitHub `release` environment before dispatch. For a personal repository, its owner must approve. The Mac checks that GitHub recorded that approval on a successful release workflow for the local commit on main. It hashes the downloaded unsigned ZIP and checks its name and SHA-256 against the checksum saved separately by the universal build in that run. Missing or expired evidence stops signing.
 
+   GitHub drops the recorded approval when any job in the run is rerun. Approve
+   the Windows job only after both Mac jobs have finished. If a Mac job is
+   cancelled before that, cancel the run and start a new one.
+
    After verification it runs
    `scripts/finalize_universal_macos.py`, which:
    - signs the app with Developer ID (no entitlements on either architecture) and
-     the bundled Deno with `com.apple.security.cs.allow-jit` only, then runs a script
-     with the signed Deno on both architectures (`deno --version` passes even when
-     its JavaScript engine cannot start),
+     the bundled Deno with the two executable-memory entitlements it needs
+     (see [Universal Mac app](../engineering-quality/UNIVERSAL_MACOS.md)), then runs
+     a script with the signed Deno on both architectures (`deno --version` passes
+     even when its JavaScript engine cannot start),
      notarizes and staples it, and smoke-tests it natively and under Rosetta;
    - archives it as the universal update ZIP and copies that archive, byte for
      byte, to the two legacy names;
