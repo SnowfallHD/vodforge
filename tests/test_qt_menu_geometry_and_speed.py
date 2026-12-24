@@ -11,6 +11,8 @@ times, and every thumbnail that finished loading refreshed every view.
 
 from __future__ import annotations
 
+import gc
+import weakref
 from pathlib import Path
 
 import pytest
@@ -21,7 +23,7 @@ from PySide6.QtTest import QTest
 
 from tests.qt_waits import until, until_settled, watch
 from tests.test_qt_interaction_invariants import _close, _launch
-from tests.test_qt_scene_port import saved, select_settings_section
+from tests.test_qt_scene_port import qt_app, saved, select_settings_section
 from yt_downloader.qt_quick import main as qt_main
 
 ROW = qt_main.MENU_METRICS["row"]
@@ -88,10 +90,28 @@ def test_modal_blocks_background_accessibility_actions_and_restores_focus(
         _close(bridge, engine, window)
 
 
-def _walk(item):
-    yield item
-    for child in item.childItems() if isinstance(item, QQuickItem) else ():
-        yield from _walk(child)
+def _walk(root):
+    """Every item in the scene from ``root`` down, parents first.
+
+    ``_rows`` asks items for their ``metaObject()``. PySide can keep that
+    wrapper after Qt deletes the object, and Qt can then create an item at the
+    same address. PySide returns the old wrapper for it, with the wrong type,
+    until Python collects it. Automatic collection is off in Qt tests, so
+    waiting never helps. Collect and read the scene again.
+    """
+    for _attempt in range(3):
+        items, pending, stale = [], [root], False
+        while pending and not stale:
+            item = pending.pop()
+            stale = not isinstance(item, QQuickItem)
+            if not stale:
+                items.append(item)
+                pending.extend(reversed(item.childItems()))
+        if not stale:
+            return items
+        del items, pending, item
+        gc.collect()
+    raise AssertionError("The scene still contains a stale PySide wrapper")
 
 
 def _shown(item):
@@ -129,18 +149,17 @@ def _records(tmp_path, count=6):
 
 
 def _trigger(window, name):
-    # While the scene replaces rows, PySide can briefly hand back the wrapper of
-    # a deleted object with another type. Look again instead of using it.
-    found = []
-
-    def shown():
-        items = list(_walk(window.contentItem()))
-        if all(isinstance(item, QQuickItem) for item in items):
-            found[:] = [i for i in items if i.objectName() == name and _shown(i)]
-        return bool(found)
-
-    until(shown, f"{name} to be shown")
-    return found[0]
+    return until(
+        lambda: next(
+            (
+                item
+                for item in _walk(window.contentItem())
+                if item.objectName() == name and _shown(item)
+            ),
+            None,
+        ),
+        f"{name} to be shown",
+    )
 
 
 def _scroll_into_view(app, trigger):
@@ -192,6 +211,33 @@ def _rows(popup):
         if item.metaObject().className().startswith(("StoneButton", "OutputChoice_"))
         and item.isVisible()
     ]
+
+
+def test_walk_reads_the_scene_again_when_a_wrapper_is_stale():
+    qt_app()
+
+    class Leftover:
+        """Stands in for the wrapper of an object Qt already deleted."""
+
+        def __init__(self):
+            self.cycle = self
+
+    class Parent(QQuickItem):
+        reads = 0
+
+        def childItems(self):
+            self.reads += 1
+            return [leftover() or child]
+
+    parent, child, grandchild = Parent(), QQuickItem(), QQuickItem()
+    grandchild.setParentItem(child)
+    leftover = weakref.ref(Leftover())
+    # Looking again is not enough: only collecting lets go of the wrapper.
+    assert not isinstance(parent.childItems()[0], QQuickItem)
+    assert not isinstance(parent.childItems()[0], QQuickItem)
+    assert _walk(parent) == [parent, child, grandchild]
+    assert parent.reads == 4
+    assert leftover() is None
 
 
 def test_only_the_focused_menu_handles_arrows_and_disabled_rows(tmp_path, monkeypatch):
