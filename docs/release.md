@@ -197,9 +197,10 @@ waive it by rerunning until it passes.
      its FFmpeg, ffprobe and Deno with their libraries
      (`scripts/collect_macos_helpers.py`). This app stays a workflow artifact
      for QA and is not published;
-   - takes the Intel FFmpeg, ffprobe and Deno from a published release pinned
-     by SHA-256 (`scripts/extract_intel_helpers.py`), because Homebrew no
-     longer provides ready-made Intel packages;
+   - takes the Intel FFmpeg and ffprobe from a published VODForge release and
+     the Intel Deno from Deno's official release, both pinned by SHA-256
+     (`scripts/extract_intel_helpers.py`), because Homebrew no longer provides
+     ready-made Intel packages;
    - builds the universal app from those helpers and a universal Python
      environment, smoke-tests it natively and under Rosetta, and attaches it as
      `VODForge-macOS-universal2-v<version>-unsigned-review.zip`;
@@ -215,7 +216,10 @@ waive it by rerunning until it passes.
 
    After verification it runs
    `scripts/finalize_universal_macos.py`, which:
-   - signs the app with Developer ID (no entitlements on either architecture),
+   - signs the app with Developer ID (no entitlements on either architecture) and
+     the bundled Deno with `com.apple.security.cs.allow-jit` only, then runs a script
+     with the signed Deno on both architectures (`deno --version` passes even when
+     its JavaScript engine cannot start),
      notarizes and staples it, and smoke-tests it natively and under Rosetta;
    - archives it as the universal update ZIP and copies that archive, byte for
      byte, to the two legacy names;

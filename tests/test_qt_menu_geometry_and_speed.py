@@ -90,7 +90,7 @@ def test_modal_blocks_background_accessibility_actions_and_restores_focus(
 
 def _walk(item):
     yield item
-    for child in item.childItems():
+    for child in item.childItems() if isinstance(item, QQuickItem) else ():
         yield from _walk(child)
 
 
@@ -129,11 +129,18 @@ def _records(tmp_path, count=6):
 
 
 def _trigger(window, name):
-    return next(
-        item
-        for item in _walk(window.contentItem())
-        if item.objectName() == name and _shown(item)
-    )
+    # While the scene replaces rows, PySide can briefly hand back the wrapper of
+    # a deleted object with another type. Look again instead of using it.
+    found = []
+
+    def shown():
+        items = list(_walk(window.contentItem()))
+        if all(isinstance(item, QQuickItem) for item in items):
+            found[:] = [i for i in items if i.objectName() == name and _shown(i)]
+        return bool(found)
+
+    until(shown, f"{name} to be shown")
+    return found[0]
 
 
 def _scroll_into_view(app, trigger):

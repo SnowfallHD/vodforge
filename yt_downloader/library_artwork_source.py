@@ -15,9 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
-
 from .channel_artwork import ChannelArtworkOwner
+from .image_files import open_image
 from .platform_services import find_runtime_executable, hidden_window_subprocess_kwargs
 from .private_files import write_private_bytes
 
@@ -92,7 +91,7 @@ class LibraryArtworkSource:
         try:
             if not path.is_file() or not 0 < path.stat().st_size <= MAX_ARTWORK_BYTES:
                 return None
-            with Image.open(path) as source:
+            with open_image(path) as source:
                 if source.width * source.height > MAX_ARTWORK_PIXELS:
                     return None
                 return source.size
@@ -261,7 +260,7 @@ class LibraryArtworkSource:
             if process.returncode or not 0 < len(data) <= MAX_ARTWORK_BYTES:
                 unavailable()
                 return None
-            with Image.open(io.BytesIO(data)) as source:
+            with open_image(io.BytesIO(data)) as source:
                 if source.width * source.height > MAX_ARTWORK_PIXELS:
                     unavailable()
                     return None

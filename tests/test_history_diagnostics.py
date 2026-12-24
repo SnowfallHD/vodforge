@@ -50,7 +50,6 @@ def payloads(app):
 @pytest.mark.parametrize(
     "document,cause",
     [
-        ("main", "malformed_json"),
         ("main", "unsupported_schema"),
         ("pending", "malformed_json"),
     ],
@@ -122,6 +121,16 @@ def test_document_validation_is_explicit_and_non_destructive(
     )
     data = raw if isinstance(raw, bytes) else raw.encode()
     path.write_bytes(data)
+    if document == "main" and cause == "invalid_encoding":
+        # Damage rather than an unknown format: repaired, with the file kept.
+        assert app.load()
+        event = next(e for e in payloads(app) if e["action"] == "recovered")
+        assert event["dimensions"]["history_document"] == "main"
+        assert event["dimensions"]["history_phase"] == "parse"
+        assert "failure_detail" not in event
+        [kept] = tmp_path.glob("PRIVATE history.damaged-*.json")
+        assert kept.read_bytes() == data
+        return
     app.load()
     events = payloads(app)
     detail = events[-1]["failure_detail"]
@@ -164,7 +173,7 @@ def test_typed_io_failures_reach_durable_outbox_without_losing_history(
             if document == "main"
             else target.with_name(target.name + ".tmp")
         )
-        method = "write_text"
+        method = "open" if document == "main" else "write_text"
     else:
         method = "unlink"
     original = getattr(Path, method)
@@ -211,7 +220,7 @@ def test_real_failures_obey_consent_and_production_gate(
     app = make_app(tmp_path, monkeypatch, consent=consent, release=release)
     if withdrawn:
         app.product_telemetry.set_enabled(False)
-    app.history_path.write_text("PRIVATE invalid")
+    app.history_path.write_text('{"schema_version": 999, "items": ["PRIVATE"]}')
     app.load()
     assert app.blocked
     assert payloads(app) == []
@@ -284,7 +293,12 @@ def test_export_real_producer_outbox_for_backend(tmp_path, monkeypatch):
         path.write_text(raw)
         app.load()
         events = payloads(app)
-        assert [event["action"] for event in events] == ["started", "failed"]
+        # A damaged main list is repaired; the others are left for the user.
+        assert [event["action"] for event in events] == (
+            ["started", "recovered", "completed"]
+            if document == "main" and "PRIVATE" in raw
+            else ["started", "failed"]
+        )
         cases.append({"document": document, "events": events})
     serialized = json.dumps(cases, indent=2)
     assert "PRIVATE" not in serialized

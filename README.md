@@ -15,7 +15,7 @@ Paste a YouTube link. Save **MP4 video**, **MP3 audio** or the **original audio 
 Choose a few recordings from a playlist or bring in files you already have.
 Browse them together in Library and play them offline in Watch.
 
-**VODForge 0.4.0** · Find new videos in saved playlists, browse a channel’s
+**VODForge 0.4.1** · Find new videos in saved playlists, browse a channel’s
 latest uploads and playlists, resume an interrupted selection, verify saved
 files and search embedded captions. See the [latest release notes](https://github.com/SnowfallHD/vodforge/releases/latest)
 for features available in packaged downloads.
@@ -338,7 +338,9 @@ to **Technical** for the recorded cause and process details; older records that
 lack those details say so. NVIDIA failures explain how to retry with CPU encoding.
 When YouTube's player check fails, the message says it is a YouTube change and
 suggests checking for updates. If YouTube refuses a transfer partway through,
-VODForge gets a fresh link once and continues; when YouTube is limiting requests,
+VODForge gets a fresh link once and continues. A dropped connection is retried with
+short waits, keeping the parts already received; if three videos in a row lose the
+connection, the playlist stops so you can retry later. When YouTube is limiting requests,
 it says so and asks you to wait. A video that fails inside a playlist shows its
 reason in Issues & Recovery and can be retried on its own.
 
@@ -456,7 +458,7 @@ sample-rate, or channel conversion settings.
 
 Diagnostics are written to `%LOCALAPPDATA%\VODForge\logs\` on Windows and `~/Library/Logs/VODForge/` on macOS.
 
-Completed-download history is written to `%LOCALAPPDATA%\VODForge\download-history.json` on Windows and `~/Library/Application Support/VODForge/download-history.json` on macOS. It contains an allow-listed copy of display metadata, sanitized public URLs, media type, and the saved output folder. It never stores cookie files, cookie contents, authentication tokens, passwords, or browser-session data. An unavailable external drive is not mistaken for deleted media. If media was actually moved or removed, downloading the same item again replaces the stale saved-location record instead of creating a duplicate.
+Completed-download history is written to `%LOCALAPPDATA%\VODForge\download-history.json` on Windows and `~/Library/Application Support/VODForge/download-history.json` on macOS. It contains an allow-listed copy of display metadata, sanitized public URLs, media type, and the saved output folder. It never stores cookie files, cookie contents, authentication tokens, passwords, or browser-session data. If a power cut or disk error damages this file, VODForge keeps it as `download-history.damaged-<date>.json`, restores every item it can still read and says so in Forge. Your media is not touched. A file written by a newer version is left alone until you update. An unavailable external drive is not mistaken for deleted media. If media was actually moved or removed, downloading the same item again replaces the stale saved-location record instead of creating a duplicate.
 
 ## Build the Windows app
 

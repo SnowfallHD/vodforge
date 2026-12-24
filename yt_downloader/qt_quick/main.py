@@ -881,7 +881,7 @@ class Bridge(QObject):
         self._status = self._runtime.recovery_notice or (
             "Settings need attention before changes can be saved."
             if not self._settings_writable
-            else "Ready"
+            else self._runtime.history_repair_notice or "Ready"
         )
         saved_output = str(self._settings.get("output_dir") or "")
         try:
@@ -1007,7 +1007,15 @@ class Bridge(QObject):
 
     @Property(str, constant=True)
     def startupRunRecoveryNotice(self) -> str:
-        return self._runtime.recovery.recovery_notice or ""
+        return "\n".join(
+            filter(
+                None,
+                (
+                    self._runtime.recovery.recovery_notice,
+                    self._runtime.history_repair_notice,
+                ),
+            )
+        )
 
     @Property(str, notify=libraryViewChanged)
     def issueOperationStatus(self) -> str:
@@ -1882,9 +1890,16 @@ class Bridge(QObject):
         self._updates.observe("manual_opened" if opened else "manual_failed")
 
     def _update_work_pending(self) -> bool:
+        return bool(self._runtime.recovery_notice or self._work_in_progress())
+
+    def _update_install_blocked(self) -> bool:
+        return self._update_work_pending() and (
+            self._work_in_progress() or not self._runtime.only_unreadable_data
+        )
+
+    def _work_in_progress(self) -> bool:
         return bool(
             self._download_poll_failed
-            or self._runtime.recovery_notice
             or self._runtime.active_job is not None
             or self._runtime.busy
             or self._runtime.queued
@@ -1933,7 +1948,7 @@ class Bridge(QObject):
         )
         telemetry = self._analytics.telemetry
         accepted = self._updates.install(
-            downloads_busy=self._update_work_pending(),
+            downloads_busy=self._update_install_blocked(),
             telemetry_permitted=telemetry is not None and telemetry.permitted(),
             window_bounds=bounds,
         )
@@ -8743,7 +8758,7 @@ class Bridge(QObject):
                 self.statusChanged.emit()
             self.localChanged.emit()
         if self._updates.pending_install and self._updates.ready is not None:
-            if self._update_work_pending():
+            if self._update_install_blocked():
                 status = (
                     "Update verified, but download state needs attention. Close and reopen VODForge, then check for updates again."
                     if self._download_poll_failed or self._runtime.recovery_notice
@@ -8767,7 +8782,7 @@ class Bridge(QObject):
             and self._updates.automatic_download
             and self._updates.ready is not None
             and not self._updates.handoff_started
-            and not self._update_work_pending()
+            and not self._update_install_blocked()
         )
         self._closed = True
         if self._presentation_retirement is not None:
@@ -8838,7 +8853,7 @@ class Bridge(QObject):
         if (
             install_on_close
             and self._automatic_updates
-            and not self._update_work_pending()
+            and not self._update_install_blocked()
         ):
             try:
                 saved = load_settings(self._settings_path)

@@ -256,39 +256,66 @@ class DownloadArtifactError(RuntimeError):
         self.failure_code = code
 
 
-FAILURE_CODES = _DOWNLOAD_ARTIFACT_CODES | frozenset(
+OUTPUT_CHECK_CODES = frozenset(
     {
-        "history_malformed_json",
-        "history_unsupported_schema",
-        "history_invalid_structure",
-        "history_limit_exceeded",
-        "history_invalid_encoding",
-        "no_video_stream",
-        "no_audio_stream",
-        "format_unavailable",
-        "selector_invalid",
-        "login_required",
-        "bot_challenge",
-        "cookies_unavailable",
-        "drm_protected",
-        "tls_certificate",
-        "tls_handshake",
-        "dns_lookup",
-        "timeout",
-        "connection_refused",
-        "connection_reset",
-        "http_error",
-        "http_forbidden",
-        "encoder_unavailable",
-        "disk_full",
-        "age_restricted",
-        "private_video",
-        "members_only",
-        "geo_restricted",
-        "live_not_started",
-        "video_unavailable",
-        "unsupported_url",
+        "output_changed",
+        "output_incomplete",
+        "output_mismatch",
+        "output_audio_mismatch",
+        "output_bitrate_mismatch",
+        "output_codec_mismatch",
+        "output_size_mismatch",
     }
+)
+
+
+class OutputCheckError(RuntimeError):
+    """A finished file failed its final check, and which check that was."""
+
+    def __init__(self, message: str, *, code: str = "output_mismatch") -> None:
+        if code not in OUTPUT_CHECK_CODES:
+            raise ValueError("unsupported output check failure code")
+        super().__init__(message)
+        self.failure_code = code
+
+
+FAILURE_CODES = (
+    _DOWNLOAD_ARTIFACT_CODES
+    | OUTPUT_CHECK_CODES
+    | frozenset(
+        {
+            "history_malformed_json",
+            "history_unsupported_schema",
+            "history_invalid_structure",
+            "history_limit_exceeded",
+            "history_invalid_encoding",
+            "no_video_stream",
+            "no_audio_stream",
+            "format_unavailable",
+            "selector_invalid",
+            "login_required",
+            "bot_challenge",
+            "cookies_unavailable",
+            "drm_protected",
+            "tls_certificate",
+            "tls_handshake",
+            "dns_lookup",
+            "timeout",
+            "connection_refused",
+            "connection_reset",
+            "http_error",
+            "http_forbidden",
+            "encoder_unavailable",
+            "disk_full",
+            "age_restricted",
+            "private_video",
+            "members_only",
+            "geo_restricted",
+            "live_not_started",
+            "video_unavailable",
+            "unsupported_url",
+        }
+    )
 )
 
 # yt-dlp warnings seen during a job, as a closed vocabulary (never the text).
@@ -358,7 +385,7 @@ def _typed_extractor_tls_code(error: BaseException) -> str | None:
 
 
 def failure_code(error: BaseException) -> str | None:
-    if isinstance(error, DownloadArtifactError):
+    if isinstance(error, (DownloadArtifactError, OutputCheckError)):
         return error.failure_code
     if isinstance(error, UnsafeOutputPathError):
         # Its typed refusal is authoritative; its local message may contain paths.
@@ -709,9 +736,9 @@ def capture_failure(
             continue
         seen.add(id(current))
         facts.update(_first_party_location(current))
-        artifact_error = isinstance(current, DownloadArtifactError)
+        artifact_error = isinstance(current, (DownloadArtifactError, OutputCheckError))
         inspect_message = inspect_text and not isinstance(
-            current, (DownloadArtifactError, UnsafeOutputPathError)
+            current, (DownloadArtifactError, OutputCheckError, UnsafeOutputPathError)
         )
         code = failure_code(current) if artifact_error or inspect_message else None
         if code is not None:
@@ -924,6 +951,7 @@ CODE_REASONS = {
     "connection_reset": "network",
     "encoder_unavailable": "dependency_missing",
     "staged_output_missing": "validation",
+    **dict.fromkeys(sorted(OUTPUT_CHECK_CODES), "validation"),
     "unsupported_url": "invalid_input",
     "disk_full": "disk_full",
 }

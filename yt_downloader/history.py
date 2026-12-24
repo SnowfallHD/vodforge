@@ -10,15 +10,22 @@ import stat
 import sys
 import threading
 import urllib.parse
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 
 from .archive_paths import ArchivePath
 from .playlist_selection import youtube_link
-from .private_files import private_document_lock, read_text, replace_file
+from .private_files import (
+    private_document_lock,
+    read_text,
+    replace_text_durably,
+    write_private_bytes,
+)
 from .safe_output import is_macos_companion
 
 APP_NAME = "VODForge"
@@ -917,10 +924,7 @@ def _write_history(path: Path, records: list[dict[str, Any]]) -> None:
                 cause="limit_exceeded",
             )
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(serialized, encoding="utf-8", newline="\n")
-        if os.name != "nt":
-            temporary.chmod(0o600)
-        replace_file(temporary, path)
+        replace_text_durably(temporary, path, serialized)
     except (OSError, TypeError, ValueError) as exc:
         try:
             temporary.unlink(missing_ok=True)
@@ -1017,6 +1021,84 @@ def _load_history_records(path: Path) -> list[dict[str, Any]]:
         records.append(record)
         seen.add(identity)
     return records
+
+
+# A power cut can leave the Library file empty, zero-filled or cut short. Other
+# causes (a newer version's file, a denied read) keep the file and block work.
+_REPAIRABLE_CAUSES = frozenset({"malformed_json", "invalid_encoding"})
+
+
+@dataclass(frozen=True)
+class HistoryRepair:
+    """A damaged Library file was kept as `kept` and its readable items reused."""
+
+    items: int
+    kept: Path
+
+
+def _readable_history_items(raw: bytes) -> list[dict[str, Any]]:
+    """Every complete item in a damaged file, in order."""
+    text = raw.decode("utf-8", errors="replace")
+    header = re.search(r'"schema_version"\s*:\s*(\d+)', text[:200])
+    start = re.search(r'"items"\s*:\s*\[', text[:400])
+    if header is None or start is None:
+        return []
+    if int(header.group(1)) != HISTORY_SCHEMA_VERSION:
+        raise HistoryError(
+            "VODForge found an unsupported download-history file.",
+            document="main",
+            phase="validate",
+            cause="unsupported_schema",
+        )
+    decoder = json.JSONDecoder()
+    items: list[dict[str, Any]] = []
+    # Only whole items are indented by four spaces, never the objects inside one.
+    before_item = "\n    {"
+    position = start.end()
+    while len(items) < MAX_HISTORY_ITEMS:
+        opening = text.find(before_item, position)
+        if opening < 0:
+            break
+        opening += len(before_item) - 1
+        try:
+            item, position = decoder.raw_decode(text, opening)
+        except (json.JSONDecodeError, RecursionError):
+            position = opening
+            continue
+        # A replaced character may sit inside a file path.
+        if isinstance(item, dict) and "\ufffd" not in text[opening:position]:
+            items.append(item)
+    return items
+
+
+def _repair_history(path: Path, error: HistoryError) -> HistoryRepair | None:
+    """Keep the damaged file, then save the items that can still be read."""
+    with _locked_history(path):
+        try:
+            _load_history_records(path)
+        except HistoryError as current:
+            error = current
+        else:
+            return None  # Another window repaired it first.
+        if error.document != "main" or error.cause not in _REPAIRABLE_CAUSES:
+            raise error
+        try:
+            if file_operations_pending(path):
+                raise error
+            raw = path.read_bytes()
+            items = _readable_history_items(raw)
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            kept = path.with_name(
+                f"{path.stem}.damaged-{stamp}-{uuid.uuid4().hex[:6]}{path.suffix}"
+            )
+            write_private_bytes(kept, raw)
+            if kept.read_bytes() != raw:
+                raise error
+            _write_history(path, items)
+            count = len(_load_history_records(path))
+        except (OSError, ValueError) as exc:
+            raise error from exc
+    return HistoryRepair(count, kept)
 
 
 _NAMESPACE_SCAN_LIMIT = 128
@@ -1309,9 +1391,21 @@ def recover_pending_history(
 
 
 def load_history(
-    path: Path, *, on_recovered: Callable[[int], None] | None = None
+    path: Path,
+    *,
+    on_recovered: Callable[[int], None] | None = None,
+    on_repaired: Callable[[HistoryRepair, HistoryError], None] | None = None,
 ) -> list[dict[str, Any]]:
-    records = _load_history_records(path)
+    try:
+        records = _load_history_records(path)
+    except HistoryError as error:
+        # Only a caller that can tell the user about it may repair the file.
+        if on_repaired is None or error.cause not in _REPAIRABLE_CAUSES:
+            raise
+        repair = _repair_history(path, error)
+        records = _load_history_records(path)
+        if repair is not None:
+            on_repaired(repair, error)
     try:
         pending_file_work = file_operations_pending(path)
     except (OSError, ValueError) as exc:

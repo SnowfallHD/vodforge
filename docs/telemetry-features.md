@@ -129,6 +129,10 @@ The closed `failure_code` values, as defined in `yt_downloader/failure_diagnosti
 - Network: `tls_certificate`, `tls_handshake`, `dns_lookup`, `timeout`,
   `connection_refused`, `connection_reset`, `http_error`, `http_forbidden`.
 - Local: `encoder_unavailable`, `disk_full`.
+- Final file check (added in 0.4.1): `output_changed`, `output_incomplete`,
+  `output_bitrate_mismatch`, `output_audio_mismatch`, `output_size_mismatch`,
+  `output_codec_mismatch`, and `output_mismatch` for anything else. No measured
+  or expected value is sent.
 - Source availability (added in 0.2.6): `age_restricted`, `private_video`,
   `members_only`, `geo_restricted`, `live_not_started`, `video_unavailable`,
   `unsupported_url`.
@@ -725,3 +729,12 @@ The existing diagnostic capture/validation owner supplies these facts; consent,
 transport, durable event identity and retry ownership are unchanged. Compatible
 backend admission must be deployed before a client emits the fields. Historical
 records cannot be enriched retroactively.
+
+## Transfer method and retries
+
+A `download_operation` `failed` or `committed` event for a direct YouTube track adds
+`transfer_method` (`ranges` or `whole`) and `transfer_retry_count` (0 to 10000, summed
+over the item's tracks). Compare retry counts on saved and failed items before
+blaming a connection. Items fetched another way, reused or stopped before the
+transfer omit both fields. The receiver must accept these fields before a release
+sends them, because it rejects an event with an unknown dimension.

@@ -215,9 +215,13 @@ def inspect_file(
             if not proof:
                 proof = current_output_digest(path, check=check)
                 state = "measured"
-            if before is None or before != _identity(path):
+            now = _identity(path)
+            # The last field also moves when another program tags or syncs the
+            # file. The checksum above already covers its bytes.
+            if before is None or before[:-1] != now[:-1]:
                 state = "changed"
             else:
+                before = now
                 facts.update(proof)
         except InterruptedError:
             raise

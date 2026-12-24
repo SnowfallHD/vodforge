@@ -35,6 +35,8 @@ from yt_downloader.thumbnail_network import download_bounded_url_bytes
 from yt_downloader.version import is_local_preview
 from yt_downloader.visual_materials import background_copy, has_background_copy
 
+from ..image_files import open_image
+
 
 class ArtworkSettings(QObject):
     """One optional private background, separate from downloaded media."""
@@ -214,7 +216,7 @@ def circular_avatar_asset(
         target, diameter = cached
         if target.is_file() and target.stat().st_size > 0:
             return target
-        with Image.open(source) as opened:
+        with open_image(source) as opened:
             if opened.width * opened.height > 40_000_000:
                 return None
             image = opened.convert("RGBA")
@@ -613,7 +615,7 @@ class ThumbnailReductionProvider(QQuickImageProvider):
             if cached is not None:
                 self._reductions.move_to_end(key)
                 return cached
-            with Image.open(source) as opened:
+            with open_image(source) as opened:
                 if opened.width * opened.height > 40_000_000:
                     return QImage()
                 scale = (max if cover else min)(

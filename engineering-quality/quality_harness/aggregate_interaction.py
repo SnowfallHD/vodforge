@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from .pipeline_interaction import _number, load_observation
 from .source_identity import validate_manifest
 from .source_suite_interaction import _read
+from .static_analysis import PIP_AUDIT_ARGUMENTS
 from .transaction_interaction import _trace
 
 AGGREGATE_CONTRACTS = {
@@ -261,14 +262,7 @@ def _repository(raw, root, check):
                 "bandit": ["-m", "bandit", "-q", "-r", "yt_downloader", "-f", "json"],
                 "vulture": ["-m", "vulture", "yt_downloader", "--min-confidence", "80"],
                 "pip_check": ["-m", "pip", "check"],
-                "pip_audit": [
-                    "-m",
-                    "pip_audit",
-                    "-r",
-                    "requirements.txt",
-                    "-f",
-                    "json",
-                ],
+                "pip_audit": ["-m", *PIP_AUDIT_ARGUMENTS],
             }
             check(
                 "during",

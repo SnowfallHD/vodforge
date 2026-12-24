@@ -60,11 +60,11 @@ def validate_custom_cover_art(path: Path) -> Path:
     except OSError as exc:
         raise ValueError(f"VODForge could not read that cover image: {exc}") from exc
     try:
-        from PIL import Image
+        from .image_files import open_image
     except ImportError as exc:
         raise ValueError("Pillow is required to validate custom cover art.") from exc
     try:
-        with Image.open(candidate) as source:
+        with open_image(candidate) as source:
             width, height = source.size
             if width <= 0 or height <= 0 or width * height > CUSTOM_COVER_MAX_PIXELS:
                 raise ValueError("Custom cover art dimensions are too large.")

@@ -12,6 +12,7 @@ from PIL import Image
 from yt_dlp import YoutubeDL
 
 from .failure_diagnostics import QuietLogger
+from .image_files import open_image
 from .thumbnail_network import (
     ThumbnailUrlPolicy,
     download_bounded_url_bytes,
@@ -85,7 +86,7 @@ def acquire_profile(url: str, expected_id: str = "") -> dict[str, Any]:
             payload = download_bounded_url_bytes(
                 source, policy=policy, timeout_seconds=3, max_bytes=3 * 1024 * 1024
             )
-            with Image.open(io.BytesIO(payload)) as original:
+            with open_image(io.BytesIO(payload)) as original:
                 if original.width * original.height > 40_000_000:
                     raise ValueError("Profile image exceeds decode bound")
                 image = original.convert("RGB")

@@ -144,6 +144,8 @@ def build(tmp_path, sid):
                     "requirements.txt",
                     "-f",
                     "json",
+                    "--ignore-vuln",
+                    "CVE-2026-137940",
                 ],
             }
         )

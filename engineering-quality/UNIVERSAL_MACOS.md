@@ -24,11 +24,11 @@ The draft workflow builds the unsigned universal app. The Mac finalizer signs an
 
 | Step | Where | What it does |
 | --- | --- | --- |
-| 1. Helpers per architecture | `scripts/collect_macos_helpers.py` on the Apple silicon runner; `scripts/extract_intel_helpers.py` for Intel | Copies FFmpeg, ffprobe and Deno plus every non-system library they load into a flat folder, stored under the names the loader asks for. The Intel copies come from a published release pinned by SHA-256, because Homebrew no longer provides ready-made Intel packages. They change only when that pin changes. |
+| 1. Helpers per architecture | `scripts/collect_macos_helpers.py` on the Apple silicon runner; `scripts/extract_intel_helpers.py` for Intel | Copies FFmpeg, ffprobe and Deno plus every non-system library they load into a flat folder, stored under the names the loader asks for. The Intel FFmpeg and ffprobe come from a published VODForge release and the Intel Deno from Deno's official release, because Homebrew no longer provides ready-made Intel packages. Both are pinned by SHA-256 and change only when a pin changes. |
 | 2. Universal Python | `scripts/create_universal_python_env.py` | Installs the pinned python.org universal2 Python (SHA-256 and Apple signature checked), creates a virtual environment, downloads each dependency for both architectures at the same version, and fuses packages that only publish separate arm64 and x86_64 wheels into universal2 wheels. Refuses any package whose architectures differ in more than compiled code. Checks that both architectures import the app's dependencies. |
 | 3. Universal helpers | `scripts/assemble_universal_helpers.py` | Combines the two helper folders with `lipo` and rebases each library reference. It keeps the distinct ARM x265 ABI 217 and Intel ABI 216. It never merges finished apps. |
 | 4. App | `scripts/build_universal_macos.py --build` | Read-only input check (universal executables and extensions, per-architecture deployment floors, no wrong or unused thin libraries), then PyInstaller `--target-arch universal2` from clean source, with the same contents as the regular build (`scripts/macos_package_contents.py`). The finished app's dependency closure is audited. |
-| 5. Sign the app | `scripts/sign_universal_macos.py` | Developer ID signature with no entitlements on either architecture, notarization (notarytool profile `kryden`), stapling and Gatekeeper check. |
+| 5. Sign the app | `scripts/sign_universal_macos.py` | Developer ID signature with no entitlements on the app and only `allow-jit` on the bundled Deno, a script run with that signed Deno on both architectures, notarization (notarytool profile `kryden`), stapling and Gatekeeper check. |
 | 6. Installer and DMG | `scripts/finalize_universal_macos.py` (calls `build_macos_installer.py` and `build_macos_dmg.py`) | Builds the single-icon **Install VODForge** app around the signed app and signs, notarizes and staples it without re-signing the app inside. Then builds the branded DMG and signs, notarizes and staples it. Also writes the universal update ZIP and its two legacy-name copies. |
 
 Steps 1–4 run in CI; steps 5–6 run on the signing Mac.
@@ -46,6 +46,13 @@ callbacks allocated libffi closures at startup. Those paths were replaced with a
 compiled native bridge (Oct 19, 2026), and the universal app runs on Intel with no
 entitlements. Don't add that entitlement back; if a new Intel startup hang appears,
 look for a new libffi closure first.
+
+**Deno and `allow-jit`:** Deno's JavaScript engine reserves executable memory, which
+the hardened runtime refuses without `com.apple.security.cs.allow-jit`. Without it
+Deno crashes on every script, YouTube's player check goes unsolved, formats go
+missing and some transfers are refused (HTTP 403). `deno --version` still works, so
+a version check proves nothing. Signing and the packaged runtime smoke therefore run
+a script. The entitlement belongs to Deno alone, never to the app.
 
 ## Update behavior
 

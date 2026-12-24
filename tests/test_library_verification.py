@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -132,3 +134,31 @@ def test_cancelled_report_publishes_nothing(tmp_path):
     with pytest.raises(InterruptedError):
         verify([row]).save(tmp_path / "session.json", "json", stop)
     assert not (tmp_path / "session.json").exists()
+
+
+@pytest.mark.parametrize("rewritten", [False, True])
+def test_a_file_tagged_by_another_program_is_still_verified(
+    tmp_path, monkeypatch, rewritten
+):
+    from yt_downloader import library_verification as owner
+
+    row = save_file(fixture_job(tmp_path), 1)
+    path = Path(row["vodforge_output_path"])
+    inspect = owner.saved_file_state
+
+    def then_touch(*args, **kwargs):
+        state = inspect(*args, **kwargs)
+        if rewritten:
+            path.write_bytes(path.read_bytes()[::-1])
+            times = path.stat()
+            os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns + 10**9))
+        else:
+            times = path.stat()
+            time.sleep(0.02)
+            os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+            assert os.name == "nt" or path.stat().st_ctime_ns != times.st_ctime_ns
+        return state
+
+    monkeypatch.setattr(owner, "saved_file_state", then_touch)
+    [checked] = verify([row]).files
+    assert checked.state == ("changed" if rewritten else "verified")
