@@ -738,3 +738,22 @@ over the item's tracks). Compare retry counts on saved and failed items before
 blaming a connection. Items fetched another way, reused or stopped before the
 transfer omit both fields. The receiver must accept these fields before a release
 sends them, because it rejects an event with an unknown dimension.
+
+## YouTube access suggestions
+
+`guidance/access_offered` records that a failure opened the YouTube access pop-up.
+`guidance/access_opened` records that someone opened the setting from a failure: the
+pop-up, the run in Forge, or Issues & Recovery. Opening it from Settings is not
+recorded here. Each is recorded once per session, like other `guidance` actions.
+
+Both carry `cookie_access` (`disabled`, `browser` or `file`) as it was at that moment.
+The offer also carries the `failure_code` that led to it. Neither names a browser,
+account or file. To see whether a suggestion helped, compare the later
+`settings/snapshot` value of `cookie_access` and that installation's download outcomes.
+
+`youtube_access_need` in `download_error_presentation.py` decides which failures
+qualify, from the closed failure code and warning, never from message text. A refusal
+after `challenge_solving_failed` does not qualify, because an update fixes that one.
+Only YouTube links qualify for refusals and account limits. The receiver must accept
+the two actions and the `premium_only` failure code before a client that sends them is
+released.

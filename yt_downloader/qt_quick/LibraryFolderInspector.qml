@@ -355,6 +355,15 @@ Column {
                 color: theme.text; font.pixelSize: 13
             }
             StoneButton {
+                objectName: "libraryIssueYoutubeAccess"
+                visible: !inspector.item.sidecarsOnly && !inspector.item.retryUnavailable
+                         && inspector.issueSettings.recovery_hint === "access"
+                width: parent.width; height: 42
+                emphasized: true
+                label: "YouTube access"
+                onActivated: inspector.appBridge.openYoutubeAccess()
+            }
+            StoneButton {
                 objectName: "libraryIssueRetryWithoutArtwork"
                 visible: !inspector.item.sidecarsOnly && !inspector.item.retryUnavailable
                          && inspector.issueSettings.recovery_hint === "artwork"

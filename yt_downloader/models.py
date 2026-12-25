@@ -207,6 +207,11 @@ class DownloadJob:
     telemetry_operation_id: str | None = None
     failure_stage: str = "preparation"
     selection_dimensions: dict[str, str] = field(default_factory=dict)
+    # How many videos in this run YouTube access could have helped, by failure
+    # code. A URL list shares one tally with the child job of each link.
+    access_blocks: dict[str, int] = field(
+        default_factory=dict, compare=False, repr=False
+    )
     # Closed yt-dlp warning codes seen while analysing the current item; reported
     # with a failure, never persisted or sent as text.
     extractor_warnings: set[str] = field(default_factory=set, repr=False)

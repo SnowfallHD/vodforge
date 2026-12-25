@@ -193,6 +193,8 @@ class DownloadRuntime:
         self._batch_total = 0
         self._worker_app: DownloadWorkerCore | None = None
         self.provider_network = ProviderNetworkCoordinator()
+        # Runs YouTube refused one after another, counted by the workers.
+        self.refusals = {"runs": 0}
         self._closing = False
         self._history_error = self._history_store.blocked
         self.activity: list[dict[str, str]] = []
@@ -844,6 +846,7 @@ class DownloadRuntime:
         worker_app.download_history = self.history
         worker_app.run_recovery = self.recovery
         worker_app._provider_network = self.provider_network
+        worker_app.refusals = self.refusals
         worker_app.product_telemetry = self.product_telemetry
         self._worker_app = worker_app
         self._history_error = False

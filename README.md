@@ -344,6 +344,14 @@ connection, the playlist stops so you can retry later. When YouTube is limiting 
 it says so and asks you to wait. A video that fails inside a playlist shows its
 reason in Issues & Recovery and can be retried on its own.
 
+When signing in could help, VODForge explains **YouTube access** and offers a button
+that opens it. This covers YouTube's bot check, repeated refusals (HTTP 403), and
+videos limited by age, membership, Premium or a private share. A single refusal
+suggests retrying first, because those often clear by themselves. A playlist or list of
+links stops after three bot checks or refusals in a row, and one that finishes with
+some of them explains it once at the end. If YouTube access is already on, the advice
+is to wait or use a different sign-in.
+
 With automatic updates on (the default), VODForge downloads and verifies the
 new release in the background. Quit normally to install it and leave the app
 closed. Choose **Install now** to restart after installation. If a downloaded

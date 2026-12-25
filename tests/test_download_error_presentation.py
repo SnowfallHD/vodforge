@@ -41,7 +41,13 @@ def test_exhausted_server_error_preserves_the_cause_and_retry_guidance():
         "unexpected failure",
     ],
 )
-def test_provider_text_cannot_expand_user_summary(raw):
+@pytest.mark.parametrize("browsers", [("Firefox",), ("Safari", "Chrome", "Firefox")])
+def test_provider_text_cannot_expand_user_summary(raw, browsers, monkeypatch):
+    # Windows names Firefox only, so cover its wording on every system.
+    monkeypatch.setattr(
+        "yt_downloader.download_error_presentation.available_cookie_browsers",
+        lambda: list(browsers),
+    )
     message = download_error_message(raw + "\nprivate diagnostics " * 10000)
     assert len(message) < 320
     assert "\n" not in message

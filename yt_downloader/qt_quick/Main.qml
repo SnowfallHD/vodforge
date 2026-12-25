@@ -456,6 +456,11 @@ Window {
             outputFolderRecoveryPopup.message = message
             outputFolderRecoveryPopup.open()
         }
+        function onYoutubeAccessRequested() {
+            accessPopup.returnToSettings = false
+            accessPopup.returnToOptions = false
+            accessPopup.open()
+        }
         function onYoutubeAccessRecoveryRequested(details) {
             youtubeAccessRecoveryPopup.details = details
             youtubeAccessRecoveryPopup.open()
@@ -1243,6 +1248,16 @@ Window {
                 visible: youtubeAccessRecoveryPopup.steps.length > 0
             }
             Text {
+                objectName: "youtubeAccessRecoveryAbout"
+                text: youtubeAccessRecoveryPopup.details.about || ""
+                visible: text.length > 0
+                color: theme.text
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.bottomMargin: 14
+            }
+            Text {
                 text: "To fix it"
                 visible: youtubeAccessRecoveryPopup.steps.length > 0
                 color: theme.muted
@@ -1321,9 +1336,7 @@ Window {
                     Layout.preferredHeight: 40
                     onActivated: {
                         youtubeAccessRecoveryPopup.close()
-                        accessPopup.returnToSettings = false
-                        accessPopup.returnToOptions = false
-                        accessPopup.open()
+                        bridge.openYoutubeAccess()
                     }
                 }
             }
@@ -2741,9 +2754,7 @@ Window {
                         onActivated: {
                             const run = window.selectedForgeRun
                             if (run.recoveryHint === "access") {
-                                accessPopup.returnToSettings = false
-                                accessPopup.returnToOptions = false
-                                accessPopup.open()
+                                bridge.openYoutubeAccess()
                             } else if (run.recoveryHint === "update") {
                                 updatePopup.open()
                                 bridge.checkForUpdates()

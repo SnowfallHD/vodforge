@@ -150,7 +150,9 @@ FEATURE_ACTIONS: dict[str, frozenset[str]] = {
             "invitation_dismissed",
         }
     ),
-    "guidance": frozenset({"technical_opened", "recovery_selected"}),
+    "guidance": frozenset(
+        {"technical_opened", "recovery_selected", "access_offered", "access_opened"}
+    ),
     "appearance": frozenset({"changed", "transition_shown", "transition_skipped"}),
     "updater": frozenset(
         {

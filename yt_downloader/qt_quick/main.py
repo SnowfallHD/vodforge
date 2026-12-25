@@ -139,7 +139,7 @@ from yt_downloader.export_planning import (
     export_mode_from_display_name,
     migrate_export_preferences,
 )
-from yt_downloader.failure_diagnostics import FailureDiagnostic
+from yt_downloader.failure_diagnostics import FAILURE_CODES, FailureDiagnostic
 from yt_downloader.forge_activity import (
     ForgeActivityProjection,
     friendly_saved_activity,
@@ -519,11 +519,20 @@ def _system_reduced_motion() -> bool:
     return system_reduced_motion()
 
 
+# The usage value for each YouTube access choice; never which browser or file.
+COOKIE_ACCESS = {
+    CookieSource.PUBLIC: "disabled",
+    CookieSource.BROWSER: "browser",
+    CookieSource.FILE: "file",
+}
+
+
 class Bridge(QObject):
     pointerGestureEnded = Signal()
     pointerMoved = Signal(int)
     outputFolderRecoveryRequested = Signal(str)
     youtubeAccessRecoveryRequested = Signal(dict)
+    youtubeAccessRequested = Signal()
     statusChanged = Signal()
     operationFeedback = Signal(str)
     libraryRemovalRequested = Signal()
@@ -1754,6 +1763,19 @@ class Bridge(QObject):
         if self._updates.download(install_when_ready=True):
             self._record_update_feature("updater", "download_started")
             self.updateChanged.emit()
+
+    def _record_access_guidance(self, action: str, kind: str = "") -> None:
+        """Whether YouTube access was suggested after a failure, and then opened."""
+        dimensions = {"cookie_access": COOKIE_ACCESS[self._cookie_source]}
+        if kind in FAILURE_CODES:
+            dimensions["failure_code"] = kind
+        self._record_update_feature("guidance", action, dimensions)
+
+    @Slot()
+    def openYoutubeAccess(self) -> None:
+        """Open the setting from a failure: its pop-up, run or issue."""
+        self._record_access_guidance("access_opened")
+        self.youtubeAccessRequested.emit()
 
     @Slot()
     def repairUpdate(self) -> None:
@@ -6935,11 +6957,7 @@ class Bridge(QObject):
             **self._mp3_values,
         }
         dimensions = settings_dimensions(values)
-        dimensions["cookie_access"] = {
-            CookieSource.PUBLIC: "disabled",
-            CookieSource.BROWSER: "browser",
-            CookieSource.FILE: "file",
-        }[self._cookie_source]
+        dimensions["cookie_access"] = COOKIE_ACCESS[self._cookie_source]
         try:
             telemetry.record_feature("settings", "snapshot", dimensions=dimensions)
         except (OSError, ValueError):
@@ -8633,6 +8651,9 @@ class Bridge(QObject):
                 and getattr(payload, "action", "") == "open_youtube_access"
             ):
                 presentation = getattr(payload, "presentation", None)
+                self._record_access_guidance(
+                    "access_offered", getattr(payload, "kind", "")
+                )
                 self.youtubeAccessRecoveryRequested.emit(
                     presentation()
                     if callable(presentation)
