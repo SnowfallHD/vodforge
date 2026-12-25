@@ -182,12 +182,14 @@ REVIEWED_QT_RUNTIME_DIGESTS = {
     "a6578faaa70d9f7c0433c38d91124375f30840e040f86b869c33003098de57a1",
     "d2176ec6068a3b33f0403788fddcf00f53e61b8b3fbd41436be0d3071d3e6154",
     "5ec258ca4b1ec8566035a4adbca3ce1bb018a884dc820e3a12760eaf5a8bfd81",
+    "488ad221b218658786c428de776de43e04f48f8bc48c554f330be898c4af728a",
 }
 # 0.4.0 removed the one-time social invitation and the welcome link. Clients up
 # to 0.3.1 can still deliver these names; this reviewed source cannot send them.
 SOURCES_WITHOUT_SOCIAL_INVITATION = {
     "d2176ec6068a3b33f0403788fddcf00f53e61b8b3fbd41436be0d3071d3e6154",
     "5ec258ca4b1ec8566035a4adbca3ce1bb018a884dc820e3a12760eaf5a8bfd81",
+    "488ad221b218658786c428de776de43e04f48f8bc48c554f330be898c4af728a",
 }
 RETIRED_SOCIAL_ACTIONS = frozenset(
     {

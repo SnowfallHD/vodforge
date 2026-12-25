@@ -118,7 +118,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "ee924b03448131af5209b2278108bdc8eaee5a3393630f1eb473c062d7c18b44"
+_COLLECTION_DIGEST = "29dbbf928e3e1222faea1c38c1a297a37238f185dbf45ac14057d9faa34f32e0"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -165,7 +165,7 @@ _COLLECTION_METHODS = {
             "rememberCheckedFiles",
             "_measurements_finished",
         ),
-        "c27f4120a13bb71dd7f1ae5ef7ea64a95316bac92cedfc02ae5407ed8aacb9fa",
+        "29e0cf512d9da26a3c97bcc316e97a1d725fed5a6b882085c61e06c6b0c91a89",
     ),
     # reviewed_duplicate, Bridge
     "bd47fc5233ff50ce5649ce818ce3c5a649bc24d7b857b27188750bc70661f9ca": (
