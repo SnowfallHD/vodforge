@@ -1,7 +1,9 @@
 """Bounded failure explanations and next steps for the existing download surfaces."""
 
+from collections.abc import Mapping
 from typing import Self
 
+from .cookie_inputs import available_cookie_browsers
 from .export_planning import QUALITY_OPTIONS, SourceCopyUnavailable
 from .failure_diagnostics import (
     FailureDiagnostic,
@@ -63,6 +65,10 @@ class YouTubeAccessMessage(str):
     steps: tuple[str, ...]
     tip: str
     kept: str
+    # What the setting is, for someone who has never opened it.
+    about: str
+    # The failure code that led here; recorded when the pop-up is shown.
+    kind: str
 
     def __new__(
         cls,
@@ -73,6 +79,8 @@ class YouTubeAccessMessage(str):
         steps: tuple[str, ...] = (),
         tip: str = "",
         kept: str = "",
+        about: str = "",
+        kind: str = "",
     ) -> Self:
         message = super().__new__(cls, text)
         message.heading = title
@@ -80,6 +88,8 @@ class YouTubeAccessMessage(str):
         message.steps = tuple(steps)
         message.tip = tip
         message.kept = kept
+        message.about = about
+        message.kind = kind
         return message
 
     def with_kept(self, count: int) -> "YouTubeAccessMessage":
@@ -96,6 +106,8 @@ class YouTubeAccessMessage(str):
             steps=self.steps,
             tip=self.tip,
             kept=kept,
+            about=self.about,
+            kind=self.kind,
         )
 
     def presentation(self) -> dict[str, object]:
@@ -106,6 +118,8 @@ class YouTubeAccessMessage(str):
             "kept": self.kept,
             "steps": list(self.steps),
             "tip": self.tip,
+            "about": self.about,
+            "kind": self.kind,
         }
 
 
@@ -121,6 +135,52 @@ def is_youtube_access_challenge(diagnostic: object) -> bool:
         getattr(diagnostic, "failure_code", None) in ACCESS_CHALLENGE_CODES
         or getattr(diagnostic, "extractor_warning", None) == "bot_challenge"
     )
+
+
+# YouTube refused to send the media. Often temporary, but signing in helps when
+# it keeps happening.
+REFUSED = "http_forbidden"
+# YouTube only plays these for the right account. Other videos are unaffected.
+ACCOUNT_CODES = frozenset(
+    {"age_restricted", "members_only", "premium_only", "private_video"}
+)
+# YouTube is pushing back on this connection, so later videos fail the same way.
+CONNECTION_BLOCKS = ACCESS_CHALLENGE_CODES | {REFUSED}
+
+
+def youtube_access_need(diagnostic: object, *, youtube: bool) -> str:
+    """The failure code that YouTube access can help with, or an empty string.
+
+    ``youtube`` says whether the link is a YouTube one: other sites also refuse
+    requests and restrict videos, and this setting is described for YouTube.
+    """
+    if is_youtube_access_challenge(diagnostic):
+        code = getattr(diagnostic, "failure_code", None)
+        return code if code == "login_required" else "bot_challenge"
+    code = getattr(diagnostic, "failure_code", None)
+    if not youtube or code not in ACCOUNT_CODES | {REFUSED}:
+        return ""
+    # A failed player check also ends in a refusal. An update fixes that one.
+    if getattr(diagnostic, "extractor_warning", None) == "challenge_solving_failed":
+        return ""
+    return str(code)
+
+
+def youtube_access_worth_offering(blocks: Mapping[str, int]) -> str:
+    """The most useful problem to explain once a list has finished, if any.
+
+    One refusal is often a blip, and playlists commonly hold a stranger's
+    private video, so neither interrupts anyone by itself.
+    """
+    for code in ("bot_challenge", "login_required"):
+        if blocks.get(code):
+            return code
+    if blocks.get(REFUSED, 0) >= 2:
+        return REFUSED
+    for code in ("age_restricted", "members_only", "premium_only"):
+        if blocks.get(code):
+            return code
+    return ""
 
 
 def youtube_rate_limit_message(diagnostic: object) -> str | None:
@@ -157,6 +217,7 @@ def youtube_player_check_message(diagnostic: object) -> str | None:
     if getattr(diagnostic, "failure_code", None) not in {
         "no_video_stream",
         "no_audio_stream",
+        REFUSED,
     }:
         return None
     return (
@@ -173,37 +234,142 @@ def known_youtube_cause_message(diagnostic: object) -> str | None:
     )
 
 
-def youtube_access_message(
-    *, cookies_on: bool = False, stopped_after: int | None = None
-) -> YouTubeAccessMessage:
-    """Explain YouTube's bot check and the setting that usually clears it."""
-    title = "YouTube wants to confirm you're not a bot"
-    if stopped_after:
-        summary = (
-            f"This happened on {stopped_after} videos in a row, so VODForge "
-            "stopped the playlist."
-        )
+# Title and explanation for one video.
+_ACCESS_COPY = {
+    "bot_challenge": (
+        "YouTube wants to confirm you're not a bot",
+        "VODForge couldn't read this video.",
+    ),
+    "login_required": (
+        "YouTube wants you to sign in",
+        "VODForge couldn't read this video without an account.",
+    ),
+    REFUSED: (
+        "YouTube keeps refusing downloads",
+        "YouTube refused the last two downloads (HTTP 403).",
+    ),
+    "age_restricted": (
+        "This video is age-restricted",
+        "YouTube only plays it for signed-in accounts that are old enough.",
+    ),
+    "members_only": (
+        "This video is for channel members",
+        "YouTube only plays it for accounts that joined the channel.",
+    ),
+    "premium_only": (
+        "This video needs YouTube Premium",
+        "YouTube only plays it for accounts with Premium.",
+    ),
+    "private_video": (
+        "This video is private",
+        "YouTube only plays it for accounts its owner shared it with.",
+    ),
+}
+ABOUT_ACCESS = (
+    "YouTube access lets VODForge use a browser where you're already signed in to "
+    "YouTube, so it can download videos you can watch there."
+)
+_KEEPS_SAVED = "Retry. Videos you already saved won't download again."
+
+
+def _access_steps(kind: str, *, cookies_on: bool, several: bool) -> tuple[str, ...]:
+    """What to do next, naming only browsers VODForge can read on this computer."""
+    account = kind in ACCOUNT_CODES
+    plays = "these videos" if several else "this video"
+    firefox_only = available_cookie_browsers() == ["Firefox"]
+    if firefox_only:
+        # Windows: the other browsers lock their sign-in, so choosing one of them
+        # is a dead end. A cookies.txt file works with any browser.
+        signed_in = "Firefox if you're signed in to YouTube there"
+        pick = f"Pick {signed_in}. For any other browser, use cookies.txt instead."
+        another = "use cookies.txt from another browser where you're signed in"
     else:
-        summary = "VODForge couldn't read this video."
+        signed_in = "a browser where you're signed in to YouTube"
+        pick = f"Pick {signed_in}."
+        another = (
+            "pick another browser where you're signed in to YouTube, or use cookies.txt"
+        )
+    if account and not firefox_only:
+        pick = f"Pick a browser where you're signed in and can play {plays}."
+    retry = _KEEPS_SAVED if several else "Retry the download."
+    if account and cookies_on:
+        return (
+            f"Check that the account you're using can play {plays} on YouTube.",
+            f"If it can't, open YouTube access and {another}.",
+            retry,
+        )
     if cookies_on:
-        steps: tuple[str, ...] = (
-            (
-                "Open YouTube access and pick a browser where you're signed in "
-                "to YouTube and can play the video, or use cookies.txt."
-            ),
-            "Retry the download.",
+        # Signing in is already on, so asking for it again would not help.
+        return (
+            "Wait a few minutes, then retry. YouTube can limit signed-in accounts too.",
+            f"If it happens again, open YouTube access and {another}.",
         )
-    else:
-        steps = (
-            "Open YouTube access and choose Browser.",
-            "Pick a browser where you're signed in to YouTube.",
-            "Retry the download.",
+    if kind == REFUSED:
+        return (
+            "Wait a few minutes, then retry. This often clears by itself.",
+            "If it happens again, open YouTube access and choose Browser.",
+            pick,
         )
+    return ("Open YouTube access and choose Browser.", pick, retry)
+
+
+def youtube_access_message(
+    *,
+    kind: str = "bot_challenge",
+    cookies_on: bool = False,
+    stopped_after: int | None = None,
+    blocks: Mapping[str, int] | None = None,
+) -> YouTubeAccessMessage:
+    """Explain what YouTube wants and the setting that usually helps.
+
+    ``stopped_after`` describes a list that ended early. ``blocks`` describes one
+    that finished with some videos blocked along the way.
+    """
+    title, summary = _ACCESS_COPY[kind]
+    several = bool(stopped_after or blocks)
+    if stopped_after:
+        if kind == REFUSED:
+            summary = (
+                f"YouTube refused {stopped_after} videos in a row (HTTP 403), so "
+                "VODForge stopped the list."
+            )
+        else:
+            summary = (
+                f"This happened on {stopped_after} videos in a row, so VODForge "
+                "stopped the list."
+            )
+    elif blocks:
+        if kind in ACCOUNT_CODES:
+            count = sum(blocks.get(code, 0) for code in ACCOUNT_CODES)
+            title = "Some videos need a signed-in account"
+            summary = (
+                "1 video is limited to certain accounts, so it wasn't saved."
+                if count == 1
+                else f"{count} videos are limited to certain accounts, so they "
+                "weren't saved."
+            )
+        else:
+            count = sum(blocks.get(code, 0) for code in CONNECTION_BLOCKS)
+            summary = (
+                "YouTube blocked 1 video in this list."
+                if count == 1
+                else f"YouTube blocked {count} videos in this list."
+            )
+    steps = _access_steps(kind, cookies_on=cookies_on, several=several)
+    tip = "" if kind in ACCOUNT_CODES else VPN_TIP
     text = " ".join(
-        (f"{title}.", summary, "In Settings → YouTube access:", *steps, VPN_TIP)
+        part
+        for part in (f"{title}.", summary, "In Settings → YouTube access:", *steps, tip)
+        if part
     )
     return YouTubeAccessMessage(
-        text, title=title, summary=summary, steps=steps, tip=VPN_TIP
+        text,
+        title=title,
+        summary=summary,
+        steps=steps,
+        tip=tip,
+        about="" if cookies_on else ABOUT_ACCESS,
+        kind=kind,
     )
 
 
@@ -274,7 +440,9 @@ def _browser_cookies_denied(error: object, facts: FailureDiagnostic) -> bool:
     return False
 
 
-def recovery_hint(error: Exception, facts: FailureDiagnostic) -> str:
+def recovery_hint(
+    error: Exception, facts: FailureDiagnostic, *, youtube: bool = False
+) -> str:
     """Hints open review controls. Never infer access or change output from provider text."""
     if isinstance(error, UntrustedArtworkError):
         return "artwork"
@@ -286,8 +454,8 @@ def recovery_hint(error: Exception, facts: FailureDiagnostic) -> str:
         "permission_denied",
     } or _output_path_budget_error(error):
         return "folder"
-    if facts.failure_code == "cookies_unavailable" or is_youtube_access_challenge(
-        facts
+    if facts.failure_code == "cookies_unavailable" or youtube_access_need(
+        facts, youtube=youtube
     ):
         return "access"
     if facts.reason in {"rate_limited", "network"} or youtube_rate_limit_message(facts):

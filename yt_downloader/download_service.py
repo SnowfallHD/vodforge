@@ -43,12 +43,16 @@ from .cookie_inputs import (
     windows_chromium_cookie_warning,
 )
 from .download_error_presentation import (
+    ACCESS_CHALLENGE_CODES,
+    CONNECTION_BLOCKS,
+    REFUSED,
     YouTubeAccessMessage,
-    is_youtube_access_challenge,
     known_youtube_cause_message,
     recovery_hint,
     technical_download_error,
     youtube_access_message,
+    youtube_access_need,
+    youtube_access_worth_offering,
 )
 from .export_inputs import (
     validate_custom_cover_art,
@@ -1973,6 +1977,35 @@ def legacy_shallow_video_output_dir(output_dir: Path, info: dict[str, Any]) -> P
     """Locate the v0.1.5 ID-only fallback without creating new opaque paths."""
     video_id = _windows_safe_component(info.get("id"), "video", max_len=32)
     return output_dir / channel_folder_name(info) / "path-safe videos" / video_id
+
+
+def _youtube_access_need(job: DownloadJob, url: str) -> str:
+    link = youtube_link(url)
+    return youtube_access_need(
+        job.failure_diagnostic, youtube=bool(link.video or link.playlist)
+    )
+
+
+def _access_stop_log(need: str, streak: int, remaining: int, unit: str) -> str:
+    cause = (
+        f"YouTube refused {streak} videos in a row"
+        if need == REFUSED
+        else f"YouTube's bot check blocked {streak} videos in a row"
+    )
+    return (
+        f"WARNING: {cause}; stopped before the remaining {remaining} {unit}(s). "
+        "Change YouTube access, then retry."
+    )
+
+
+def _finished_list_access_message(job: DownloadJob) -> YouTubeAccessMessage | None:
+    """Say once, at the end, that YouTube access could help with a list's failures."""
+    need = youtube_access_worth_offering(job.access_blocks)
+    if not need:
+        return None
+    return youtube_access_message(
+        kind=need, cookies_on=job.use_cookies, blocks=job.access_blocks
+    )
 
 
 class YouTubeAccessRequiredError(RuntimeError):
@@ -4711,9 +4744,10 @@ class _DownloadItemResult:
     metadata: dict[str, Any] | None = None
     plan: ExportPlan | AudioExportPlan | None = None
     stop_source: bool = False
-    # Consecutive items YouTube blocked with its bot check, and the last one.
+    # Consecutive items YouTube blocked, the last one, and how it was blocked.
     access_block_streak: int = 0
     access_block_index: int = 0
+    access_block_kind: str = ""
     # Consecutive items lost to the connection, and the last one.
     network_streak: int = 0
     network_index: int = 0
@@ -4723,8 +4757,8 @@ class _DownloadItemResult:
     reused_items: int = 0
 
 
-# Stop a playlist after this many videos in a row hit YouTube's bot check:
-# later items almost always fail the same way until YouTube access changes.
+# Stop a list after this many videos in a row hit YouTube's bot check or are
+# refused: later items almost always fail the same way until that clears.
 ACCESS_BLOCK_STOP_STREAK = 3
 # Each of these items already used its own retries, so the connection is down.
 NETWORK_STOP_STREAK = 3
@@ -4759,6 +4793,7 @@ class _DownloadBatchResult:
     failures: tuple[tuple[str, str], ...] = ()
     control_kind: _DownloadControlKind | None = None
     network_stopped_after: int = 0
+    access_message: YouTubeAccessMessage | None = None
 
 
 class _DownloadItemExecutionError(RuntimeError):
@@ -4825,6 +4860,10 @@ def _download_batch_terminal_event(
         if not outcome.success_count:
             raise NetworkStoppedError(message)
         return ("partial", message)
+    if result.access_message is not None:
+        if not outcome.success_count:
+            raise YouTubeAccessRequiredError(result.access_message)
+        return ("partial", result.access_message.with_kept(outcome.success_count))
     if outcome.success_count == 0:
         if outcome.failure_count:
             raise BatchProducedNoOutputError(
@@ -5627,6 +5666,12 @@ class DownloadWorkerCore:
     video_output_dirs_by_id: dict[str, Path]
     _failure_report_incomplete = False
     _transfer_facts: dict[str, dict[str, Any]]
+    refusals: dict[str, int]
+
+    def _refusals(self) -> dict[str, int]:
+        """Runs YouTube refused one after another. The app shares one tally with
+        every worker, so a second refusal in a row can suggest YouTube access."""
+        return self.__dict__.setdefault("refusals", {"runs": 0})
 
     def _append_failure_report(
         self, job: DownloadJob, url: str, error: Exception
@@ -5666,6 +5711,7 @@ class DownloadWorkerCore:
         outcome = job.batch_outcome
         failures: list[tuple[str, str]] = []
         network_streak = 0
+        access_streak = 0
         for index, url in enumerate(urls, start=1):
             if index <= job.completed_batch_items:
                 continue
@@ -5708,6 +5754,7 @@ class DownloadWorkerCore:
                 )
                 outcome = outcome.combined_with(item_outcome)
                 network_streak = 0
+                access_streak = 0
             except _DownloadControlRequestError as control_request:
                 if control_request.result is not None:
                     outcome = outcome.combined_with(
@@ -5764,6 +5811,22 @@ class DownloadWorkerCore:
                         failures=tuple(failures),
                         network_stopped_after=network_streak,
                     )
+                need = _youtube_access_need(child, item_url)
+                access_streak = access_streak + 1 if need in CONNECTION_BLOCKS else 0
+                if access_streak >= ACCESS_BLOCK_STOP_STREAK and index < len(urls):
+                    self._emit_job_log(
+                        job,
+                        _access_stop_log(need, access_streak, len(urls) - index, "URL"),
+                    )
+                    return _DownloadBatchResult(
+                        outcome=outcome,
+                        failures=tuple(failures),
+                        access_message=youtube_access_message(
+                            kind=need,
+                            cookies_on=job.use_cookies,
+                            stopped_after=access_streak,
+                        ),
+                    )
                 write_diagnostic(
                     f"batch URL {index} of {len(urls)} failed but batch will continue: "
                     f"{type(provider_error).__name__}: {provider_error}"
@@ -5785,12 +5848,17 @@ class DownloadWorkerCore:
                     },
                 )
             )
-        return _DownloadBatchResult(outcome=outcome, failures=tuple(failures))
+        return _DownloadBatchResult(
+            outcome=outcome,
+            failures=tuple(failures),
+            access_message=_finished_list_access_message(job),
+        )
 
     def _download_worker(self, job: DownloadJob) -> None:
         self._failure_report_incomplete = False
         job.support_video_id = ""
         job.terminal_failed_items = 0
+        job.access_blocks = {}
         urls = [url.strip() for url in (job.urls or [job.url]) if url.strip()]
         if len(urls) <= 1:
             single_url = urls[0] if urls else job.url
@@ -5829,7 +5897,14 @@ class DownloadWorkerCore:
             # When every item failed, the first item's cause is the run's cause;
             # the summary error itself says nothing about why.
             if not (
-                isinstance(exc, (BatchProducedNoOutputError, NetworkStoppedError))
+                isinstance(
+                    exc,
+                    (
+                        BatchProducedNoOutputError,
+                        NetworkStoppedError,
+                        YouTubeAccessRequiredError,
+                    ),
+                )
                 and job.failure_diagnostic is not None
             ):
                 job.failure_diagnostic = capture_failure(exc, stage="batch")
@@ -5837,11 +5912,13 @@ class DownloadWorkerCore:
             write_diagnostic(
                 f"batch download worker error: {type(exc).__name__}: {exc}"
             )
-            message = (
-                str(exc)
-                if isinstance(exc, NetworkStoppedError)
-                else format_ytdlp_user_error(exc)
-            )
+            if isinstance(exc, YouTubeAccessRequiredError):
+                job.retry_hint = "access"
+                message: str = exc.message
+            elif isinstance(exc, NetworkStoppedError):
+                message = str(exc)
+            else:
+                message = format_ytdlp_user_error(exc)
             self.events.put(("error", message))
 
     def _try_reuse_existing_output(
@@ -6583,16 +6660,22 @@ class DownloadWorkerCore:
         *,
         emit_done: bool,
         access_stopped_after: int | None = None,
+        access_kind: str = "bot_challenge",
         network_stopped_after: int = 0,
     ) -> DownloadOutcome:
         job.terminal_failed_items = outcome.failure_count
-        access_message = (
-            youtube_access_message(
-                cookies_on=job.use_cookies, stopped_after=access_stopped_after
+        if outcome.success_count:
+            self._refusals()["runs"] = 0
+        access_message = None
+        if access_stopped_after:
+            access_message = youtube_access_message(
+                kind=access_kind,
+                cookies_on=job.use_cookies,
+                stopped_after=access_stopped_after,
             )
-            if access_stopped_after
-            else None
-        )
+        elif emit_done and not network_stopped_after:
+            # A URL list explains its own links once, after the last of them.
+            access_message = _finished_list_access_message(job)
         if outcome.success_count == 0:
             if outcome.failure_count and access_message is not None:
                 raise YouTubeAccessRequiredError(access_message)
@@ -7363,22 +7446,33 @@ class DownloadWorkerCore:
             failure_detail=job.failure_diagnostic,
             dimensions={"failed_count": "1"},
         )
-        job.retry_hint = recovery_hint(error, job.failure_diagnostic)
+        job.retry_hint = recovery_hint(
+            error,
+            job.failure_diagnostic,
+            youtube=bool(youtube_url_video_id(item.video_url)),
+        )
         issue = known_youtube_cause_message(
             job.failure_diagnostic
         ) or format_ytdlp_user_error(error, job=job, result=result)
         if item.total <= 1:
             raise _DownloadItemExecutionError(error, result) from error
-        access_blocked = is_youtube_access_challenge(job.failure_diagnostic)
+        need = _youtube_access_need(job, item.video_url)
+        access_blocked = need in CONNECTION_BLOCKS
+        if need:
+            job.access_blocks[need] = job.access_blocks.get(need, 0) + 1
+        if need and need != REFUSED:
+            issue = youtube_access_message(kind=need, cookies_on=job.use_cookies)
         if access_blocked:
-            issue = youtube_access_message(cookies_on=job.use_cookies)
             streak = (
                 result.access_block_streak + 1
                 if result.access_block_index == item.index - 1
                 else 1
             )
             result = replace(
-                result, access_block_streak=streak, access_block_index=item.index
+                result,
+                access_block_streak=streak,
+                access_block_index=item.index,
+                access_block_kind=need,
             )
         connection_failed = _connection_failed(job.failure_diagnostic)
         if connection_failed:
@@ -7422,9 +7516,9 @@ class DownloadWorkerCore:
         ):
             self._emit_job_log(
                 job,
-                f"WARNING: YouTube's bot check blocked {result.access_block_streak} "
-                f"videos in a row; stopped before the remaining "
-                f"{item.total - item.index} video(s). Change YouTube access, then retry.",
+                _access_stop_log(
+                    need, result.access_block_streak, item.total - item.index, "video"
+                ),
             )
             return replace(result, outcome=failed_outcome, stop_source=True)
         if (
@@ -8137,25 +8231,37 @@ class DownloadWorkerCore:
     ) -> DownloadOutcome:
         self._active_progress_context = None
         user_error = format_ytdlp_user_error(error, job=job, result=result)
-        if job.failure_diagnostic is None or not isinstance(error, NetworkStoppedError):
-            # That summary has no cause of its own; the last item's still applies.
+        summary = isinstance(error, NetworkStoppedError) or (
+            isinstance(error, YouTubeAccessRequiredError)
+            and error.message.kind not in ACCESS_CHALLENGE_CODES
+        )
+        if job.failure_diagnostic is None or not summary:
+            # A summary has no cause of its own; the last item's still applies.
             job.failure_diagnostic = capture_failure(
                 error,
                 stage=job.failure_stage,
                 extractor_warnings=job.extractor_warnings,
             )
-        job.retry_hint = recovery_hint(error, job.failure_diagnostic)
+        need = (
+            "" if result.outcome.failure_count else _youtube_access_need(job, job.url)
+        )
+        if need:
+            # One video, not a playlist's summary: that counted its own items.
+            job.access_blocks[need] = job.access_blocks.get(need, 0) + 1
+        refusals = self._refusals()
+        refusals["runs"] = refusals["runs"] + 1 if need == REFUSED else 0
+        job.retry_hint = recovery_hint(
+            error, job.failure_diagnostic, youtube=bool(youtube_url_video_id(job.url))
+        )
         if isinstance(error, YouTubeAccessRequiredError):
+            job.retry_hint = "access"
             user_error = error.message
         elif isinstance(error, NetworkStoppedError):
             user_error = str(error)
-        elif (
-            not isinstance(user_error, YouTubeAccessMessage)
-            and not result.outcome.failure_count
-            and is_youtube_access_challenge(job.failure_diagnostic)
-        ):
-            # One video YouTube blocked; a playlist's summary error is not one.
-            user_error = youtube_access_message(cookies_on=job.use_cookies)
+        elif need and (need != REFUSED or refusals["runs"] >= 2):
+            # One refusal is often temporary: its text says to retry first, and
+            # the run still offers YouTube access. The next one in a row explains it.
+            user_error = youtube_access_message(kind=need, cookies_on=job.use_cookies)
         elif not isinstance(user_error, YouTubeAccessMessage) and (
             known := known_youtube_cause_message(job.failure_diagnostic)
         ):
@@ -8306,6 +8412,7 @@ class DownloadWorkerCore:
                 access_stopped_after=result.access_block_streak
                 if access_stopped
                 else None,
+                access_kind=result.access_block_kind or "bot_challenge",
                 network_stopped_after=result.network_streak if network_stopped else 0,
             )
         except _DownloadControlRequestError as control_request:

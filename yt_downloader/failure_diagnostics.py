@@ -309,6 +309,7 @@ FAILURE_CODES = (
             "disk_full",
             "age_restricted",
             "private_video",
+            "premium_only",
             "members_only",
             "geo_restricted",
             "live_not_started",
@@ -433,6 +434,7 @@ def failure_code(error: BaseException) -> str | None:
                 "available to this channel's members",
             ),
         ),
+        ("premium_only", ("premium members",)),
         ("private_video", ("private video", "video is private")),
         (
             "geo_restricted",
@@ -933,6 +935,7 @@ CODE_REASONS = {
     "age_restricted": "source_restricted",
     "members_only": "source_restricted",
     "geo_restricted": "source_restricted",
+    "premium_only": "source_restricted",
     "private_video": "source_restricted",
     "drm_protected": "source_restricted",
     "login_required": "authentication_required",
