@@ -281,7 +281,7 @@ def _access_steps(kind: str, *, cookies_on: bool, several: bool) -> tuple[str, .
         # Windows: the other browsers lock their sign-in, so choosing one of them
         # is a dead end. A cookies.txt file works with any browser.
         signed_in = "Firefox if you're signed in to YouTube there"
-        pick = f"Pick {signed_in}. For any other browser, use cookies.txt instead."
+        pick = f"Pick {signed_in}. Otherwise, use cookies.txt."
         another = "use cookies.txt from another browser where you're signed in"
     else:
         signed_in = "a browser where you're signed in to YouTube"
