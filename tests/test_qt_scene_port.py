@@ -8060,10 +8060,11 @@ def test_missing_list_clears_only_unsubmitted_composer(tmp_path, monkeypatch, ad
         bridge.close()
 
 
+@pytest.mark.parametrize("size", [(1220, 810), (905, 692)])
 @pytest.mark.parametrize("status", ["Paused", "Partial"])
 @pytest.mark.parametrize("batch", [False, True])
 def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
-    tmp_path, monkeypatch, status, batch
+    tmp_path, monkeypatch, status, batch, size
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -8088,16 +8089,28 @@ def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:
+        window.resize(*size)
         # Complete startup restoration before selecting Issues.
         _wait_for_startup_restoration(
             bridge, window, job if status == "Paused" else None
         )
         assert bridge.openRunIssues(job.run_id)
-        qt_waits.until(
-            lambda: window.findChild(QObject, "libraryIssueDownload"),
-            "the issue download button to be created",
-        )
-        button = window.findChild(QObject, "libraryIssueDownload")
+
+        # The inline inspector stays in the tree while the compact popup owns
+        # the action. Both buttons can exist before either has been laid out.
+        def visible_action():
+            return next(
+                (
+                    item
+                    for item in window.findChildren(QObject, "libraryIssueDownload")
+                    if item.property("visible") and item.width() > 0
+                ),
+                None,
+            )
+
+        button = qt_waits.until(visible_action, "the visible recovery action")
+        qt_waits.until_settled(window)
+        assert button.property("visible")
         assert button.property("label") == (
             "Resume" if status == "Paused" else "Retry remaining"
         )
