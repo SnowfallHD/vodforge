@@ -146,7 +146,7 @@ waive it by rerunning until it passes.
 
    Then run `engineering-quality/runners/deletion_journey.py` the same way on each
    machine (Library deletion through the app's buttons, checked against the real
-   Trash), and the 56 deletion-hierarchy cases against the real Trash:
+   Trash), and the full deletion-hierarchy suite against the real Trash.
    `VODFORGE_NATIVE_TRASH_RECEIPTS=<file> pytest tests/test_archive_trash_hierarchy.py`.
 
    On the signed Mac and Windows builds, repeat the failure invitation in the isolated

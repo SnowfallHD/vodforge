@@ -446,3 +446,44 @@ def test_export_waits_for_its_source_format_and_committed_destination(
         )
         == wanted
     )
+
+
+@pytest.mark.parametrize("finish", ["committed", "stalled", "growing"])
+def test_long_youtube_encode_requires_growth_then_a_library_commit(
+    tmp_path, monkeypatch, finish
+):
+    run = object.__new__(journey.Journey)
+    run.youtube_url = "https://www.youtube.com/watch?v=abcdefghijk"
+    run.downloads = tmp_path
+    final = tmp_path / "video.mp4"
+    temp = tmp_path / ".vfstage/123/__vodforge-tmp.mp4"
+    temp.parent.mkdir(parents=True)
+    temp.write_bytes(b"start")
+    row = {
+        "vodforge_output_type": "MP4",
+        "webpage_url": run.youtube_url,
+        "vodforge_output_path": str(temp),
+    }
+    run.history = lambda: [row]
+    now = 0
+
+    def tick(seconds):
+        nonlocal now
+        now += seconds
+        if finish == "growing" or now == 275:
+            with temp.open("ab") as output:
+                output.write(b".")
+        if finish == "committed" and now == 351:
+            temp.rename(final)
+            row["vodforge_output_path"] = str(final)
+
+    monkeypatch.setattr(
+        journey, "time", SimpleNamespace(monotonic=lambda: now, sleep=tick)
+    )
+    if finish == "committed":
+        assert run.wait_for_export([], run.youtube_url, "MP4", 300) == final.resolve()
+        assert now == 351
+    else:
+        with pytest.raises(journey.JourneyError, match="Timed out"):
+            run.wait_for_export([], run.youtube_url, "MP4", 300)
+        assert now == (575 if finish == "stalled" else 1800)

@@ -27,6 +27,11 @@ initially absent entry or shortcut stays absent after cleanup. Check
 If restoration fails, keep the job folder and its `registration-backup`
 until you reconcile the reported problems with the original desktop state.
 
+For a longer sample, pass `--youtube-url <url>`. Its MP4 step gives the encoder
+another five minutes from the last observed growth of the temporary output,
+up to 30 minutes total. Only a new, completed Library file for the requested
+source and format passes. The standard sample keeps its five-minute limit.
+
 On an Apple silicon Mac, `--arch x86_64` runs a universal app as Intel code
 under Rosetta and fails unless macOS reports the process as translated
 (`P_TRANSLATED`); the result records `app_arch` and, at launch, `rosetta`.
@@ -69,7 +74,7 @@ its saved files after the upgrade. Job IDs for `windows-release-journey.ps1` all
 digits and hyphens only, and `-Installer` needs an install folder that doesn't exist.
 
 `VODFORGE_NATIVE_TRASH_RECEIPTS=<file.jsonl> pytest tests/test_archive_trash_hierarchy.py`
-runs the 56 deletion-hierarchy cases through the real system Trash on macOS or
+runs the deletion-hierarchy suite through the real system Trash on macOS or
 Windows instead of a stand-in folder, writing one receipt per file.
 
 ## Reproducing a Windows test failure
