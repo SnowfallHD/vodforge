@@ -8,6 +8,11 @@ A release is one source commit on `main`, built once, signed once, tested as the
 exact signed files, and published unchanged. Rebuilding or re-signing after testing
 creates new files and restarts testing.
 
+Apply the [public content check](../CONTRIBUTING.md#public-content-check)
+before every commit. Before tagging or publishing, review the candidate tree,
+commit range, release notes, assets, package contents and metadata. Keep raw
+receipts and internal review material out of public attachments.
+
 ## Preparing an independent fork
 
 Apply the [privacy and portability rules](README.md#privacy-and-portability)
@@ -78,8 +83,8 @@ waive it by rerunning until it passes.
    each other combination uses five. The release checker reads the workflow
    for the candidate commit, so versions 0.4.0 through 0.4.2 still require
    their original 37 checks. The **fast-static** job runs
-   `python scripts/fast_static_checks.py` for FAST's blocking style, type,
-   security and dependency checks. **Build Release Draft** runs it again
+   `python scripts/fast_static_checks.py` for FAST's blocking public content,
+   style, type, security and dependency checks. **Build Release Draft** runs it again
    before packaging.
    Run `./engineering-quality/run release-preflight` on the candidate commit.
    It reads the push to `main`, identifies the workflow attempt and lists the

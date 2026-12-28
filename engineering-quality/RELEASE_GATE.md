@@ -3,6 +3,11 @@
 This file defines the evidence a release must have. For the step-by-step release
 process and the list of published files, see [Releasing VODForge](../docs/release.md).
 
+Both preflight modes require a successful [public content
+check](../CONTRIBUTING.md#public-content-check) on the exact source commit.
+FAST requires a separate successful `public_content` command record. Review
+release attachments and package contents separately before publication.
+
 The gate binds one source commit to one immutable ZIP and never treats a rebuild as equivalent. It preserves the existing architecture and complexity findings as visible debt; only explicitly reviewed debt is nonblocking.
 
 ## Behavioral acceptance prerequisite

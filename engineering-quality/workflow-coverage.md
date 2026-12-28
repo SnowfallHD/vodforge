@@ -144,33 +144,14 @@ views, missing absent controls and cross-view membership. New source-binding and
 production-owner tests **both fail released c6684b2** (missing Dismiss; retry absent
 from Issues) and pass this base. Useful existing checks are preserved.
 
-Additional classifier negative controls fail the preserved initial draft for valid
-path survival, nonempty native revision, nested Issues navigation and independent
-right-click controls. Discovery tests also cover inherited popups, signal-consumer
-consolidation and fields without callbacks. Original failure receipts are retained;
-no receipt is rewritten into acceptance. The focused suite passes **35 tests**;
-the preserved draft fails **six representative cases** (including three invalid
-revision values). Ruff, formatting and diff checks pass. Evidence is retained locally
-in `build/workflow-evidence/semantic-focused.txt`, `prior-c6684b2.txt`,
-`adopted-draft-negative-current.txt`, `semantic-summary.json`,
-`semantic-report.json.gz` and `semantic-ux-review.json`.
+Classifier tests cover path survival, native revision validation, nested Issues
+navigation and independent right-click controls. Discovery tests exercise
+inherited popups, signal consumers and fields without callbacks.
 
-## Draft provenance and remaining work
+## Coverage limits
 
-Before this follow-up adopted the semantic draft, unexplained uncommitted module/test
-changes appeared in the dedicated worktree. Parent and integration denied assigning
-another writer. Historical authorship remains unknown; absence of another OS writer
-was not proved. Parent explicitly authorized sole ownership/adoption after preserving
-the original three files, patch and hashes outside the worktree at
-`/tmp/vodforge-workflow-draft-20261001/` (`provenance.json`). Subsequent edits were
-reviewed, corrected and guarded by expected file hashes. This provenance is not
-silently attributed to a known author.
-
-Complete source/runtime state enrollment, review 118 listeners and 53 forwarding
-sites, resolve 169 unmatched runtime user controls, and collect a few exact-revision
-native outcome journeys through integration. Current state catalogs cover selected
-run attempts, not every saved-media/provider/player state. Unreachable declarations
-require an explicit reviewed applicability contract and actual evidence. This is a
-bounded extensible harness improvement, not exhaustive UI/release acceptance.
-No product changes, full rebuild/matrix, publication, normal app replacement or
-threshold weakening are part of this work.
+This historical inventory still needed review of 118 listeners, 53 forwarding
+sites and 169 unmatched runtime controls. The catalogs cover selected run
+attempts. Other saved media, provider and player states require separate
+verification. Confirm reachability before excluding declarations and retain
+the supporting evidence for release review.

@@ -30,9 +30,40 @@ latest.log
 batch-url-failures.txt
 design-qa.md
 
-# Private notes (a separate private repo, linked here on the developer's machine)
+# Local notes, credentials and diagnostic exports
 /notes
 AGENTS.md
+.env
+.env.*
+!.env.example
+.envrc
+.netrc
+.npmrc
+.pypirc
+.ssh/
+.aws/
+*.key
+*.p12
+*.p8
+*.pfx
+*.pem
+*.keychain-db
+*.mobileprovision
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.har
+*.crash
+*.dmp
+cookies.txt
+cookies.json
+*.cookies.txt
+download-history.json
+installation.json
+storageState.json
+credentials.json
+secrets.json
 
 # OS and editor files
 .DS_Store

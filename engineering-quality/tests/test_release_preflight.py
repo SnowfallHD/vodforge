@@ -225,6 +225,7 @@ def test_preflight_shows_worktree_review_and_push_outcome_separately(
     from quality_harness import release_preflight as module
 
     summary = tmp_path / "summary.md"
+    monkeypatch.setattr(module, "public_content_passed", lambda *_: True)
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setattr(
         module.subprocess,
@@ -346,3 +347,35 @@ def test_preflight_reports_the_domain_and_changed_cases_in_a_real_collection(
             }
         },
     }
+
+
+@pytest.mark.parametrize("source_only", [True, False])
+def test_public_content_failure_blocks_preflight_before_network_or_reports(
+    tmp_path, monkeypatch, capsys, source_only
+):
+    from quality_harness import release_preflight as module
+
+    monkeypatch.setenv("VODFORGE_PUBLIC_BASE", "2" * 40)
+    monkeypatch.setattr(module.subprocess, "check_output", lambda *a, **kw: SHA)
+    calls = []
+
+    def deny(command, **kwargs):
+        calls.append(command)
+        assert kwargs["cwd"] == tmp_path
+        return module.subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(module.subprocess, "run", deny)
+    assert print_preflight(tmp_path, source_only=source_only) == 1
+    assert calls == [
+        [
+            module.sys.executable,
+            "scripts/check_public_content.py",
+            "--commit",
+            SHA,
+            "--since",
+            "2" * 40,
+        ]
+    ]
+    captured = capsys.readouterr()
+    assert "Public content check failed" in captured.err
+    assert captured.out == ""

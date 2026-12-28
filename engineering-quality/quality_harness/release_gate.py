@@ -73,6 +73,7 @@ DEEP_REQUIRED_SCENARIOS = NORMAL_REQUIRED_SCENARIOS | {
 }
 
 FAST_REQUIRED_COMMANDS = (
+    "public_content",
     "pytest",
     "pytest_qt_components",
     "pytest_qt_scene",

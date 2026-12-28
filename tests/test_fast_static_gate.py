@@ -35,6 +35,12 @@ def test_script_runs_every_fast_blocking_command_except_ci_pytest_groups():
     assert set(names) == set(FAST_REQUIRED_COMMANDS) - set(script.PYTEST_GROUPS)
     # Exactly FAST's own invocations, not a separately maintained copy.
     fast = {name: cmd for name, cmd, _ in tool_commands("python")}
+    assert fast["public_content"] == [
+        "python",
+        "scripts/check_public_content.py",
+        "--commit",
+        "HEAD",
+    ]
     for name, command in script.selected_commands("python"):
         assert command == fast[name]
 
@@ -55,6 +61,14 @@ def test_tests_workflow_runs_fast_static_checks_on_every_push():
     assert _runs_script(jobs["fast-static"])
     commands = [step.get("run") for step in jobs["fast-static"]["steps"]]
     assert "./engineering-quality/run release-preflight --source-only" in commands
+    steps = jobs["fast-static"]["steps"]
+    assert steps[0]["with"]["fetch-depth"] == 0
+    step = steps[
+        commands.index("./engineering-quality/run release-preflight --source-only")
+    ]
+    assert step["env"]["VODFORGE_PUBLIC_BASE"] == (
+        "${{ github.event.pull_request.base.sha || github.event.before }}"
+    )
     assert "if" not in jobs["fast-static"]
 
 

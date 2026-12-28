@@ -136,6 +136,12 @@ def build(tmp_path, sid):
                     "80",
                 ],
                 "pip_check": ["/python", "-m", "pip", "check"],
+                "public_content": [
+                    "/python",
+                    "scripts/check_public_content.py",
+                    "--commit",
+                    "HEAD",
+                ],
                 "pip_audit": [
                     "/python",
                     "-m",

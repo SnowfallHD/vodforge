@@ -28,32 +28,27 @@ Unhandled exceptions require `exception_kind=type_error|value_error|os_error|run
 
 A disconnected client keeps one pending first-party heartbeat for the same installation, build version, release channel and permission epochs. Routine observations can use 240 of the 256 local event slots. Starts can use 248 and terminal results can use all 256. The same proportions apply to the 512 KiB admission limit. Reconnection attempts continue even when an event cannot be retained. This reduces loss during long runs. An extended outage can still leave gaps. A completion event can describe a partial result. Use its outcome label and count each start separately from file exports.
 
-Actual app is PySide6 Qt Quick/QML, with no browser DOM. Live documentation also lists Unity alongside web JavaScript, React Native, iOS, Android and Flutter; no Qt/Python recorder was found. This is a documentation finding, not an exhaustive vendor capability guarantee. This implementation provides a supported event/semantic session timeline, NOT visual replay, screenshots, audio/video, accessibility-tree capture or a synthetic recording. References: https://posthog.com/pocket-guides/session-replay/configure-replays and https://posthog.com/docs/data/sessions . Manual sanitized exception API: https://posthog.com/docs/error-tracking/installation/manual .
+The desktop app uses Qt Quick. Its analytics describe events within a session.
+It does not send recordings, screenshots, audio, video or accessibility trees.
+For the event format see [sessions](https://posthog.com/docs/data/sessions) and
+[manual exception capture](https://posthog.com/docs/error-tracking/installation/manual).
 
-The existing durable first-party queue remains authoritative. Independent provider delivery reuses that outbox with stable top-level UUIDs and persisted exponential retry (30seconds up to1hour), capped by the existing30-day event lifetime and256-event capacity. Custom acknowledgements are retained and never resent merely because the provider failed; provider backlog does not block later custom delivery. Capacity may retire the oldest already-custom-acknowledged provider item with an explicit local diagnostic so a provider outage cannot prevent custom admission. Newly acknowledged first launches also retain a provider-only durable mirror; they never repost the canonical first-launch acknowledgement. Withdrawal/changed provider epochs discard pending old-provider events. Older already-settled mirrors are not backfilled. Canonical acknowledgement does not mean provider ingestion; actual labeled packaged-app readback is required. Network/blocked-policy/withdrawal/offline sessions can be absent. No full raw logging or replay SDK is enabled. Survey/feature-flag/experiment rollouts require a concrete product purpose and do not justify arbitrary remote settings. Separate dashboard reviewer owns saved analytics; this lane writes no dashboards.
+The existing durable first-party queue remains authoritative. Independent provider delivery reuses that outbox with stable top-level UUIDs and persisted exponential retry (30seconds up to1hour), capped by the existing30-day event lifetime and256-event capacity. Custom acknowledgements are retained and never resent merely because the provider failed; provider backlog does not block later custom delivery. Capacity may retire the oldest already-custom-acknowledged provider item with an explicit local diagnostic so a provider outage cannot prevent custom admission. Newly acknowledged first launches also retain a provider-only durable mirror; they never repost the canonical first-launch acknowledgement. Withdrawal/changed provider epochs discard pending old-provider events. Older already-settled mirrors are not backfilled. Canonical acknowledgement does not mean provider ingestion; actual labeled packaged-app readback is required. Network/blocked-policy/withdrawal/offline sessions can be absent. No full raw logging or replay SDK is enabled. Survey/feature-flag/experiment rollouts require a concrete product purpose and do not justify arbitrary remote settings.
 
-First-party additive validator must be deployed before the candidate sends lifecycle feature actions. Website contract: `docs/posthog-comprehensive-contract.md` in the separate website repository. Regional provider defaults use only a fresh resolved=true response with both mode=default-on and posthog_mode=default-on from the parent-reviewed US/CH/AU policy. Policy metadata version2 refreshes old generic cache without clearing choices. Missing/unknown provider policy stays opt-in; all explicit refusals override defaults. No desktop replay default is relevant because no native replay is supported.
+Deploy the first-party validator before enabling new lifecycle actions. A regional
+provider default requires a resolved policy with both `mode=default-on` and
+`posthog_mode=default-on`. Version 2 refreshes older policy caches while preserving
+explicit choices. Missing or unknown provider policy requires opt-in.
 
-## Bounded replay investigation and actual production proof
+## Test traffic
 
-The ignored synthetic investigation at `build/posthog-comprehensive-20261015/replay-investigation/report.md` demonstrates both semantic and Qt-JPEG streams in the actual installed rrweb player, plus a separate-storage viewer. Thirteen fail-closed cases and private-value pixel-invariance/negative controls pass. These are public-only mirrors, not original VODForge window captures. No provider recording was uploaded, no storage provisioned, and PostHog ingestion/UI playback remains unproved. Native original-window/GPU/dialog privacy and supported import decisions remain necessary before rollout.
-
-Historical (widget-era, pre-0.2.6): Qt source f37eb71 (September23) retained a non-opening attribution adapter and omitted the Tk automatic welcome/ticket handoff. September3 source74ec786 automatically opened a claim URL; September7 source3cd7aa6 moved automatic opening into AnalyticsStartup's ticket welcome while delaying ticket authorization for app consent. Public0.2.5 source850e19e still contains that Tk code, but the maintained Qt entry does not use it. These are inspected source facts, not a verified historical production automatic-completion journey. The later manual914 fixture proved actual canonical browser/app confirmation, but introduced an unwanted manual prerequisite.
-
-## Later local attribution adapter successor
-
-The earlier non-opening restriction was superseded on October15. The current local successor automatically prepares a short-lived operational capability on a worker and opens the default browser on Qt's GUI owner, once per new eligible installation. Persisted attempt admission prevents repeat openings after failed dispatch or cold restart; Settings retains an explicit recovery action. Already-opened pending capabilities can poll on restart without reopening. Completed/migrated profiles do not automatically open another page. Cancellation, build-policy disablement and replacement capabilities remain guarded. No claimed flags are manufactured.
-
-Browser attribution and app usage are independent: app usage Off prevents first-launch usage enrollment/events/provider delivery but does not prohibit the browser-owned operational handshake. Claim confirmation cannot turn usage On. The website must require its applicable browser permission and a retained eligible referral before persisting attribution. A shared campaign label is nonunique source context, not a browser/visitor identifier; the app never reads browser cookies, raw referral context or campaign labels and creates no provider alias. No eligible context or browser refusal means no successful attribution. Operational ticket issue/status state must remain short-lived and must not create a canonical installation/acquisition record before eligibility. This requires the coordinated site staging/no-source correction; do not qualify or run new production automatic-flow QA before that backend is deployed and QA exclusions are registered. Existing custom D1 event names remain intact.
-
-Actual914 manual-journey acceptance and its denied cold-label failure remain immutable evidence. The cold-label source repair presents saved confirmation regardless of current action/usage permission, without sending anything or granting consent. New automatic-flow source, mocks and rendering checks are not signed successor or live automatic acceptance. Original old-profile browser evidence is not original acquisition continuity or binary delivery proof.
-
-
-### Ordinary QA transport default — October15 correction
-
-The earlier three explicitly authorized comprehensive/live fixtures exercised production D1 and PostHog; provider labels did not route or classify first-party events. This was an intentional endpoint choice for the requested deployed dual-pipeline proof, not a preview-key bypass. Missing preregistered D1 exclusions for the first two was a classification error; external health mappings were also insufficient for the central CRM owner. Site owner now owns exact central exclusions; three QA installation rows were deleted by hand, so this deletion must not be repeated and no further production QA should be launched.
-
-Local successor policy treats existing QUALITY_E2E, QA_PREVIEW_TELEMETRY, QA_PROFILE and POSTHOG_QA_RUN/HOME markers as QA. They cannot fall through to production even in a production-marked frozen app. Existing explicit preview routing still requires its bounded key/profile and mode flags; missing prerequisites mean OFF. Ordinary marked QA/preview also disables production PostHog ingestion; labels alone are not transport approval. No new production override or provider project/settings change is introduced. Production release behavior without QA markers is unchanged. Disabled transport still presents existing local link facts without creating a fresh identity or sending a request. Prior production receipts remain historical, not instructions to repeat their environment.
+Some historical tests sent events to production. Provider labels alone do not
+exclude test traffic from first-party measurements. Verify exclusions separately.
+The desktop recognizes the quality, preview, QA profile and provider test markers
+even in packaged builds. These disable production delivery. First-party previews
+require the corresponding preview key, profile and mode. Missing prerequisites
+disable transport. Local status remains available without starting a new identity
+or contacting a service.
 
 ## Unified app control — 2026-10-15
 
@@ -67,13 +62,8 @@ migration never grants consent. Missing choices continue through the existing
 regional-default checks, with no expansion of default-on coverage. Provider/build
 availability remains an internal capability restriction. Failed preference saves
 disable the session's collection and report Off, with the existing save warning.
-Automatic browser-owned attribution remains independent of app usage permission;
-no automatic operational request is evidence of consent or a successful link.
 
 ## No first-launch browser page or installation link — 2026-11-24
-
-This replaces every description below of an automatic or manual browser
-handoff, claim, ticket or "attribution" permission:
 
 - The app opens no web page on first launch and has no code that links an
   installation to a browser or a referral. `install_attribution.py` is replaced
@@ -91,9 +81,8 @@ handoff, claim, ticket or "attribution" permission:
 
 ## A refusal sends nothing — 2026-11-24
 
-This replaces the "independent of optional detailed sharing" rule in the next
-section. The coarse counts, the browser link and the launch policy check now
-all follow the one analytics switch (`AnalyticsConsentOwner.allowed`):
+One analytics switch (`AnalyticsConsentOwner.allowed`) governs the launch policy
+check and all analytics, including the legacy count path.
 
 - Off in Settings, "No thanks" at the consent question, or quitting while the
   question is open is a refusal (`AnalyticsConsentOwner.declined`).
@@ -112,12 +101,15 @@ all follow the one analytics switch (`AnalyticsConsentOwner.allowed`):
   unless the server setting `NATIVE_BASELINE_ENABLED` is turned on again.
   The server's own request totals and their PostHog export continue.
 
-## Coarse native baseline, separately resolved — 2026-10-16UTC
+## Historical coarse counts in versions 0.2.6 through 0.2.9
 
-The existing product telemetry worker now also admits five coarse first-party
+The following describes the October 2026 protocol. The refusal rules above
+superseded it on November 24, 2026. The server disabled this endpoint for all versions.
+
+The product telemetry worker admitted five coarse first-party
 count metrics: app_started, run_completed, run_failed,
-local_conversion_completed, local_conversion_failed. This path is independent
-of optional detailed sharing, but requires a fresh positive feature-specific
+local_conversion_completed, local_conversion_failed. This path was independent
+of optional detailed sharing, but required a fresh positive feature-specific
 policy response (native_baseline_mode=enabled, native_baseline_version=1,
 resolved=true), the existing build/QA transport boundary, and no historical
 broad refusal lacking the current usage_scope_version. New explicit On/Off
@@ -125,10 +117,8 @@ saves that scope marker; migration never manufactures it. Identical regional
 eligibility gives default-Off and new manual-Off the same coarse fields. A
 historical broad denial remains the explicitly stricter compatibility case.
 
-The server owner independently assesses US/CH/AU for these first-party,
-non-content counts; UK/EEA/other/unknown modes remain disabled for this new
-phone-home. This is not inherited from the website replay matrix and not a
-universal legal-clearance claim. The server independently enforces its region,
+Only US, Swiss and Australian policies allowed these counts.
+UK, EEA, other and unknown regions disabled them. The server independently enforces its region,
 signals, feature flag and registered-version checks. Existing rich default
 coverage remains unchanged; cached rich consent policy still works on outage,
 while no cached/default mode substitutes for fresh baseline eligibility.

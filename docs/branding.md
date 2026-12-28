@@ -61,9 +61,9 @@ RGBA round-trip regression against the export master. Source tile is 588x588;
 872px artwork within the 1024 canvas is an upscale. Container fidelity does not
 establish installed Dock acceptance.
 
-September 19: theme-specific app and site derivatives are now explicitly authorized.
-They preserve approved geometry/alpha and material luminance, with monochrome
-palette tint. This does not change canonical raster masters or platform icon exports.
+Theme-specific derivatives use a monochrome tint and preserve the original
+geometry, transparency and luminance. The raster masters and platform icons
+stay unchanged.
 
 ## Current app and public product imagery
 

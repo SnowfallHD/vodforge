@@ -6119,7 +6119,7 @@
             "state": "active",
             "owner_pid": 96052,
             "owner_birth": 1796367070.084721,
-            "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+            "execution_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "job": {
               "url": "https://example.invalid/generated",
               "urls": [
@@ -6407,7 +6407,7 @@
                 "ownership": {
                   "owner_pid": 96052,
                   "owner_birth": 1796367070.084721,
-                  "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+                  "execution_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                   "children": [],
                   "staging_dirs": [
                     "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
@@ -6416,7 +6416,7 @@
                 "recovery_state": "ready",
                 "terminal_status": "Paused",
                 "terminal_message": "Resource recovery settled. Partial files were preserved; Resume starts a separate attempt.",
-                "recovery_token": "9ae24338e0e1456a8e214231d95fc206",
+                "recovery_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 "recovery_inflight": false,
                 "recovery_owner_pid": 96052,
                 "recovery_owner_birth": 1796367070.084721
@@ -6630,7 +6630,7 @@
                 "ownership": {
                   "owner_pid": 96052,
                   "owner_birth": 1796367070.084721,
-                  "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+                  "execution_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                   "children": [],
                   "staging_dirs": [
                     "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
@@ -6639,7 +6639,7 @@
                 "recovery_state": "ready",
                 "terminal_status": "Paused",
                 "terminal_message": "Resource recovery settled. Partial files were preserved; Resume starts a separate attempt.",
-                "recovery_token": "9ae24338e0e1456a8e214231d95fc206",
+                "recovery_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                 "recovery_inflight": false,
                 "recovery_owner_pid": 96052,
                 "recovery_owner_birth": 1796367070.084721
@@ -6945,7 +6945,7 @@
             "ownership": {
               "owner_pid": 96052,
               "owner_birth": 1796367070.084721,
-              "execution_token": "ba65c483a24244ef8d2b0f480514df95",
+              "execution_token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "children": [],
               "staging_dirs": [
                 "/vodforge-qa/cases/lifecycle-quit-restart-recovery/selected-output/.vfstage/4d1c86d3"
@@ -6954,7 +6954,7 @@
             "recovery_state": "ready",
             "terminal_status": "Paused",
             "terminal_message": "Resource recovery settled. Partial files were preserved; Resume starts a separate attempt.",
-            "recovery_token": "9ae24338e0e1456a8e214231d95fc206",
+            "recovery_token": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "recovery_inflight": false,
             "recovery_owner_pid": 96052,
             "recovery_owner_birth": 1796367070.084721

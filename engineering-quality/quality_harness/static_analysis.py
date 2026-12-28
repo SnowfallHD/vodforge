@@ -70,6 +70,11 @@ def tool_commands(python: str) -> list[tuple[str, list[str], float]]:
     """Every non-pytest-group command FAST runs, shared with CI's static job."""
     return [
         (
+            "public_content",
+            [python, "scripts/check_public_content.py", "--commit", "HEAD"],
+            120,
+        ),
+        (
             "pytest_harness",
             _tool_command(python, "pytest", "-q", "engineering-quality/tests"),
             1800,

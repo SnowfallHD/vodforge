@@ -8,6 +8,11 @@ processes and saved Library on the target platform.
 
 ## Setup
 
+Install the [public content hooks](../CONTRIBUTING.md#public-content-check)
+and review each commit, including any saved test observations. Preflight
+checks the entire candidate tree. On pull requests and pushes to main it
+also examines the intervening commits. FAST records the snapshot check.
+
 From the repository root, install the development and harness requirements in
 a virtual environment. Install both FFmpeg and ffprobe on the test machine.
 

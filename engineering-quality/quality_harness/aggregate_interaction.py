@@ -183,7 +183,7 @@ def _repository(raw, root, check):
         "required_command_inventory",
         isinstance(commands, dict),
         set(FAST_REQUIRED_COMMANDS) <= set(commands),
-        "All twelve release-required commands have separate bound process results",
+        "All release-required commands have separate bound process results",
     )
     durations = []
     for name in FAST_REQUIRED_COMMANDS:
@@ -228,6 +228,11 @@ def _repository(raw, root, check):
             )
         else:
             arguments = {
+                "public_content": [
+                    "scripts/check_public_content.py",
+                    "--commit",
+                    "HEAD",
+                ],
                 "pytest_harness": [
                     "-m",
                     "pytest",

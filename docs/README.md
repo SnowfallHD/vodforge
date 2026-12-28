@@ -17,6 +17,9 @@ needs to change, record what was checked in the review.
 
 ## Privacy and portability
 
+Follow the [public content check](../CONTRIBUTING.md#public-content-check)
+before every commit, push and release. Install the hooks in each checkout.
+
 Keep personal information and machine-specific details out of the repository.
 This rule applies to forks and upstream changes alike. It covers source, tests, fixtures, examples, documentation, generated
 files, diagnostics, screenshots, recordings and archives.

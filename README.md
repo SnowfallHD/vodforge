@@ -565,8 +565,10 @@ and relaunches the app with rollback.
 
 ## Development
 
-Follow the [privacy and portability rules](docs/README.md#privacy-and-portability)
-for code, tests, documentation and assets.
+Install the [public content hooks](CONTRIBUTING.md#public-content-check) and
+review staged changes before every commit. The [privacy and portability
+rules](docs/README.md#privacy-and-portability) cover code, tests, documentation
+and assets.
 
 See the [architecture map](docs/architecture.md), [UI catalog](docs/ui-components.md),
 [current product guide](docs/current-design.md), [harness guide](engineering-quality/HARNESS_GUIDE.md)

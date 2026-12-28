@@ -195,10 +195,31 @@ def source_review(
     }
 
 
+def public_content_passed(root: Path, commit: str) -> bool:
+    command = [sys.executable, "scripts/check_public_content.py", "--commit", commit]
+    base = os.environ.get("VODFORGE_PUBLIC_BASE")
+    if base and base.strip("0"):
+        command.extend(("--since", base))
+    try:
+        return (
+            subprocess.run(  # nosec B603
+                command, cwd=root, stdout=subprocess.DEVNULL, timeout=120, check=False
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def print_preflight(root: Path, *, source_only: bool) -> int:
     commit = subprocess.check_output(  # nosec B603 B607
         ["git", "rev-parse", "HEAD"], cwd=root, text=True, timeout=10
     ).strip()
+    if not public_content_passed(root, commit):
+        print(
+            "Public content check failed. Review the commit locally.", file=sys.stderr
+        )
+        return 1
     changed = subprocess.check_output(  # nosec B603 B607
         ["git", "status", "--porcelain", "--", "yt_downloader"],
         cwd=root,
@@ -212,6 +233,7 @@ def print_preflight(root: Path, *, source_only: bool) -> int:
     ]
     report: dict[str, Any] = {
         "source_commit": commit,
+        "public_content": "passed",
         "desktop_source_has_local_edits": bool(changed.strip()),
         "source_review": review,
         "source_suites": source_suite_review(root),

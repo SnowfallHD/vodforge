@@ -104,4 +104,5 @@ Existing owners remain authoritative: export_planning selects policy and sources
 
 Qt tests cover the six Output mode choices and their labels (`test_qt_output_mode_menu_uses_tk_shared_display_contract` in `tests/test_qt_scene_port.py`), Custom controls (`tests/test_qt_composer_custom_options.py`) and legacy preference migration (`tests/test_qt_legacy_preset_preferences.py`); `tests/test_export_presets.py` covers planner and encoder contracts. Real AAC tests span all six presets with float-PCM silence, quiet tone and ordinary tone, checking both export contracts and decoded signal energy. The new offline-provider worker test exercises real transcode, validation, atomic commit and successful reuse for all six plus Custom quality. Planner tests cover every preset across 360p through 4K, legacy preferences, CRF versus CBR validation, source bitrate independence, HDR rejection, and Custom restart/duplicate identity. Tests are included in the existing repository and harness discovery paths.
 
-The original evidence (`build/task-presets/`, `build/task-presets-*.log`) was local build output and is not kept in the repository. Source/native/media evidence is distinct from a new installed or publicly released package.
+These source and media tests cover the export settings. Verify the signed
+application separately using the [release guide](release.md).
