@@ -2,11 +2,14 @@
 
 import base64
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from yt_downloader.updates import WINDOWS_POWERSHELL_MODULE_PATH
 
 RUNNER = Path(__file__).parents[1] / "runners" / "windows-release-journey.ps1"
 
@@ -104,7 +107,11 @@ __WORKER__
   $events | ConvertTo-Json | Set-Content -Encoding UTF8 "$run\events.json"
 }
 """
-    script = fixture.replace("__WORKER__", helper + worker)
+    # CI launches Python from PowerShell 7. The subprocess needs the built-in
+    # Get-FileHash from its own Windows PowerShell installation.
+    script = WINDOWS_POWERSHELL_MODULE_PATH + fixture.replace(
+        "__WORKER__", helper + worker
+    )
     subprocess.run(
         [
             "powershell.exe",
@@ -114,6 +121,7 @@ __WORKER__
             base64.b64encode(script.encode("utf-16-le")).decode("ascii"),
         ],
         cwd=tmp_path,
+        env={**os.environ, "PSModulePath": str(tmp_path / "foreign-modules")},
         timeout=45,
         check=True,
     )
@@ -130,7 +138,7 @@ __WORKER__
         events = json.loads((root / "events.json").read_text(encoding="utf-8-sig"))
         receipt = json.loads((root / "receipt.json").read_bytes())
         started = case in ("changed", "absent", "restore-failed")
-        assert events["launched"] is started
+        assert events["launched"] is started, (case, receipt)
         assert events["deletes"] == int(started)
         assert events["imports"] == int(started and case != "absent")
         assert bool(receipt.get("registration_restored")) == (
