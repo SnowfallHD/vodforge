@@ -56,11 +56,13 @@ updater only looks for `VODForge-macOS-arm64-v<version>.zip` or
 often, so those installs will keep asking for these names for a long time.
 
 The legacy ZIPs therefore contain **the same universal app** as
-`VODForge-macOS-universal2-v<version>.zip`, under the old names. That works because
-the 0.2.5 updater checks only that the app is VODForge, signed by our Developer ID
-team, notarized and accepted by Gatekeeper. It doesn't check the architecture, and
-it accepts files up to 4 GB. After one such update the user is on the universal
-app, and its updater asks for the universal file from then on.
+`VODForge-macOS-universal2-v<version>.zip`, under the old names. The 0.2.5 updater
+accepts files up to 4 GB and checks the app identity, Developer ID team,
+notarization and Gatekeeper acceptance. It can install the universal app because
+it does not require a particular architecture. Its notarization check runs
+`xcrun stapler`. If that tool is missing, the old updater stops before replacement.
+Users can [install the DMG](update-handoff.md#if-installation-fails) instead.
+After the upgrade, the app asks for the universal ZIP directly.
 
 Maintain compatibility names while you support installed clients that request them. Verify the oldest supported updater can select, authenticate and install the replacement before retiring an asset.
 
@@ -90,23 +92,19 @@ waive it by rerunning until it passes.
    the Library mutation tests matches exactly one place in the source.
    Run the same check locally before pushing with
    `./engineering-quality/run release-preflight --source-only`.
-3. **Engineering-quality harness.** Run FAST before starting the draft, not after:
-   it takes about 30 minutes, and a failure found once the files are signed means
-   rebuilding, re-signing and testing again (0.3.0's FAST failed only after
-   signing, on formatting and a scanner warning). On your build Mac:
+3. **Engineering-quality harness.** Run both source gates on the build Mac
+   before starting the draft. The combined command runs the shared tests once
+   and requires both FAST and NORMAL to pass.
 
    ```sh
-   ./engineering-quality/run fast
-   ./engineering-quality/run normal --output-dir engineering-quality/reports/<normal-id>
-   ./engineering-quality/run deep --soak-jobs 100 \
-     --e2e-result engineering-quality/reports/<e2e-id>/e2e-result.json \
-     --output-dir engineering-quality/reports/<deep-id>
+   ./engineering-quality/run fast --with-normal \
+     --output-dir engineering-quality/reports/<source-id>
    ```
 
-   Then freeze the final signed archive as a candidate, run the packaged journey
-   against it, and bind everything with `release-receipt`. The exact commands are in
-   [the release gate](../engineering-quality/RELEASE_GATE.md). The receipt must report
-   every required check as passed.
+   After signing, freeze the signed archive as a candidate and run the packaged
+   journey against it. Use its result for the 100-job DEEP run. Follow
+   [the release gate](../engineering-quality/RELEASE_GATE.md#source-checks-for-a-release)
+   to bind all the evidence with `release-receipt`. Every required check must pass.
 4. **Telemetry journeys.** Run the isolated telemetry journey on the final signed
    Mac and Windows builds, plus the consent-denied and telemetry-off checks
    ([telemetry release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md)).
@@ -146,11 +144,11 @@ waive it by rerunning until it passes.
      (the terminal needs Accessibility permission; Screen Recording too for window
      images).
    - **Intel Mac:** install the same DMG and run the same journey on Intel hardware. For supplementary coverage, use `--arch x86_64` on Apple silicon and record that the test used Rosetta.
-   - **Windows:** use the [Windows runner](../engineering-quality/runners/README.md) on a dedicated test desktop. Run once with the extracted portable application and once with the signed installer. The installer test temporarily changes uninstall registration and shortcuts.
+   - **Windows:** use the [Windows runner](../engineering-quality/runners/README.md) on a dedicated test desktop. Run once with the extracted portable application and once with the signed installer. Verify that the installer and updater receipts confirm restoration of the original uninstall entry and shortcuts before continuing.
 
    Then run `engineering-quality/runners/deletion_journey.py` the same way on each
    machine (Library deletion through the app's buttons, checked against the real
-   Trash), and the 56 deletion-hierarchy cases against the real Trash:
+   Trash), and the full deletion-hierarchy suite against the real Trash.
    `VODFORGE_NATIVE_TRASH_RECEIPTS=<file> pytest tests/test_archive_trash_hierarchy.py`.
 
    On the signed Mac and Windows builds, repeat the failure invitation in the isolated
@@ -175,10 +173,11 @@ waive it by rerunning until it passes.
    it tests the updater being shipped. On the Macs the journey makes Xcode and the
    Command Line Tools unavailable to the app, as on most people's Macs; don't pass
    `--with-developer-tools` for gate evidence. Nothing is published for this test.
-   Also update from the current public release on each machine, which proves the
-   path existing installs take (on the Macs, that a 0.2.5 install accepts the
-   universal app under its legacy name), and confirm saved history and media are
-   untouched. No version should open a browser page on first launch: this
+   Also update from the current public release on each machine and confirm
+   saved history and media are untouched. If checking 0.2.5 on a Mac, verify
+   it requests the right legacy ZIP and leaves the old app intact if `stapler`
+   is unavailable. Use a separate run with the tool to test legacy installation.
+   No version should open a browser page on first launch. This
    version has no such step, and the website no longer answers the request
    0.2.9 and earlier made for it. If one opens, stop and find out why.
 7. **Known defects.** `engineering-quality/acceptance/user-reported-defects.json` has

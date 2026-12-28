@@ -54,22 +54,19 @@ LOCAL_EXPECTATIONS = {
 
 
 LEGACY_SITE_PATHS = _roster_digest(CATALOG["site_source_paths"])
-LEGACY_BACKEND_CASES = (
-    len(CATALOG["backend_cases"]),
-    _roster_digest(CATALOG["backend_cases"]),
-)
+LEGACY_BACKEND_CASES = {
+    "case_count": len(CATALOG["backend_cases"]),
+    "case_names_sha256": _roster_digest(CATALOG["backend_cases"]),
+}
 # The same website file list can contain different enrollment tests. Bind both
 # to the full set of reviewed Vitest case names and their multiplicities.
 ENROLLMENT_TEST_CASES = {
-    (row["source_paths_sha256"], row["test_sha256"]): (
-        row["case_count"],
-        row["case_names_sha256"],
-    )
+    (row["source_paths_sha256"], row["test_sha256"]): row
     for row in CATALOG["enrollment_test_rosters"]
 }
 
 
-def _backend_roster(site):
+def _reviewed_site_suite(site):
     files = site.get("source_manifest", {}).get("files")
     if not isinstance(files, dict):
         return None
@@ -78,8 +75,35 @@ def _backend_roster(site):
         return LEGACY_BACKEND_CASES
     entry = files.get("test/enrolled-telemetry.spec.ts")
     if isinstance(entry, dict) and isinstance(entry.get("sha256"), str):
-        return ENROLLMENT_TEST_CASES.get((paths, entry["sha256"]))
+        row = ENROLLMENT_TEST_CASES.get((paths, entry["sha256"]))
+        if row and "product_test_sha256" in row:
+            product = files.get("test/product-telemetry.spec.ts", {})
+            if (
+                not isinstance(product, dict)
+                or product.get("sha256") != row["product_test_sha256"]
+            ):
+                return None
+        return row
     return None
+
+
+def _backend_roster(site):
+    row = _reviewed_site_suite(site)
+    return (row["case_count"], row["case_names_sha256"]) if row else None
+
+
+def _local_expectations(contract, site):
+    # Choose from the reviewed site inputs, never from the observed event
+    # count. Older receipts remain verifiable without accepting their shorter
+    # list in place of the two current access actions.
+    count, digest, cause = LOCAL_EXPECTATIONS[contract]
+    row = _reviewed_site_suite(site)
+    if row and "qt_local_events" in row:
+        if contract != TELEMETRY_CONTRACTS[LOCAL_SCENARIO]:
+            raise ValueError("The current product suite requires the Qt event contract")
+        events = row["qt_local_events"]
+        return events["count"], events["signatures_sha256"], cause
+    return count, digest, cause
 
 
 def _site(value):
@@ -237,7 +261,6 @@ def _identity(v):
 
 
 def _local(raw, root, check):
-    event_count, event_digest, http_500_reason = LOCAL_EXPECTATIONS[raw["contract"]]
     rows = _trace(
         raw,
         "trace",
@@ -257,6 +280,9 @@ def _local(raw, root, check):
     if rows is None:
         return
     before, ready, denied, launch, reopen, delivery, withdrawn, owned, after = rows
+    event_count, event_digest, http_500_reason = _local_expectations(
+        raw["contract"], before.get("site", {})
+    )
     check(
         "before",
         "clean_fresh_client",
@@ -413,12 +439,8 @@ def _local(raw, root, check):
                 and json.loads(actual.get("dimensions", "null")) == v["dimensions"]
                 and abs(
                     (
-                        datetime.fromisoformat(
-                            actual["occurred_at"].replace("Z", "+00:00")
-                        )
-                        - datetime.fromisoformat(
-                            v["occurred_at"].replace("Z", "+00:00")
-                        )
+                        datetime.fromisoformat(actual["occurred_at"])
+                        - datetime.fromisoformat(v["occurred_at"])
                     ).total_seconds()
                 )
                 < 0.001

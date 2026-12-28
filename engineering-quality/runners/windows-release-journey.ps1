@@ -63,9 +63,11 @@ if (-not $Worker) {
   while (-not (Test-Path $receipt) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
   if (Test-Path (Join-Path $run 'journey.log')) { Get-Content (Join-Path $run 'journey.log') }
   if (-not (Test-Path $receipt)) { throw "The journey did not finish in time; task $taskName is left to finish and restore" }
-  Get-Content $receipt
+  $summary = Get-Content -LiteralPath $receipt -Raw
+  Write-Output $summary
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-  exit
+  if (($summary | ConvertFrom-Json).passed -ne $true) { exit 1 }
+  exit 0
 }
 
 $result = @{job_id = $JobId; passed = $false; session_id = [Diagnostics.Process]::GetCurrentProcess().SessionId}
@@ -73,13 +75,36 @@ $backup = Join-Path $run 'registration-backup'
 # The update journey runs the candidate's installer through the app's own
 # updater, which rewrites the PC's VODForge uninstall entry and shortcuts.
 $protectRegistration = $Installer -or ($Journey -eq 'update_journey.py')
+$registrationSaved = $false
+$registryPath = $uninstallKey.Replace('HKCU\', 'HKCU:\')
+$registryHash = $null
+$linkHashes = @{}
 try {
   if ($result.session_id -eq 0) { throw 'Not an interactive desktop session' }
   if (Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $result.session_id) { throw 'The desktop is locked' }
   if ($protectRegistration) {
     New-Item -ItemType Directory -Path $backup | Out-Null
-    cmd.exe /c "reg export `"$uninstallKey`" `"$backup\uninstall.reg`" /y >nul 2>&1"
-    foreach ($link in $shortcuts) { if (Test-Path $link) { Copy-Item $link (Join-Path $backup (Backup-Name $link)) } }
+    # An absent registration is valid. A failed export is not an absent key.
+    if (Test-Path -LiteralPath $registryPath -ErrorAction Stop) {
+      cmd.exe /c "reg export `"$uninstallKey`" `"$backup\uninstall.reg`" /y >nul 2>&1"
+      if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath "$backup\uninstall.reg").Length -le 0) {
+        throw 'Cannot save uninstall registration. No installer was started.'
+      }
+      $registryHash = (Get-FileHash -LiteralPath "$backup\uninstall.reg" -ErrorAction Stop).Hash
+      if (!$registryHash) { throw 'No registration hash' }
+    }
+    foreach ($link in $shortcuts) {
+      if (Test-Path -LiteralPath $link -ErrorAction Stop) {
+        $saved = Join-Path $backup (Backup-Name $link)
+        $linkHashes[$link] = (Get-FileHash -LiteralPath $link -ErrorAction Stop).Hash
+        Copy-Item -LiteralPath $link -Destination $saved -ErrorAction Stop
+        if (!$linkHashes[$link] -or (Get-FileHash -LiteralPath $saved -ErrorAction Stop).Hash -ne $linkHashes[$link]) {
+          throw "Cannot verify saved shortcut: $link"
+        }
+      }
+    }
+    # A partial backup must never reach restore or launch the installer.
+    $registrationSaved = $true
   }
   if ($Installer) {
     # Wait for the installer only: after a silent install it starts VODForge
@@ -113,27 +138,37 @@ try {
 } catch {
   $result.error = $_.Exception.Message
 } finally {
-  if ($protectRegistration -and (Test-Path $backup)) {
+  if ($registrationSaved) {
     # Each restore step runs on its own, so one failure can't skip the others.
     # Native tools go through cmd: Windows PowerShell 5 under 'Stop' turns any
     # stderr text (reg.exe reports success there) into a terminating error.
     $ErrorActionPreference = 'Continue'
     $restore = @()
     try { Get-Process VODForge -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$App\*" } | Stop-Process -Force } catch { $restore += "stop: $_" }
-    cmd.exe /c "reg delete `"$uninstallKey`" /f >nul 2>&1"
-    if (Test-Path "$backup\uninstall.reg") {
-      cmd.exe /c "reg import `"$backup\uninstall.reg`" >nul 2>&1"
-      if ($LASTEXITCODE -ne 0) { $restore += "registry import exit $LASTEXITCODE" }
-    }
+    try {
+      if ($registryHash -and (Get-FileHash -LiteralPath "$backup\uninstall.reg" -ErrorAction Stop).Hash -ne $registryHash) {
+        throw 'Saved registration changed'
+      }
+      if (Test-Path -LiteralPath $registryPath -ErrorAction Stop) {
+        cmd.exe /c "reg delete `"$uninstallKey`" /f >nul 2>&1"
+        if ($LASTEXITCODE -ne 0) { $restore += "registry delete exit $LASTEXITCODE" }
+      }
+      if ($registryHash) {
+        cmd.exe /c "reg import `"$backup\uninstall.reg`" >nul 2>&1"
+        if ($LASTEXITCODE -ne 0) { throw "import exit $LASTEXITCODE" }
+      }
+    } catch { $restore += "registry: $_" }
     foreach ($link in $shortcuts) {
       try {
-        Remove-Item $link -Force -ErrorAction SilentlyContinue
-        $saved = Join-Path $backup (Backup-Name $link)
-        if (Test-Path $saved) {
-          Copy-Item $saved $link -Force
-          if ((Get-FileHash $saved).Hash -ne (Get-FileHash $link).Hash) { $restore += "shortcut differs: $link" }
+        if ($linkHashes.ContainsKey($link)) {
+          $saved = Join-Path $backup (Backup-Name $link)
+          if ((Get-FileHash -LiteralPath $saved -ErrorAction Stop).Hash -ne $linkHashes[$link]) { throw 'Saved shortcut changed' }
+          Copy-Item -LiteralPath $saved -Destination $link -Force -ErrorAction Stop
+          if ((Get-FileHash -LiteralPath $link -ErrorAction Stop).Hash -ne $linkHashes[$link]) { throw 'Restored shortcut differs' }
+        } elseif (Test-Path -LiteralPath $link -ErrorAction Stop) {
+          Remove-Item -LiteralPath $link -Force -ErrorAction Stop
         }
-      } catch { $restore += "shortcut ${link}: $_" }
+      } catch { $restore += "shortcut $($link): $_" }
     }
     Start-Sleep -Seconds 2
     if ($Installer) {
@@ -144,5 +179,6 @@ try {
     $result.restore_problems = $restore
     if ($restore.Count -gt 0) { $result.passed = $false }
   }
-  $result | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $run 'receipt.json')
+  $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $run 'receipt.tmp') -ErrorAction Stop
+  Move-Item -LiteralPath (Join-Path $run 'receipt.tmp') -Destination (Join-Path $run 'receipt.json') -ErrorAction Stop
 }

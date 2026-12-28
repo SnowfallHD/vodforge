@@ -37,6 +37,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     fast.add_argument("--output-dir", type=Path, help="Gate report output directory")
     fast.add_argument(
+        "--with-normal",
+        action="store_true",
+        help="Run the full NORMAL suite once and require both FAST and NORMAL to pass",
+    )
+    fast.add_argument(
         "--no-fail", action="store_true", help="Write the receipt but always exit zero"
     )
     for profile in ("normal", "deep"):
@@ -75,6 +80,12 @@ def _parser() -> argparse.ArgumentParser:
             help="Always exit zero after writing reports",
         )
         if profile == "deep":
+            run.add_argument(
+                "--reuse-static",
+                type=Path,
+                metavar="RESULTS_JSON",
+                help="Link the clean local FAST repository suite and run all other release cases. Requires --e2e-result and --soak-jobs 100.",
+            )
             run.add_argument(
                 "--soak-jobs",
                 type=int,
@@ -312,6 +323,8 @@ def _parser() -> argparse.ArgumentParser:
 def _tool_versions() -> dict[str, str | None]:
     names = [
         "yt-dlp",
+        "PySide6",
+        "yt-dlp-ejs",
         "Pillow",
         "imageio-ffmpeg",
         "pytest",
@@ -448,7 +461,12 @@ def _read_json_object(path: Path, *, label: str) -> dict[str, Any]:
 def run_fast_gate(
     args: argparse.Namespace, *, repo_root: Path, harness_root: Path
 ) -> int:
-    from .release_gate import evaluate_fast_result, gate_outcome
+    from .release_gate import (
+        FAST_SCENARIOS,
+        evaluate_engineering_result,
+        evaluate_fast_result,
+        gate_outcome,
+    )
     from .release_preflight import source_review
 
     _machine, repository = machine_snapshot(repo_root)
@@ -468,11 +486,7 @@ def run_fast_gate(
         command="normal",
         ui=os.environ.get("VODFORGE_UI", "qt"),
         include_public=False,
-        scenario=[
-            "unit_static.repository_suite",
-            "unit_static.bounded_mutation_history",
-            "unit_static.telemetry_isolation",
-        ],
+        scenario=[] if args.with_normal else list(FAST_SCENARIOS),
         compare=None,
         e2e_result=None,
         output_dir=raw_dir,
@@ -482,6 +496,15 @@ def run_fast_gate(
     result_path = raw_dir / "results.json"
     result = _read_json_object(result_path, label="FAST source receipt")
     checks = evaluate_fast_result(result)
+    if args.with_normal:
+        # Keep the original result intact for both inputs to release-receipt.
+        normal_checks = evaluate_engineering_result(result, profile="normal")
+        print(
+            f"[release-gate] normal_result={result_path} "
+            f"status={gate_outcome(normal_checks)} fast={gate_outcome(checks)}",
+            flush=True,
+        )
+        checks.extend(normal_checks)
     status = gate_outcome(checks)
     receipt = {
         "schema_version": "1.0.0",
@@ -506,7 +529,7 @@ def run_fast_gate(
     gate_dir.mkdir(parents=True, exist_ok=True)
     json_dump(gate_dir / "fast-gate.json", receipt)
     (gate_dir / "fast-gate.md").write_text(
-        "# VODForge FAST release gate\n\n"
+        f"# VODForge {'FAST and NORMAL' if args.with_normal else 'FAST'} release gate\n\n"
         f"Status: **{status.upper()}**\n\n"
         + "\n".join(f"- {str(item['status']).upper()}: {item['id']}" for item in checks)
         + "\n",
@@ -517,6 +540,11 @@ def run_fast_gate(
         f"[release-gate] fast_receipt={gate_dir / 'fast-gate.json'} status={status}",
         flush=True,
     )
+    if receipt["blocking_check_ids"]:
+        print(
+            "[release-gate] blocking=" + ", ".join(receipt["blocking_check_ids"]),
+            flush=True,
+        )
     return 0 if args.no_fail or status == "passed" else 1
 
 
@@ -613,9 +641,37 @@ def run_profile(
     machine, repository = machine_snapshot(repo_root)
     run_id = _run_id(profile, repository.get("commit"))
     report_dir = (args.output_dir or (harness_root / "reports" / run_id)).resolve()
-    # Keep the isolated output path short enough for the production
-    # Windows-compatible media path limit, even from a named worktree.
-    run_root = _create_quality_workspace(report_dir, run_id)
+    reuse = getattr(args, "reuse_static", None)
+    if reuse:
+        from .receipt_composition import reusable_static
+
+        if (
+            args.scenario
+            or args.compare
+            or not args.e2e_result
+            or args.soak_jobs != 100
+        ):
+            raise ValueError(
+                "--reuse-static needs full DEEP, --e2e-result and --soak-jobs 100"
+            )
+        if report_dir.exists() and any(report_dir.iterdir()):
+            raise ValueError("Use an empty report folder for linked DEEP results")
+        candidate, static = reusable_static(
+            reuse,
+            args.e2e_result,
+            repository=repository,
+            machine=machine,
+            tools=_tool_versions(),
+            ui=args.ui,
+        )
+        print(f"[quality] linking repository suite from {reuse}", flush=True)
+    # macOS may prune temporary evidence during signing. Keep the short
+    # system path on Windows for the production media path limit.
+    run_root = _create_quality_workspace(
+        report_dir,
+        run_id,
+        retained_parent=harness_root / ".runs" if sys.platform == "darwin" else None,
+    )
     from .telemetry_checks import install_telemetry_guard
 
     install_telemetry_guard()
@@ -665,6 +721,7 @@ def run_profile(
             report_dir=report_dir,
             include_public=bool(args.include_public),
             selected=selected,
+            link_static=bool(reuse),
             e2e_result=args.e2e_result.resolve() if args.e2e_result else None,
             progress=lambda scenario_id: print(
                 f"[quality] scenario={scenario_id}", flush=True
@@ -715,8 +772,24 @@ def run_profile(
     _validate_result_shape(result, harness_root / "schemas" / "run-result.schema.json")
     result_path = report_dir / "results.json"
     summary_path = report_dir / "summary.md"
+    report = markdown_report(result)
+    gate_status = None
+    if reuse:
+        from .receipt_composition import link_deep_static
+        from .release_gate import evaluate_engineering_result, gate_outcome
+
+        fresh = report_dir / "fresh-results.json"
+        json_dump(fresh, result)
+        result = link_deep_static(candidate, static, fresh)
+        gate_status = gate_outcome(evaluate_engineering_result(result, profile="deep"))
+        summary = result["summary"]
+        report = (
+            f"DEEP gate **{gate_status}**. Repository tests linked from `{reuse}`. Fresh cases follow.\n\n"
+            + report
+        )
+        print(f"[quality] deep_gate={gate_status} fresh={fresh}", flush=True)
     json_dump(result_path, result)
-    summary_path.write_text(markdown_report(result), encoding="utf-8")
+    summary_path.write_text(report, encoding="utf-8")
     latest = harness_root / "reports" / "latest"
     try:
         if latest.is_symlink() or latest.exists():
@@ -730,9 +803,12 @@ def run_profile(
         f"[quality] passed={summary['passed']} failed={summary['failed']} errors={summary['errors']} skipped={summary['skipped']}",
         flush=True,
     )
-    return (
-        0 if args.no_fail or (summary["failed"] == 0 and summary["errors"] == 0) else 1
+    passed = (
+        gate_status == "passed"
+        if gate_status
+        else summary["failed"] == 0 and summary["errors"] == 0
     )
+    return 0 if args.no_fail or passed else 1
 
 
 def main(argv: list[str] | None = None) -> None:

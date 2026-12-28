@@ -2,11 +2,58 @@
 
 import hashlib
 import json
+import threading
 from pathlib import Path
 
 import pytest
+from quality_harness.fault_server import FaultState, FixtureHTTPServer
 from quality_harness.interaction_coverage import interaction_coverage
 from quality_harness.observation_fixtures import relocate_observation
+from quality_harness.security import thumbnail_network_authority_probe
+
+
+def test_incomplete_fixture_requests_cannot_pass_as_idle():
+    state = FaultState()
+    with state.active_handler():
+        with state.active_handler():
+            pass
+        with pytest.raises(TimeoutError, match="response recording"):
+            state.wait_for_idle(timeout=0)
+    state.wait_for_idle(timeout=0)
+
+
+def test_redirect_observation_waits_for_the_fixture_receipt(tmp_path, monkeypatch):
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "thumbnail.jpg").write_bytes(b"synthetic thumbnail")
+    with FixtureHTTPServer(fixtures) as source:
+        client_returned = threading.Event()
+        barrier_seen = threading.Event()
+        record = source.state.record_status
+        wait = source.state.wait_for_idle
+
+        def delayed(status, route=""):
+            if route == "/redirect/thumbnail" and client_returned.wait(3):
+                barrier_seen.set()
+            record(status, route)
+
+        def observe(timeout):
+            if source.state.snapshot()["requests"].get("/redirect/thumbnail"):
+                client_returned.set()
+            wait(timeout)
+
+        monkeypatch.setattr(source.state, "record_status", delayed)
+        monkeypatch.setattr(source.state, "wait_for_idle", observe)
+        scenario, findings = thumbnail_network_authority_probe(
+            tmp_path / "cases/security-thumbnail-network", source
+        )
+    assert barrier_seen.is_set() and not findings
+    assert scenario["metrics"]["forbidden_target_request_count"] == 0
+    coverage = interaction_coverage(scenario)
+    assert coverage["status"] == "passed", [
+        row for row in coverage["assertion_mapping"] if row["status"] != "passed"
+    ]
+
 
 FIXTURES = json.loads(
     Path(__file__).with_name("security_observations.json").read_text()

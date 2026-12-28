@@ -128,9 +128,9 @@ def test_backend_case_roster_matches_both_migrations_and_enrollment_tests(monkey
         checks,
         "ENROLLMENT_TEST_CASES",
         {
-            (before, "a" * 64): old,
-            (before, "b" * 64): revised,
-            (after, "c" * 64): migrated,
+            (before, "a" * 64): {"case_count": 1, "case_names_sha256": "old"},
+            (before, "b" * 64): {"case_count": 2, "case_names_sha256": "revised"},
+            (after, "c" * 64): {"case_count": 3, "case_names_sha256": "migrated"},
         },
     )
 
@@ -405,6 +405,81 @@ def test_actual_telemetry_shapes_qualify(tmp_path, i, monkeypatch):
     q = interaction_coverage(s)
     assert q["status"] == "passed", q
     assert q["usability_review"]["status"] == "not_applicable"
+
+
+def test_current_probe_matches_reviewed_signatures():
+    """Catch a new action in source CI, before qualifying signed packages."""
+    from quality_harness import telemetry_interaction as contract
+
+    from yt_downloader.telemetry_features import FEATURE_ACTIONS
+
+    # The loopback client sends the reviewed lifecycle probes, every declared
+    # action once, then the copy and archive producer exercises.
+    rows = [
+        row
+        for row in contract.CATALOG["event_signatures"]
+        if json.loads(row)[0] != "feature_used"
+    ]
+    actions = [
+        (feature, action)
+        for feature, names in FEATURE_ACTIONS.items()
+        for action in names
+    ]
+    actions.extend(
+        ("library", name + "_copied")
+        for name in (
+            "personal_note",
+            "personal_tags",
+            "source_description",
+            "source_tags",
+            "thumbnail_url",
+            "youtube_url",
+        )
+    )
+    actions.extend(
+        ("archive_history_operation", action)
+        for action in (
+            "started",
+            "failed",
+            "started",
+            "failed",
+            "started",
+            "completed",
+            "recovered",
+        )
+    )
+    rows.extend(json.dumps(["feature_used", None, None, *pair]) for pair in actions)
+    reviewed = contract.CATALOG["enrollment_test_rosters"][-1]["qt_local_events"]
+    assert len(rows) == reviewed["count"]
+    assert contract._roster_digest(rows) == reviewed["signatures_sha256"]
+
+
+def test_product_suite_binds_both_access_actions_to_the_reviewed_site(monkeypatch):
+    from quality_harness import telemetry_interaction as contract
+
+    row = contract.CATALOG["enrollment_test_rosters"][-1]
+    files = {
+        "test/enrolled-telemetry.spec.ts": {"sha256": row["test_sha256"]},
+        "test/product-telemetry.spec.ts": {"sha256": row["product_test_sha256"]},
+    }
+    site = {"source_manifest": {"files": files}}
+    key = (contract._roster_digest(files), row["test_sha256"])
+    monkeypatch.setitem(contract.ENROLLMENT_TEST_CASES, key, row)
+    assert contract._backend_roster(site) == (
+        row["case_count"],
+        row["case_names_sha256"],
+    )
+    current = contract.TELEMETRY_CONTRACTS[contract.LOCAL_SCENARIO]
+    count, digest, cause = contract._local_expectations(current, site)
+    assert (count, digest) == (
+        row["qt_local_events"]["count"],
+        row["qt_local_events"]["signatures_sha256"],
+    )
+    assert cause == "network"
+    with pytest.raises(ValueError):
+        contract._local_expectations(contract.LEGACY_LOCAL_CONTRACT, site)
+    files["test/product-telemetry.spec.ts"]["sha256"] = "0" * 64
+    assert contract._backend_roster(site) is None
 
 
 def test_current_local_contract_rejects_relabelled_historical_evidence(tmp_path):

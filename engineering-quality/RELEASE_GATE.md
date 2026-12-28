@@ -37,7 +37,36 @@ are mandatory inputs to the release receipt; missing evidence blocks publication
 
 ## Profiles
 
-FAST / pre-commit:
+### Source checks for a release
+
+Run both source gates together on the clean candidate commit.
+
+```sh
+./engineering-quality/run fast --with-normal \
+  --output-dir engineering-quality/reports/<source-id>
+```
+
+This runs the complete NORMAL suite once. The command checks the same raw
+result against FAST and NORMAL independently. Both must pass. The combined
+`fast-gate.json` lists blocking checks and visible debt. Keep the original
+`engineering-quality/results.json` under that report folder for both source
+inputs to `release-receipt`. Packaging, DEEP and signed journeys remain separate.
+
+During the repository suite, the group logs under `cases/static/` in the
+report’s retained workspace show pytest progress as it happens. See
+`workspace.json` for the path. Each group stops after ten minutes without
+stdout progress. The Qt component group has a two-hour total limit. Each
+other pytest group has a 30-minute total limit. Individual tests keep their
+own deadlines. A timeout fails the gate and preserves both output streams.
+
+Keep each report and the workspace listed in its `workspace.json` together
+until release verification is complete. On macOS the source checks use the
+ignored `engineering-quality/.runs/` folder so temporary-file cleanup cannot
+remove evidence during signing. Other platforms use a short system temporary
+path. For a longer review, set `VODFORGE_QUALITY_WORKSPACE_ROOT` to an existing
+private directory with a short absolute path before running the checks.
+
+For a smaller pre-commit check, run FAST alone.
 
 ```sh
 ./engineering-quality/run fast
@@ -45,24 +74,43 @@ FAST / pre-commit:
 
 FAST runs the repository and harness self-tests, compilation, Ruff, formatting, mypy, Bandit, Vulture, dependency checks/audit, and the bounded mutation scenario. Complexity signals remain in the receipt without making an otherwise clean FAST run fail.
 
-NORMAL / pre-merge:
+To run NORMAL independently, use the following command.
 
 ```sh
 ./engineering-quality/run normal --output-dir engineering-quality/reports/<normal-id>
 ```
 
-NORMAL includes FAST evidence plus all normal headless production-pipeline correctness, reliability, concurrency, lifecycle, and security scenarios.
+NORMAL includes FAST evidence plus all normal headless production-pipeline correctness, reliability, concurrency, lifecycle, and security scenarios. If you ran the gates separately, supply the original `<fast-id>/engineering-quality/results.json` and `<normal-id>/results.json` in the release receipt and record both commands.
 
-DEEP / pre-release:
+### DEEP after the signed journey
+
+After the [packaged journey](#immutable-candidate-workflow) passes, run all the DEEP
+cases with the same source checkout and tools. Use a new report directory.
 
 ```sh
 ./engineering-quality/run deep \
   --soak-jobs 100 \
+  --reuse-static engineering-quality/reports/<source-id>/engineering-quality/results.json \
   --e2e-result engineering-quality/reports/<e2e-id>/e2e-result.json \
   --output-dir engineering-quality/reports/<deep-id>
 ```
 
 DEEP requires the 100-job retained-object/lifecycle contract, deep/public/fault coverage, and a separately completed packaged E2E receipt bound to the exact candidate.
+
+`--reuse-static` rechecks the original FAST result, the underlying command
+logs and per-test records, and the frozen candidate referenced by the journey.
+Missing or inconsistent source evidence stops the run before the long tests.
+It links only the repository test and analysis
+suite when the clean commit, source manifest, checkout path, machine
+configuration, UI and recorded tool versions match. All other DEEP cases run
+again, including mutation, telemetry isolation and the 100-job workloads.
+Keep the source file, `fresh-results.json` and their evidence in place. The
+linked `results.json` binds both originals by path and SHA-256. Missing or
+changed originals invalidate it. Supply that linked file as `--deep-result`.
+
+If the environment has changed, omit `--reuse-static` and run the full profile.
+The option requires a full 100-job run and cannot be combined with
+`--scenario` or `--compare`.
 
 ## Immutable candidate workflow
 
@@ -104,8 +152,8 @@ After FAST, NORMAL, packaged E2E, and DEEP, bind the receipts:
 ```sh
 ./engineering-quality/run release-receipt \
   --candidate engineering-quality/candidates/<candidate-id>/candidate-artifact.json \
-  --fast-result engineering-quality/reports/<fast-id>/engineering-quality/results.json \
-  --normal-result engineering-quality/reports/<normal-id>/results.json \
+  --fast-result engineering-quality/reports/<source-id>/engineering-quality/results.json \
+  --normal-result engineering-quality/reports/<source-id>/engineering-quality/results.json \
   --deep-result engineering-quality/reports/<deep-id>/results.json \
   --e2e-result engineering-quality/reports/<e2e-id>/e2e-result.json \
   --telemetry-result engineering-quality/reports/<mac-journey>/telemetry-result.json \
@@ -117,8 +165,7 @@ After FAST, NORMAL, packaged E2E, and DEEP, bind the receipts:
   --update-result <windows-install-on-quit>/update-result.json \
   --update-result <windows-repair>/update-result.json \
   --output-dir engineering-quality/reports/<receipt-id> \
-  --command "./engineering-quality/run fast ..." \
-  --command "./engineering-quality/run normal ..." \
+  --command "./engineering-quality/run fast --with-normal ..." \
   --command "./engineering-quality/run packaged-e2e ..." \
   --command "./engineering-quality/run deep ..."
 ```

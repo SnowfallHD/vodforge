@@ -3095,6 +3095,7 @@ def run_scenarios(
     e2e_result: Path | None,
     progress: Callable[[str], None],
     report_dir: Path | None = None,
+    link_static: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     runner = HeadlessPipelineRunner(run_root)
     deep = profile == "deep"
@@ -3241,9 +3242,7 @@ def run_scenarios(
         ),
         (
             "unit_static.repository_suite",
-            lambda: run_static_suite(
-                repo_root, run_root / "cases" / "static", deep=deep
-            ),
+            lambda: run_static_suite(repo_root, run_root / "cases" / "static"),
         ),
         (
             "unit_static.bounded_mutation_history",
@@ -3308,6 +3307,8 @@ def run_scenarios(
     scenarios: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
     for scenario_id, execute in registry:
+        if link_static and scenario_id == "unit_static.repository_suite":
+            continue
         if selected and scenario_id not in selected:
             continue
         progress(scenario_id)

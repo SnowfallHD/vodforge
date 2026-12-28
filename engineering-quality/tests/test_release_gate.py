@@ -219,6 +219,7 @@ def test_profile_invocations_use_existing_harness_commands(tmp_path: Path) -> No
         "unit_static.repository_suite",
     )
     assert normal[0].command[1] == "normal"
+    assert "unit_static.telemetry_isolation" in fast[0].command
     assert deep[0].command[1:4] == ("deep", "--soak-jobs", "100")
     assert str(e2e.resolve()) in deep[0].command
     with pytest.raises(ValueError, match="exact-candidate"):

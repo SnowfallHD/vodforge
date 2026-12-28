@@ -225,6 +225,8 @@ Each package includes Python, FFmpeg and Deno.
 
 The extra Mac ZIP files on GitHub serve [in-app updates](docs/release.md#why-the-apple-silicon-and-intel-zips-still-exist).
 Official Mac releases are signed and notarized. Use the DMG for a new installation.
+If an update from 0.2.5 stalls on a Mac, follow the
+[manual update steps](docs/update-handoff.md#if-installation-fails).
 
 ## Run from source
 

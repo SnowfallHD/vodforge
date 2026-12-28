@@ -11,7 +11,9 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -419,6 +421,66 @@ def test_a_companion_file_does_not_stand_in_for_a_saved_video(tmp_path):
     assert history_media_file_state(row) == HISTORY_MEDIA_MISSING
 
 
+def _detach_test_drive(mount: Path, mounted_device: int) -> None:
+    # Disk Arbitration may briefly return EBUSY after the last file closes.
+    # Only retry this test's own volume. Never suppress a failed cleanup.
+    for delay in (0.1, 0.3, 0.6, 1, 2, None):
+        if (
+            mount.is_symlink()
+            or mount.stat().st_dev != mounted_device
+            or mount.parent.stat().st_dev == mounted_device
+        ):
+            raise RuntimeError("Test volume changed before detach")
+        args = ["hdiutil", "detach"]
+        if delay is None:
+            args.append("-force")
+        result = subprocess.run(
+            [*args, str(mount)], capture_output=True, text=True, timeout=30, check=False
+        )
+        if result.returncode == 0:
+            return
+        if result.returncode != errno.EBUSY or delay is None:
+            raise RuntimeError(
+                f"Test volume detach failed ({result.returncode}): {result.stderr.strip()}"
+            )
+        time.sleep(delay)
+
+
+@pytest.mark.parametrize(
+    ("codes", "error"),
+    [
+        ([errno.EBUSY, 0], None),
+        ([errno.EACCES], "detach failed"),
+        ([errno.EBUSY] * 6, "detach failed"),
+        ([errno.EBUSY], "volume changed"),
+    ],
+)
+def test_detach_retries_only_a_busy_owned_disk(monkeypatch, codes, error):
+    mount = Mock(spec=Path)
+    mount.is_symlink.return_value = False
+    mount.stat.return_value.st_dev = 7
+    mount.parent.stat.return_value.st_dev = 8
+    calls = []
+
+    def detach(args, **kwargs):
+        code = codes[len(calls)]
+        calls.append(args)
+        if error == "volume changed":
+            mount.stat.return_value.st_dev = 9
+        return subprocess.CompletedProcess(args, code, stderr="fixture")
+
+    monkeypatch.setattr(subprocess, "run", detach)
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            _detach_test_drive(mount, 7)
+    else:
+        _detach_test_drive(mount, 7)
+    assert len(calls) == len(codes)
+    assert all("-force" not in args for args in calls[:-1])
+    assert ("-force" in calls[-1]) == (len(codes) == 6)
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Needs a macOS disk image")
 @pytest.mark.parametrize("filesystem", ["ExFAT", "MS-DOS FAT32"])
 def test_real_drive_without_hard_links(tmp_path, filesystem):
@@ -431,7 +493,8 @@ def test_real_drive_without_hard_links(tmp_path, filesystem):
     hdiutil(
         "create", "-size", "64m", "-fs", filesystem, "-volname", "VFTEST", str(image)
     )
-    hdiutil("attach", "-nobrowse", "-mountpoint", str(mount), str(image))
+    hdiutil("attach", "-nobrowse", "-noautoopen", "-mountpoint", str(mount), str(image))
+    mounted_device = mount.stat().st_dev
     try:
         root = mount / "out"
         info = {"id": "abc123", "title": "Video", "channel": "Creator"}
@@ -483,4 +546,4 @@ def test_real_drive_without_hard_links(tmp_path, filesystem):
         assert not (root / "Cancelled.mp4").exists()
         assert source.read_bytes() == OURS
     finally:
-        hdiutil("detach", "-force", str(mount))
+        _detach_test_drive(mount, mounted_device)

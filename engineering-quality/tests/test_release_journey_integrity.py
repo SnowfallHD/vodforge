@@ -446,3 +446,134 @@ def test_export_waits_for_its_source_format_and_committed_destination(
         )
         == wanted
     )
+
+
+@pytest.mark.parametrize("finish", ["committed", "stalled", "growing"])
+def test_long_youtube_encode_requires_growth_then_a_library_commit(
+    tmp_path, monkeypatch, finish
+):
+    run = object.__new__(journey.Journey)
+    run.youtube_url = "https://www.youtube.com/watch?v=abcdefghijk"
+    run.downloads = tmp_path
+    final = tmp_path / "video.mp4"
+    temp = tmp_path / ".vfstage/123/__vodforge-tmp.mp4"
+    temp.parent.mkdir(parents=True)
+    temp.write_bytes(b"start")
+    row = {
+        "vodforge_output_type": "MP4",
+        "webpage_url": run.youtube_url,
+        "vodforge_output_path": str(temp),
+    }
+    run.history = lambda: [row]
+    now = 0
+
+    def tick(seconds):
+        nonlocal now
+        now += seconds
+        if finish == "growing" or now == 275:
+            with temp.open("ab") as output:
+                output.write(b".")
+        if finish == "committed" and now == 351:
+            temp.rename(final)
+            row["vodforge_output_path"] = str(final)
+
+    monkeypatch.setattr(
+        journey, "time", SimpleNamespace(monotonic=lambda: now, sleep=tick)
+    )
+    if finish == "committed":
+        assert run.wait_for_export([], run.youtube_url, "MP4", 300) == final.resolve()
+        assert now == 351
+    else:
+        with pytest.raises(journey.JourneyError, match="Timed out"):
+            run.wait_for_export([], run.youtube_url, "MP4", 300)
+        assert now == (575 if finish == "stalled" else 1800)
+
+
+@pytest.mark.parametrize("repair", [True, False])
+def test_update_install_waits_for_a_fresh_receipt_before_querying_version(
+    tmp_path, monkeypatch, repair
+):
+    probe = object.__new__(update_journey.UpdateJourney)
+    probe.profile_dir = tmp_path
+    probe.candidate_version = "1.1.0"
+    probe.scenario = "repair" if repair else "install_on_quit"
+    path = tmp_path / "updates/v1.1.0"
+    path.mkdir(parents=True)
+    polls, reads = [], []
+    probe.driver = SimpleNamespace(
+        process=SimpleNamespace(poll=lambda: polls.append(True))
+    )
+    probe.installed_version = lambda: reads.append(True) or "1.1.0"
+
+    terminal = json.dumps({"status": "relaunched" if repair else "installed"})
+    (path / "handoff-stale.json").write_text(terminal)
+    other = tmp_path / "updates/v2.0.0"
+    other.mkdir()
+    (other / "handoff-other.json").write_text(terminal)
+    latest = path / "handoff-now.json"
+
+    def wait(check, timeout, what):
+        if latest.exists():
+            assert not reads
+            return check()
+        assert not check()
+        latest.write_text("{")
+        assert not check()
+        latest.write_text(terminal, encoding="utf-8-sig")
+        assert check()
+        assert not reads
+        return True
+
+    monkeypatch.setattr(journey, "wait_for", wait)
+    assert probe.wait_for_install({"handoff-stale.json"})
+    assert len(polls) == (3 if repair else 0)
+    assert len(reads) == 1
+
+
+def test_update_install_reports_failed_helper_before_the_timeout(tmp_path, monkeypatch):
+    probe = object.__new__(update_journey.UpdateJourney)
+    probe.profile_dir = tmp_path
+    probe.candidate_version = "1.1.0"
+    probe.scenario = "install_on_quit"
+    path = tmp_path / "updates/v1.1.0"
+    path.mkdir(parents=True)
+    (path / "handoff-attempt.json").write_text(
+        json.dumps(
+            {"status": "failed", "stage": "waiting_for_exit", "error": "private path"}
+        )
+    )
+    monkeypatch.setattr(journey, "wait_for", lambda check, *args: check())
+    with pytest.raises(journey.JourneyError, match="waiting_for_exit") as error:
+        probe.wait_for_install(set())
+    assert "private path" not in str(error.value)
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_update_offer_only_waits_for_an_actual_helper(tmp_path, monkeypatch, windows):
+    probe = object.__new__(update_journey.UpdateJourney)
+    probe.profile_dir = tmp_path
+    folder = tmp_path / "updates/v2.0.0"
+    folder.mkdir(parents=True)
+    waits = []
+
+    def wait(check, timeout, what):
+        waits.append(timeout)
+        assert not check()
+        receipt = folder / "handoff-now.json"
+        receipt.write_text("{")
+        assert not check()
+        receipt.write_text(json.dumps({"status": "failed", "stage": "verifying"}))
+        assert check()
+        return True
+
+    monkeypatch.setattr(journey, "wait_for", wait)
+    probe.wait_for_offer_helper("2.0.0")
+    assert not waits
+    if windows:
+        (folder / "handoff-now.ps1").touch()
+        (folder / "handoff-other.json").write_text(json.dumps({"status": "installed"}))
+    else:
+        (folder / "staged-x").mkdir()
+        (folder / "staged-x/install-update.sh").touch()
+    probe.wait_for_offer_helper("2.0.0")
+    assert len(waits) == 1

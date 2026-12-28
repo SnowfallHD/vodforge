@@ -19,6 +19,19 @@ signed installer with the PC's registration restored afterwards). This journey
 replaces the per-commit native controller scripts earlier rounds wrote by hand;
 the screenshot-backed recorder below remains for release receipts.
 
+For installer and updater journeys, use a fresh job ID on an idle test
+desktop. The worker saves the existing uninstall entry and verifies copies
+of any shortcuts before it starts. A failed backup stops the test. An
+initially absent entry or shortcut stays absent after cleanup. Check
+`passed` and `registration_restored` in `receipt.json` before the next run.
+If restoration fails, keep the job folder and its `registration-backup`
+until you reconcile the reported problems with the original desktop state.
+
+For a longer sample, pass `--youtube-url <url>`. Its MP4 step gives the encoder
+another five minutes from the last observed growth of the temporary output,
+up to 30 minutes total. Only a new, completed Library file for the requested
+source and format passes. The standard sample keeps its five-minute limit.
+
 On an Apple silicon Mac, `--arch x86_64` runs a universal app as Intel code
 under Rosetta and fails unless macOS reports the process as translated
 (`P_TRANSLATED`); the result records `app_arch` and, at launch, `rosetta`.
@@ -52,7 +65,17 @@ the Command Line Tools from the app, as on most people's Macs; on Windows it hol
 the helper's ready file open, as antivirus software can. Run it on each machine
 (`mac-remote-journey.sh` with `JOURNEY=update_journey.py`, or
 `windows-release-journey.ps1 -Journey update_journey.py`); the release gate needs
-all six results. For update and repair fault checks, build a previous-version QA package from the
+all six results.
+
+Each run waits for a new helper receipt for the candidate version, then checks
+the installed version and reopens the app. A failed receipt stops the test and
+identifies the stage. Keep the original receipt and check that the app and any
+helper have exited before retrying in a fresh folder. The final offer uses the
+same package under a newer label to test the dialog. The runner waits for any
+helper the offer started. Rejection of that deliberately mismatched label is
+expected and stays separate from the actual upgrade.
+
+For update and repair fault checks, build a previous-version QA package from the
 candidate source. The release workflow's `artifacts_only` and `qa_windows_only`
 inputs build the signed Windows test package. On macOS, prepare the previous
 version from the verified unsigned archive before final signing. The separate
@@ -61,7 +84,7 @@ its saved files after the upgrade. Job IDs for `windows-release-journey.ps1` all
 digits and hyphens only, and `-Installer` needs an install folder that doesn't exist.
 
 `VODFORGE_NATIVE_TRASH_RECEIPTS=<file.jsonl> pytest tests/test_archive_trash_hierarchy.py`
-runs the 56 deletion-hierarchy cases through the real system Trash on macOS or
+runs the deletion-hierarchy suite through the real system Trash on macOS or
 Windows instead of a stand-in folder, writing one receipt per file.
 
 ## Reproducing a Windows test failure

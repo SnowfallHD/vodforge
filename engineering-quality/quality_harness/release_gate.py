@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -19,6 +19,12 @@ GateStatus = Literal["passed", "failed", "skipped", "unproven"]
 GateProfile = Literal["fast", "normal", "deep"]
 
 RELEASE_RECEIPT_SCHEMA_VERSION = "1.0.0"
+
+FAST_SCENARIOS = (
+    "unit_static.repository_suite",
+    "unit_static.bounded_mutation_history",
+    "unit_static.telemetry_isolation",
+)
 
 # These two scenarios are deliberately retained as visible architecture debt.
 # Nothing else is permitted to fail without blocking a release receipt.
@@ -108,7 +114,7 @@ def profile_invocations(
     """Return the ordinary harness commands that supply a gate profile.
 
     The release gate consumes their original receipts. It does not replace or
-    soften scenario execution. Callers run FAST, NORMAL, then DEEP in order.
+    soften scenario execution. FAST and NORMAL can also share a full NORMAL run.
     """
 
     output_root = output_root.resolve()
@@ -120,10 +126,7 @@ def profile_invocations(
                 command=(
                     harness_command,
                     "normal",
-                    "--scenario",
-                    "unit_static.repository_suite",
-                    "--scenario",
-                    "unit_static.bounded_mutation_history",
+                    *(arg for name in FAST_SCENARIOS for arg in ("--scenario", name)),
                     "--output-dir",
                     str(output_dir),
                 ),
@@ -1031,7 +1034,7 @@ def build_release_receipt(
         and item.get("status") != "passed"
         and ".debt." in str(item.get("id"))
     ]
-    timestamp = generated_at or datetime.now(timezone.utc).isoformat()
+    timestamp = generated_at or datetime.now(UTC).isoformat()
     return {
         "schema_version": RELEASE_RECEIPT_SCHEMA_VERSION,
         "receipt_type": "vodforge_release_gate",

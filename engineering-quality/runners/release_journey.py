@@ -933,9 +933,39 @@ class Journey:
                     return path
             return None
 
-        return wait_for(
-            saved, timeout, f"the requested {label} export in the Library", interval=1.0
-        )
+        what = f"the requested {label} export in the Library"
+        if label != "MP4" or url != self.youtube_url or url == DEFAULT_YOUTUBE_URL:
+            return wait_for(saved, timeout, what, interval=1.0)
+
+        # The optional longer YouTube sample can take minutes to encode on
+        # older Macs. Only new output bytes buy more time. A staging file can
+        # never satisfy saved(). The final window includes output validation.
+        deadline = time.monotonic() + timeout
+        largest = 0
+
+        def progress():
+            nonlocal deadline, largest
+            path = saved()
+            if path is not None:
+                return path
+            now = time.monotonic()
+            for temp in root.glob(".vfstage/*/__vodforge-tmp.mp4"):
+                try:
+                    if not temp.resolve().is_relative_to(root):
+                        continue
+                    size = temp.stat().st_size
+                except FileNotFoundError:
+                    continue  # Committed between glob and stat.
+                if size > largest:
+                    largest = size
+                    deadline = now + timeout
+            if now >= deadline:
+                raise JourneyError(
+                    f"Timed out waiting for {what} without encoding progress"
+                )
+            return None
+
+        return wait_for(progress, 1800, what, interval=1.0)
 
     # Steps -------------------------------------------------------------
     def step(self, name: str, action: Callable[[], dict[str, Any] | None]) -> bool:

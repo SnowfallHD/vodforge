@@ -216,16 +216,25 @@ QT_ARTWORK_CAPTURES = {
     "watch": ("library_organization_observed", "player_features_observed"),
 }
 QT_LOADED_ARTWORK = {("archive", "artwork_loaded"), ("watch", "artwork_loaded")}
-# The 0.4.0 records also bind the 22 source cases, two signed feedback
+# These records also bind the 22 source cases, two signed feedback
 # sessions, a late native Cancel and their original preview event sequences.
-REVIEWED_MODAL_SOURCE = "9be0cc04108c632d8e1cbb9f4710c46495de770e"
+REVIEWED_MODAL_SOURCES = frozenset(
+    {
+        "9be0cc04108c632d8e1cbb9f4710c46495de770e",
+        "c23bde984acd6f936998263e1985e14a379e2fe8",
+    }
+)
 MODAL_AND_RETIRED_ACTIONS = {
     ("help_operation", "blocked"),
     ("help_operation", "replaced"),
     ("run_control_operation", "rejected"),
 }
 FEEDBACK_REQUEST_ID_EVIDENCE = {
-    REVIEWED_MODAL_SOURCE: {
+    "c23bde984acd6f936998263e1985e14a379e2fe8": {
+        "macos": "cef4214733fa87910b786c1771c8b02df4c6fa30581b08a25064d86977cdbe40",
+        "windows": "47b21431a881b614768c280b9561bf51becebc0a70459993bcaecf059b972e3f",
+    },
+    "9be0cc04108c632d8e1cbb9f4710c46495de770e": {
         "macos": "a71d5750123265a427a3588d84fc70b499827922d3762f88d96ba3f39499ee13",
         "windows": "86e31eae8b3f137fdb6e93d0bed0fe29e8dcea0ba6357a0eeb731bcf61d8f7b8",
     },
@@ -475,7 +484,7 @@ def _qualify_feedback_controls(data, source, required) -> bool:
         return False
     required.discard(("help_operation", "failed"))
     # Older reviewed digests only cover the feedback request-ID fault.
-    if source["commit"] == REVIEWED_MODAL_SOURCE:
+    if source["commit"] in REVIEWED_MODAL_SOURCES:
         required.difference_update(MODAL_AND_RETIRED_ACTIONS)
     return True
 
@@ -1088,7 +1097,7 @@ def validate_journey(
             coverage["feedback_request_id_evidence"] = "source fault and signed form"
         if (
             feedback_fault_qualified
-            and candidate["source"]["commit"] == REVIEWED_MODAL_SOURCE
+            and candidate["source"]["commit"] in REVIEWED_MODAL_SOURCES
         ):
             coverage["source_and_signed_controls"] = sorted(
                 f"{feature}.{action}"

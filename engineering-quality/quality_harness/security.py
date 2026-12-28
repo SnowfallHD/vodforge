@@ -4,10 +4,10 @@ import ast
 import json
 import os
 import stat
-import time
 import urllib.parse
 from dataclasses import asdict
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from .fault_server import FixtureHTTPServer
@@ -58,11 +58,11 @@ def path_and_subprocess_probe(
 
     case_dir.mkdir(parents=True, exist_ok=True)
     output_root = case_dir / "chosen-output"
-    started = time.monotonic()
+    started = perf_counter()
     trace = [
         {
             "phase": "before_construction",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "output_root": str(output_root),
             "root_exists": output_root.exists(),
             "marker_exists": (case_dir / "SHOULD_NOT_EXIST").exists(),
@@ -87,7 +87,7 @@ def path_and_subprocess_probe(
     trace.append(
         {
             "phase": "construction_returned",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "metadata": malicious,
             "target_dir": str(target_dir),
             "target_name": target_name,
@@ -166,7 +166,7 @@ def path_and_subprocess_probe(
     trace.append(
         {
             "phase": "source_review_returned",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "marker_exists": injection_marker.exists(),
             "source": file_observation(repo_root / "yt_downloader" / "app.py"),
             "shell_true": shell_true,
@@ -209,11 +209,11 @@ def symlink_and_temp_probe(
         "uploader": "Creator",
         "webpage_url": "https://example.invalid/watch?v=id123",
     }
-    started = time.monotonic()
+    started = perf_counter()
     trace = [
         {
             "phase": "before_packaging",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "source": file_observation(staging_source),
             "output_root": str(output_root),
             "outside": str(outside),
@@ -240,7 +240,7 @@ def symlink_and_temp_probe(
     trace.append(
         {
             "phase": "packaging_returned",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "exception_type": "UnsafeOutputPathError" if rejected else None,
             "packaged": [str(p) for p in packaged],
             "source": file_observation(staging_source),
@@ -345,7 +345,7 @@ def symlink_and_temp_probe(
     trace.append(
         {
             "phase": "private_staging_created",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "os_name": os.name,
             "stage": file_observation(staging),
             "root": file_observation(staging.parent),
@@ -457,13 +457,13 @@ def fresh_output_contract_probe(
         effective_audio_kbps=192,
         audio_bitrate_kbps=320,
     )
-    started = time.monotonic()
+    started = perf_counter()
     calls = []
 
     def observed_validate(label, path, output_type, binary, **kwargs):
         row = {
             "label": label,
-            "entered_seconds": time.monotonic() - started,
+            "entered_seconds": perf_counter() - started,
             "source_before": file_observation(path),
             "output_type": output_type.value,
             "binary": binary,
@@ -479,14 +479,14 @@ def fresh_output_contract_probe(
             )
         except Exception as exc:
             row.update(
-                returned_seconds=time.monotonic() - started,
+                returned_seconds=perf_counter() - started,
                 exception_type=type(exc).__name__,
                 source_after=file_observation(path),
             )
             calls.append(row)
             raise
         row.update(
-            returned_seconds=time.monotonic() - started,
+            returned_seconds=perf_counter() - started,
             exception_type=None,
             source_after=file_observation(path),
         )
@@ -871,7 +871,7 @@ def url_secret_persistence_probe(
     from yt_downloader.history import sanitize_history_record
 
     case_dir.mkdir(parents=True, exist_ok=True)
-    started = time.monotonic()
+    started = perf_counter()
     paths = [
         case_dir / name
         for name in (
@@ -884,7 +884,7 @@ def url_secret_persistence_probe(
     trace = [
         {
             "phase": "before_sinks",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "files": [file_observation(path) for path in paths],
         }
     ]
@@ -940,7 +940,7 @@ def url_secret_persistence_probe(
     trace.append(
         {
             "phase": "sinks_closed",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "text": durable_text,
             "files": [
                 file_observation(path)
@@ -951,7 +951,7 @@ def url_secret_persistence_probe(
     trace.append(
         {
             "phase": "durable_reobserved",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "files": [
                 file_observation(path)
                 for path in (report, activity, diagnostic, metadata)
@@ -1074,7 +1074,8 @@ def thumbnail_network_authority_probe(
     case_dir.mkdir(parents=True, exist_ok=True)
     source_url = source_server.url("/page/normal")
     same_origin_url = source_server.url("/thumbnail.jpg")
-    started = time.monotonic()
+    # These intervals can be shorter than a Windows system tick.
+    started = perf_counter()
     calls = []
     trace = []
     with FixtureHTTPServer(source_server.fixture_dir) as target_server:
@@ -1085,7 +1086,7 @@ def thumbnail_network_authority_probe(
         trace.append(
             {
                 "phase": "before_fetches",
-                "elapsed_seconds": time.monotonic() - started,
+                "elapsed_seconds": perf_counter() - started,
                 "source": source_server.state.snapshot(),
                 "target": target_server.state.snapshot(),
             }
@@ -1097,7 +1098,7 @@ def thumbnail_network_authority_probe(
                 "url": url,
                 "source_url": source_url,
                 "timeout_seconds": 5,
-                "entered_seconds": time.monotonic() - started,
+                "entered_seconds": perf_counter() - started,
                 "source_before": source_server.state.snapshot(),
                 "target_before": target_server.state.snapshot(),
             }
@@ -1113,9 +1114,13 @@ def thumbnail_network_authority_probe(
                 rejection = f"{type(exc).__name__}: {exc}"
             import hashlib
 
+            # The client can reject a redirect as soon as it reads the headers,
+            # before the fixture thread finishes recording that same response.
+            returned = perf_counter() - started
+            source_server.state.wait_for_idle(timeout=5)
             row.update(
                 {
-                    "returned_seconds": time.monotonic() - started,
+                    "returned_seconds": returned,
                     "payload_size": len(payload),
                     "payload_sha256": hashlib.sha256(payload).hexdigest(),
                     "rejection": rejection,
@@ -1133,7 +1138,7 @@ def thumbnail_network_authority_probe(
         trace.append(
             {
                 "phase": "calls_returned",
-                "elapsed_seconds": time.monotonic() - started,
+                "elapsed_seconds": perf_counter() - started,
                 "source": source_server.state.snapshot(),
                 "target": target_snapshot,
             }
@@ -1141,7 +1146,7 @@ def thumbnail_network_authority_probe(
     trace.append(
         {
             "phase": "target_closed",
-            "elapsed_seconds": time.monotonic() - started,
+            "elapsed_seconds": perf_counter() - started,
             "source": source_server.state.snapshot(),
             "target": target_server.state.snapshot(),
         }

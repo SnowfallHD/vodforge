@@ -786,6 +786,8 @@ def test_help_tour_replays_at_the_start_without_consuming_release_or_changing_ta
 @pytest.mark.parametrize("size", [(1920, 1032), (3440, 1392), (3441, 1393)])
 def test_large_windows_show_recordings_at_full_size_on_whole_pixels(bridge, size):
     """Scaled video and half-pixel dialogs looked blurry at standard density."""
+    # Resizing can span the idle offer. Open it manually only after layout.
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
     engine = qt_main.create_engine(bridge)
     window = engine.rootObjects()[0]
     try:

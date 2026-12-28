@@ -412,7 +412,9 @@ def test_feedback_fault_requires_matching_source_trials_signed_form_and_preview(
         return required
 
     assert remaining() == controls - {failed}
-    monkeypatch.setattr(module, "REVIEWED_MODAL_SOURCE", bound["source"]["commit"])
+    for commit in module.REVIEWED_MODAL_SOURCES:
+        assert set(module.FEEDBACK_REQUEST_ID_EVIDENCE[commit]) == {"macos", "windows"}
+    monkeypatch.setattr(module, "REVIEWED_MODAL_SOURCES", {bound["source"]["commit"]})
     assert remaining() == mandatory
     last = after["events"][-1]
     for record, field, wrong in (

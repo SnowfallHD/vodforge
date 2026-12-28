@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -92,6 +93,10 @@ def test_private_mutation_preserves_every_byte_outside_the_target(
         "from yt_downloader.history import saved\n\ndef test_saved():\n    assert saved()\n",
         encoding="utf-8",
     )
+    inputs = (source, tests / "test_history.py")
+    old_time = 1_000_000_000
+    for item in inputs:
+        os.utime(item, (old_time, old_time))
     target = {
         "id": "saved_result_reversed",
         "file": "history.py",
@@ -109,3 +114,7 @@ def test_private_mutation_preserves_every_byte_outside_the_target(
         b"True", b"False"
     )
     assert source.read_bytes() == original
+    for item in inputs:
+        copy = tmp_path / "campaign" / "baseline" / item.relative_to(repo)
+        assert copy.read_bytes() == item.read_bytes()
+        assert copy.stat().st_mtime > item.stat().st_mtime == old_time

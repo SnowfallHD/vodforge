@@ -912,6 +912,17 @@
       "test_sha256": "4e9503142658b0e3ae5c1f5e83b43a43a4681e0d7e51f12c1c588523ba464bde",
       "case_count": 721,
       "case_names_sha256": "7a9deda3fa7b74460e9b254a9ed30fca4e08b3bb8dc9ff3f51463877aca30913"
+    },
+    {
+      "source_paths_sha256": "d56347cce56adbc4f42777b9d85a9dae01800904c4bf07c914d5bbe92694b7a6",
+      "test_sha256": "4e9503142658b0e3ae5c1f5e83b43a43a4681e0d7e51f12c1c588523ba464bde",
+      "product_test_sha256": "e00760f7e1e9c071485489d62121a738620e050ac4bb6b02c728b6d9f6389a9c",
+      "case_count": 722,
+      "case_names_sha256": "c26d60c31de520377e1811a8f00c5d00a2e3eb2138fe04d08cb1ca884f1ba17b",
+      "qt_local_events": {
+        "count": 270,
+        "signatures_sha256": "fc3554d7874c3a18ca888dc312dc11d0b903ed2fa67ae77df6ee355839e111c4"
+      }
     }
   ],
   "qt_local_events": {

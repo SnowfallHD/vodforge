@@ -32,9 +32,12 @@ def mutation_target(source: str, target: dict) -> tuple[int, str, str]:
 
 
 def _workspace(repo_root: Path, destination: Path) -> Path:
+    # Copy bytes and permissions without aging new evidence to the source
+    # checkout's timestamps. Temporary-file cleanup can otherwise remove it.
     shutil.copytree(
         repo_root / "yt_downloader",
         destination / "yt_downloader",
+        copy_function=shutil.copy,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
     tests = destination / "tests"
@@ -46,7 +49,7 @@ def _workspace(repo_root: Path, destination: Path) -> Path:
         "test_history_pending.py",
         "test_archive_relink.py",
     ):
-        shutil.copy2(repo_root / "tests" / name, tests / name)
+        shutil.copy(repo_root / "tests" / name, tests / name)
     return destination
 
 
