@@ -1,11 +1,15 @@
-"""Run one CI test group in its own process from the repository root."""
+"""Run one CI group or the complete suite in isolated processes."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,12 +64,57 @@ def qt_shards(modules: list[str], seconds: dict[str, int]) -> dict[str, list[str
     return {key: [path for path in modules if owners[path] == key] for key in loads}
 
 
+def run_all() -> int:
+    """Run every CI selection on one build machine in isolated processes."""
+    groups = [
+        ("core",),
+        *(("qt", "--shard", key) for key in QT_SHARDS),
+        ("scene",),
+        ("updater",),
+    ]
+
+    def run(args: tuple[str, ...], log: Path) -> int:
+        with tempfile.TemporaryDirectory() as tmp, log.open("wb") as output:
+            return subprocess.run(  # nosec B603
+                [sys.executable, str(Path(__file__).resolve()), *args],
+                cwd=ROOT,
+                env={**os.environ, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp},
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                check=False,
+            ).returncode
+
+    failed = []
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        ThreadPoolExecutor(max_workers=3) as pool,
+    ):
+        logs = {args: Path(folder) / args[-1] for args in groups}
+        tasks = {pool.submit(run, args, path): args for args, path in logs.items()}
+        for task in as_completed(tasks):
+            args = tasks[task]
+            print(f"::group::{args[-1]}", flush=True)
+            with logs[args].open(encoding="utf-8", errors="replace") as output:
+                shutil.copyfileobj(output, sys.stdout)
+            print("::endgroup::", flush=True)
+            if task.result():
+                failed.append(args[-1])
+    if failed:
+        print("Failed groups", ", ".join(sorted(failed)), file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=("core", "qt", "scene", "updater"))
+    parser.add_argument("group", choices=("core", "qt", "scene", "updater", "all"))
     parser.add_argument("--collect-only", action="store_true")
     parser.add_argument("--shard", choices=QT_SHARDS)
     args = parser.parse_args()
+    if args.group == "all":
+        if args.shard or args.collect_only:
+            parser.error("all runs the complete suite and takes no selection flags")
+        sys.exit(run_all())
     import pytest
 
     os.chdir(ROOT)

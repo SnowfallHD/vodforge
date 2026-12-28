@@ -514,6 +514,11 @@ Install dependencies, build the `.app`, and run its offline runtime smoke test:
 VODFORGE_UI=qt ./build_macos.sh
 ```
 
+To check dependencies and run the full test suite without packaging an app,
+use `./build_macos.sh --source-checks`. The same macOS deployment target applies.
+See [Mac release preparation](docs/release.md#performing-the-release) for the
+universal build.
+
 Local/source builds disable production telemetry regardless of their version string.
 Only release builds explicitly set `VODFORGE_BUILD_TELEMETRY=production`; the
 result is bundled as `VODFORGE_TELEMETRY_POLICY` on macOS and Windows. Keep this

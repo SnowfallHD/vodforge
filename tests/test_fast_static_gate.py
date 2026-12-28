@@ -65,10 +65,17 @@ def test_release_builds_wait_for_fast_static_checks():
         step.get("run") == "python -m pytest -q engineering-quality/tests"
         for step in jobs["fast-static"]["steps"]
     )
-    for name in ("windows", "macos"):
-        assert jobs[name]["needs"] == "fast-static"
-        # A failed check stops the build; only QA artifact builds skip it.
-        assert "needs.fast-static.result != 'failure'" in jobs[name]["if"]
+    assert jobs["macos-universal"]["needs"] == "fast-static"
+    assert set(jobs["windows"]["needs"]) == {"fast-static", "macos-universal"}
+    for name in ("windows", "macos-universal"):
+        guard = jobs[name]["if"]
+        assert "!cancelled()" in guard
+        assert (
+            "!inputs.artifacts_only && needs.fast-static.result == 'success'" in guard
+        )
+    assert (
+        jobs["macos"]["if"] == "${{ inputs.artifacts_only && !inputs.qa_windows_only }}"
+    )
     assert jobs["fast-static"]["if"] == "${{ !inputs.artifacts_only }}"
     steps = jobs["fast-static"]["steps"]
     index = next(
@@ -102,6 +109,83 @@ def test_ci_static_checks_match_the_signing_mac():
             pins[name.strip().lower()] = version.strip()
     for tool in ("ruff", "mypy", "bandit", "vulture", "pip-audit"):
         assert tool in pins, f"{tool} must be pinned to an exact version"
+
+
+def test_mac_ci_uses_both_native_architectures_and_verifies_intel_archive():
+    jobs = _workflow("tests.yml")["jobs"]
+    assert jobs["macos311"]["runs-on"] == "macos-15-intel"
+    assert jobs["macos313"]["runs-on"] == "macos-latest"
+    for key in ("macos311", "macos313"):
+        steps = jobs[key]["steps"]
+        apple, cache, intel = [s for s in steps if "runner.arch" in s.get("if", "")]
+        assert apple["if"] == "runner.os == 'macOS' && runner.arch == 'ARM64'"
+        assert (
+            cache["if"] == intel["if"] == "runner.os == 'macOS' && runner.arch == 'X64'"
+        )
+        assert "extract_intel_helpers.py" in cache["with"]["key"]
+        assert intel["run"] == "bash engineering-quality/runners/intel_test_tools.sh"
+    qa = _workflow("release.yml")["jobs"]["macos"]["steps"]
+    assert any(s.get("run") == intel["run"] + " --with-deno" for s in qa)
+    assert all(
+        s.get("if") == "runner.arch == 'ARM64'"
+        for s in qa
+        if "brew install" in s.get("run", "")
+    )
+
+
+def test_intel_media_cache_is_verified_before_use(tmp_path):
+    import os
+    import subprocess
+
+    if sys.platform == "win32":
+        import pytest
+
+        pytest.skip("macOS CI helper requires Bash")
+    export = tmp_path / "exported-path"
+    (tmp_path / "ffmpeg-source.zip").write_bytes(b"corrupt cached input")
+    proc = subprocess.run(
+        ["bash", "engineering-quality/runners/intel_test_tools.sh"],
+        check=False,
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_PATH": str(export)},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    assert "not the pinned archive" in proc.stderr
+    assert not export.exists()
+
+
+def test_packaging_runs_all_selections_even_after_failure(monkeypatch, capsys):
+    path = ROOT / "engineering-quality/runners/ci_tests.py"
+    spec = importlib.util.spec_from_file_location("ci_tests", path)
+    assert spec and spec.loader
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    seen = []
+
+    def execute(command, *, env, stdout, **kwargs):
+        assert command[:2] == [sys.executable, str(path)]
+        assert kwargs["cwd"] == ROOT
+        assert Path(env["TMPDIR"]).is_dir()
+        seen.append((tuple(command[2:]), env["TMPDIR"]))
+        stdout.write(b"selection ran\n")
+        return runner.subprocess.CompletedProcess(command, int(command[-1] == "qt-2"))
+
+    monkeypatch.setattr(runner.subprocess, "run", execute)
+    assert runner.run_all() == 1
+    assert sorted(args for args, _ in seen) == sorted(
+        [
+            ("core",),
+            ("scene",),
+            ("updater",),
+            *(("qt", "--shard", group) for group in runner.QT_SHARDS),
+        ]
+    )
+    assert len({tmp for _, tmp in seen}) == len(seen)
+    captured = capsys.readouterr()
+    assert captured.out.count("selection ran") == len(seen)
+    assert "Failed groups qt-2" in captured.err
 
 
 def test_ci_groups_collect_each_test_module_once():

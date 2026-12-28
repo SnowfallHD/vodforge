@@ -8,6 +8,11 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--source-checks" ) ]]; then
+  echo "Usage: ./build_macos.sh [--source-checks]" >&2
+  exit 2
+fi
+
 python_bin="${VODFORGE_PYTHON:-}"
 if [[ -z "$python_bin" && -x ".venv/bin/python" ]]; then
   python_bin=".venv/bin/python"
@@ -45,10 +50,18 @@ minimum_macos="$("$python_bin" -c 'import os,sys; from scripts.build_macos_fulls
   # create live Qt bridges and telemetry owners in the same process.
   unset VODFORGE_UI VODFORGE_BUILD_TELEMETRY VODFORGE_BUILD_VERSION VODFORGE_DIST_DIR
   export QT_QUICK_CONTROLS_STYLE=Basic QT_QUICK_BACKEND=software
+  if [[ "${1:-}" == "--source-checks" ]]; then
+    exec "$python_bin" engineering-quality/runners/ci_tests.py all
+  fi
   for group in core qt scene updater; do
     "$python_bin" engineering-quality/runners/ci_tests.py "$group"
   done
 )
+
+# The universal job packages its own Python environment after these checks.
+if [[ "${1:-}" == "--source-checks" ]]; then
+  exit 0
+fi
 
 ui_mode="${VODFORGE_UI:-qt}"
 if [[ "$ui_mode" != "qt" ]]; then

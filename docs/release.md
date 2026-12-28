@@ -70,11 +70,12 @@ Run these on the exact commit being released. A failure blocks the release; don'
 waive it by rerunning until it passes.
 
 1. **Connected services.** If your distribution ships a receiver, qualify its version registration, schema compatibility, consent refusal and retry behavior in your own test environment before rollout.
-2. **CI.** The **Tests** workflow passes on all six test jobs (macOS, Windows and
-   Linux, Python 3.11 and 3.13) and its **fast-static** job. That job runs
-   `python scripts/fast_static_checks.py`: FAST's blocking style, type, security
-   and dependency checks, with the same commands. The **Build Release Draft**
-   workflow runs it again and builds nothing if it fails.
+2. **CI.** The **Tests** workflow must pass all 37 checks. Each of six platform
+   and Python combinations has [five groups](../engineering-quality/README.md#commands)
+   and one required summary. The **fast-static** job runs
+   `python scripts/fast_static_checks.py` for FAST's blocking style, type,
+   security and dependency checks. **Build Release Draft** runs it again
+   before packaging.
    Run `./engineering-quality/run release-preflight` on the candidate commit.
    It reads the push to `main`, identifies the workflow attempt and lists the
    result of each job. A missing, pending or failed job keeps the push check open.
@@ -188,24 +189,26 @@ waive it by rerunning until it passes.
 ## Performing the release
 
 1. **Draft.** With clean, pushed `main`, run the **Build Release Draft** workflow in
-   GitHub Actions with the version (for example `0.2.6`). It:
-   - runs FAST's static checks (`scripts/fast_static_checks.py`) and stops if
-     any fails;
-   - builds and signs the Windows installer and portable ZIP with Azure Artifact
-     Signing;
-   - builds and tests an Apple silicon app on a matching runner and collects
-     its FFmpeg, ffprobe and Deno with their libraries
-     (`scripts/collect_macos_helpers.py`). This app stays a workflow artifact
-     for QA and is not published;
-   - takes the Intel FFmpeg and ffprobe from a published VODForge release and
-     the Intel Deno from Deno's official release, both pinned by SHA-256
-     (`scripts/extract_intel_helpers.py`), because Homebrew no longer provides
-     ready-made Intel packages;
-   - builds the universal app from those helpers and a universal Python
-     environment, smoke-tests it natively and under Rosetta, runs its Deno under
-     the signed app's rules (`scripts/check_deno_entitlements.py`), and attaches it as
-     `VODForge-macOS-universal2-v<version>-unsigned-review.zip`;
-   - creates a **draft** release. Nothing is public yet.
+   GitHub Actions with the version (for example `0.2.6`).
+   - The workflow verifies the push, tests the release harness and runs FAST's
+     static checks. A failure stops packaging.
+   - The macOS 15 builder runs `./build_macos.sh --source-checks`, collects
+     the Apple silicon tools on that machine and assembles the
+     [universal app](../engineering-quality/UNIVERSAL_MACOS.md) with the pinned
+     Intel tools. It tests both architectures and Deno's signing requirements
+     before packaging `VODForge-macOS-universal2-v<version>-unsigned-review.zip`.
+   - If a runner never started, inspect the annotations and rerun the affected
+     job and its dependents on the same commit. A test failure needs diagnosis.
+   - After the universal job succeeds, verify the commit and approve the
+     `release` environment. The workflow builds and signs the Windows installer
+     and portable ZIP with Azure Artifact Signing, tests the upgrade and creates
+     the unpublished draft. Confirm the approval still appears on the successful
+     run before signing the Mac files.
+
+   For private packages only, select `artifacts_only`. The Windows-only path
+   can run independently. Standalone Mac builds are available for QA in this
+   mode. Use `qa_macos_only` with `qa_intel_only` to isolate the Intel build.
+
 2. **Mac signing.** On the signing Mac, from clean `main` with the development
    environment installed (`./install_macos_dependencies.sh`):
 
