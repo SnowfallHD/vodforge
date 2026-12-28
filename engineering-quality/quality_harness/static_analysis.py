@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from .util import run_command
+from .util import CommandResult, run_command
 
 # CVE-2026-137940 is in Pillow's ImageMath, which VODForge does not use, and no
 # Pillow release fixes it yet. tests/test_image_files.py fails once one does.
@@ -40,9 +41,9 @@ def _pytest_commands(
                 "tests",
                 *(f"--ignore={path}" for path in relative),
             ),
-            # These limits cover the full groups. Leave room for shared
-            # machines without extending any individual test's deadline.
-            900,
+            # Group limits never extend per-test deadlines. A lack of
+            # progress stops a stalled suite much sooner.
+            1800,
         ),
         (
             "pytest_qt_components",
@@ -52,17 +53,15 @@ def _pytest_commands(
                 "-q",
                 *(path.relative_to(repo_root).as_posix() for path in components),
             ),
-            # With 1,456 UI cases the old 30-minute limit expired about 75%
-            # through the suite on a busy Mac. Bound the whole process
-            # independently of the assertions and deadlines inside each test.
-            2700,
+            # Full Qt collection on a shared machine can exceed 45 minutes.
+            7200,
         ),
         (
             "pytest_qt_scene",
             _tool_command(
                 python, "pytest", "-q", scene.relative_to(repo_root).as_posix()
             ),
-            900,
+            1800,
         ),
     ]
 
@@ -73,7 +72,7 @@ def tool_commands(python: str) -> list[tuple[str, list[str], float]]:
         (
             "pytest_harness",
             _tool_command(python, "pytest", "-q", "engineering-quality/tests"),
-            1200,
+            1800,
         ),
         (
             "compileall",
@@ -154,6 +153,66 @@ def tool_commands(python: str) -> list[tuple[str, list[str], float]]:
     ]
 
 
+def _wait_for_pytest(
+    process: subprocess.Popen[bytes], output: Path, timeout: float, *, idle: float = 600
+) -> str:
+    """Allow slow groups to advance, bounded by quiet time and total time."""
+    start = last_change = time.monotonic()
+    size = 0
+    while process.poll() is None:
+        now = time.monotonic()
+        current = output.stat().st_size
+        if current > size:
+            size, last_change = current, now
+        left = min(start + timeout, last_change + idle) - now
+        if left <= 0:
+            process.kill()
+            process.wait()
+            if now >= start + timeout:
+                return f"pytest reached its {timeout:g} s group limit"
+            return f"pytest produced no progress for {idle:g} s"
+        try:
+            process.wait(timeout=min(15, left))
+        except subprocess.TimeoutExpired:
+            continue
+    return ""
+
+
+def _run_pytest(
+    command: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    timeout: float,
+    output: Path,
+    errors: Path,
+) -> CommandResult:
+    """Stream progress to the existing evidence files while the suite runs."""
+    started = time.monotonic()
+    with output.open("wb") as out, errors.open("wb") as err:
+        with subprocess.Popen(  # nosec B603 - current Python and reviewed test selectors
+            command,
+            cwd=cwd,
+            env={**env, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"},
+            stdout=out,
+            stderr=err,
+        ) as process:
+            try:
+                reason = _wait_for_pytest(process, output, timeout)
+            except BaseException:
+                process.kill()
+                raise
+        if reason:
+            err.write(f"\n{reason}\n".encode())
+    return CommandResult(
+        command,
+        None if reason else process.returncode,
+        time.monotonic() - started,
+        output.read_bytes().decode("utf-8", errors="replace"),
+        errors.read_bytes().decode("utf-8", errors="replace"),
+        timed_out=bool(reason),
+    )
+
+
 def run_static_suite(
     repo_root: Path, case_dir: Path
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -183,22 +242,26 @@ def run_static_suite(
         else:
             test_environment[key] = str(original_value)
     for name, command, timeout in commands:
+        output, errors = (
+            case_dir / f"{name}.{stream}.txt" for stream in ("stdout", "stderr")
+        )
         if name.startswith("pytest"):
             command = [*command, "--junitxml=" + str(case_dir / (name + ".xml"))]
-        command_environment = test_environment if name.startswith("pytest") else None
-        if name.startswith("pytest_qt_"):
-            command_environment = {**test_environment, "QT_QUICK_BACKEND": "software"}
-        result = run_command(
-            command, cwd=repo_root, timeout=timeout, env=command_environment
-        )
+            command_environment = test_environment
+            if name.startswith("pytest_qt_"):
+                command_environment = {
+                    **test_environment,
+                    "QT_QUICK_BACKEND": "software",
+                }
+            result = _run_pytest(
+                command, repo_root, command_environment, timeout, output, errors
+            )
+        else:
+            result = run_command(command, cwd=repo_root, timeout=timeout)
+            output.write_text(result.stdout, encoding="utf-8", newline="")
+            errors.write_text(result.stderr, encoding="utf-8", newline="")
         outputs[name] = result.as_dict()
         save(case_dir / (name + ".command.json"), outputs[name])
-        (case_dir / f"{name}.stdout.txt").write_text(
-            result.stdout, encoding="utf-8", newline=""
-        )
-        (case_dir / f"{name}.stderr.txt").write_text(
-            result.stderr, encoding="utf-8", newline=""
-        )
 
     pytest_result = outputs["pytest"]
     harness_result = outputs["pytest_harness"]

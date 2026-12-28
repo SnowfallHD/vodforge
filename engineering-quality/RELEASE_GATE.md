@@ -52,6 +52,13 @@ result against FAST and NORMAL independently. Both must pass. The combined
 `engineering-quality/results.json` under that report folder for both source
 inputs to `release-receipt`. Packaging, DEEP and signed journeys remain separate.
 
+During the repository suite, the group logs under `cases/static/` in the
+report’s retained workspace show pytest progress as it happens. See
+`workspace.json` for the path. Each group stops after ten minutes without
+stdout progress. The Qt component group has a two-hour total limit. Each
+other pytest group has a 30-minute total limit. Individual tests keep their
+own deadlines. A timeout fails the gate and preserves both output streams.
+
 For a smaller pre-commit check, run FAST alone.
 
 ```sh
