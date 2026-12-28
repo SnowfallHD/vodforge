@@ -312,6 +312,41 @@ def test_retry_is_scoped_by_position_destination_format_and_integrity(tmp_path):
         assert not review.selection_retry_candidates(other, [row])
 
 
+def test_separate_item_recovery_must_match_the_list_export(tmp_path):
+    from yt_downloader.history import RETRY_JOB_METADATA_KEY
+    from yt_downloader.playlist_selection import PlaylistSelection
+
+    job = fixture_job(tmp_path)
+    job.retry_of_run_id = "previous"
+    job.playlist_selection = PlaylistSelection("PLreview", "Series", ((1, video(1)),))
+    url = YouTubeLink(video(1), "PLreview").public_url()
+    child = replace(
+        job,
+        url=url,
+        urls=[url],
+        playlist_selection=None,
+        exact_item_retry=True,
+        single_video_only=True,
+    )
+    row = save_file(child, 1)
+    assert not review.selection_retry_candidates(job, [row])
+    row[RETRY_JOB_METADATA_KEY] = {"exact_item_retry": True}
+    assert review.selection_retry_candidates(job, [row]) == {(1, video(1)): [row]}
+    for other in (
+        replace(job, output_dir=tmp_path / "other"),
+        replace(job, quality_label="720p HD"),
+        replace(job, tags=[]),
+    ):
+        assert not review.selection_retry_candidates(other, [row])
+    for invalid in (
+        dict(row, playlist_index=2),
+        dict(row, playlist_id="another"),
+        dict(row, vodforge_output_type="MP3"),
+        dict(row, vodforge_output_integrity=None),
+    ):
+        assert not review.selection_retry_candidates(job, [invalid])
+
+
 def test_resume_reuses_only_untouched_bytes_and_repairs_just_absent_metadata(
     tmp_path, monkeypatch
 ):

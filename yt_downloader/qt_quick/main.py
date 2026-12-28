@@ -195,6 +195,7 @@ from yt_downloader.library_state import (
     RUN_STATUS_KEY,
     LibraryProjectionOwner,
     format_duration,
+    interrupted_list_title,
     is_metadata_preview,
     library_phase_from_status,
     metadata_output_type,
@@ -236,6 +237,7 @@ from yt_downloader.playlist_review import paused_playlist_progress
 from yt_downloader.playlist_selection import (
     MAX_PICKER_ITEMS,
     PlaylistSelection,
+    has_youtube_source,
     picker_playlist_id,
     youtube_link,
 )
@@ -3741,7 +3743,7 @@ class Bridge(QObject):
                         "kind": kind,
                         "title": "Batch List"
                         if job.batch_mode and job.terminal_status == "Paused"
-                        else job_display_title(job),
+                        else interrupted_list_title(job) or job_display_title(job),
                         "detail": str(
                             preview.get("uploader")
                             or preview.get("channel")
@@ -3752,6 +3754,8 @@ class Bridge(QObject):
                         "type": job.output_type.value,
                         "outputLabel": job_output_label(job),
                         "retryEnabled": not job.exact_item_retry or bool(job.url),
+                        "retryUsesYouTube": kind == "terminal"
+                        and has_youtube_source(job.urls or [job.url]),
                         "retryLabel": "Retry item" if job.exact_item_retry else "",
                         "captionRetries": captions,
                         "captionLanguage": language_label(
@@ -4567,6 +4571,7 @@ class Bridge(QObject):
             and not job.exact_item_retry
             and not job.batch_mode,
             "batch_count": len(job.urls) if job.batch_mode else 0,
+            "youtube_access": has_youtube_source(job.urls or [source]),
             "suggested_quality": job.retry_hint
             if job.retry_hint in QUALITY_OPTIONS
             else "",
@@ -8091,7 +8096,13 @@ class Bridge(QObject):
                     else job.translated_subtitle_language,
                     nvenc_applicable=self.nvencAvailable,
                 )
-            retry = self._runtime.retry_terminal(run_id, current_job=current_job)
+            retry = self._runtime.retry_terminal(
+                run_id,
+                current_job=current_job,
+                cookie_source=self._cookie_source,
+                cookie_file=self._cookie_file,
+                cookie_browser=self._cookie_browser,
+            )
         except (OSError, RuntimeError, ValueError) as exc:
             self._status = str(exc)
             self._sidecar_feedback = (run_id, self._status)

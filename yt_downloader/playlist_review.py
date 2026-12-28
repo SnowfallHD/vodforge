@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from .archive_browser import media_source_identity
+from .history import RETRY_JOB_METADATA_KEY
 from .library_verification import CheckedFile, FileReport, inspect_file
 from .models import DownloadJob, DownloadOutcome
 from .output_validation import saved_output_integrity
@@ -202,27 +204,62 @@ def selection_retry_candidates(
     """
     selection = job.playlist_selection
     result: dict[tuple[int, str], list[Row]] = {}
-    if not selection or not job.retry_of_run_id:
+    if not job.retry_of_run_id or job.exact_item_retry:
         return result
+    link = youtube_link(job.url)
+    if not selection and not (
+        link.playlist or (job.batch_mode and len(link.video) == 11)
+    ):
+        return result
+    # A watch link in a URL list is one video, even when it carries playlist
+    # context. Its enclosing list position is not a position in that playlist.
+    single = bool(not selection and job.single_video_only and link.video)
+    playlist_id = selection.playlist_id if selection else link.playlist
     signature = job_attempt_signature(job)
     variant = job_output_variant(job)
-    wanted = set(selection.items)
+    wanted = set(selection.items) if selection else None
     for record in history:
         if not isinstance(record, dict):
             continue
-        position = record.get("playlist_index")
+        saved_signature = metadata_attempt_signature(record)
+        item_retry = record.get(RETRY_JOB_METADATA_KEY)
+        recovered_separately = (
+            selection is not None
+            and isinstance(item_retry, dict)
+            and item_retry.get("exact_item_retry") is True
+        )
+        if saved_signature != signature and not recovered_separately:
+            continue
+        position = 1 if single else record.get("playlist_index")
         provider, video_id = media_source_identity(record)
         if (
             type(position) is int
-            and (position, video_id) in wanted
+            and position > 0
+            and (wanted is None or (position, video_id) in wanted)
             and provider == "youtube"
-            and record.get("playlist_id") == selection.playlist_id
+            and (not single or video_id == link.video)
+            and (record.get("playlist_id") or "") == playlist_id
             and record.get("vodforge_output_type") == job.output_type.value
-            and metadata_attempt_signature(record) == signature
-            and metadata_output_variant(record) == variant
             and saved_output_integrity(record.get("vodforge_output_integrity"))
         ):
-            result.setdefault((position, video_id), []).append(record)
+            expected_variant = variant
+            if recovered_separately:
+                # Retrying one failed item changes only its source scope. Derive
+                # that exact request from the list, never from the saved settings.
+                url = YouTubeLink(video_id, playlist_id).public_url()
+                item_job = replace(
+                    job,
+                    url=url,
+                    urls=[url],
+                    playlist_selection=None,
+                    batch_mode=False,
+                    single_video_only=True,
+                )
+                if saved_signature != job_attempt_signature(item_job):
+                    continue
+                expected_variant = job_output_variant(item_job)
+            if metadata_output_variant(record) == expected_variant:
+                result.setdefault((position, video_id), []).append(record)
     return result
 
 

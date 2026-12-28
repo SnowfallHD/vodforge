@@ -5761,6 +5761,14 @@ class DownloadWorkerCore:
                 urls=[item_url],
                 single_video_only=item_single_video_only,
             )
+            if (
+                job.retry_of_run_id
+                and job.use_cookies
+                and not youtube_link(item_url).public_url()
+            ):
+                # One mixed list must not extend YouTube access to other sites.
+                child.use_cookies = False
+                child.cookie_file = child.cookie_browser = None
             self.events.put(
                 (
                     "batch_item",
@@ -7994,7 +8002,13 @@ class DownloadWorkerCore:
         """An offline success requires the original export receipt and bytes."""
         if not source.retry_copies:
             return None
-        key = item.entry["playlist_index"], item.entry["id"]
+        video_id = _verified_youtube_playlist_item_id(item.entry)
+        position = (
+            1 if job.single_video_only else item.entry.get("playlist_index", item.index)
+        )
+        if not video_id or type(position) is not int:
+            return None
+        key = position, video_id
         for record in source.retry_copies.get(key, ()):
             path = history_output_path(record)
             if path is None or not is_regular_file_beneath(job.output_dir, path):

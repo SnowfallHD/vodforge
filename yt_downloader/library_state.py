@@ -17,6 +17,7 @@ from .history import (
 )
 from .library_annotations import LibraryAnnotation, resolve_annotation_owner
 from .models import DownloadJob, OutputType
+from .playlist_selection import youtube_link
 from .run_identity import annotate_job_metadata
 from .thumbnail_state import matching_thumbnail_image
 
@@ -251,6 +252,19 @@ def _clean_projection_row(info: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def interrupted_list_title(job: DownloadJob) -> str:
+    """Keep the list's identity separate from the last video preview."""
+    if job.terminal_status not in {"Partial", "Stopped"} or job.exact_item_retry:
+        return ""
+    if job.batch_mode:
+        return f"URL list · {len(job.urls)} links"
+    if job.playlist_selection:
+        return job.playlist_selection.title.strip() or "Playlist"
+    if not job.single_video_only and youtube_link(job.url).playlist:
+        return str((job.preview_info or {}).get("playlist_title") or "Playlist")
+    return ""
+
+
 def _replacement_target(job: DownloadJob) -> tuple[str, ...] | None:
     origin = job.origin_run_id
     if not origin or origin == job.execution_run_id or job.item_terminal_emitted:
@@ -448,8 +462,12 @@ class LibraryProjectionOwner:
         )
         for kind, job in ordered_sources:
             run_id = str(job.run_id)
+            # A saved child owns its own file. The interrupted list still owns
+            # the remaining work, even if the last preview was that child.
+            list_title = interrupted_list_title(job) if kind == "terminal" else ""
             if (
-                job.terminal_status != "Paused"
+                not list_title
+                and job.terminal_status != "Paused"
                 and run_id in committed_run_ids
                 and (
                     kind != "active"
@@ -463,6 +481,8 @@ class LibraryProjectionOwner:
             ):
                 continue
             row = _clean_projection_row(job.preview_info or {})
+            if list_title:
+                row = {"title": list_title}
             # A missing-file retry inherits the selected saved row as a preview.
             # Its committed run ID belongs to the source export.
             row.pop("vodforge_run_id", None)

@@ -60,8 +60,11 @@ Rules that keep this working:
 
 1. Explicit selection records the playlist, positions and video IDs in the
    `DownloadJob` alongside the settings. A later listing cannot edit that job.
-   On Resume a prior result must match the requested identity, profile and
-   recorded bytes before the worker skips a transfer.
+   On **Resume** or **Retry remaining**, the worker checks the source,
+   destination, output settings and recorded bytes before skipping a transfer.
+   A playlist item recovered separately must also match the original position
+   and video ID. The current YouTube access setting applies to the new attempt.
+   The journal and Library do not supply credentials.
 2. The worker expands playlists, analyzes each item and builds an `ExportPlan` or
    `AudioExportPlan` from real source formats (`export_planning.py`,
    `original_audio.py`, `source_selection.py`).

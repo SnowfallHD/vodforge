@@ -14,7 +14,7 @@ features. [Architecture](architecture.md) identifies the code that owns each vie
 | Activity | Recorded technical activity | Search, jump to results, copy where offered |
 | My Files | Physical folders and files at their real location | Browse, Back, Open this folder, select file |
 | All media | Saved media independent of directory hierarchy | Select item, open details, play |
-| Issues & Recovery | Interrupted attempts without an export (including Paused and Partial runs) and missing saved media | Locate, recover, Resume, Retry |
+| Issues & Recovery | Interrupted attempts, partially saved lists and missing saved media | Locate, recover, Resume, Retry remaining |
 
 Top navigation returns to its main screen. Back follows the recorded route that
 opened details or the player. My Files Back returns through folder navigation.
@@ -48,10 +48,13 @@ metadata uses a file emblem inside the recessed preview well. Open this folder
 lives in the right inspector. A missing-media route opens the specific issue in
 Issues & Recovery rather than duplicating recovery controls in My Files.
 
-Retry offers a choice: **Same settings** retries with the run's saved
-configuration; **Change settings** opens the run in Issues & Recovery with its
-retry settings. A Paused run, interrupted when VODForge closed, offers **Resume**,
-which continues the remaining URLs.
+For a failed run, **Same output settings** keeps its output configuration.
+**Change settings** opens that run in Issues & Recovery. A partially saved
+list has its own row alongside individual issues. **Retry remaining** checks
+existing copies and **Retry settings** lets you review YouTube access while
+keeping output settings fixed. **Resume** continues a paused run. Each manual
+retry or resume uses the current YouTube access choice for YouTube links.
+
 In recovery, group identity/status, source, retry settings and actions. Reuse Forge's
 output choices and Custom component. Expanded choices stay directly under their
 trigger. Retry remains in recovery with live preparing/downloading/conversion

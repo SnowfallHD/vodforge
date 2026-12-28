@@ -497,7 +497,7 @@ Column {
                 property string selectionKey: ""
                 label: "Retry settings  " + (expanded ? "▴" : "▾")
                 visible: (!inspector.item.missing || inspector.item.canRedownload)
-                         && inspector.item.status !== "Paused" && inspector.item.status !== "Partial"
+                         && inspector.item.status !== "Paused" && !inspector.item.sidecarsOnly
                 width: parent.width; height: 30; size: "inline"
                 onActivated: expanded = !expanded
             }
@@ -505,6 +505,26 @@ Column {
                 width: parent.width
                 spacing: 8
                 visible: retrySettingsToggle.visible && retrySettingsToggle.expanded
+                         && inspector.item.status === "Partial"
+                Text {
+                    objectName: "libraryIssueRemaining"
+                    text: "Retry checks the saved files and skips verified copies. Remaining items use the original output settings."
+                    width: parent.width; wrapMode: Text.WordWrap
+                    color: theme.muted; font.pixelSize: 13
+                }
+                StoneButton {
+                    objectName: "libraryIssueRetryAccess"
+                    visible: !!inspector.issueSettings.youtube_access
+                    width: parent.width; height: 40
+                    label: "YouTube access  ·  " + inspector.appBridge.cookieSource
+                    onActivated: inspector.appBridge.openYoutubeAccess()
+                }
+            }
+            Column {
+                width: parent.width
+                spacing: 8
+                visible: retrySettingsToggle.visible && retrySettingsToggle.expanded
+                         && inspector.item.status !== "Partial"
             Text { text: "Save to"; visible: !inspector.item.missing || inspector.item.canRedownload; color: theme.muted; font.pixelSize: 12; font.bold: true }
             OutputPathField {
                 objectName: "libraryIssueOutputFolder"
@@ -876,7 +896,7 @@ Column {
             visible: !!inspector.item.issue && !inspector.item.retryUnavailable && (!inspector.item.missing || inspector.item.canRedownload)
             width: parent.width; height: 42
             label: inspector.item.retryLabel || (!inspector.item.missing && inspector.item.status === "Paused" ? "Resume" :
-                   !inspector.item.missing && inspector.item.status === "Partial" ? "Retry" : "Download")
+                   !inspector.item.missing && inspector.item.status === "Partial" ? "Retry remaining" : "Download")
             primary: enabled
             enabled: inspector.item.missing ?
                      inspector.item.canRedownload && ["Queued", "Preparing", "Downloading", "Transcoding"].indexOf(inspector.item.status) < 0 :
