@@ -19,6 +19,14 @@ signed installer with the PC's registration restored afterwards). This journey
 replaces the per-commit native controller scripts earlier rounds wrote by hand;
 the screenshot-backed recorder below remains for release receipts.
 
+For installer and updater journeys, use a fresh job ID on an idle test
+desktop. The worker saves the existing uninstall entry and verifies copies
+of any shortcuts before it starts. A failed backup stops the test. An
+initially absent entry or shortcut stays absent after cleanup. Check
+`passed` and `registration_restored` in `receipt.json` before the next run.
+If restoration fails, keep the job folder and its `registration-backup`
+until you reconcile the reported problems with the original desktop state.
+
 On an Apple silicon Mac, `--arch x86_64` runs a universal app as Intel code
 under Rosetta and fails unless macOS reports the process as translated
 (`P_TRANSLATED`); the result records `app_arch` and, at launch, `rosetta`.

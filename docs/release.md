@@ -146,7 +146,7 @@ waive it by rerunning until it passes.
      (the terminal needs Accessibility permission; Screen Recording too for window
      images).
    - **Intel Mac:** install the same DMG and run the same journey on Intel hardware. For supplementary coverage, use `--arch x86_64` on Apple silicon and record that the test used Rosetta.
-   - **Windows:** use the [Windows runner](../engineering-quality/runners/README.md) on a dedicated test desktop. Run once with the extracted portable application and once with the signed installer. The installer test temporarily changes uninstall registration and shortcuts.
+   - **Windows:** use the [Windows runner](../engineering-quality/runners/README.md) on a dedicated test desktop. Run once with the extracted portable application and once with the signed installer. Verify that the installer and updater receipts confirm restoration of the original uninstall entry and shortcuts before continuing.
 
    Then run `engineering-quality/runners/deletion_journey.py` the same way on each
    machine (Library deletion through the app's buttons, checked against the real
