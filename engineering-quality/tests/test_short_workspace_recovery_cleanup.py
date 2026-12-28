@@ -30,6 +30,26 @@ def test_workspace_is_short_private_unique_and_receipted(monkeypatch, tmp_path):
     assert first.exists() and second.exists()
 
 
+def test_retained_source_workspace_is_private_and_respects_override(
+    monkeypatch, tmp_path
+):
+    monkeypatch.delenv("VODFORGE_QUALITY_WORKSPACE_ROOT", raising=False)
+    reports = tmp_path / "reports"
+    parent = tmp_path / ".runs"
+    root = cli._create_quality_workspace(reports, "first", retained_parent=parent)
+    assert root.parent == parent
+    assert json.loads((reports / "workspace.json").read_bytes())["run_root"] == str(
+        root
+    )
+    if os.name != "nt":
+        assert parent.stat().st_mode & 0o777 == 0o700
+    monkeypatch.setenv("VODFORGE_QUALITY_WORKSPACE_ROOT", str(tmp_path))
+    second = cli._create_quality_workspace(
+        reports / "second", "second", retained_parent=parent
+    )
+    assert second.parent == tmp_path and root.is_dir()
+
+
 def test_explicit_workspace_parent_and_unrelated_files_preserved(monkeypatch, tmp_path):
     sentinel = tmp_path / "unrelated.txt"
     sentinel.write_text("keep")

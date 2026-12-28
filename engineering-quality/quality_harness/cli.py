@@ -665,9 +665,13 @@ def run_profile(
             ui=args.ui,
         )
         print(f"[quality] linking repository suite from {reuse}", flush=True)
-    # Keep the isolated output path short enough for the production
-    # Windows-compatible media path limit, even from a named worktree.
-    run_root = _create_quality_workspace(report_dir, run_id)
+    # macOS may prune temporary evidence during signing. Keep the short
+    # system path on Windows for the production media path limit.
+    run_root = _create_quality_workspace(
+        report_dir,
+        run_id,
+        retained_parent=harness_root / ".runs" if sys.platform == "darwin" else None,
+    )
     from .telemetry_checks import install_telemetry_guard
 
     install_telemetry_guard()

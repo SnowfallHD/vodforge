@@ -59,6 +59,13 @@ stdout progress. The Qt component group has a two-hour total limit. Each
 other pytest group has a 30-minute total limit. Individual tests keep their
 own deadlines. A timeout fails the gate and preserves both output streams.
 
+Keep each report and the workspace listed in its `workspace.json` together
+until release verification is complete. On macOS the source checks use the
+ignored `engineering-quality/.runs/` folder so temporary-file cleanup cannot
+remove evidence during signing. Other platforms use a short system temporary
+path. For a longer review, set `VODFORGE_QUALITY_WORKSPACE_ROOT` to an existing
+private directory with a short absolute path before running the checks.
+
 For a smaller pre-commit check, run FAST alone.
 
 ```sh

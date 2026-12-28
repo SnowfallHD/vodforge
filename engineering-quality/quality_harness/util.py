@@ -12,16 +12,27 @@ import tempfile
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 
-def create_quality_workspace(report_dir: Path, run_id: str) -> Path:
+def create_quality_workspace(
+    report_dir: Path, run_id: str, *, retained_parent: Path | None = None
+) -> Path:
     """Retain one private short workspace and an external receipt for later cleanup."""
-    workspace_parent = Path(
-        os.environ.get("VODFORGE_QUALITY_WORKSPACE_ROOT", tempfile.gettempdir())
-    )
+    override = os.environ.get("VODFORGE_QUALITY_WORKSPACE_ROOT")
+    if override is not None:
+        workspace_parent = Path(override)
+    elif retained_parent is not None:
+        workspace_parent = retained_parent
+        if not workspace_parent.is_absolute() or workspace_parent.is_symlink():
+            raise ValueError(
+                "Retained workspace parent must be an absolute directory without redirection"
+            )
+        workspace_parent.mkdir(mode=0o700, exist_ok=True)
+    else:
+        workspace_parent = Path(tempfile.gettempdir())
     if not workspace_parent.is_absolute():
         raise ValueError("VODFORGE_QUALITY_WORKSPACE_ROOT must be absolute")
     run_root = Path(tempfile.mkdtemp(prefix="vfq-", dir=workspace_parent)).resolve()
@@ -34,11 +45,7 @@ def create_quality_workspace(report_dir: Path, run_id: str) -> Path:
 
 
 def utc_now() -> str:
-    return (
-        datetime.now(timezone.utc)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z")
-    )
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def sha256_file(path: Path) -> str:
