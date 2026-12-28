@@ -79,8 +79,14 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    needs: fast-static
-    if: ${{ !cancelled() && needs.fast-static.result != 'failure' && !(inputs.artifacts_only && inputs.qa_macos_only) }}
+    # A new attempt can invalidate an earlier environment approval. Finish the
+    # unsigned Mac package before requesting signing access for a draft.
+    needs: [fast-static, macos-universal]
+    if: >-
+      ${{ !cancelled() && (
+        (inputs.artifacts_only && !inputs.qa_macos_only) ||
+        (!inputs.artifacts_only && needs.fast-static.result == 'success' && needs.macos-universal.result == 'success')
+      ) }}
     runs-on: windows-latest
     environment: release
     env:
@@ -247,10 +253,9 @@ jobs:
           if-no-files-found: error
 
   macos:
-    needs: fast-static
-    if: ${{ !cancelled() && needs.fast-static.result != 'failure' && !(inputs.artifacts_only && inputs.qa_windows_only) }}
+    # Standalone architecture packages are private QA artifacts.
+    if: ${{ inputs.artifacts_only && !inputs.qa_windows_only }}
     strategy:
-      # One architecture failing shouldn't hide the other's result.
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.artifacts_only && inputs.qa_macos_only && inputs.qa_intel_only && '[{"os":"macos-15-intel","architecture":"x64"}]' || '[{"os":"macos-15","architecture":"arm64"}]') }}
@@ -259,7 +264,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify release repository
         run: python3 -m scripts.release_repository
-      - name: Install build dependencies
+      - &mac-dependencies
+        name: Install Apple silicon build dependencies
+        if: runner.arch == 'ARM64'
         run: |
           if ! brew install python@3.13 ffmpeg deno; then
             for formula in python@3.13 ffmpeg deno; do
@@ -269,6 +276,14 @@ jobs:
           echo "$(brew --prefix python@3.13)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix ffmpeg)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix deno)/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@v5
+        if: runner.arch == 'X64'
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Use pinned Intel tools for the standalone QA app
+        if: runner.arch == 'X64'
+        run: bash engineering-quality/runners/intel_test_tools.sh --with-deno
       - name: Check Intel QA hover routing before full build
         if: ${{ inputs.artifacts_only && inputs.qa_macos_only && inputs.qa_intel_only }}
         env:
@@ -312,7 +327,7 @@ jobs:
           name: macos-${{ matrix.architecture }}-review-app
           path: dist/release/*
           if-no-files-found: error
-      - name: Collect this architecture's FFmpeg and Deno for the universal app
+      - name: Collect this architecture's FFmpeg and Deno for QA
         run: |
           .venv/bin/python -m scripts.collect_macos_helpers --output build/helpers-${{ matrix.architecture }}
           # A tar keeps the executable bits that artifact uploads drop.
@@ -325,18 +340,26 @@ jobs:
           if-no-files-found: error
 
   macos-universal:
-    if: ${{ !(inputs.artifacts_only && (inputs.qa_windows_only || inputs.qa_intel_only)) }}
-    needs: macos
+    needs: fast-static
+    if: >-
+      ${{ !cancelled() && (
+        (inputs.artifacts_only && !inputs.qa_windows_only && !(inputs.qa_macos_only && inputs.qa_intel_only)) ||
+        (!inputs.artifacts_only && needs.fast-static.result == 'success')
+      ) }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: build/helper-archives
-          pattern: macos-helpers-*
-          merge-multiple: true
-      - name: Unpack the Apple silicon helpers
-        run: tar -C build -xf build/helper-archives/helpers-arm64.tar
+      - name: Verify release repository
+        run: python3 -m scripts.release_repository
+      - *mac-dependencies
+      - name: Check macOS inputs and run all source tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build_macos.sh --source-checks
+      - name: Collect the Apple silicon helpers on the universal builder
+        run: |
+          test "$(uname -m)" = arm64
+          .venv/bin/python -m scripts.collect_macos_helpers --output build/helpers-arm64
       # Homebrew no longer provides ready-made Intel packages, so the Intel
       # FFmpeg and ffprobe come from a published release and Deno from its own
       # official release, both pinned by SHA-256 in scripts/extract_intel_helpers.py.
@@ -418,6 +441,9 @@ jobs:
         with:
           name: macos-universal-receipts
           path: |
+            build/macos-input-compatibility.json
+            build/helpers-arm64-receipt.json
+            build/helpers-x64-receipt.json
             build/universal-env/universal-env.json
             build/universal-helpers/universal-helper-closure.json
             build/universal/*.json

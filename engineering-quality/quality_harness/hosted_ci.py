@@ -46,8 +46,12 @@ def _split_jobs(jobs: dict[str, Any]) -> set[str]:
             job = jobs[key]
             gate = jobs[f"check-{key}"]
             label = f"test ({system}-latest, {version})"
+            # Earlier releases ran both Python versions on Apple silicon.
+            runners = {f"{system}-latest"}
+            if key == "macos311":
+                runners.add("macos-15-intel")
             if (
-                job["runs-on"] != f"{system}-latest"
+                job["runs-on"] not in runners
                 or job["env"]["PYTHON_VERSION"] != version
                 or job["strategy"]["matrix"] != {"group": groups}
                 or "name" in job

@@ -59,9 +59,18 @@ jobs:
       - name: Install media test tools (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libegl1 libopengl0 libxkbcommon-x11-0 libxcb-cursor0
-      - name: Install media test tools (macOS)
-        if: runner.os == 'macOS'
+      - name: Install media test tools (Apple silicon)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      - name: Cache the pinned Intel media archive
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-source.zip
+          key: intel-media-${{ hashFiles('scripts/extract_intel_helpers.py') }}
+      - name: Use the release's pinned media tools (Intel Mac)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: bash engineering-quality/runners/intel_test_tools.sh
       - name: Install media test tools (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -109,7 +118,9 @@ jobs:
     steps: *test-steps
 
   macos311:
-    runs-on: macos-latest
+    # Exercise the oldest supported Mac on Intel and share the queue load
+    # between GitHub's two native Mac architectures.
+    runs-on: macos-15-intel
     timeout-minutes: 120
     env:
       PYTHON_VERSION: "3.11"

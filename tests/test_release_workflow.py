@@ -91,7 +91,7 @@ def test_draft_receives_only_the_universal_mac_app():
     assert [n for n in universal if n.startswith("vodforge-")] == [
         "vodforge-macos-universal2-unsigned"
     ]
-    assert jobs["macos-universal"]["needs"] == "macos"
+    assert jobs["macos-universal"]["needs"] == "fast-static"
     assert set(jobs["draft"]["needs"]) == {"windows", "macos-universal"}
 
 
@@ -519,17 +519,51 @@ def test_builds_collect_impersonation_runtime(tmp_path):
 
 
 def test_private_windows_qa_skips_mac_without_changing_release_gate():
-    workflow = (ROOT / ".github/workflows/release.yml").read_text()
-    mac = workflow.split("  macos:\n", 1)[1].split("    steps:", 1)[0]
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    assert jobs["draft"]["if"] == "${{ !inputs.artifacts_only }}"
+    assert jobs["windows"]["environment"] == "release"
+    # Each private path handles a skipped prerequisite. For a public draft
+    # every prerequisite must have succeeded before the environment opens.
+    for key, private, official in (
+        (
+            "windows",
+            "inputs.artifacts_only && !inputs.qa_macos_only",
+            "needs.fast-static.result == 'success' && needs.macos-universal.result == 'success'",
+        ),
+        (
+            "macos-universal",
+            "inputs.artifacts_only && !inputs.qa_windows_only && !(inputs.qa_macos_only && inputs.qa_intel_only)",
+            "needs.fast-static.result == 'success'",
+        ),
+    ):
+        guard = " ".join(jobs[key]["if"].split())
+        assert guard == (
+            "${{ !cancelled() && ( "
+            f"({private}) || (!inputs.artifacts_only && {official})"
+            " ) }}"
+        )
+
+
+def test_draft_runs_source_checks_and_collects_helpers_without_thin_build():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    assert "inputs.artifacts_only &&" in jobs["macos"]["if"]
+    universal = jobs["macos-universal"]
+    assert universal["runs-on"] == "macos-15"
+    commands = "\n".join(step.get("run", "") for step in universal["steps"])
+    assert "build_and_package_macos.sh" not in commands
+    assert "actions/download-artifact" not in str(universal["steps"])
     assert (
-        "if: ${{ !cancelled() && needs.fast-static.result != 'failure'"
-        " && !(inputs.artifacts_only && inputs.qa_windows_only) }}"
-    ) in mac
-    draft = workflow.split("  draft:\n", 1)[1].split("    steps:", 1)[0]
-    assert "if: ${{ !inputs.artifacts_only }}" in draft
-    assert "needs: [windows, macos-universal]" in draft
-    universal = workflow.split("  macos-universal:\n", 1)[1].split("    steps:", 1)[0]
-    assert "inputs.qa_windows_only" in universal
+        commands.index("./build_macos.sh --source-checks")
+        < commands.index("scripts.collect_macos_helpers --output build/helpers-arm64")
+        < commands.index("scripts.assemble_universal_helpers")
+        < commands.index("scripts.build_universal_macos --build")
+    )
+    build = (ROOT / "build_macos.sh").read_text()
+    assert "engineering-quality/runners/ci_tests.py all" in build
 
 
 def test_windows_source_pin_is_exact_and_ignored_outside_private_windows_mode():
@@ -591,9 +625,7 @@ def test_release_build_takes_intel_helpers_from_the_pinned_archive():
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
-    # The last entry is the matrix every release build uses.
-    release_matrix = jobs["macos"]["strategy"]["matrix"]["include"].split("||")[-1]
-    assert "macos-15-intel" not in release_matrix and '"arm64"' in release_matrix
+    assert jobs["macos-universal"]["runs-on"] == "macos-15"
     steps = jobs["macos-universal"]["steps"]
     names = [step.get("name", "") for step in steps]
     intel = steps[names.index("Take the Intel helpers from the pinned published app")]

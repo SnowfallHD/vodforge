@@ -45,10 +45,17 @@ decodes the result. [Corpus policy](corpus/manifest.json) ·
 Each OS and Python combination runs four Qt component jobs and one job for
 core, scene and updater tests in separate processes. Rerun the failed group
 in GitHub Actions. Its required platform check runs again automatically.
+The Mac jobs run Python 3.11 on Intel with macOS 15 and Python 3.13 on
+Apple silicon. The protected summary names stay the same. The Intel jobs
+check the pinned archive's SHA-256 on every use, including cache hits.
 
 Use `python engineering-quality/runners/ci_tests.py qt --shard qt-1` to run
 one group locally. Omit `--shard` for every Qt component test or add
-`--collect-only` to inspect the selection. Release builds still run full groups.
+`--collect-only` to inspect the selection. To run the same suite on one
+machine, use `python engineering-quality/runners/ci_tests.py all`. The
+universal Mac workflow uses this command after checking its inputs. It
+runs up to three independent processes at once, gives each a separate
+temporary directory and reports every group before returning a failure.
 
 The runner assigns whole modules to the least loaded group, longest first.
 [Module timings](runners/qt_module_seconds.json) are rounded mean seconds

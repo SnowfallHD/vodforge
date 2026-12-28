@@ -5,8 +5,8 @@ executables plus each non-system library they load (directly or indirectly),
 stored under the name the loader asks for. `scripts/assemble_universal_helpers.py`
 then rewrites those references and combines two such folders.
 
-Run it on the architecture being collected (the release workflow runs it on the
-Apple silicon and Intel runners after installing the Homebrew tools):
+The release workflow runs this on the Apple silicon builder. The pinned Intel
+inputs are prepared by scripts/extract_intel_helpers.py.
 
     python -m scripts.collect_macos_helpers --output helpers-arm64
 """

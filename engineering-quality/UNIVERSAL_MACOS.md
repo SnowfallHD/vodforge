@@ -22,6 +22,11 @@ The draft workflow builds the unsigned universal app. The Mac finalizer signs an
 
 ## How the release builds it
 
+The macOS 15 job checks the build inputs, runs the complete source suite and
+collects the Apple silicon helpers in one checkout. The only app bundle built
+for the draft is the universal app. A separate single-architecture app is
+available in the artifacts-only QA workflow.
+
 | Step | Where | What it does |
 | --- | --- | --- |
 | 1. Helpers per architecture | `scripts/collect_macos_helpers.py` on the Apple silicon runner; `scripts/extract_intel_helpers.py` for Intel | Copies FFmpeg, ffprobe and Deno plus every non-system library they load into a flat folder, stored under the names the loader asks for. The Intel FFmpeg and ffprobe come from a published VODForge release and the Intel Deno from Deno's official release, because Homebrew no longer provides ready-made Intel packages. Both are pinned by SHA-256 and change only when a pin changes. |
