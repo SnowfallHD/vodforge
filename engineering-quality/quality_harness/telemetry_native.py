@@ -118,7 +118,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "2c6fd20d91b3fd32defd984f2166b99fc1671260485446c16ea86bba4b672ef3"
+_COLLECTION_DIGEST = "955eeb7e58114eed74cf7d41d1724b5fb06790206891c3a2088852c444e91b45"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -188,7 +188,7 @@ _COLLECTION_METHODS = {
             "terminal_retry_source",
             "_validated_cookie_inputs",
         ),
-        "c1ab68308cdfebe4f16c28e030c9618d9dd51e70ceba7e8f7c007d1967b332a8",
+        "1b30422a68d4c30b7542c7a47e8d49be85f2fa05652631be1a1dd69c468fa1dd",
     ),
     # reviewed_annotation, Bridge
     "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
@@ -198,7 +198,7 @@ _COLLECTION_METHODS = {
     # reviewed_annotation, DownloadRuntime
     "2a8c1af36ec97da447d058fa5e3177f0c29b85b748b1267624fc51178217d8bd": (
         ("_publish_record", "_record_item_terminal", "_retire_replaced_playlist_issue"),
-        "a5b85e9d854939aa1b255d527e9f532f2cf14119a5fde3d405822a21e4999856",
+        "f9520bc41a7e294cbf146a973d7bde75c763357a758784bff4a7e297e7014918",
     ),
     # reviewed_visual_source, Bridge
     "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (

@@ -52,8 +52,8 @@ class DownloadErrorMessage(str):
 class YouTubeAccessMessage(str):
     """Terminal text that offers to open Settings → YouTube access.
 
-    The string is the full sentence form for logs and run details; the
-    attributes hold the same content split up for the recovery pop-up.
+    The string is the summary for logs and run details. The attributes
+    include step-by-step instructions for the recovery pop-up.
     """
 
     action = "open_youtube_access"
@@ -379,11 +379,23 @@ def youtube_access_message(
             )
     steps = _access_steps(kind, cookies_on=cookies_on, several=several)
     tip = "" if kind in ACCOUNT_CODES else VPN_TIP
-    text = " ".join(
-        part
-        for part in (f"{title}.", summary, "In Settings → YouTube access:", *steps, tip)
-        if part
-    )
+    if stopped_after and kind == REFUSED:
+        text = (
+            f"{summary} Wait a few minutes, then retry. "
+            "If it happens again, review Settings → YouTube access."
+        )
+    else:
+        text = " ".join(
+            part
+            for part in (
+                f"{title}.",
+                summary,
+                "In Settings → YouTube access:",
+                *steps,
+                tip,
+            )
+            if part
+        )
     return YouTubeAccessMessage(
         text,
         title=title,

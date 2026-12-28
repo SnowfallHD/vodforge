@@ -746,6 +746,13 @@ class DownloadRuntime:
             run_id=uuid.uuid4().hex,
             origin_run_id=None if status in {"Paused", "Partial"} else previous.run_id,
             retry_of_run_id=previous.execution_run_id or previous.run_id,
+            list_origin_run_id=(
+                previous.list_origin_run_id or previous.run_id
+                if previous.batch_mode
+                or previous.playlist_selection
+                or (not previous.single_video_only and youtube_link(url).playlist)
+                else None
+            ),
             execution_run_id=None,
             preview_source_owner=None,
             annotation_source_owner=previous.annotation_source_owner,
@@ -1202,7 +1209,11 @@ class DownloadRuntime:
         for issue in self.recovered:
             previous = issue.preview_info or {}
             if (
-                issue.execution_run_id == issue.origin_run_id == job.retry_of_run_id
+                issue.execution_run_id
+                and issue.execution_run_id == issue.origin_run_id
+                and issue.execution_run_id != job.run_id
+                and (issue.list_origin_run_id or issue.execution_run_id)
+                == (job.list_origin_run_id or job.retry_of_run_id)
                 and previous.get("playlist_index") == position
                 and previous.get("playlist_id") == playlist
                 and previous.get("id") == video

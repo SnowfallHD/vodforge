@@ -429,7 +429,13 @@ Column {
                 width: parent.width
                 spacing: 10
                 visible: !inspector.item.sidecarsOnly && !inspector.item.retryUnavailable
-            Text { visible: !inspector.item.missing || inspector.item.canRedownload; text: inspector.issueSettings.batch_count ? inspector.issueSettings.batch_count + " SAVED LINKS  ·  FIRST LINK" : "SOURCE VIDEO"; color: theme.muted; font.pixelSize: 12; font.bold: true }
+            Text {
+                visible: !inspector.item.missing || inspector.item.canRedownload
+                text: inspector.issueSettings.batch_count
+                      ? inspector.issueSettings.batch_count + " SAVED LINKS  ·  FIRST LINK"
+                      : "SOURCE LINK"
+                color: theme.muted; font.pixelSize: 12; font.bold: true
+            }
             Row {
                 visible: (!inspector.item.missing || inspector.item.canRedownload)
                          && !inspector.issueSettings.source_editable

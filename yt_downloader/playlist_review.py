@@ -308,7 +308,12 @@ def paused_playlist_progress(
         # Repeated interruptions can leave files under several previous run IDs.
         # Only include matching receipts anchored to this selection's lineage.
         signatures: set[str] = set()
-        for key in {job.run_id, job.retry_of_run_id, job.execution_run_id}:
+        for key in {
+            job.run_id,
+            job.retry_of_run_id,
+            job.execution_run_id,
+            job.list_origin_run_id,
+        }:
             if key:
                 signatures.update(by_run.get(key, ()))
         positions = {

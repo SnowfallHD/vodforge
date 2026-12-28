@@ -253,14 +253,19 @@ def test_retry_partial_list_after_restart_keeps_verified_exports(
     selection = PlaylistSelection("PLexample", "Field notes", tuple(enumerate(ids, 1)))
     analyzed = []
     transfers = []
-    retrying = False
+    # A second refusal can stop the retry before an older failure is reached.
+    repeated = not batch and access == "cookies.txt"
+    initial = ids[:2] if repeated else [ids[0], ids[2]]
+    phase = "initial"
 
     def analyze(_ydl, options, _cookies, url, _label, **_kw):
         identifier = service.youtube_url_video_id(url)
         source = (options.get("cookiesfrombrowser"), options.get("cookiefile"))
         session = _cookies or (() if source == (None, None) else (source,))
         analyzed.append((identifier, session))
-        if not retrying and identifier not in (ids[0], ids[2]):
+        if phase == "initial" and repeated and identifier == ids[2]:
+            return {"id": identifier, "webpage_url": url, "formats": []}, session
+        if phase == "interrupted" or (phase == "initial" and identifier not in initial):
             raise refused()
         return {
             "id": identifier,
@@ -297,12 +302,21 @@ def test_retry_partial_list_after_restart_keeps_verified_exports(
         [partial] = _settle_worker(runtime)
         assert "refused 3 videos in a row" in partial
         assert [r[0] for r in analyzed] == ids[:6]
-        assert transfers == [ids[0], ids[2]]
+        assert transfers == initial
         saved = {
             f: (f.read_bytes(), f.stat().st_mtime_ns)
             for f in offline_worker.rglob("*.mp3")
         }
         assert len(saved) == 2
+        if repeated:
+            phase = "interrupted"
+            analyzed.clear()
+            job = runtime.retry_terminal(job.run_id)
+            [partial] = _settle_worker(runtime)
+            assert "refused 3 videos in a row" in partial
+            assert [row[0] for row in analyzed] == ids[2:5]
+            assert transfers == initial
+            assert any(ids[5] in item.url for item in runtime.recovered)
     finally:
         runtime.close()
 
@@ -313,7 +327,7 @@ def test_retry_partial_list_after_restart_keeps_verified_exports(
     window = engine.rootObjects()[0]
     try:
         window.resize(1100, 760)
-        retrying = True
+        phase = "recovered"
         analyzed.clear()
         cookie_file = tmp_path / "session-only.txt"
         cookie_file.write_text("fixture")
@@ -371,12 +385,12 @@ def test_retry_partial_list_after_restart_keeps_verified_exports(
         )
         [result] = _settle_worker(bridge._runtime)
         assert "7 valid output" in result
-        expected = [ids[1], *ids[3:]]
+        expected = [identifier for identifier in ids if identifier not in initial]
         browser = ("firefox",) if access == "Browser" else None
         file = str(cookie_file) if access == "cookies.txt" else None
         session = ((browser, file),) if access != "Public" else ()
         assert analyzed == [(identifier, session) for identifier in expected]
-        assert transfers == [ids[0], ids[2], *expected]
+        assert transfers == [*initial, *expected]
         assert len(bridge._runtime.history) == len(ids)
         assert not bridge._runtime.recovered
         assert not bridge._runtime.recovery.store.load_terminal_jobs()

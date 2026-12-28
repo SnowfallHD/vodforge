@@ -8098,7 +8098,9 @@ def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
             "the issue download button to be created",
         )
         button = window.findChild(QObject, "libraryIssueDownload")
-        assert button.property("label") == ("Resume" if status == "Paused" else "Retry")
+        assert button.property("label") == (
+            "Resume" if status == "Paused" else "Retry remaining"
+        )
         assert button.property("enabled")
         bridge.setIssueRetrySetting("output_type", "MP3")
         bridge.setIssueRetrySetting("export_mode", "Manual Override")

@@ -304,6 +304,9 @@ def test_three_refused_videos_in_a_row_stop_the_playlist(
     assert (kind, message.kind) == ("partial", "http_forbidden")
     assert message.kept == "1 finished video was kept."
     assert "refused 3 videos in a row" in message.summary
+    assert message.summary in message and message.heading not in message
+    assert "Wait a few minutes, then retry" in message
+    assert "Settings → YouTube access" in message
     # Someone already signed in is not told to sign in.
     assert any("choose Browser" in step for step in message.steps) is not use_cookies
     assert any("another browser" in step for step in message.steps) is use_cookies

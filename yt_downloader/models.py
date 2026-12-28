@@ -186,6 +186,8 @@ class DownloadJob:
     recovery_reason: str | None = None
     execution_run_id: str | None = None
     retry_of_run_id: str | None = None
+    # Stable across list retries. Children keep their actual execution ID.
+    list_origin_run_id: str | None = None
     metadata_keys: set[tuple[str, str]] = field(default_factory=set)
     history_identities: set[tuple[str, str, str]] = field(default_factory=set)
     history_archive_owners: set[str] = field(default_factory=set)
