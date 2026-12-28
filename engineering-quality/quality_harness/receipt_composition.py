@@ -16,6 +16,94 @@ from pathlib import Path, PurePosixPath
 from .source_identity import validate_manifest
 
 FORMAT = "vodforge-profile-composition-v1"
+STATIC_SUITE = "unit_static.repository_suite"
+
+
+def reusable_static(path, e2e, *, repository, machine, tools, ui):
+    """Bind one unchanged local repository suite to the packaged journey's candidate."""
+    from .aggregate_observation import ref
+    from .candidate_artifact import load_and_verify_candidate
+    from .release_gate import evaluate_fast_result, gate_outcome
+
+    journey = read_bound(ref(e2e.absolute()))
+    candidate_ref = journey.get("candidate_receipt_ref")
+    candidate = read_bound(candidate_ref)
+    binding = journey.get("candidate_binding") or {}
+    if (
+        binding.get("candidate_id") != candidate.get("candidate_id")
+        or binding.get("verified") is not True
+    ):
+        raise ValueError("A verified packaged journey is required for static reuse")
+    verified = load_and_verify_candidate(Path(candidate_ref["path"]))
+    if (
+        verified.get("candidate_id") != candidate["candidate_id"]
+        or read_bound(candidate_ref) != candidate
+    ):
+        raise ValueError("The candidate changed during verification")
+
+    source = ref(path.absolute())
+    earlier = read_bound(source)
+    _source_bound(earlier, candidate)
+    original = earlier["repository"]
+    if (
+        original.get("status_porcelain") != []
+        or repository.get("status_porcelain") != []
+        or any(
+            not repository.get(k) or original.get(k) != repository[k]
+            for k in ("commit", "root", "source_manifest_sha256")
+        )
+    ):
+        raise ValueError(
+            "Static reuse requires the same clean checkout, commit and manifest"
+        )
+    if (
+        not tools
+        or earlier.get("tool_versions") != tools
+        or earlier.get("ui") != ui
+        or any(
+            machine.get(k) is None or earlier.get("machine", {}).get(k) != machine[k]
+            for k in (
+                "system",
+                "release",
+                "machine",
+                "processor",
+                "python",
+                "platform",
+                "cpu_count_logical",
+                "disk_total_bytes",
+            )
+        )
+    ):
+        raise ValueError(
+            "Static reuse requires the same machine configuration, UI and tools"
+        )
+    if (
+        earlier.get("profile") != "normal"
+        or gate_outcome(evaluate_fast_result(earlier)) != "passed"
+    ):
+        raise ValueError("The original repository suite must pass FAST")
+    return candidate, {"result": source, "scenario_ids": [STATIC_SUITE]}
+
+
+def link_deep_static(candidate, static, fresh):
+    """Compose the remaining DEEP cases without replacing any newly run case."""
+    from .aggregate_observation import ref
+
+    original = read_bound(static["result"])
+    part = ref(fresh)
+    rerun = read_bound(part)
+    if (
+        rerun.get("profile") != "deep"
+        or any(original.get(k) != rerun.get(k) for k in ("tool_versions", "ui"))
+        or original["repository"]["commit"] != rerun["repository"]["commit"]
+        or original["repository"]["source_manifest_sha256"]
+        != rerun["repository"]["source_manifest_sha256"]
+    ):
+        raise ValueError("DEEP and FAST source or tools changed during verification")
+    ids = [s["id"] for s in rerun["scenarios"]]
+    return compose_profile(
+        candidate, "deep", [static, {"result": part, "scenario_ids": ids}]
+    )
 
 
 # Reviewed dispatch-only receipts: download existing candidates and observe them.

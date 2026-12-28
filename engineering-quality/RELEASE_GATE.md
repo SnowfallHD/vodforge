@@ -68,16 +68,33 @@ To run NORMAL independently, use the following command.
 
 NORMAL includes FAST evidence plus all normal headless production-pipeline correctness, reliability, concurrency, lifecycle, and security scenarios. If you ran the gates separately, supply the original `<fast-id>/engineering-quality/results.json` and `<normal-id>/results.json` in the release receipt and record both commands.
 
-DEEP / pre-release:
+### DEEP after the signed journey
+
+After the [packaged journey](#immutable-candidate-workflow) passes, run all the DEEP
+cases with the same source checkout and tools. Use a new report directory.
 
 ```sh
 ./engineering-quality/run deep \
   --soak-jobs 100 \
+  --reuse-static engineering-quality/reports/<source-id>/engineering-quality/results.json \
   --e2e-result engineering-quality/reports/<e2e-id>/e2e-result.json \
   --output-dir engineering-quality/reports/<deep-id>
 ```
 
 DEEP requires the 100-job retained-object/lifecycle contract, deep/public/fault coverage, and a separately completed packaged E2E receipt bound to the exact candidate.
+
+`--reuse-static` rechecks the original FAST result and the frozen candidate
+referenced by the journey. It links only the repository test and analysis
+suite when the clean commit, source manifest, checkout path, machine
+configuration, UI and recorded tool versions match. All other DEEP cases run
+again, including mutation, telemetry isolation and the 100-job workloads.
+Keep the source file, `fresh-results.json` and their evidence in place. The
+linked `results.json` binds both originals by path and SHA-256. Missing or
+changed originals invalidate it. Supply that linked file as `--deep-result`.
+
+If the environment has changed, omit `--reuse-static` and run the full profile.
+The option requires a full 100-job run and cannot be combined with
+`--scenario` or `--compare`.
 
 ## Immutable candidate workflow
 

@@ -155,7 +155,7 @@ def tool_commands(python: str) -> list[tuple[str, list[str], float]]:
 
 
 def run_static_suite(
-    repo_root: Path, case_dir: Path, *, deep: bool = False
+    repo_root: Path, case_dir: Path
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     case_dir.mkdir(parents=True, exist_ok=True)
     from .aggregate_observation import AggregateObservation, ref, save

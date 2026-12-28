@@ -74,6 +74,154 @@ def evidence(tmp_path):
     return candidate, original, save
 
 
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "",
+        "candidate",
+        "different",
+        "wrong_sha",
+        "dirty",
+        "machine",
+        "tools",
+        "static",
+        "source_changed",
+        "source_removed",
+        "extra_suite",
+        "fresh_changed",
+        "raw_changed",
+        "fresh_missing",
+        "different_ui",
+    ],
+)
+def test_reuse_keeps_one_exact_static_input_and_every_fresh_case(
+    evidence, tmp_path, monkeypatch, problem
+):
+    from pathlib import Path
+
+    from quality_harness import candidate_artifact
+    from quality_harness.aggregate_observation import save as record
+    from quality_harness.receipt_composition import (
+        STATIC_SUITE,
+        link_deep_static,
+        reusable_static,
+    )
+    from quality_harness.release_gate import FAST_REQUIRED_COMMANDS
+
+    candidate, original, save = evidence
+    candidate_ref = record(tmp_path / "candidate.json", candidate)
+    monkeypatch.setattr(
+        candidate_artifact, "load_and_verify_candidate", lambda path: candidate
+    )
+    e2e = tmp_path / "e2e.json"
+    record(
+        e2e,
+        {
+            "candidate_receipt_ref": candidate_ref,
+            "candidate_binding": {
+                "verified": True,
+                "candidate_id": "other"
+                if problem == "candidate"
+                else candidate["candidate_id"],
+            },
+        },
+    )
+    original["repository"].update(root=str(tmp_path), status_porcelain=[])
+    original.update(
+        profile="normal",
+        ui="qt",
+        tool_versions={"pytest": "1"},
+        machine={
+            "platform": "Windows",
+            "system": "Windows",
+            "release": "11",
+            "python": "3.13",
+            "machine": "AMD64",
+            "processor": "AMD64",
+            "cpu_count_logical": 8,
+            "disk_total_bytes": 1_000_000,
+        },
+    )
+    fresh = copy.deepcopy(original)
+    fresh.update(profile="deep")
+    commands = {
+        key: {"returncode": 0, "timed_out": False} for key in FAST_REQUIRED_COMMANDS
+    }
+    original["scenarios"] = [
+        {
+            "id": STATIC_SUITE,
+            "status": "passed",
+            "metrics": {
+                "command_failures": [],
+                "commands": commands,
+                "ruff_complexity_finding_count": 0,
+            },
+        },
+        {"id": "unit_static.bounded_mutation_history", "status": "passed"},
+        {"id": "unit_static.telemetry_isolation", "status": "passed"},
+    ]
+    if problem == "static":
+        commands["pytest"]["timed_out"] = True
+    if problem == "different":
+        original["repository"]["commit"] = "f" * 40
+    if problem == "wrong_sha":
+        original["repository"]["source_manifest_sha256"] = "f" * 64
+    if problem == "dirty":
+        original["repository"]["status_porcelain"] = [" M tests/test_main.py"]
+    if problem == "machine":
+        original["machine"]["processor"] = "arm64"
+    if problem == "tools":
+        original["tool_versions"]["pytest"] = "2"
+    if problem == "different_ui":
+        original["ui"] = "other"
+    earlier = Path(save()["result"]["path"])
+
+    def reuse():
+        return reusable_static(
+            earlier,
+            e2e,
+            repository=fresh["repository"],
+            machine=fresh["machine"],
+            tools=fresh["tool_versions"],
+            ui=fresh["ui"],
+        )
+
+    if problem in (
+        "candidate",
+        "different",
+        "wrong_sha",
+        "dirty",
+        "machine",
+        "tools",
+        "static",
+        "different_ui",
+    ):
+        with pytest.raises(ValueError):
+            reuse()
+        return
+    checked, selection = reuse()
+    if problem == "source_changed":
+        earlier.write_text("{}")
+    if problem == "source_removed":
+        earlier.unlink()
+    if problem == "extra_suite":
+        fresh["scenarios"].append(original["scenarios"][0])
+    if problem == "fresh_missing":
+        fresh["scenarios"] = []
+    remaining = tmp_path / "remaining.json"
+    record(remaining, fresh)
+    if problem in ("source_changed", "source_removed", "extra_suite", "fresh_missing"):
+        with pytest.raises(ValueError):
+            link_deep_static(checked, selection, remaining)
+        return
+    linked = link_deep_static(checked, selection, remaining)
+    assert sorted(s["id"] for s in linked["scenarios"]) == ["example", STATIC_SUITE]
+    assert verify_composition(linked, candidate)
+    if problem:
+        (remaining if problem == "fresh_changed" else earlier).write_text("{}")
+        assert not verify_composition(linked, candidate)
+
+
 def test_qualification_only_change_keeps_original_commit_and_exact_scenario(evidence):
     candidate, original, save = evidence
     before = copy.deepcopy(original)
