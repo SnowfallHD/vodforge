@@ -227,6 +227,28 @@ def youtube_player_check_message(diagnostic: object) -> str | None:
     )
 
 
+def youtube_formats_unavailable(facts: FailureDiagnostic | None) -> bool:
+    """An empty response with a player warning, not a missing quality or audio track."""
+    return (
+        facts is not None
+        and facts.stage == "analysis"
+        and facts.failure_code == "no_video_stream"
+        and facts.extractor_warning == "po_token_required"
+        and facts.format_list_state == "empty"
+        and facts.raw_format_count == 0
+    )
+
+
+def youtube_formats_message(count: int = 1) -> str:
+    target = "this video" if count == 1 else f"{count} videos in a row"
+    stopped = " VODForge stopped before the rest." if count > 1 else ""
+    return (
+        f"YouTube returned no video formats for {target}.{stopped} "
+        "Check for updates in Settings. If you're up to date, wait a while, "
+        "then choose Retry."
+    )
+
+
 def known_youtube_cause_message(diagnostic: object) -> str | None:
     """A specific explanation when the diagnostic shows why YouTube gave no media."""
     return youtube_rate_limit_message(diagnostic) or youtube_player_check_message(
@@ -460,7 +482,11 @@ def recovery_hint(
         return "access"
     if facts.reason in {"rate_limited", "network"} or youtube_rate_limit_message(facts):
         return ""
-    if youtube_player_check_message(facts) or facts.reason == "dependency_missing":
+    if (
+        (youtube and youtube_formats_unavailable(facts))
+        or youtube_player_check_message(facts)
+        or facts.reason == "dependency_missing"
+    ):
         return "update"
     if facts.reason == "authentication_required":
         return "access"

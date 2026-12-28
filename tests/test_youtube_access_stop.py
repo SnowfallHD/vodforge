@@ -18,7 +18,7 @@ from yt_downloader.download_error_presentation import (
     youtube_access_need,
     youtube_access_worth_offering,
 )
-from yt_downloader.failure_diagnostics import capture_failure
+from yt_downloader.failure_diagnostics import SourceSelectionError, capture_failure
 from yt_downloader.models import DownloadOutcome
 
 WATCH = "https://www.youtube.com/watch?v=video000001"
@@ -38,6 +38,17 @@ def refused():
     error = RuntimeError("unable to download video data: HTTP Error 403: Forbidden")
     error.__cause__ = urllib.error.HTTPError(WATCH, 403, "Forbidden", None, None)
     return error
+
+
+def unavailable(job, failure):
+    job.failure_stage = "analysis"
+    if failure != "empty":
+        job.extractor_warnings.add("po_token_required")
+    stream = "audio" if failure == "audio" else "video"
+    message = f"No usable {stream} source was available."
+    error = SourceSelectionError(message, [])
+    error.observe_extractor_info({"formats": [{}] if failure == "filtered" else []})
+    raise error
 
 
 def _playlist_app(monkeypatch, failures):
@@ -69,6 +80,8 @@ def _playlist_app(monkeypatch, failures):
         # The real logger records yt-dlp's warning; analysis then finds no formats.
         job.extractor_warnings.clear()
         failure = failures[item.index - 1]
+        if failure in {"formats", "empty", "filtered", "audio"}:
+            unavailable(job, failure)
         if failure == "bot":
             job.extractor_warnings.add("bot_challenge")
             raise RuntimeError("No usable video source was available.")
@@ -357,6 +370,8 @@ def _url_list(monkeypatch, tmp_path, plan, *, use_cookies=False):
         failure = plan[urls.index(job.url)]
         started.append(failure)
         job.extractor_warnings.clear()
+        if failure in {"formats", "empty", "filtered", "audio"}:
+            unavailable(job, failure)
         if failure == "bot":
             job.extractor_warnings.add("bot_challenge")
             raise RuntimeError("No usable video source was available.")
@@ -459,3 +474,58 @@ def test_a_refusal_after_a_failed_player_check_suggests_an_update():
     assert youtube_access_need(diagnostic, youtube=True) == ""
     assert recovery_hint(error, diagnostic, youtube=True) == "update"
     assert "Check for updates" in known_youtube_cause_message(diagnostic)
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("prefix", [[], ["ok"], ["other", "ok"]])
+def test_empty_youtube_video_formats_stop_early_with_specific_advice(
+    tmp_path, monkeypatch, batch, prefix
+):
+    plan = prefix + ["formats"] * 13
+    if batch:
+        app, job, attempted = _url_list(monkeypatch, tmp_path, plan)
+    else:
+        app, attempted = _playlist_app(monkeypatch, plan)
+        job = _worker_test_job(tmp_path)
+        app._download_worker(job)
+    assert len(attempted) == len(prefix) + 3
+    [(kind, message)] = _terminals(app)
+    assert kind == ("partial" if "ok" in prefix else "error")
+    assert ("1 finished video was kept" in message) == ("ok" in prefix)
+    assert "no video formats for 3 videos in a row" in message
+    assert "Check for updates" in message and "Retry" in message
+    assert not isinstance(message, YouTubeAccessMessage)
+    assert "sign in" not in message.lower() and "token" not in message.lower()
+    assert not job.access_blocks
+    assert job.failure_diagnostic.failure_code == "no_video_stream"
+    assert job.failure_diagnostic.extractor_warning == "po_token_required"
+    assert job.retry_hint == "update"
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("between", ["ok", "empty", "audio", "filtered", "403", "bot"])
+def test_format_stop_requires_consecutive_matches(
+    tmp_path, monkeypatch, batch, between
+):
+    plan = ["formats", "formats", between, "formats", "formats", "ok"]
+    if batch:
+        _app, _job, attempted = _url_list(monkeypatch, tmp_path, plan)
+    else:
+        app, attempted = _playlist_app(monkeypatch, plan)
+        app._download_worker(_worker_test_job(tmp_path))
+    assert len(attempted) == len(plan)
+
+
+def test_no_format_warning_cannot_stop_an_unrelated_site(monkeypatch, tmp_path):
+    app, attempted = _playlist_app(monkeypatch, ["formats"] * 4)
+    expand = app._expand_download_source
+
+    def other_site(*args, **kwargs):
+        source = expand(*args, **kwargs)
+        for row in source.entries:
+            row["webpage_url"] = "https://example.org/" + row["id"]
+        return source
+
+    app._expand_download_source = other_site
+    app._download_worker(_worker_test_job(tmp_path, url="https://example.org/list"))
+    assert len(attempted) == 4
