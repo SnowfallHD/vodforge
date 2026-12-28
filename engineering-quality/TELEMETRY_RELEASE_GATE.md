@@ -424,8 +424,9 @@ The verifier checks the source manifest, app version, platform, build revision a
 operation steps in the scoped preview readbacks. A change to the history write path
 keeps the historical requirements until its behavior is qualified.
 
-Shared download output reuse remains required. For signed 0.4.0 source
-`9be0cc0` only, the reviewed `--feedback-request-id-evidence` records extend
+Shared download output reuse remains required. For signed 0.4.0 (`9be0cc0`)
+and the 0.4.2 candidate (`c23bde9`), the reviewed
+`--feedback-request-id-evidence` records extend
 the request-ID check to Help dispatch and retired run controls. A modal
 feedback form prevents a second selection. Closing a retired run menu clears
 its action before a late press can dispatch it.
