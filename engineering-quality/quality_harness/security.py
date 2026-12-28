@@ -1113,9 +1113,13 @@ def thumbnail_network_authority_probe(
                 rejection = f"{type(exc).__name__}: {exc}"
             import hashlib
 
+            # The client can reject a redirect as soon as it reads the headers,
+            # before the fixture thread finishes recording that same response.
+            returned = time.monotonic() - started
+            source_server.state.wait_for_idle(timeout=5)
             row.update(
                 {
-                    "returned_seconds": time.monotonic() - started,
+                    "returned_seconds": returned,
                     "payload_size": len(payload),
                     "payload_sha256": hashlib.sha256(payload).hexdigest(),
                     "rejection": rejection,

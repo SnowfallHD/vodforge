@@ -8,7 +8,8 @@ import threading
 import time
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -47,6 +48,8 @@ class _ExclusiveFixtureServer(ThreadingHTTPServer):
 class FaultState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
+        self._idle = threading.Condition(self.lock)
+        self._active = 0
         self.origin: str | None = None
         self.requests: Counter[str] = Counter()
         self.statuses: Counter[str] = Counter()
@@ -61,6 +64,24 @@ class FaultState:
     def record_request(self, route: str) -> None:
         with self.lock:
             self.requests[route] += 1
+
+    @contextmanager
+    def active_handler(self) -> Iterator[None]:
+        with self.lock:
+            self._active += 1
+        try:
+            yield
+        finally:
+            with self._idle:
+                self._active -= 1
+                if not self._active:
+                    self._idle.notify_all()
+
+    def wait_for_idle(self, timeout: float) -> None:
+        """Wait for handlers to finish recording responses already seen by a client."""
+        with self._idle:
+            if not self._idle.wait_for(lambda: self._active == 0, timeout):
+                raise TimeoutError("Fixture response recording did not finish")
 
     def record_status(self, status: int, route: str = "") -> None:
         with self.lock:
@@ -168,6 +189,10 @@ class FixtureHTTPServer:
                 self._dispatch(send_body=True)
 
             def _dispatch(self, *, send_body: bool) -> None:
+                with state.active_handler():
+                    self._respond(send_body=send_body)
+
+            def _respond(self, *, send_body: bool) -> None:
                 route = urllib.parse.urlsplit(self.path).path
                 state.record_request(route)
                 if send_body and route == MIDDLE_SEGMENT_ROUTE:
