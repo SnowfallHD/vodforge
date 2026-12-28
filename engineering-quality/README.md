@@ -26,6 +26,7 @@ same CLI in PowerShell, set `$env:PYTHONPATH = ".;engineering-quality"` and run
 | Command | What it verifies |
 | --- | --- |
 | `./engineering-quality/run fast` | Source, workflow and static release contracts. |
+| `./engineering-quality/run fast --with-normal` | [Run both source gates once](RELEASE_GATE.md#source-checks-for-a-release) before a draft. |
 | `./engineering-quality/run normal` | Source suites, local ingestion and the production pipeline, including recovery and media inspection. |
 | `./engineering-quality/run normal --scenario concurrency.parallel_media_transfers` | Parallel and serial transfers against controlled local origins, including content verification. |
 | `./engineering-quality/run deep --soak-jobs 100 --e2e-result PATH` | The release workload for direct transfers, fragmented streams and repeated worker lifecycles, plus the named package's independently recorded journey. |

@@ -75,7 +75,7 @@ def test_fast_command_passes_required_checks_without_hiding_complexity(
     )
     output = tmp_path / "fast"
     status = cli.run_fast_gate(
-        argparse.Namespace(output_dir=output, no_fail=False),
+        cli._parser().parse_args(["fast", "--output-dir", str(output)]),
         repo_root=repo,
         harness_root=harness,
     )
@@ -87,6 +87,69 @@ def test_fast_command_passes_required_checks_without_hiding_complexity(
     assert receipt["status"] == "passed"
     assert receipt["blocking_check_ids"] == []
     assert receipt["visible_nonblocking_debt"][0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("failure", ["", "normal", "fast", "missing"])
+def test_combined_source_gate_runs_once_and_checks_both_profiles(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failure: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from quality_harness import interaction_coverage, release_gate
+
+    repo = tmp_path / "repo"
+    (repo / "yt_downloader").mkdir(parents=True)
+    (repo / "yt_downloader/control.py").write_text(
+        "action = 'shown'\n", encoding="utf-8"
+    )
+    output = tmp_path / "combined"
+    calls = []
+    result = _fast_source_result()
+    result["profile"] = "normal"
+    if failure == "fast":
+        commands = result["scenarios"][1]["metrics"]["commands"]
+        commands["pytest"]["returncode"] = 1
+    # Exercise both real gate evaluators with a single controlled headless case.
+    case = "correctness.local_mp4_real_pipeline"
+    monkeypatch.setattr(release_gate, "NORMAL_REQUIRED_SCENARIOS", {case})
+    # The CLI test supplies synthetic scenario statuses, without a recorded UI trace.
+    monkeypatch.setattr(
+        interaction_coverage,
+        "interaction_coverage",
+        lambda _: {
+            "status": "not_applicable",
+            "reason": "test fixture",
+            "usability_review": {"status": "not_applicable", "reason": "test fixture"},
+        },
+    )
+    if failure != "missing":
+        result["scenarios"].append(
+            {"id": case, "status": "failed" if failure == "normal" else "passed"}
+        )
+
+    def run(args: argparse.Namespace, **kwargs: Any) -> int:
+        calls.append((args.command, args.scenario))
+        args.output_dir.mkdir(parents=True)
+        json_dump(args.output_dir / "results.json", result)
+        return 0
+
+    monkeypatch.setattr(cli, "run_profile", run)
+    monkeypatch.setattr(cli, "machine_snapshot", lambda _: ({}, {"commit": "a" * 40}))
+    args = cli._parser().parse_args(
+        ["fast", "--with-normal", "--output-dir", str(output)]
+    )
+    status = cli.run_fast_gate(
+        args, repo_root=repo, harness_root=repo / "engineering-quality"
+    )
+    assert calls == [("normal", [])]
+    receipt = json.loads((output / "fast-gate.json").read_bytes())
+    assert json.loads(Path(receipt["source_result"]).read_bytes()) == result
+    assert (status == 0) == receipt["passed"] == (not failure)
+    assert bool(receipt["blocking_check_ids"]) == bool(failure)
+    output_text = capsys.readouterr().out
+    assert ("blocking=" in output_text) == bool(failure)
+    assert all(name in output_text for name in receipt["blocking_check_ids"])
 
 
 def test_candidate_command_records_reviewed_argv_and_environment(

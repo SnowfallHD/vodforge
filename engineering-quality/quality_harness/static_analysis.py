@@ -52,11 +52,10 @@ def _pytest_commands(
                 "-q",
                 *(path.relative_to(repo_root).as_posix() for path in components),
             ),
-            # This aggregate has hundreds of rendering/timer cases. The prior
-            # 300-second run reached 44% while other qualification work ran;
-            # retain a bounded suite deadline without weakening case assertions.
-            # 1,033 cases took 1,124 s alone on the signing Mac (Nov 11).
-            1800,
+            # With 1,456 UI cases the old 30-minute limit expired about 75%
+            # through the suite on a busy Mac. Bound the whole process
+            # independently of the assertions and deadlines inside each test.
+            2700,
         ),
         (
             "pytest_qt_scene",

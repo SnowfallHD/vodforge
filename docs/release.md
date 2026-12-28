@@ -90,23 +90,19 @@ waive it by rerunning until it passes.
    the Library mutation tests matches exactly one place in the source.
    Run the same check locally before pushing with
    `./engineering-quality/run release-preflight --source-only`.
-3. **Engineering-quality harness.** Run FAST before starting the draft, not after:
-   it takes about 30 minutes, and a failure found once the files are signed means
-   rebuilding, re-signing and testing again (0.3.0's FAST failed only after
-   signing, on formatting and a scanner warning). On your build Mac:
+3. **Engineering-quality harness.** Run both source gates on the build Mac
+   before starting the draft. The combined command runs the shared tests once
+   and requires both FAST and NORMAL to pass.
 
    ```sh
-   ./engineering-quality/run fast
-   ./engineering-quality/run normal --output-dir engineering-quality/reports/<normal-id>
-   ./engineering-quality/run deep --soak-jobs 100 \
-     --e2e-result engineering-quality/reports/<e2e-id>/e2e-result.json \
-     --output-dir engineering-quality/reports/<deep-id>
+   ./engineering-quality/run fast --with-normal \
+     --output-dir engineering-quality/reports/<source-id>
    ```
 
-   Then freeze the final signed archive as a candidate, run the packaged journey
-   against it, and bind everything with `release-receipt`. The exact commands are in
-   [the release gate](../engineering-quality/RELEASE_GATE.md). The receipt must report
-   every required check as passed.
+   After signing, freeze the signed archive as a candidate and run the packaged
+   journey against it. Use its result for the 100-job DEEP run. Follow
+   [the release gate](../engineering-quality/RELEASE_GATE.md#source-checks-for-a-release)
+   to bind all the evidence with `release-receipt`. Every required check must pass.
 4. **Telemetry journeys.** Run the isolated telemetry journey on the final signed
    Mac and Windows builds, plus the consent-denied and telemetry-off checks
    ([telemetry release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md)).

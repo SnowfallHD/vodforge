@@ -37,7 +37,22 @@ are mandatory inputs to the release receipt; missing evidence blocks publication
 
 ## Profiles
 
-FAST / pre-commit:
+### Source checks for a release
+
+Run both source gates together on the clean candidate commit.
+
+```sh
+./engineering-quality/run fast --with-normal \
+  --output-dir engineering-quality/reports/<source-id>
+```
+
+This runs the complete NORMAL suite once. The command checks the same raw
+result against FAST and NORMAL independently. Both must pass. The combined
+`fast-gate.json` lists blocking checks and visible debt. Keep the original
+`engineering-quality/results.json` under that report folder for both source
+inputs to `release-receipt`. Packaging, DEEP and signed journeys remain separate.
+
+For a smaller pre-commit check, run FAST alone.
 
 ```sh
 ./engineering-quality/run fast
@@ -45,13 +60,13 @@ FAST / pre-commit:
 
 FAST runs the repository and harness self-tests, compilation, Ruff, formatting, mypy, Bandit, Vulture, dependency checks/audit, and the bounded mutation scenario. Complexity signals remain in the receipt without making an otherwise clean FAST run fail.
 
-NORMAL / pre-merge:
+To run NORMAL independently, use the following command.
 
 ```sh
 ./engineering-quality/run normal --output-dir engineering-quality/reports/<normal-id>
 ```
 
-NORMAL includes FAST evidence plus all normal headless production-pipeline correctness, reliability, concurrency, lifecycle, and security scenarios.
+NORMAL includes FAST evidence plus all normal headless production-pipeline correctness, reliability, concurrency, lifecycle, and security scenarios. If you ran the gates separately, supply the original `<fast-id>/engineering-quality/results.json` and `<normal-id>/results.json` in the release receipt and record both commands.
 
 DEEP / pre-release:
 
@@ -104,8 +119,8 @@ After FAST, NORMAL, packaged E2E, and DEEP, bind the receipts:
 ```sh
 ./engineering-quality/run release-receipt \
   --candidate engineering-quality/candidates/<candidate-id>/candidate-artifact.json \
-  --fast-result engineering-quality/reports/<fast-id>/engineering-quality/results.json \
-  --normal-result engineering-quality/reports/<normal-id>/results.json \
+  --fast-result engineering-quality/reports/<source-id>/engineering-quality/results.json \
+  --normal-result engineering-quality/reports/<source-id>/engineering-quality/results.json \
   --deep-result engineering-quality/reports/<deep-id>/results.json \
   --e2e-result engineering-quality/reports/<e2e-id>/e2e-result.json \
   --telemetry-result engineering-quality/reports/<mac-journey>/telemetry-result.json \
@@ -117,8 +132,7 @@ After FAST, NORMAL, packaged E2E, and DEEP, bind the receipts:
   --update-result <windows-install-on-quit>/update-result.json \
   --update-result <windows-repair>/update-result.json \
   --output-dir engineering-quality/reports/<receipt-id> \
-  --command "./engineering-quality/run fast ..." \
-  --command "./engineering-quality/run normal ..." \
+  --command "./engineering-quality/run fast --with-normal ..." \
   --command "./engineering-quality/run packaged-e2e ..." \
   --command "./engineering-quality/run deep ..."
 ```

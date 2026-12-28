@@ -37,6 +37,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     fast.add_argument("--output-dir", type=Path, help="Gate report output directory")
     fast.add_argument(
+        "--with-normal",
+        action="store_true",
+        help="Run the full NORMAL suite once and require both FAST and NORMAL to pass",
+    )
+    fast.add_argument(
         "--no-fail", action="store_true", help="Write the receipt but always exit zero"
     )
     for profile in ("normal", "deep"):
@@ -448,7 +453,12 @@ def _read_json_object(path: Path, *, label: str) -> dict[str, Any]:
 def run_fast_gate(
     args: argparse.Namespace, *, repo_root: Path, harness_root: Path
 ) -> int:
-    from .release_gate import evaluate_fast_result, gate_outcome
+    from .release_gate import (
+        FAST_SCENARIOS,
+        evaluate_engineering_result,
+        evaluate_fast_result,
+        gate_outcome,
+    )
     from .release_preflight import source_review
 
     _machine, repository = machine_snapshot(repo_root)
@@ -468,11 +478,7 @@ def run_fast_gate(
         command="normal",
         ui=os.environ.get("VODFORGE_UI", "qt"),
         include_public=False,
-        scenario=[
-            "unit_static.repository_suite",
-            "unit_static.bounded_mutation_history",
-            "unit_static.telemetry_isolation",
-        ],
+        scenario=[] if args.with_normal else list(FAST_SCENARIOS),
         compare=None,
         e2e_result=None,
         output_dir=raw_dir,
@@ -482,6 +488,15 @@ def run_fast_gate(
     result_path = raw_dir / "results.json"
     result = _read_json_object(result_path, label="FAST source receipt")
     checks = evaluate_fast_result(result)
+    if args.with_normal:
+        # Keep the original result intact for both inputs to release-receipt.
+        normal_checks = evaluate_engineering_result(result, profile="normal")
+        print(
+            f"[release-gate] normal_result={result_path} "
+            f"status={gate_outcome(normal_checks)} fast={gate_outcome(checks)}",
+            flush=True,
+        )
+        checks.extend(normal_checks)
     status = gate_outcome(checks)
     receipt = {
         "schema_version": "1.0.0",
@@ -506,7 +521,7 @@ def run_fast_gate(
     gate_dir.mkdir(parents=True, exist_ok=True)
     json_dump(gate_dir / "fast-gate.json", receipt)
     (gate_dir / "fast-gate.md").write_text(
-        "# VODForge FAST release gate\n\n"
+        f"# VODForge {'FAST and NORMAL' if args.with_normal else 'FAST'} release gate\n\n"
         f"Status: **{status.upper()}**\n\n"
         + "\n".join(f"- {str(item['status']).upper()}: {item['id']}" for item in checks)
         + "\n",
@@ -517,6 +532,11 @@ def run_fast_gate(
         f"[release-gate] fast_receipt={gate_dir / 'fast-gate.json'} status={status}",
         flush=True,
     )
+    if receipt["blocking_check_ids"]:
+        print(
+            "[release-gate] blocking=" + ", ".join(receipt["blocking_check_ids"]),
+            flush=True,
+        )
     return 0 if args.no_fail or status == "passed" else 1
 
 
