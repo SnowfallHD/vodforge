@@ -43,18 +43,24 @@ probe compares compressed packets before and after export and independently
 decodes the result. [Corpus policy](corpus/manifest.json) ·
 [Original-audio probe](../scripts/verify_original_audio.py)
 
-Each OS and Python combination runs four Qt component jobs and one job for
-core, scene and updater tests in separate processes. Rerun the failed group
-in GitHub Actions. Its required platform check runs again automatically.
-The Mac jobs run Python 3.11 on Intel with macOS 15 and Python 3.13 on
-Apple silicon. The protected summary names stay the same. The Intel jobs
-check the pinned archive's SHA-256 on every use, including cache hits.
+Each OS and Python combination runs the same seven selections in separate
+processes. These cover core tests, four Qt component groups, the Qt scene
+and updater faults. Linux, Windows and Intel Mac use five jobs per combination.
+One runs core, scene and updater tests. Each Qt group has its own job.
+Python 3.11 on macOS 15 runs on Intel and checks the pinned media archive's
+SHA-256 on every use, including cache hits.
+
+On Apple silicon, Python 3.13 runs all seven selections in one job to avoid
+waiting for five separate machines. The static checks have their own runner.
+Use **Re-run failed jobs** in GitHub Actions. A failure in the combined job
+repeats all seven selections on Apple silicon. Successful jobs on other
+platforms keep their results. Affected platform summaries run again.
 
 Use `python engineering-quality/runners/ci_tests.py qt --shard qt-1` to run
 one group locally. Omit `--shard` for every Qt component test or add
 `--collect-only` to inspect the selection. To run the same suite on one
 machine, use `python engineering-quality/runners/ci_tests.py all`. The
-universal Mac workflow uses this command after checking its inputs. It
+Apple silicon test job and the universal Mac build use this command. It
 runs up to three independent processes at once, gives each a separate
 temporary directory and reports every group before returning a failure.
 
