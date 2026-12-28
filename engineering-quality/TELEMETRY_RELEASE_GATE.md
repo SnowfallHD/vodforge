@@ -25,7 +25,7 @@ not an all-event release journey and cannot substitute for this gate.
 
 Check that the receiver hostname and database match the isolated test deployment you control. Verify that it has no production routes and has the schema required by the candidate. The shipped harness pins the official preview. In a fork, replace the pinned identities in the client, harness and receiver together, and verify that a production or mismatched target is rejected. Record the receiver revision with the report. Use synthetic test data.
 
-For a Qt candidate, run `normal --ui qt` so the presentation contract observes
+For a Qt candidate, run `fast --with-normal` or `normal --ui qt` so the presentation contract observes
 QML image status and the Qt native surface suite. The five Qt presentation
 producer cases send bounded roles and counts through the existing telemetry
 owner to a migrated **local** D1. They exercise shared controls, Library
@@ -138,6 +138,20 @@ repeating a failed step after two attempts and diagnose the fixture, recorder,
 or product owner with retained evidence. Continue independent required checks.
 Report a delay or blocker promptly rather than allowing hours of silent retries.
 These limits bound wasted retries; they do not waive any release prerequisite.
+
+When reviewing a new receiver, compare its file inventory, enrollment and
+product tests, full test names and local event signatures against the
+[reviewed catalog](quality_harness/telemetry_catalog.json). Preserve duplicate
+counts. Review additions and removals before recording a new set. A successful
+test process alone cannot prove the expected cases ran.
+
+For the YouTube access offer, use an isolated profile and an unavailable
+source. Verify both `guidance/access_offered` and `guidance/access_opened`
+when opening the settings. Keep the test free of account data. In a separate
+partial list, verify that changing access before Retry applies the new choice
+and preserves the first saved file. Compare hashes, timestamps and export
+counts. A reuse must have no new export. Confirm that unrelated sources
+receive no YouTube credentials.
 
 Use the recorder's `telemetry` profile, which requires native screenshots for all
 producer actions and refusal/disabled observations. Follow its ordered event list:
