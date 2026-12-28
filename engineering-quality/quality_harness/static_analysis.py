@@ -40,9 +40,9 @@ def _pytest_commands(
                 "tests",
                 *(f"--ignore={path}" for path in relative),
             ),
-            # About 150 s alone on the signing Mac (Nov 11); it exceeded 300 s
-            # once while a website build shared the CPU.
-            600,
+            # These limits cover the full groups. Leave room for shared
+            # machines without extending any individual test's deadline.
+            900,
         ),
         (
             "pytest_qt_components",
@@ -62,7 +62,7 @@ def _pytest_commands(
             _tool_command(
                 python, "pytest", "-q", scene.relative_to(repo_root).as_posix()
             ),
-            300,
+            900,
         ),
     ]
 
@@ -73,7 +73,7 @@ def tool_commands(python: str) -> list[tuple[str, list[str], float]]:
         (
             "pytest_harness",
             _tool_command(python, "pytest", "-q", "engineering-quality/tests"),
-            300,
+            1200,
         ),
         (
             "compileall",

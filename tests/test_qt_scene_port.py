@@ -5211,11 +5211,16 @@ def test_qt_watch_renders_shelves_only_when_their_content_arrives(
         filed = saved(tmp_path, "Filed", "MP4")
         bridge._runtime.history.append(filed)
         bridge.historyChanged.emit()
-        app.processEvents()
+        # The Python snapshot can change a frame before the QML shelf updates.
+        qt_waits.until(
+            lambda: (
+                visual("watchHomeSeeAll_playlists").property("enabled")
+                and visual("watchHomeRail_playlists").isVisible()
+            ),
+            "the first saved playlist and its See all button to appear",
+        )
         assert bridge.watchScene["playlists"]
         assert placeholder_count(visual("watchHomeRail_playlists")) == 0
-        assert visual("watchHomeSeeAll_playlists").property("enabled")
-        assert visual("watchHomeRail_playlists").isVisible()
     finally:
         window.close()
         engine.deleteLater()
