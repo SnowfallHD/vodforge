@@ -304,6 +304,11 @@ def serialize_download_job(job: DownloadJob) -> dict[str, Any]:
         "recovery_reason": job.recovery_reason,
         "execution_run_id": job.execution_run_id,
         "retry_of_run_id": job.retry_of_run_id,
+        **(
+            {"list_origin_run_id": job.list_origin_run_id}
+            if job.list_origin_run_id
+            else {}
+        ),
         "annotation_source_owner": (job.annotation_source_owner or "").strip()[:512]
         or None,
     }
@@ -418,6 +423,8 @@ def deserialize_download_job(
             run_id=str(payload.get("run_id") or "")[:128],
             execution_run_id=str(payload.get("execution_run_id") or "")[:128] or None,
             retry_of_run_id=str(payload.get("retry_of_run_id") or "")[:128] or None,
+            list_origin_run_id=str(payload.get("list_origin_run_id") or "")[:128]
+            or None,
             annotation_source_owner=(
                 str(payload.get("annotation_source_owner") or "").strip()[:512] or None
             ),

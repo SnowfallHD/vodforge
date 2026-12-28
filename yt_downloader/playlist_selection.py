@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
@@ -71,6 +72,11 @@ def youtube_link(url: str, *, strip_credentials: bool = False) -> YouTubeLink:
     ):
         return YouTubeLink(invalid=True)
     return YouTubeLink(videos[0] if videos else "", playlists[0] if playlists else "")
+
+
+def has_youtube_source(urls: Iterable[str]) -> bool:
+    """Only a recognized video or playlist can use the current YouTube session."""
+    return any(youtube_link(url).public_url() for url in urls)
 
 
 def picker_playlist_id(url: str) -> str:

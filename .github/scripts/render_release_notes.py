@@ -11,13 +11,17 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from yt_downloader.distribution import GITHUB_REPOSITORY as REPOSITORY  # noqa: E402
+from yt_downloader.distribution import GITHUB_REPOSITORY as REPOSITORY
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$")
 
 # Highlights per public version. Add an entry before rendering a new release so
 # published notes never fall back to another version's text.
 HIGHLIGHTS = {
+    "0.4.2": """- If YouTube asks you to sign in or repeatedly refuses a download, VODForge now explains when **YouTube access** can help and takes you straight to the setting.
+- A playlist or list of links stops after three consecutive bot checks or refusals. If YouTube repeatedly returns no video formats with the same player warning, VODForge suggests checking for an update or trying later.
+- To finish a partially saved list, select it in Forge and choose **Retry → Retry remaining**. VODForge uses your current YouTube access choice, keeps the original output settings and skips files it can verify.
+- You can open the whole list in **Issues & Recovery** even after some videos have been saved. You can also retry one failed video first, then finish the rest of the playlist.""",
     "0.4.1": """- On Mac, fixed the main cause of refused YouTube downloads and missing formats. The part of VODForge that solves YouTube’s player check could not start in the signed app.
 - When your connection drops, VODForge now waits and tries again, and keeps the parts it already has. Before, it gave up on a video after three dropped connections.
 - If the connection stays down, a playlist or list of links now stops with a clear message instead of failing every remaining video.

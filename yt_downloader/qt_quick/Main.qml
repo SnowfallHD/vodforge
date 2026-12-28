@@ -3971,7 +3971,7 @@ Window {
             spacing: menuMetrics.gap
             Text {
                 objectName: "forgeRetryContext"
-                visible: window.selectedForgeRun.status === "Failed"
+                visible: !!window.selectedForgeRun.retryUsesYouTube || forgeRetryPopup.captionRetries.length > 0
                 text: !forgeRetryPopup.captionRetries.length ? "Current access  ·  " + bridge.cookieSource
                       : window.selectedForgeRun.captionLanguage
                         ? "Subtitles  ·  " + window.selectedForgeRun.captionLanguage : "Original captions"
@@ -3987,7 +3987,7 @@ Window {
                 objectName: "forgeRetrySameSettings"
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
-                label: "Same output settings"
+                label: window.selectedForgeRun.status === "Partial" ? "Retry remaining" : "Same output settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.retryTerminal(run) }
             }
             StoneButton {
@@ -4018,7 +4018,7 @@ Window {
                 objectName: "forgeRetryChangeSettings"
                 width: parent.width; height: menuMetrics.row
                 size: "compact"
-                label: "Change settings"
+                label: window.selectedForgeRun.status === "Partial" ? "Retry settings" : "Change settings"
                 onActivated: { const run = forgeRetryPopup.runId; forgeRetryPopup.close(); bridge.openRunRetrySettings(run) }
             }
             StoneButton {

@@ -3,11 +3,14 @@
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl
 
-from tests.test_qt_scene_port import qt_app
+from tests.qt_waits import until, until_settled
+from tests.test_qt_scene_port import qt_app, visual_item
+from tests.test_youtube_access_stop import refused
 from tests.worker_fixtures import fixture_integrity
 from yt_downloader import download_service as service
+from yt_downloader.playlist_selection import PlaylistSelection
 from yt_downloader.qt_quick import main as qt_main
 from yt_downloader.qt_quick.runtime import DownloadPreferences, DownloadRuntime
 
@@ -20,16 +23,15 @@ _ITEM_URL = f"https://www.youtube.com/watch?v={_FAILED}&list=PLexample"
 
 def _settle_worker(runtime):
     assert runtime.worker is not None
-    runtime.worker.join(timeout=8)
+    runtime.worker.join(timeout=30)
     assert not runtime.worker.is_alive()
     events = runtime.poll()
     assert runtime.active_job is None
     return [payload for kind, payload in events if kind in {"partial", "done", "error"}]
 
 
-def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_fails(
-    tmp_path, monkeypatch
-):
+@pytest.fixture(autouse=True)
+def offline_worker(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
@@ -44,6 +46,22 @@ def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_
     monkeypatch.setattr(
         service.DownloadWorkerCore, "_find_deno", staticmethod(lambda: None)
     )
+
+    monkeypatch.setattr(service, "_ffprobe_for_ffmpeg", lambda _ffmpeg: "fixture")
+    monkeypatch.setattr(
+        service,
+        "validate_output_artifact",
+        lambda path, *args, **kw: fixture_integrity(path),
+    )
+    monkeypatch.setattr(service, "reset_batch_failure_report", lambda: None)
+    monkeypatch.setattr(service, "append_batch_failure_report", lambda *_: None)
+    return output
+
+
+def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_fails(
+    offline_worker, monkeypatch
+):
+    output = offline_worker
 
     def watch(video_id):
         return f"https://www.youtube.com/watch?v={video_id}"
@@ -91,9 +109,6 @@ def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_
         )
         return info, ()
 
-    def validate(path, *_args, **_kw):
-        return fixture_integrity(path)
-
     def fail_report(_path, url, error):
         report_attempts.append((url, str(error)))
         raise PermissionError("fixture failure report is unwritable")
@@ -101,8 +116,6 @@ def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_
     monkeypatch.setattr(service, "_extract_playlist_source_step", extract_playlist)
     monkeypatch.setattr(service, "_analyze_source_formats_step", analyze)
     monkeypatch.setattr(service, "_download_with_audio_url_refresh", transfer)
-    monkeypatch.setattr(service, "_ffprobe_for_ffmpeg", lambda _ffmpeg: "fixture")
-    monkeypatch.setattr(service, "validate_output_artifact", validate)
     monkeypatch.setattr(service, "append_batch_failure_report", fail_report)
 
     runtime = DownloadRuntime()
@@ -221,6 +234,172 @@ def test_early_failure_recovers_only_verified_item_after_restart_even_if_report_
             job.run_id for job in bridge._runtime.recovered
         }
         assert ambiguous.run_id in {job.run_id for job in bridge._runtime.recovered}
+    finally:
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        bridge.close()
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("access", ["Browser", "cookies.txt", "Public"])
+def test_retry_partial_list_after_restart_keeps_verified_exports(
+    tmp_path, monkeypatch, offline_worker, batch, access
+):
+    # One early failure must be revisited, two good files must be left alone,
+    # and the never-attempted tail must still run after the three refusals.
+    ids = [f"video{i:06d}" for i in range(7)]
+    urls = [f"https://www.youtube.com/watch?v={identifier}" for identifier in ids]
+    selection = PlaylistSelection("PLexample", "Field notes", tuple(enumerate(ids, 1)))
+    analyzed = []
+    transfers = []
+    # A second refusal can stop the retry before an older failure is reached.
+    repeated = not batch and access == "cookies.txt"
+    initial = ids[:2] if repeated else [ids[0], ids[2]]
+    phase = "initial"
+
+    def analyze(_ydl, options, _cookies, url, _label, **_kw):
+        identifier = service.youtube_url_video_id(url)
+        source = (options.get("cookiesfrombrowser"), options.get("cookiefile"))
+        session = _cookies or (() if source == (None, None) else (source,))
+        analyzed.append((identifier, session))
+        if phase == "initial" and repeated and identifier == ids[2]:
+            return {"id": identifier, "webpage_url": url, "formats": []}, session
+        if phase == "interrupted" or (phase == "initial" and identifier not in initial):
+            raise refused()
+        return {
+            "id": identifier,
+            "title": identifier,
+            "webpage_url": url,
+            "formats": [
+                {"format_id": "251", "acodec": "opus", "vcodec": "none", "abr": 128}
+            ],
+        }, session
+
+    def transfer(_ydl, options, info, _cookies, _guard, **_kw):
+        identifier = info["id"]
+        assert (identifier, _cookies) == analyzed[-1]
+        transfers.append(identifier)
+        (Path(options["paths"]["home"]) / f"{identifier}.mp3").write_bytes(
+            identifier.encode()
+        )
+        return info, _cookies
+
+    monkeypatch.setattr(service, "_analyze_source_formats_step", analyze)
+    monkeypatch.setattr(service, "_download_with_audio_url_refresh", transfer)
+    runtime = DownloadRuntime()
+    try:
+        job = runtime.start(
+            urls[0] if batch else _PLAYLIST,
+            offline_worker,
+            "MP3",
+            "Everyday",
+            urls=urls if batch else None,
+            batch_mode=batch,
+            playlist_selection=None if batch else selection,
+            preferences=DownloadPreferences(single_video_only=False),
+        )
+        [partial] = _settle_worker(runtime)
+        assert "refused 3 videos in a row" in partial
+        assert [r[0] for r in analyzed] == ids[:6]
+        assert transfers == initial
+        saved = {
+            f: (f.read_bytes(), f.stat().st_mtime_ns)
+            for f in offline_worker.rglob("*.mp3")
+        }
+        assert len(saved) == 2
+        if repeated:
+            phase = "interrupted"
+            analyzed.clear()
+            job = runtime.retry_terminal(job.run_id)
+            [partial] = _settle_worker(runtime)
+            assert "refused 3 videos in a row" in partial
+            assert [row[0] for row in analyzed] == ids[2:5]
+            assert transfers == initial
+            assert any(ids[5] in item.url for item in runtime.recovered)
+    finally:
+        runtime.close()
+
+    qt_app()
+    bridge = qt_main.Bridge(None)
+    bridge._timer.stop()
+    engine = qt_main.create_engine(bridge)
+    window = engine.rootObjects()[0]
+    try:
+        window.resize(1100, 760)
+        phase = "recovered"
+        analyzed.clear()
+        cookie_file = tmp_path / "session-only.txt"
+        cookie_file.write_text("fixture")
+        bridge.setCookieFileUrl(QUrl.fromLocalFile(str(cookie_file)))
+        if access == "Browser":
+            bridge.setCookieBrowser("Firefox")
+        if access == "Public":
+            bridge.setCookieSource("Public")
+        bridge.setOutputFormat("MP4")
+        if not batch and access == "Public":
+            # A user can recover an individual item first, then retry the list.
+            child = next(
+                issue
+                for issue in bridge._runtime.recovered
+                if issue.exact_item_retry and ids[1] in issue.url
+            )
+            assert bridge.retryTerminal(child.run_id)
+            [one] = _settle_worker(bridge._runtime)
+            assert "1 valid output" in one
+            assert analyzed == [(ids[1], ())]
+            saved.update(
+                {
+                    f: (f.read_bytes(), f.stat().st_mtime_ns)
+                    for f in offline_worker.rglob("*.mp3")
+                    if f not in saved
+                }
+            )
+            assert len(saved) == 3
+        assert bridge.selectRunRecord("terminal:" + job.run_id)
+        until_settled(window)
+        window.findChild(QObject, "forgeFailedRetry").activated.emit()
+        until(
+            lambda: window.findChild(QObject, "forgeRetryPopup").property("opened"),
+            "retry menu",
+        )
+        until_settled(window)
+        if access == "cookies.txt":
+            window.findChild(QObject, "forgeRetryChangeSettings").activated.emit()
+            until(
+                lambda: visual_item(window.contentItem(), "libraryIssueDownload"),
+                "whole list retry",
+            )
+            until_settled(window)
+            assert bridge._issue_run_id == job.run_id
+            assert visual_item(window.contentItem(), "libraryIssueRetryAccess")
+            visual_item(window.contentItem(), "libraryIssueDownload").activated.emit()
+        else:
+            window.findChild(QObject, "forgeRetrySameSettings").activated.emit()
+        retry = bridge._runtime.active_job
+        assert retry and retry.retry_of_run_id == job.run_id
+        assert retry.output_type == job.output_type
+        assert (
+            retry.urls == job.urls
+            and retry.playlist_selection == job.playlist_selection
+        )
+        [result] = _settle_worker(bridge._runtime)
+        assert "7 valid output" in result
+        expected = [identifier for identifier in ids if identifier not in initial]
+        browser = ("firefox",) if access == "Browser" else None
+        file = str(cookie_file) if access == "cookies.txt" else None
+        session = ((browser, file),) if access != "Public" else ()
+        assert analyzed == [(identifier, session) for identifier in expected]
+        assert transfers == [*initial, *expected]
+        assert len(bridge._runtime.history) == len(ids)
+        assert not bridge._runtime.recovered
+        assert not bridge._runtime.recovery.store.load_terminal_jobs()
+        assert len(list(offline_worker.rglob("*.mp3"))) == len(ids)
+        for path, original in saved.items():
+            assert (path.read_bytes(), path.stat().st_mtime_ns) == original
+        for path in (bridge._runtime.history_path, bridge._runtime.recovery.store.path):
+            if path.exists():
+                assert "session-only.txt" not in path.read_text(encoding="utf-8")
     finally:
         window.close()
         engine.deleteLater()

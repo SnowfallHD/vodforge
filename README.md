@@ -15,7 +15,7 @@ Paste a YouTube link. Save **MP4 video**, **MP3 audio** or the **original audio 
 Choose a few recordings from a playlist or bring in files you already have.
 Browse them together in Library and play them offline in Watch.
 
-**VODForge 0.4.1** · Find new videos in saved playlists, browse a channel’s
+**VODForge** · Find new videos in saved playlists, browse a channel’s
 latest uploads and playlists, resume an interrupted selection, verify saved
 files and search embedded captions. See the [latest release notes](https://github.com/SnowfallHD/vodforge/releases/latest)
 for features available in packaged downloads.
@@ -202,6 +202,13 @@ Reconnect an unavailable drive before retrying. Review access settings if a
 source needs permission. A failed optional extra can be retried separately
 when the saved media is still valid.
 
+**Retrying a list in 0.4.2** · If part of a playlist or URL list was saved,
+select the list in Forge and choose **Retry → Retry remaining**. To review
+your sign-in first, choose **Retry settings**. The retry uses your current
+**YouTube access** choice and keeps the original output folder, format and
+video selection. VODForge checks matching files on disk before skipping them.
+A missing or changed file may need a new download.
+
 Support offers separate choices for a reply and optional diagnostics.
 
 ## Install a packaged release
@@ -344,13 +351,17 @@ connection, the playlist stops so you can retry later. When YouTube is limiting 
 it says so and asks you to wait. A video that fails inside a playlist shows its
 reason in Issues & Recovery and can be retried on its own.
 
-When signing in could help, VODForge explains **YouTube access** and offers a button
+Starting in 0.4.2, when signing in could help, VODForge explains **YouTube access** and offers a button
 that opens it. This covers YouTube's bot check, repeated refusals (HTTP 403), and
 videos limited by age, membership, Premium or a private share. A single refusal
 suggests retrying first, because those often clear by themselves. A playlist or list of
 links stops after three bot checks or refusals in a row, and one that finishes with
 some of them explains it once at the end. If YouTube access is already on, the advice
 is to wait or use a different sign-in.
+
+If YouTube returns no video formats with the same player warning three times
+in a row, the list also stops. Check for an update in Settings or wait before
+retrying. A single unavailable format doesn't stop the rest of a playlist.
 
 With automatic updates on (the default), VODForge downloads and verifies the
 new release in the background. Quit normally to install it and leave the app

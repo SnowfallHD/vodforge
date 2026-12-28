@@ -57,6 +57,7 @@ from yt_downloader.models import (
 )
 from yt_downloader.playlist_selection import (
     PlaylistSelection,
+    has_youtube_source,
     picker_playlist_id,
     youtube_link,
 )
@@ -451,6 +452,28 @@ class DownloadRuntime:
         self._launch(job)
         return job
 
+    @staticmethod
+    def _validated_cookie_inputs(
+        cookie_source: CookieSource,
+        cookie_file: Path | None,
+        cookie_browser: str | None,
+    ) -> tuple[bool, Path | None, str | None]:
+        """Resolve the current session choice before admitting any new work."""
+        use_cookies, selected_file, selected_browser = cookie_inputs_for_source(
+            cookie_source, cookie_file, cookie_browser
+        )
+        if cookie_source is CookieSource.FILE and (
+            selected_file is None or not selected_file.is_file()
+        ):
+            raise ValueError("Choose an existing YouTube cookies.txt file.")
+        if cookie_source is CookieSource.BROWSER:
+            if selected_browser not in COOKIE_BROWSER_VALUES.values():
+                raise ValueError("Choose a browser profile for YouTube access.")
+            warning = windows_chromium_cookie_warning(selected_browser)
+            if warning:
+                raise ValueError(warning)
+        return use_cookies, selected_file, selected_browser
+
     def prepare_job(
         self,
         url: str,
@@ -513,19 +536,9 @@ class DownloadRuntime:
         url = selected_urls[0]
         selected_type = OutputType(output_type)
         selected_mode = ExportMode(export_mode)
-        use_cookies, selected_file, selected_browser = cookie_inputs_for_source(
+        use_cookies, selected_file, selected_browser = self._validated_cookie_inputs(
             cookie_source, cookie_file, cookie_browser
         )
-        if cookie_source is CookieSource.FILE and (
-            selected_file is None or not selected_file.is_file()
-        ):
-            raise ValueError("Choose an existing YouTube cookies.txt file.")
-        if cookie_source is CookieSource.BROWSER:
-            if selected_browser not in COOKIE_BROWSER_VALUES.values():
-                raise ValueError("Choose a browser profile for YouTube access.")
-            warning = windows_chromium_cookie_warning(selected_browser)
-            if warning:
-                raise ValueError(warning)
         if not (for_playlist_review or for_channel_review):
             validate_output_directory_access(output_dir, create=not existing_folder)
         job = DownloadJob(
@@ -604,6 +617,7 @@ class DownloadRuntime:
         url = (
             previous.url
             if previous.exact_item_retry
+            or previous.terminal_status in {"Paused", "Partial"}
             or previous.playlist_selection
             or previous.batch_mode
             or previous.audio_track
@@ -626,7 +640,13 @@ class DownloadRuntime:
         return status, url
 
     def retry_terminal(
-        self, run_id: str, *, current_job: DownloadJob | None = None
+        self,
+        run_id: str,
+        *,
+        current_job: DownloadJob | None = None,
+        cookie_source: CookieSource = CookieSource.PUBLIC,
+        cookie_file: Path | None = None,
+        cookie_browser: str | None = None,
     ) -> DownloadJob:
         """Admit one saved terminal attempt through the existing durable run owner."""
         if self._closing or self.recovery_notice:
@@ -666,9 +686,23 @@ class DownloadRuntime:
             or current_job.batch_mode != previous.batch_mode
         ):
             raise ValueError("Review the selected run settings before retrying.")
+        # Output and progress belong to the saved run. Sign-in belongs only
+        # to this user-initiated attempt and must never come from the journal.
         settings_job = current_job or previous
+        youtube = has_youtube_source(expected_urls)
         if current_job is None:
             validate_output_directory_access(settings_job.output_dir, create=False)
+            use_cookies, selected_file, selected_browser = (
+                self._validated_cookie_inputs(
+                    cookie_source if youtube else CookieSource.PUBLIC,
+                    cookie_file,
+                    cookie_browser,
+                )
+            )
+        else:
+            use_cookies = youtube and current_job.use_cookies
+            selected_file = current_job.cookie_file if use_cookies else None
+            selected_browser = current_job.cookie_browser if use_cookies else None
         preview = dict(previous.preview_info or {})
         for key in (
             "vodforge_active_run_id",
@@ -684,6 +718,9 @@ class DownloadRuntime:
         preview["vodforge_issue_retry"] = True
         retry = replace(
             settings_job,
+            use_cookies=use_cookies,
+            cookie_file=selected_file,
+            cookie_browser=selected_browser,
             url=url,
             urls=list(previous.urls)
             if previous.batch_mode or status in {"Paused", "Partial"}
@@ -709,6 +746,13 @@ class DownloadRuntime:
             run_id=uuid.uuid4().hex,
             origin_run_id=None if status in {"Paused", "Partial"} else previous.run_id,
             retry_of_run_id=previous.execution_run_id or previous.run_id,
+            list_origin_run_id=(
+                previous.list_origin_run_id or previous.run_id
+                if previous.batch_mode
+                or previous.playlist_selection
+                or (not previous.single_video_only and youtube_link(url).playlist)
+                else None
+            ),
             execution_run_id=None,
             preview_source_owner=None,
             annotation_source_owner=previous.annotation_source_owner,
@@ -1147,8 +1191,35 @@ class DownloadRuntime:
             return False
         self.recovery.terminal_attempt(terminal, status, terminal.terminal_message)
         self._reload_recovered()
+        self._retire_replaced_playlist_issue(active, info)
         self._activity_upsert(terminal, status, terminal.terminal_message)
         return True
+
+    def _retire_replaced_playlist_issue(
+        self, job: DownloadJob, info: Mapping[str, Any]
+    ) -> None:
+        """Replace a prior child only after its new outcome is durable."""
+        if not job.retry_of_run_id or job.exact_item_retry:
+            return
+        video = info.get("id")
+        position = info.get("playlist_index")
+        playlist = info.get("playlist_id")
+        if not playlist or not video or type(position) is not int:
+            return
+        for issue in self.recovered:
+            previous = issue.preview_info or {}
+            if (
+                issue.execution_run_id
+                and issue.execution_run_id == issue.origin_run_id
+                and issue.execution_run_id != job.run_id
+                and (issue.list_origin_run_id or issue.execution_run_id)
+                == (job.list_origin_run_id or job.retry_of_run_id)
+                and previous.get("playlist_index") == position
+                and previous.get("playlist_id") == playlist
+                and previous.get("id") == video
+                and youtube_link(issue.url).video == video
+            ):
+                self.dismiss_terminal(issue.run_id)
 
     def _record_history(self, payload: dict[str, Any]) -> None:
         job = payload.get("job")
@@ -1204,6 +1275,7 @@ class DownloadRuntime:
             return
         target = Path(reconciled.get("vodforge_output_dir") or target)
         self._publish_record(reconciled, target, job)
+        self._retire_replaced_playlist_issue(job, reconciled)
 
     def _publish_record(
         self, info: dict[str, Any], directory: Path, job: DownloadJob | None = None

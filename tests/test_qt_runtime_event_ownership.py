@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from tests.test_run_identity import make_job
+from yt_downloader.models import CookieSource
 from yt_downloader.qt_quick import runtime as runtime_module
 
 
@@ -305,6 +306,116 @@ def test_batch_resume_worker_skips_durable_finished_prefix(
     runtime.poll()
     assert visited == job.urls[1:]
     assert runtime.recovery.store.load()["job"]["completed_batch_items"] == 3
+
+
+@pytest.mark.parametrize("status", ["Partial", "Paused", "Stopped", "Skipped"])
+def test_retry_rechecks_current_access_before_replacing_the_saved_attempt(
+    runtime, tmp_path, status
+):
+    url = "https://www.youtube.com/watch?v=example0001"
+    job = replace(make_job(tmp_path), url=url, urls=[url])
+    runtime.recovery.terminal_attempt(job, status, "Interrupted")
+    runtime.recovered = runtime.recovery.store.load_terminal_jobs()
+    with pytest.raises(ValueError, match="existing YouTube"):
+        runtime.retry_terminal(
+            job.run_id,
+            cookie_source=CookieSource.FILE,
+            cookie_file=tmp_path / "gone.txt",
+        )
+    assert runtime.active_job is None
+    assert [j.run_id for j in runtime.recovery.store.load_terminal_jobs()] == [
+        job.run_id
+    ]
+    resumed = runtime.retry_terminal(
+        job.run_id,
+        cookie_source=CookieSource.BROWSER,
+        cookie_file=tmp_path / "inactive.txt",
+        cookie_browser="firefox",
+    )
+    assert resumed.use_cookies and resumed.cookie_browser == "firefox"
+    assert resumed.cookie_file is None
+    journal = runtime.recovery.store.path.read_text(encoding="utf-8")
+    assert "firefox" not in journal and "inactive.txt" not in journal
+
+
+def test_retried_list_only_gives_youtube_links_current_youtube_access(
+    runtime, tmp_path, monkeypatch
+):
+    from yt_downloader.models import DownloadOutcome
+
+    sources = [
+        "https://example.com/one",
+        "https://www.youtube.com/watch?v=example0001",
+        "https://youtube.com.example.com/watch?v=example0001",
+    ]
+    job = replace(make_job(tmp_path), url=sources[0], urls=sources, batch_mode=True)
+    runtime.recovery.terminal_attempt(job, "Partial", "Interrupted")
+    runtime.recovered = runtime.recovery.store.load_terminal_jobs()
+    session = tmp_path / "session-only.txt"
+    session.touch()
+    resumed = runtime.retry_terminal(
+        job.run_id, cookie_source=CookieSource.FILE, cookie_file=session
+    )
+    seen = []
+
+    def download(child, **kwargs):
+        seen.append((child.use_cookies, child.cookie_file, child.cookie_browser))
+        return DownloadOutcome(success_count=1)
+
+    worker = runtime._worker_app
+    monkeypatch.setattr(worker, "_download_worker_single", download)
+    worker._coordinate_download_batch(resumed, resumed.urls)
+    assert seen == [(False, None, None), (True, session, None), (False, None, None)]
+    assert "session-only.txt" not in runtime.recovery.store.path.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_repeated_playlist_issue_replaces_only_the_same_child(runtime, tmp_path):
+    url = "https://www.youtube.com/watch?v=example0001&list=PLexample"
+    metadata = {"id": "example0001", "playlist_id": "PLexample", "playlist_index": 2}
+    active = replace(make_job(tmp_path), retry_of_run_id="earlier")
+    launch(runtime, active)
+    child = replace(
+        active,
+        url=url,
+        urls=[url],
+        origin_run_id="earlier",
+        execution_run_id="earlier",
+        preview_info=metadata,
+        run_id="same",
+        exact_item_retry=True,
+        retry_of_run_id=None,
+        terminal_status="Failed",
+    )
+    for issue in (
+        child,
+        replace(
+            child,
+            run_id="other-list",
+            execution_run_id="another",
+            origin_run_id="another",
+        ),
+        replace(
+            child,
+            run_id="another-position",
+            preview_info={**metadata, "playlist_index": 8},
+        ),
+    ):
+        runtime.recovery.terminal_attempt(issue, "Failed", "Previous error")
+    replacement = replace(
+        child,
+        run_id="new-failure",
+        origin_run_id=active.run_id,
+        execution_run_id=active.run_id,
+        terminal_message="Still unavailable",
+    )
+    assert runtime._record_item_terminal({"job": replacement, "info": metadata})
+    assert {item.run_id for item in runtime.recovery.store.load_terminal_jobs()} == {
+        "other-list",
+        "another-position",
+        "new-failure",
+    }
 
 
 @pytest.mark.parametrize("batch", [False, True])

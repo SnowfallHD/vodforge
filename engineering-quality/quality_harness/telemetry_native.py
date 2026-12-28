@@ -118,7 +118,7 @@ _COLLECTION_CONTROLS = (
     "yt_downloader/visual_materials.py",
     "yt_downloader/watch_library.py",
 )
-_COLLECTION_DIGEST = "a394bc97a875d2f38a014870ae51c39892582e7cda7670cd589319edb35c25a9"
+_COLLECTION_DIGEST = "955eeb7e58114eed74cf7d41d1724b5fb06790206891c3a2088852c444e91b45"
 
 # Each original method group is replaced in full, including new delegates.
 _COLLECTION_METHODS = {
@@ -153,7 +153,7 @@ _COLLECTION_METHODS = {
             "redownloadMissingTo",
             "_focus_admitted_run",
         ),
-        "dab4265299900c61adc0b5f789f141a5cb3bbbc6afcc5a93950e8588fb7f8b5c",
+        "e749f3c88ddbfba0a2a6d67114885a0c7b34ea731a795ca9e772df4bf065716a",
     ),
     # reviewed_relink, Bridge
     "7d42273e27df89ba5898acfe3e478372413e86d91fcd51e609e5c37a8aca0b70": (
@@ -182,8 +182,13 @@ _COLLECTION_METHODS = {
     ),
     # reviewed_duplicate, DownloadRuntime
     "e993bc5d15d5172ad2e30665c51af8096f54c226ec6878ed55c0c863dc75c6f9": (
-        ("prepare_job", "retry_terminal", "terminal_retry_source"),
-        "9faecfd52f19f5986254b0243cb50f9687abbdbd51294c4393e180eb0b987925",
+        (
+            "prepare_job",
+            "retry_terminal",
+            "terminal_retry_source",
+            "_validated_cookie_inputs",
+        ),
+        "1b30422a68d4c30b7542c7a47e8d49be85f2fa05652631be1a1dd69c468fa1dd",
     ),
     # reviewed_annotation, Bridge
     "c70915dfbae4f673e7b03eb76013376f335039ef164ec4b9e184d4435997883a": (
@@ -192,8 +197,8 @@ _COLLECTION_METHODS = {
     ),
     # reviewed_annotation, DownloadRuntime
     "2a8c1af36ec97da447d058fa5e3177f0c29b85b748b1267624fc51178217d8bd": (
-        ("_publish_record",),
-        "13e10659de20a3b270e36922379b490b1bbedeb4164c46c8859c6852110738d8",
+        ("_publish_record", "_record_item_terminal", "_retire_replaced_playlist_issue"),
+        "f9520bc41a7e294cbf146a973d7bde75c763357a758784bff4a7e297e7014918",
     ),
     # reviewed_visual_source, Bridge
     "dda464a8798470f0b4b66b617f166a5ecfb01bd1295fa0e6984cd7f34a77083f": (
