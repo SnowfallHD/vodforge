@@ -37,7 +37,7 @@ def required_jobs(workflow: bytes) -> set[str]:
 def _split_jobs(jobs: dict[str, Any]) -> set[str]:
     """Require both the protected summaries and every underlying check."""
     names = {"fast-static"}
-    groups = ["core-scene-updater", "qt-1", "qt-2", "qt-3", "qt-4"]
+    split = ["core-scene-updater", "qt-1", "qt-2", "qt-3", "qt-4"]
     if "fast-static" not in jobs:
         raise ValueError("Missing static checks")
     for system in ("ubuntu", "windows", "macos"):
@@ -50,10 +50,31 @@ def _split_jobs(jobs: dict[str, Any]) -> set[str]:
             runners = {f"{system}-latest"}
             if key == "macos311":
                 runners.add("macos-15-intel")
+            # Read the workflow from the candidate. Older Apple silicon runs
+            # still require all five distinct job results.
+            matrix = job["strategy"]["matrix"]
+            groups = split
+            if key == "macos313" and matrix == {"group": ["all"]}:
+                steps = [
+                    step
+                    for step in job["steps"]
+                    if step.get("run")
+                    == "python engineering-quality/runners/ci_tests.py all"
+                ]
+                if (
+                    len(steps) != 1
+                    or steps[0].get("if") != "matrix.group == 'all'"
+                    or steps[0].get("continue-on-error")
+                    or job.get("continue-on-error")
+                ):
+                    raise ValueError(
+                        "The Apple silicon job must require every test group."
+                    )
+                groups = ["all"]
             if (
                 job["runs-on"] not in runners
                 or job["env"]["PYTHON_VERSION"] != version
-                or job["strategy"]["matrix"] != {"group": groups}
+                or matrix != {"group": groups}
                 or "name" in job
                 or gate["name"] != label
                 or gate["needs"] != key

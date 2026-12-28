@@ -37,8 +37,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python scripts/fast_static_checks.py
 
-  # Separate matrices let each protected check depend only on its own
-  # platform and Python version. A rerun repeats the failed job and its gate.
+  # Each protected check depends only on its own platform and Python version.
+  # A rerun repeats the failed job and its gate.
   ubuntu311:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -80,11 +80,14 @@ jobs:
           "QT_QPA_FONTDIR=$env:WINDIR\Fonts" >> $env:GITHUB_ENV
       - name: Compile source
         run: python -m compileall -q yt_downloader main.py
+      - name: Run all test groups in isolated processes
+        if: matrix.group == 'all'
+        run: python engineering-quality/runners/ci_tests.py all
       - name: Run backend, harness and encoder tests
         if: matrix.group == 'core-scene-updater'
         run: python engineering-quality/runners/ci_tests.py core
       - name: Run Qt component tests in a fresh process
-        if: matrix.group != 'core-scene-updater'
+        if: startsWith(matrix.group, 'qt-')
         run: python engineering-quality/runners/ci_tests.py qt --shard ${{ matrix.group }}
       - name: Run Qt scene tests in a fresh process
         if: matrix.group == 'core-scene-updater'
@@ -128,11 +131,16 @@ jobs:
     steps: *test-steps
 
   macos313:
+    # Apple silicon runners can be scarce. Use the universal build's bounded
+    # parallel runner to execute all seven selections on one machine.
     runs-on: macos-latest
     timeout-minutes: 120
     env:
       PYTHON_VERSION: "3.13"
-    strategy: *groups
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [all]
     steps: *test-steps
 
   check-ubuntu311:

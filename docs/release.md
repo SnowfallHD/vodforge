@@ -72,9 +72,12 @@ Run these on the exact commit being released. A failure blocks the release; don'
 waive it by rerunning until it passes.
 
 1. **Connected services.** If your distribution ships a receiver, qualify its version registration, schema compatibility, consent refusal and retry behavior in your own test environment before rollout.
-2. **CI.** The **Tests** workflow must pass all 37 checks. Each of six platform
-   and Python combinations has [five groups](../engineering-quality/README.md#commands)
-   and one required summary. The **fast-static** job runs
+2. **CI.** The **Tests** workflow must pass all 33 checks. Each of six platform
+   and Python combinations runs [the full suite](../engineering-quality/README.md#commands)
+   and has one required summary. The Apple silicon suite uses one job and
+   each other combination uses five. The release checker reads the workflow
+   for the candidate commit, so versions 0.4.0 through 0.4.2 still require
+   their original 37 checks. The **fast-static** job runs
    `python scripts/fast_static_checks.py` for FAST's blocking style, type,
    security and dependency checks. **Build Release Draft** runs it again
    before packaging.

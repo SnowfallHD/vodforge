@@ -5,6 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+import yaml
 from quality_harness.hosted_ci import (
     GITHUB_REPOSITORY,
     WORKFLOW,
@@ -96,20 +97,49 @@ def test_job_must_belong_to_the_exact_push_and_all_results_are_visible():
     jobs[1]["details_url"] = f"{URL}/job/21"
     with pytest.raises(ValueError, match="ambiguous"):
         check(run, [*jobs, jobs[0]])
-    names = required_jobs((Path(__file__).resolve().parents[2] / WORKFLOW).read_bytes())
-    assert "fast-static" in names
-    assert len(names) == 37
-    assert {
+
+
+def test_current_and_historical_pushes_require_their_full_mac_job_sets():
+    workflow = (Path(__file__).resolve().parents[2] / WORKFLOW).read_bytes()
+    names = required_jobs(workflow)
+    split = {
         f"{system}{version} ({group})"
         for system in ("macos", "windows", "ubuntu")
         for version in ("311", "313")
         for group in ("core-scene-updater", "qt-1", "qt-2", "qt-3", "qt-4")
-    } <= names
-    assert {
+    }
+    protected = {"fast-static"} | {
         f"test ({system}-latest, {version})"
         for system in ("macos", "windows", "ubuntu")
         for version in ("3.11", "3.13")
-    } <= names
+    }
+    other = {name for name in split if not name.startswith("macos313 ")}
+    assert names == protected | other | {"macos313 (all)"}
+    assert len(names) == 33
+    earlier = yaml.safe_load(workflow)
+    jobs = earlier["jobs"]
+    jobs["macos313"]["strategy"] = jobs["macos311"]["strategy"]
+    assert required_jobs(yaml.safe_dump(earlier).encode()) == protected | split
+
+
+@pytest.mark.parametrize("change", ["partial", "ignored", "skipped", "other_platform"])
+def test_single_mac_runner_cannot_exclude_tests_or_replace_other_platforms(change):
+    workflow = yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / WORKFLOW).read_bytes()
+    )
+    jobs = workflow["jobs"]
+    job = jobs["macos313"]
+    step = next(s for s in job["steps"] if s.get("run", "").endswith("ci_tests.py all"))
+    if change == "partial":
+        step["run"] = "python engineering-quality/runners/ci_tests.py core"
+    elif change == "ignored":
+        step["continue-on-error"] = True
+    elif change == "skipped":
+        step["if"] = "false"
+    else:
+        jobs["windows313"]["strategy"] = job["strategy"]
+    with pytest.raises(ValueError):
+        required_jobs(yaml.safe_dump(workflow).encode())
 
 
 def test_source_review_distinguishes_receiver_vocabulary_from_the_shipped_controls(

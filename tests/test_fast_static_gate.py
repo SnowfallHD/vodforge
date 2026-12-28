@@ -201,9 +201,14 @@ def test_ci_groups_collect_each_test_module_once():
         for version in ("311", "313"):
             key = system + version
             job = jobs[key]
+            groups = (
+                ["all"]
+                if key == "macos313"
+                else ["core-scene-updater", *runner.QT_SHARDS]
+            )
             assert job["strategy"] == {
                 "fail-fast": False,
-                "matrix": {"group": ["core-scene-updater", *runner.QT_SHARDS]},
+                "matrix": {"group": groups},
             }
             gate = jobs["check-" + key]
             assert gate["needs"] == key and gate["if"] == "always()"
@@ -217,9 +222,10 @@ def test_ci_groups_collect_each_test_module_once():
                 if "engineering-quality/runners/ci_tests.py" in step.get("run", "")
             ]
             assert steps == [
+                ("matrix.group == 'all'", "all"),
                 ("matrix.group == 'core-scene-updater'", "core"),
                 (
-                    "matrix.group != 'core-scene-updater'",
+                    "startsWith(matrix.group, 'qt-')",
                     "qt --shard ${{ matrix.group }}",
                 ),
                 ("matrix.group == 'core-scene-updater'", "scene"),
