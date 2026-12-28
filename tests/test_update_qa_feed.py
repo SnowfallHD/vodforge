@@ -163,10 +163,13 @@ def test_real_qa_feed_download(isolated_qa, monkeypatch, fault, entrypoint):
                 "catch { Write-Output $_.Exception.Message; exit 1 }\n"
             )
             result = subprocess.run(
-                [powershell, "-NoProfile", "-File", str(script)],
+                [powershell, "-NoProfile", "-NonInteractive", "-File", str(script)],
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
-                timeout=30,
+                # The helper can make three serial 30 s requests. Allow for
+                # PowerShell startup and local verification as well.
+                timeout=120,
                 check=False,
                 # Match the shipped helper bootstrap even when a parent shell
                 # supplies an incompatible module path (PowerShell 7 in CI).
