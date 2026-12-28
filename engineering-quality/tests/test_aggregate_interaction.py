@@ -577,11 +577,22 @@ def test_recorded_source_snapshot_rejects_absolute_and_traversing_keys_on_any_ho
     assert not module._snapshot(fixture)
 
 
-def test_window_capture_exclusion_is_bound_to_its_case_and_host():
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        (
+            "engineering-quality/tests/test_e2e_provenance.py::test_capture_uses_owned_pixels_under_an_overlapping_window",
+            "Requires an interactive Windows desktop",
+        ),
+        (
+            "engineering-quality/tests/test_windows_release_registration.py::test_registration_is_restored_only_after_a_complete_backup",
+            "Runs in Windows PowerShell",
+        ),
+    ],
+)
+def test_windows_harness_exclusion_is_bound_to_its_case_and_host(case, reason):
     from quality_harness.aggregate_interaction import _source_skip
 
-    case = "engineering-quality/tests/test_e2e_provenance.py::test_capture_uses_owned_pixels_under_an_overlapping_window"
-    reason = "Requires an interactive Windows desktop"
     assert _source_skip(case, reason, "darwin")
     assert _source_skip(case, reason, "linux")
     assert not _source_skip(case, reason, "win32")

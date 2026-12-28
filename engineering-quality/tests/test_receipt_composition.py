@@ -85,6 +85,8 @@ def evidence(tmp_path):
         "machine",
         "tools",
         "static",
+        "missing_cases",
+        "duplicate_static",
         "source_changed",
         "source_removed",
         "extra_suite",
@@ -107,6 +109,7 @@ def test_reuse_keeps_one_exact_static_input_and_every_fresh_case(
         reusable_static,
     )
     from quality_harness.release_gate import FAST_REQUIRED_COMMANDS
+    from test_aggregate_interaction import build
 
     candidate, original, save = evidence
     candidate_ref = record(tmp_path / "candidate.json", candidate)
@@ -147,10 +150,16 @@ def test_reuse_keeps_one_exact_static_input_and_every_fresh_case(
     commands = {
         key: {"returncode": 0, "timed_out": False} for key in FAST_REQUIRED_COMMANDS
     }
+    root, raw = build(tmp_path, STATIC_SUITE)
+    observation = record(root / "raw.json", raw)
     original["scenarios"] = [
         {
             "id": STATIC_SUITE,
             "status": "passed",
+            "evidence_tier": "unit_static",
+            "raw_result": observation["path"],
+            "raw_result_sha256": observation["sha256"],
+            "interaction_coverage": {"status": "passed"},
             "metrics": {
                 "command_failures": [],
                 "commands": commands,
@@ -186,6 +195,11 @@ def test_reuse_keeps_one_exact_static_input_and_every_fresh_case(
             ui=fresh["ui"],
         )
 
+    if problem == "missing_cases":
+        Path(raw["junit"]["pytest_harness"]["path"]).unlink()
+    if problem == "duplicate_static":
+        original["scenarios"].append(original["scenarios"][0])
+        save()
     if problem in (
         "candidate",
         "different",
@@ -194,6 +208,8 @@ def test_reuse_keeps_one_exact_static_input_and_every_fresh_case(
         "machine",
         "tools",
         "static",
+        "missing_cases",
+        "duplicate_static",
         "different_ui",
     ):
         with pytest.raises(ValueError):

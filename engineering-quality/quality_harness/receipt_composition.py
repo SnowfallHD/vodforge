@@ -23,6 +23,7 @@ def reusable_static(path, e2e, *, repository, machine, tools, ui):
     """Bind one unchanged local repository suite to the packaged journey's candidate."""
     from .aggregate_observation import ref
     from .candidate_artifact import load_and_verify_candidate
+    from .interaction_coverage import interaction_coverage
     from .release_gate import evaluate_fast_result, gate_outcome
 
     journey = read_bound(ref(e2e.absolute()))
@@ -82,6 +83,11 @@ def reusable_static(path, e2e, *, repository, machine, tools, ui):
         or gate_outcome(evaluate_fast_result(earlier)) != "passed"
     ):
         raise ValueError("The original repository suite must pass FAST")
+    # FAST checks command outcomes. Verify the underlying case records too,
+    # before spending time on the remaining DEEP workloads.
+    suites = [s for s in earlier["scenarios"] if s.get("id") == STATIC_SUITE]
+    if len(suites) != 1 or interaction_coverage(suites[0])["status"] != "passed":
+        raise ValueError("Static reuse requires complete repository suite evidence")
     return candidate, {"result": source, "scenario_ids": [STATIC_SUITE]}
 
 

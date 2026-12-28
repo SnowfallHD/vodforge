@@ -97,8 +97,10 @@ cases with the same source checkout and tools. Use a new report directory.
 
 DEEP requires the 100-job retained-object/lifecycle contract, deep/public/fault coverage, and a separately completed packaged E2E receipt bound to the exact candidate.
 
-`--reuse-static` rechecks the original FAST result and the frozen candidate
-referenced by the journey. It links only the repository test and analysis
+`--reuse-static` rechecks the original FAST result, the underlying command
+logs and per-test records, and the frozen candidate referenced by the journey.
+Missing or inconsistent source evidence stops the run before the long tests.
+It links only the repository test and analysis
 suite when the clean commit, source manifest, checkout path, machine
 configuration, UI and recorded tool versions match. All other DEEP cases run
 again, including mutation, telemetry isolation and the 100-job workloads.
