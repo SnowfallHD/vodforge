@@ -56,11 +56,13 @@ updater only looks for `VODForge-macOS-arm64-v<version>.zip` or
 often, so those installs will keep asking for these names for a long time.
 
 The legacy ZIPs therefore contain **the same universal app** as
-`VODForge-macOS-universal2-v<version>.zip`, under the old names. That works because
-the 0.2.5 updater checks only that the app is VODForge, signed by our Developer ID
-team, notarized and accepted by Gatekeeper. It doesn't check the architecture, and
-it accepts files up to 4 GB. After one such update the user is on the universal
-app, and its updater asks for the universal file from then on.
+`VODForge-macOS-universal2-v<version>.zip`, under the old names. The 0.2.5 updater
+accepts files up to 4 GB and checks the app identity, Developer ID team,
+notarization and Gatekeeper acceptance. It can install the universal app because
+it does not require a particular architecture. Its notarization check runs
+`xcrun stapler`. If that tool is missing, the old updater stops before replacement.
+Users can [install the DMG](update-handoff.md#if-installation-fails) instead.
+After the upgrade, the app asks for the universal ZIP directly.
 
 Maintain compatibility names while you support installed clients that request them. Verify the oldest supported updater can select, authenticate and install the replacement before retiring an asset.
 
@@ -171,10 +173,11 @@ waive it by rerunning until it passes.
    it tests the updater being shipped. On the Macs the journey makes Xcode and the
    Command Line Tools unavailable to the app, as on most people's Macs; don't pass
    `--with-developer-tools` for gate evidence. Nothing is published for this test.
-   Also update from the current public release on each machine, which proves the
-   path existing installs take (on the Macs, that a 0.2.5 install accepts the
-   universal app under its legacy name), and confirm saved history and media are
-   untouched. No version should open a browser page on first launch: this
+   Also update from the current public release on each machine and confirm
+   saved history and media are untouched. If checking 0.2.5 on a Mac, verify
+   it requests the right legacy ZIP and leaves the old app intact if `stapler`
+   is unavailable. Use a separate run with the tool to test legacy installation.
+   No version should open a browser page on first launch. This
    version has no such step, and the website no longer answers the request
    0.2.9 and earlier made for it. If one opens, stop and find out why.
 7. **Known defects.** `engineering-quality/acceptance/user-reported-defects.json` has

@@ -386,16 +386,24 @@ class UpdateJourney(rj.Journey):
         except (OSError, plistlib.InvalidFileException):
             return ""
 
-    def receipts(self) -> list[dict[str, Any]]:
+    def receipts(self, folder: Path | None = None) -> list[dict[str, Any]]:
         found = []
-        for path in sorted(self.profile_dir.rglob("handoff-*.json")):
+        paths = (
+            folder.glob("handoff-*.json")
+            if folder is not None
+            else self.profile_dir.rglob("handoff-*.json")
+        )
+        for path in sorted(paths):
             try:
                 data = json.loads(path.read_text("utf-8-sig"))
             except (OSError, ValueError):
                 continue
+            if not isinstance(data, dict):
+                continue
             found.append(
                 {
                     "file": path.name,
+                    "stage": data.get("stage", "unknown"),
                     "status": data.get("status"),
                     "installed_version": data.get("installed_version"),
                     "telemetry_permitted": data.get("telemetry_permitted"),
@@ -403,6 +411,59 @@ class UpdateJourney(rj.Journey):
                 }
             )
         return found
+
+    def wait_for_install(self, previous: set[str]) -> bool:
+        """Observe this attempt's helper before querying the installed version."""
+        repair = self.scenario == "repair"
+        version = self.candidate_version
+        folder = self.profile_dir / "updates" / f"v{version}"
+
+        def finished() -> bool:
+            # A zombie still answers kill -0 and blocks the Mac repair helper.
+            if repair:
+                self.driver.process.poll()
+            for record in self.receipts(folder):
+                if record["file"] in previous:
+                    continue
+                if record["status"] == "failed":
+                    # Keep the original helper receipt. Its free text can contain
+                    # local paths and does not belong in the test failure message.
+                    raise rj.JourneyError(
+                        f"Update helper failed during {record['stage']}. See {record['file']}"
+                    )
+                if record["status"] == ("relaunched" if repair else "installed"):
+                    return True
+            return False
+
+        rj.wait_for(finished, 600, f"the update helper to finish installing {version}")
+        # A version alone can appear before the install is complete. On Windows
+        # reading it also starts PowerShell, so poll the small receipt first.
+        return rj.wait_for(
+            lambda: self.installed_version() == version,
+            180,
+            f"installed version {version} after the helper finished",
+        )
+
+    def wait_for_offer_helper(self, version: str) -> None:
+        """The final offer uses the candidate bytes under a newer version label."""
+        folder = self.profile_dir / "updates" / f"v{version}"
+        # Quit has returned. Any helper the app launched was written before
+        # exit. A rejected version can stop before creation of a helper (Mac)
+        # or in the helper (Windows). The offer is the assertion in this step.
+        scripts = list(folder.glob("handoff-*.ps1"))
+        if not scripts and not any(folder.glob("staged-*/install-update.sh")):
+            return
+        expected = {p.with_suffix(".json").name for p in scripts}
+
+        def complete() -> bool:
+            finished = {
+                r["file"]
+                for r in self.receipts(folder)
+                if r["status"] in {"installed", "failed", "relaunched"}
+            }
+            return bool(finished) and expected <= finished
+
+        rj.wait_for(complete, 180, "the final update offer's helper to finish")
 
     def outbox(self) -> list[dict[str, Any]]:
         path = self.profile_dir / "product-telemetry.json"
@@ -585,6 +646,9 @@ class UpdateJourney(rj.Journey):
             target=self.hold_ready_files, args=(stop_locks,), daemon=True
         ).start()
 
+        update_dir = self.profile_dir / "updates" / f"v{self.candidate_version}"
+        previous_receipts = {p.name for p in update_dir.glob("handoff-*.json")}
+
         def repair():
             feed = self.start_feed(self.candidate_version)
             self.set_unavailable(feed, True)
@@ -618,28 +682,8 @@ class UpdateJourney(rj.Journey):
                 raise rj.JourneyError(f"{exc}; shown {seen}")
             self.driver.screenshot(self.output / "repair-offered.png")
             previous = self.driver.process.pid
-            process = self.driver.process
             self.driver.press(button)
-
-            def repaired() -> bool:
-                # Collect the app's exit as macOS does for a real launch. An
-                # uncollected child stays a zombie that still answers kill -0,
-                # so the install script would wait for it until it gives up.
-                process.poll()
-                return self.installed_version() == self.candidate_version
-
-            installed = rj.wait_for(
-                repaired,
-                600,
-                f"Repair to install {self.candidate_version}",
-            )
-            rj.wait_for(
-                lambda: any(
-                    r["status"] in {"installed", "relaunched"} for r in self.receipts()
-                ),
-                180,
-                "the repair helper's receipt",
-            )
+            installed = self.wait_for_install(previous_receipts)
             # Repair reopens VODForge itself; that app must be the new version.
             pid = rj.wait_for(
                 lambda: self.relaunched_pid(previous), 120, "VODForge to reopen"
@@ -673,19 +717,7 @@ class UpdateJourney(rj.Journey):
             # minute. Quitting earlier leaves nothing to install.
             self.wait_until_verified()
             self.quit()
-            installed = rj.wait_for(
-                lambda: self.installed_version() == self.candidate_version,
-                600,
-                f"version {self.candidate_version} to be installed on quit",
-            )
-            # The update helper holds the update lock until it has written its
-            # receipt; opening the app before then is refused ("finishing an
-            # update"), as it is for a person who reopens straight away.
-            rj.wait_for(
-                lambda: any(r["status"] == "installed" for r in self.receipts()),
-                180,
-                "the update helper's installed receipt",
-            )
+            installed = self.wait_for_install(previous_receipts)
             time.sleep(15)
             return {
                 "dismissed": dismissed,
@@ -741,9 +773,7 @@ class UpdateJourney(rj.Journey):
             rj.wait_for(lambda: not self.offer_visible(), 10, "the window to close")
             time.sleep(20)  # Let the shown/later observations deliver.
             self.quit()
-            # The automatic download installs on quit; it is the same bytes under
-            # a newer name, so the result is recorded rather than required.
-            time.sleep(60)
+            self.wait_for_offer_helper(newer)
             return {
                 "offered_version": newer,
                 "dismissed_before_offer": dismissed,

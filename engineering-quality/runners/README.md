@@ -65,7 +65,17 @@ the Command Line Tools from the app, as on most people's Macs; on Windows it hol
 the helper's ready file open, as antivirus software can. Run it on each machine
 (`mac-remote-journey.sh` with `JOURNEY=update_journey.py`, or
 `windows-release-journey.ps1 -Journey update_journey.py`); the release gate needs
-all six results. For update and repair fault checks, build a previous-version QA package from the
+all six results.
+
+Each run waits for a new helper receipt for the candidate version, then checks
+the installed version and reopens the app. A failed receipt stops the test and
+identifies the stage. Keep the original receipt and check that the app and any
+helper have exited before retrying in a fresh folder. The final offer uses the
+same package under a newer label to test the dialog. The runner waits for any
+helper the offer started. Rejection of that deliberately mismatched label is
+expected and stays separate from the actual upgrade.
+
+For update and repair fault checks, build a previous-version QA package from the
 candidate source. The release workflow's `artifacts_only` and `qa_windows_only`
 inputs build the signed Windows test package. On macOS, prepare the previous
 version from the verified unsigned archive before final signing. The separate

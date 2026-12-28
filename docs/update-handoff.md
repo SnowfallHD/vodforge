@@ -40,6 +40,14 @@ installation against concurrent replacement.
 
 ## If installation fails
 
+**Updating from 0.2.5 on a Mac**
+
+If you see **Update needs attention**, quit VODForge and download the universal
+Mac DMG from [GitHub Releases](https://github.com/SnowfallHD/vodforge/releases/latest).
+Open the DMG and double-click **Install VODForge**. Choose **Replace** to update
+the existing app in Applications. The 0.2.5 updater relies on Apple's `stapler`
+tool to check the ZIP. The current installer works without developer tools.
+
 Use **Technical details** to inspect the failed step locally. Choose **Repair
 VODForge** where offered to fetch and verify the latest stable package. Repair
 backs up saved app data and checks it before relaunch. It leaves media in place.
