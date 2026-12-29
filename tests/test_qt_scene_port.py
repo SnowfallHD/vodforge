@@ -8077,6 +8077,10 @@ def test_issue_resume_ignores_edited_draft_and_keeps_saved_settings(
     qt_app()
     bridge = qt_main.Bridge(None)
     bridge._timer.stop()
+    # A returning user has dismissed onboarding. A first-run dialog can
+    # otherwise disable the workspace while the paused run is restored.
+    bridge._engagement.presented_welcome()
+    bridge._settings["whats_new_seen"] = qt_main.SHOWCASE_ID
     job = make_job(tmp_path)
     job.batch_mode = batch
     if batch:
