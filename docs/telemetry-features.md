@@ -5,24 +5,27 @@ URLs, IDs, titles, paths, filenames, queries, notes, tags, category names, playb
 positions, raw colors, GPU identifiers, or error prose. Consent, artifact policy,
 preview isolation, immutable credentials and bounded retention still apply.
 
-## Owners
+## Where to make a change
 
-| Responsibility | Owner |
+| Responsibility | Implementation |
 | --- | --- |
-| Closed feature/action and dimension vocabulary; bucket/projection policy | `yt_downloader/telemetry_features.py` |
-| Event names/schema, installation-scoped attempt IDs, consent, session engagement deduplication, timing and retry outbox | `yt_downloader/product_telemetry.py` |
-| Authentication, launch authorization and transport retry | Existing `telemetry_credentials.py` / `telemetry_transport.py` |
-| Actual feature actions and outcomes | Existing Library, player, conversion, showcase and update UI owners; app composes callbacks |
-| Update outcome receipts and current-executable confirmation | Existing `updates.py` helper and receipt functions |
-| Validation, compatibility and immutable D1 storage | Site `product-telemetry.ts` / `enrolled-telemetry.ts`; migration 0015 |
-| Local cross-language/HTTP/D1 contracts | `quality_harness/telemetry_checks.py` |
-| Fixed remote preview serializer probe and final-artifact release evidence | `telemetry_feature_probe.py` and `telemetry_release.py` respectively |
+| Allowed actions, fields, value ranges and privacy filters | [Feature vocabulary](../yt_downloader/telemetry_features.py) |
+| Event schema, attempts, consent checks, timing and durable queue | [Event client](../yt_downloader/product_telemetry.py) |
+| Enrollment, authorization and transport retries | [Credentials](../yt_downloader/telemetry_credentials.py) and [transport](../yt_downloader/telemetry_transport.py) |
+| User actions and outcomes | Report from the component that knows whether the action succeeded, failed or was cancelled. |
+| Update receipts and executable verification | [Updater](../yt_downloader/updates.py) |
+| Receiver validation, version compatibility and duplicate handling | [Integration requirements](forking.md#using-a-different-backend) |
+| Local vocabulary, HTTP and storage checks | [Receiver tests](../engineering-quality/quality_harness/telemetry_checks.py) |
+| Preview transport and signed release evidence | [Serializer probe](../engineering-quality/quality_harness/telemetry_feature_probe.py) and [journey verification](../engineering-quality/quality_harness/telemetry_release.py) |
 
-Do not add another event dispatcher or run-state owner. New features use callbacks
-at the existing authoritative success/failure boundary. Export fact projection
-belongs in the vocabulary module, not widget handlers. The backend harness fails
-if Python and TypeScript vocabularies drift. The provider reuses the desktop event
-names and dimension validator rather than maintaining its own event catalog.
+Use the existing callbacks for an action's actual outcome. Define export
+fields and privacy filters once in the vocabulary module. Both reporting
+paths use the same event names and dimension validator. The integration
+checks compare the client and receiver vocabularies.
+
+The example queries below use SQLite syntax and JSON functions. Adapt table
+names, parameters and JSON expressions to your receiver. Preserve the time
+window, version, platform and distinct-operation rules when comparing results.
 
 ## Schema v2
 
@@ -87,10 +90,9 @@ Updater actions are individual observations. Download, handoff, failure stage,
 relaunch and repair are distinct. A successful relaunch requires a helper receipt
 and matching executing bytes. Failed Windows handoffs retained after Later can be
 reported on the next open of that exact app target. Original helper receipts remain
-untouched; a companion marker means the observation was queued in the existing
-outbox, not that D1 delivery succeeded. Permission must have been enabled at the
-handoff and still be enabled when reporting; later consent cannot backfill an
-update started with analytics off. If permission is withdrawn before observation,
+untouched. A companion marker records local queue admission. Verify receipt
+separately on the server. Permission must be active at handoff and when
+reporting. A later grant cannot backfill an update started with analytics off. If permission is withdrawn before observation,
 a per-action discarded marker prevents a later opt-in from backfilling that result.
 
 ## Compatibility and release order
@@ -100,12 +102,11 @@ legacy null formats or invent old attempt relationships. Deploy the additive
 compatibility migration and backend before publishing a schema-v2 desktop release.
 The production deployment and app release are separate from preview testing.
 
-Every addition requires: closed-field privacy rejection tests; a real producer
-regression; outbox/retry/consent coverage; backend normalization and D1 readback;
-and native action evidence in both final signed release artifacts against preview
-D1. See [the release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md).
-A direct serializer probe is deliberately labeled source/transport proof and
-cannot satisfy the packaged release gate.
+For each addition, test the producer, rejection of unknown or private fields,
+queueing, retries, consent and receiver normalization. Compare the actual
+stored record to the expected payload. Verify the native actions against the
+preview receiver on both signed platforms. A serializer probe covers transport
+only. See [the release gate](../engineering-quality/TELEMETRY_RELEASE_GATE.md).
 
 ## Diagnostic richness
 
@@ -152,7 +153,9 @@ Settings snapshots use the existing consent-gated feature event pipeline on app 
 
 Investigation: order events by installation/time, join attempt_id/retry_of, compare failure_code/counts and attempt settings, then compare nearby settings snapshots and outcomes. Changing cookies followed by success is evidence of a possible access-discoverability problem, not proof of causation or proof separate attempts used the same video. Missing fields on older clients mean not recorded, never false/zero. Raw logs and source URLs still require voluntary support sharing if structured evidence cannot reproduce an issue. No guarantee all bugs can be diagnosed automatically.
 
-Deploy the compatible backend validator before publishing the new client. Test with the focused diagnostic regressions and existing preview-D1 feature probe. No migration, second telemetry store or transport required.
+Update the receiver validator before publishing a client that emits new
+fields. Test the diagnostic cases locally and use the preview feature probe
+to confirm the stored values.
 
 ### File-operation outcomes
 
@@ -196,10 +199,8 @@ does not justify blocking unrelated fresh downloads. Process ownership, staging
 boundaries and safe cleanup still apply. Do not fabricate source links or delete
 a user's journal to satisfy a telemetry or recovery test.
 
-The full-application telemetry acceptance pass is required and remains open;
-see engineering-quality/HARNESS_GUIDE.md for its lifecycle coverage and evidence
-requirements. No catalog count establishes complete diagnostic coverage.
-
+For lifecycle and release evidence see the [engineering guide](../engineering-quality/HARNESS_GUIDE.md).
+A count of event names alone cannot establish diagnostic coverage.
 
 ### Runtime journal admission and queue updates
 
@@ -261,14 +262,11 @@ pending audit and preserve its original due time. Replacing the operation retire
 the pending timer and starts a new deadline, so the new owner does not inherit
 the preceding operation's delay.
 
-A regression reproduced a 320 ms pending audit reported as under_50ms because
-each update replaced the due time. The corrected queued-clock oracle preserves
-the delay and includes a fresh-owner positive control. The original
-controlled-pump test ran against the retired widget interface; its public payload was
-exported through the production parser/serializer to the backend fixture
-test/fixtures/presentation-audit-wait.json. The enrolled backend suite verifies
-authenticated acceptance, exact stored dimensions, duplicate delivery, and this
-query's distinct-operation count:
+To reproduce the timing regression, keep an audit pending for 320 ms while
+updating the view. Resetting the deadline on each update can incorrectly
+report `under_50ms`. Check that a new operation starts with a fresh deadline.
+Verify the authenticated payload, exact stored dimensions and duplicate
+handling, then count distinct operations by delay.
 
 ~~~sql
 SELECT json_extract(dimensions, '$.lag_bucket') AS lag_bucket,
@@ -291,14 +289,11 @@ and missing delivery exclude populations. Pending audit delay is distinct from
 audit execution cost (presentation_audit). Historical clients that reset due
 times cannot support the corrected interpretation retroactively.
 
-Historical: that fixture came from tests/test_presentation_native.py, which was
-removed with the widget interface. The Qt producer in
-`yt_downloader/qt_quick/presentation.py` emits the same `ui_pump_delay`
-measurement; tests/test_presentation_diagnostics.py and
-tests/test_qt_presentation_diagnostics.py cover its vocabulary, consent and
-recovery. The backend still replays test/fixtures/presentation-audit-wait.json
-with test/enrolled-telemetry.spec.ts. This is local source/transport evidence; packaged and
-deployed ingestion still require their own journeys.
+The [Qt producer](../yt_downloader/qt_quick/presentation.py) emits
+`ui_pump_delay`. The [diagnostic tests](../tests/test_presentation_diagnostics.py)
+and [Qt tests](../tests/test_qt_presentation_diagnostics.py) cover vocabulary,
+consent and recovery. Packaged behavior and deployed ingestion require
+separate checks.
 
 ## Run-menu command admission
 
@@ -359,7 +354,8 @@ and durable history effects unchanged. No new event schema or transport is added
 The actual producer fixtures exercise successful temporary history commits,
 failed writes and cancellation with allowed, denied, late-granted, revoked/regranted
 and failed-observer contexts. Allowed payloads are retained by the real offline
-outbox, serialized publicly, then authenticated and read back from local D1.
+outbox. Send the serialized events to the local receiver with authentication
+and compare the stored records with the payloads.
 Duplicate delivery must retain one stored event per event identity.
 
 ~~~sql
@@ -390,18 +386,13 @@ that dialog retain the same consent/session boundary. A late opt-in or a
 revoke/regrant cannot adopt an earlier operation. Binding or recording failure
 leaves the user's file/history action unchanged.
 
-The actual producer regression follows preview and confirmation, commits removal
-of an already-missing entry to temporary history, and separately exercises a
-worker-error result and cancellation. It uses the real offline outbox with
-allowed, denied, late-granted, regranted and failed-observer contexts. Initial
-fixture failures caused by an omitted stable recorded-at field are retained as
-test errors; the corrected prior-source matrix exposed nine consent/binding
-failures. No real user files or system Trash are involved in these fixtures.
-
-The existing enrolled backend suite replays the allowed producer payloads from
-test/fixtures/file-action-producer-events.json. Authentication,
-exact stored dimensions, private-field rejection and duplicate delivery are
-checked independently.
+Exercise preview and confirmation with a missing entry in a temporary
+history. Test removal, worker failure and cancellation with permission
+granted, denied, granted late or revoked and granted again. Test an
+unavailable observer. Keep the recorded time stable across retries.
+Use synthetic files and avoid the system Trash. Replay the allowed events
+against the local receiver and verify authentication, exact dimensions,
+private-field rejection and duplicate handling.
 
 ~~~sql
 SELECT action,
@@ -468,8 +459,9 @@ The directory check and its correctly scoped UI result are unchanged by telemetr
 
 The producer matrix invokes the real directory-check callback on temporary paths
 and the actual completion/timeout/cancel callbacks across six consent/observer
-contexts. Allowed payloads travel through the real offline outbox into authenticated
-local D1 tests, exact readback, private-path rejection and duplicate-safe queries.
+contexts. Send allowed events from the offline outbox to the local receiver.
+Verify authentication, compare stored records, reject private paths and
+check that a duplicate cannot change the count.
 The UI ownership suite separately covers check/open and selection replacement.
 This does not establish native folder opening, Windows storage or deployed delivery.
 
@@ -500,25 +492,14 @@ cancellation and commit callbacks. Regrant cannot attach later observations to a
 review created under a different consent/session, and binding failure suppresses
 observations without changing review or file authority.
 
-Historical: the original native regression qualified cancellation while verification
-was held pending: it opens the real review, presses and releases its Back to Library
-button, and checks callback retirement and unchanged temporary history. Before,
-pressed and returned-view captures are retained for each consent/observer context.
-Its input came from the retired widget toolkit, not a physical device or
-OS-injected pointer. In the Qt app,
-tests/test_qt_telemetry_coverage.py::test_relink_cancellation_observes_request_once_and_actual_cancelled_outcome
-covers cancellation.
-Three genuine prior-source consent failures are retained. Preview fixture mistakes
-are identified separately from those failures.
+Hold verification pending, leave the review and verify that late callbacks
+leave the temporary history unchanged. The [Qt coverage tests](../tests/test_qt_telemetry_coverage.py)
+check for one request and the actual cancellation. With consent, verify that
+the receiver stores two events for the same operation, rejects private paths
+and handles duplicates. A cancelled review describes leaving before the
+commit. A file operation already in progress has its own outcome.
 
-The allowed native producer's real offline payloads pass authenticated local D1
-storage, exact readback, private-path rejection and duplicate-safe correlation:
-two events, one operation. This does not qualify verified-file results, actual
-relink commits, native file pickers, full accessibility, Windows or deployed delivery.
-Requested describes the admitted review; cancelled here describes leaving it
-before commit, not cancelling a filesystem change already in progress.
-
-Relink navigation now preserves the existing commit observer and its completion
+Relink navigation preserves the existing commit observer and its completion
 callback. Library/Watch and scoped Escape use the same cancellation owner:
 cancel_requested records intent, while cancelled or committed follows the actual
 storage boundary. A requested cancellation is not evidence that a save was
@@ -566,12 +547,12 @@ The native theme matrix observes actual production-owner change emission; static
 artwork changes need no additional telemetry action. Consent/wire delivery remain
 separately qualified by the telemetry journey gate.
 
-## Qt file navigation, metadata preview and resume coverage — 2026-09-29
+## Qt file navigation, metadata preview and resume coverage
 
 Qt's actual Bridge now records engagement for My Files, All media and Issues &
 Recovery, folder entry and path navigation through the existing `archive` family.
-The additive `issues` action and `archive_mode=issues` needed the compatible
-server vocabulary before client publication. The server vocabulary includes them. No schema or D1 migration is needed.
+The receiver must recognize the
+`issues` action and `archive_mode=issues` before the client uses them.
 Missing-media recovery offered/accepted and issue retry selection reuse existing
 feature actions. These are session engagement observations, not counts of every
 click or visits to distinct private folders; no path, name or source identity is
@@ -602,16 +583,12 @@ The signed handoff check switches between two known files, verifies their visibl
 identities, and follows the first operation through close and the second through
 ready and started.
 
-Proof: `tests/test_qt_telemetry_coverage.py` exercises real Qt owners and durable
-outbox with controlled provider outcomes, original consent and private sentinels.
-Seven cases fail on the previous implementation. The maintained Qt diagnostic gate
-now includes four additional producers: file navigation, actual async preview
-failure, observed resume success and timeout. Their 24 emitted events passed
-loopback authenticated HTTP, the real Worker, migrated local D1, exact readback,
-replay deduplication, private/unknown-field rejection and consent controls in a
-local verification run (its receipt is not part of the repository). The player callbacks are
-controlled fixtures; this is not native decoding, packaged Mac/Windows or deployed
-client evidence. The full application inventory remains unproven where named.
+The [Qt coverage tests](../tests/test_qt_telemetry_coverage.py) exercise the
+bridge and durable outbox with controlled outcomes and privacy checks.
+The local diagnostic checks cover file navigation, asynchronous preview
+failure, successful resume and timeout. Verify authenticated delivery, exact
+readback, replay, private and unknown fields, and consent. Player callbacks
+use fixtures. Test native decoding and deployed delivery separately.
 
 For these operation families, query distinct operations and ordered steps rather
 than event totals; engagement remains presence per consenting process session:
@@ -628,7 +605,7 @@ Missing steps, capped outboxes and delivery loss are unknown observations, never
 proof the step did not happen. See [readiness and limits](telemetry-readiness.md).
 
 
-## Qt update decisions, repeated navigation and native errors — 2026-09-29
+## Qt update decisions, repeated navigation and native errors
 
 `updater_operation` binds consent and identity before asynchronous work. Ordered
 steps retain `update_attempt` (UUID), bounded `update_from` / `update_target`,
@@ -660,14 +637,12 @@ callbacks and retired generations cannot manufacture a new terminal outcome.
 
 Source tests cover provider categories, original denial/revocation/regrant,
 blocked and failed helper admission, single shown observations and active-work
-startup. Three new functional regressions fail on the prior runtime. The maintained
-Qt gate adds actual update-choice, update-failure and native-error producers to its
-existing cases. Provider/worker controls are declared fixtures, not native decode
-or real installer execution. The companion's read-only analysis reports are
-verified against stored producer data, with absent observations explicitly unknown.
+startup. The Qt checks also exercise update choices, failure reporting and
+native-error callbacks with controlled providers. For the installer and native
+decoder, test the signed package separately. Treat missing observations as
+unknown.
 
-
-## Bounded system and support context — 2026-09-29
+## Bounded system and support context
 
 The existing owner enriches permitted app-open and failure observations before
 persistence. It caches numeric OS/Python/Qt/yt-dlp versions and architecture, adds
@@ -708,13 +683,10 @@ transport share the same projection. No automatic raw source/path, credential,
 whole-log or media attachment is introduced. Compatible backend validation must
 deploy before a client release; existing JSON storage needs no migration.
 
-The previous owner/validator tests covered closed fields and last-frame context,
-but did not require this additional environment or multi-frame evidence. New
-representative tests cover consent before harvesting, immutable retry context,
-canonical source refusal, independently selected attachments, exact review/transport
-parity, cookie ambiguity and Unicode Windows/POSIX path metrics. The first run
-caught a typed-refusal regression in the new classifier; its failed receipt is
-retained and the classifier now preserves the original typed refusal invariant.
+Test consent before collecting context, immutable retries, typed refusals,
+source validation and independently selected attachments. Compare the review
+with the transmitted payload. Include ambiguous cookie failures and Unicode
+paths on Windows and POSIX.
 
 ### Native error and provider wrapper context
 

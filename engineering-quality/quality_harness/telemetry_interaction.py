@@ -53,11 +53,9 @@ LOCAL_EXPECTATIONS = {
 }
 
 
-LEGACY_SITE_PATHS = _roster_digest(CATALOG["site_source_paths"])
-LEGACY_BACKEND_CASES = {
-    "case_count": len(CATALOG["backend_cases"]),
-    "case_names_sha256": _roster_digest(CATALOG["backend_cases"]),
-}
+# Retain the original verification inputs without distributing a separate
+# service's full source tree listing and test titles.
+LEGACY_BACKEND = CATALOG["legacy_backend_roster"]
 # The same website file list can contain different enrollment tests. Bind both
 # to the full set of reviewed Vitest case names and their multiplicities.
 ENROLLMENT_TEST_CASES = {
@@ -71,8 +69,8 @@ def _reviewed_site_suite(site):
     if not isinstance(files, dict):
         return None
     paths = _roster_digest(files)
-    if paths == LEGACY_SITE_PATHS:
-        return LEGACY_BACKEND_CASES
+    if paths == LEGACY_BACKEND["source_paths_sha256"]:
+        return LEGACY_BACKEND
     entry = files.get("test/enrolled-telemetry.spec.ts")
     if isinstance(entry, dict) and isinstance(entry.get("sha256"), str):
         row = ENROLLMENT_TEST_CASES.get((paths, entry["sha256"]))

@@ -1,8 +1,10 @@
 param(
-  [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$SourceCommit
+  [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$SourceCommit,
+  [ValidatePattern('^[a-zA-Z]:\\[^<>:"/|?*\[\]\x00-\x1F]+$')]
+  [string]$QaRoot = (Join-Path $env:LOCALAPPDATA 'VODForgeQA')
 )
 $ErrorActionPreference = 'Stop'
-$root = 'E:\VODForgeQA'
+$root = $QaRoot.TrimEnd('\')
 $source = Join-Path $root "sources\$SourceCommit"
 $compiler = Join-Path $root 'tools\InnoSetup\ISCC.exe'
 if (-not (Test-Path $compiler)) {
@@ -12,7 +14,7 @@ if (-not (Test-Path $compiler)) {
   if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Pyrsys B\.V\.') {
     throw 'Inno Setup publisher signature invalid'
   }
-  $setup = Start-Process $download -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=$root\tools\InnoSetup") -Wait -PassThru
+  $setup = Start-Process $download -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=`"$root\tools\InnoSetup`"") -Wait -PassThru
   if ($setup.ExitCode -ne 0) { throw 'Compiler setup failed' }
 }
 $env:PATH = (Split-Path $compiler) + ';' + $env:PATH
@@ -27,7 +29,7 @@ if ($build.telemetry_policy -notin @('disabled','preview')) { throw 'Not an isol
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
 $installer = Join-Path $source "dist\release\VODForge-Windows-Setup-v$version.exe"
 $installRoot = Join-Path $root 'installed\VODForge'
-$setup = Start-Process $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$installRoot") -Wait -PassThru
+$setup = Start-Process $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$installRoot`"") -Wait -PassThru
 if ($setup.ExitCode -ne 0) { throw 'VODForge installer failed' }
 $installed = Join-Path $installRoot 'VODForge.exe'
 $expected = (Get-FileHash (Join-Path $source 'dist\VODForge\VODForge.exe')).Hash

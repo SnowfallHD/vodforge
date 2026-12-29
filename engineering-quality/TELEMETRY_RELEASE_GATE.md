@@ -1,9 +1,15 @@
 # Telemetry release gate
 
-A release must prove telemetry with real UI actions in final signed artifacts on
-**macOS and Windows**, against **vodforge_preview**. Telemetry-off E2E alone is
-insufficient. Do not publish when either platform's evidence is absent, skipped,
-failed, stale, or from a rebuilt artifact.
+For a release, exercise the final signed applications on **macOS and Windows**
+against an **isolated preview receiver**. Compare the actions taken in the
+interface with the records stored for the test installation. Hold publication
+if either platform's evidence is absent, skipped, failed, stale or from a
+rebuilt artifact. Test with analytics on, refused and disabled.
+
+See [receiver setup](README.md#receiver-integration-tests) for the source
+checks. The preview commands also need authorized read access to the isolated
+test service. If you use another backend, review the
+[adapter and isolation checks](../docs/forking.md#using-a-different-backend).
 
 ## Isolation and final artifacts
 
@@ -28,7 +34,7 @@ Check that the receiver hostname and database match the isolated test deployment
 For a Qt candidate, run `fast --with-normal` or `normal --ui qt` so the presentation contract observes
 QML image status and the Qt native surface suite. The five Qt presentation
 producer cases send bounded roles and counts through the existing telemetry
-owner to a migrated **local** D1. They exercise shared controls, Library
+client to a **local** receiver with the test schema. They exercise shared controls, Library
 artwork, the full-cover surface, and resize, including fault recovery with one
 operation identity. This source-tier gate does not replace the signed macOS and
 signed Windows preview journey below. Image status cannot explain arbitrary
@@ -132,7 +138,7 @@ retain a timeout as an automation failure, not an application failure or passing
 observation. Never relaunch the whole candidate solely to recover window focus.
 
 Keep a per-platform action ledger as actions occur, including extra attempts,
-cache reuse, retries, and failures. Reconcile preview D1 after each feature group
+cache reuse, retries, and failures. Check the preview records after each feature group
 so a missing producer is discovered before the remainder of the journey. Stop
 repeating a failed step after two attempts and diagnose the fixture, recorder,
 or product owner with retained evidence. Continue independent required checks.
@@ -173,7 +179,7 @@ only the designated long-description fixture must retain the sentinel descriptio
 The ordinary smoke/deep profiles retain their strict MP4 and description contract.
 
 Retain the UI action ledger, screenshots, exact candidate archive/executable hashes,
-process launch identities, source commit, platform, and raw scoped D1 checkpoints.
+process launch identities, source commit, platform, and scoped receiver checkpoints.
 A helper directly posting events is a transport test, not packaged journey proof.
 
 1. Fresh isolated profile: decline or leave permission unknown; verify no
@@ -191,7 +197,7 @@ A helper directly posting events is a transport test, not packaged journey proof
    `same_version_reopen.json`. Repeated UI callbacks within one session must not
    create extra app-open events or conflicting retransmissions after the first
    app-open event has already been delivered and removed from the outbox. Check
-   the app diagnostics as well as D1 counts; a server-rejected duplicate is not
+   the app diagnostics as well as the stored counts. A server-rejected duplicate is not
    correct client-side session deduplication.
 3. Through actual UI actions, complete MP4, MP3 and Original-audio runs; play each;
    stop an active run; cause a controlled failure and retry it; complete local
@@ -204,8 +210,8 @@ A helper directly posting events is a transport test, not packaged journey proof
    tables (`baseline_daily`, `baseline_hourly`) must not change. A refusal also
    skips the launch request to `/api/analytics/policy`.
 5. With the same isolated profile, run the explicit telemetry-disabled negative
-   journey, including app open and media use. Capture `disabled.json`; D1 must
-   remain unchanged. Also retain transport suppression tests for unknown consent.
+   journey, including app open and media use. Capture `disabled.json`. The
+   receiver must show no changes. Also retain transport suppression tests for unknown consent.
 6. In a separate isolated upgrade profile, capture `update_before.json` on the
    previous version and `update_after.json` after the real upgrade to the candidate.
    Require the same installation, exactly one correct client_update transition,
@@ -274,7 +280,7 @@ changed, the checker reads the regular file at the candidate's full Git commit
 and verifies the same digest. Missing, substituted or unbound source fails
 qualification.
 
-The local diagnostic Worker suite exercises Qt playback failures, ordered
+The local receiver suite exercises Qt playback failures, ordered
 two-item playback, disappearance of its next file and refusal to relink an incompatible file. It checks the
 operation ID, ordered steps, failure details and recovery on the current
 producer. Its readback qualifies source behavior. Signed platform observations
@@ -425,7 +431,7 @@ operation steps in the scoped preview readbacks. A change to the history write p
 keeps the historical requirements until its behavior is qualified.
 
 Shared download output reuse remains required. For signed 0.4.0 (`9be0cc0`)
-and the 0.4.2 candidate (`c23bde9`), the reviewed
+and signed 0.4.2 (`c23bde9`), the reviewed
 `--feedback-request-id-evidence` records extend
 the request-ID check to Help dispatch and retired run controls. A modal
 feedback form prevents a second selection. Closing a retired run menu clears
@@ -449,29 +455,29 @@ checks do not claim that the signed apps emitted blocked, replaced, rejected
 or fault-injected events. Other sources still require their own observations.
 
 Applicability does not waive ordered native launches, consent/privacy controls,
-operation correlation, exact candidate binding, or preview-D1 readbacks. An absent
+operation correlation, exact candidate binding, or preview readbacks. An absent
 producer alone never makes an action inapplicable.
 
-## Direct D1 readbacks and enforcement
+## Verify stored events
 
 While each packaged session runs, capture its scoped rows (SELECT only):
 
 ```sh
 ./engineering-quality/run telemetry-snapshot \
-  --site "$RECEIVER_CHECKOUT" \
+  --site "$VODFORGE_SITE_REPO" \
   --session engineering-quality/reports/<journey>/session.json \
   --output engineering-quality/reports/<journey>/snapshots/first_launch.json
 ```
 
 Repeat for each checkpoint. The session must identify the actual isolated profile
 and immutable candidate binding. The command rejects a different database or
-production Worker configuration and exports no credentials or contact data.
+production route and exports no credentials or contact data.
 Use the corresponding baseline session for `update_before.json`.
 
 `expected-counts.json` is the explicit event-name/count mapping from the UI ledger;
-all current product events must be present with positive counts. Do not copy counts
-from D1 to make a failed journey pass. Original audio is explicitly labeled `original` in schema v2; legacy schema-v1
-acceptance is covered independently.
+all current product events must be present with positive counts. Derive counts from the recorded
+actions before querying the receiver. Schema v2 labels Original audio
+`original`. Test compatibility with schema v1 separately.
 
 ```sh
 ./engineering-quality/run telemetry-verify \
@@ -511,7 +517,7 @@ local conversions, partial playlists, queue removal, a skipped item, retries,
 Library search/filter/selection/removal, notes/tags/categories, playback completion
 and failure, seeking, chapters, timeline previews, missing-file recovery, What’s New
 Try it when enabled for the candidate, Technical view, appearance changes, and update/Repair outcomes. UI action
-and expected counts must be recorded before reading D1, never inferred from rows.
+and expected counts must be recorded before querying the receiver.
 
 For fragmented downloads, verify Cancel and Skip while a fragment is in flight,
 then verify queued work advances and the isolated output has no `.vfstage`
@@ -527,7 +533,7 @@ preset loop does not cover the expanded layout or the return path. The native
 exercises that reopened state as part of the existing repository gate.
 
 For organization, independently edit and save a note, tags, and a category, then
-verify all three saved values locally and all three action names in D1. Keep
+verify all three saved values locally and the three stored action names. Keep
 private sentinel values out of the telemetry rows. A dialog screenshot or a direct
 `record_feature` test alone cannot prove that its actual save callback emits each
 action. The repository gate includes all field create/clear/unchanged/failed-save
@@ -560,7 +566,7 @@ and ordinary app-start cases in both platform updater regressions.
 
 All new events and properties must also pass unknown/denied/off suppression,
 allow-list rejection, outbox restart, exact delivery retry/conflict and credential
-isolation checks. A direct serializer-to-preview-D1 test establishes transport and
+isolation checks. A direct serializer test against preview establishes transport and
 storage only; it does not replace native source callbacks or final signed-artifact
 UI evidence. Preview excludes the external provider; provider serialization and
 consent regressions remain separate.
@@ -628,7 +634,7 @@ coverage executes both Python and PowerShell transports against real loopback
 responses, including escaped URLs, redirects, checksum failure and normal-context
 refusal. No test bypasses installer publisher verification.
 
-### Diagnostic richness and certificate regression (2026-09-15)
+### Diagnostic richness and certificate regression
 
 Before publishing a client using the expanded diagnostic vocabulary, deploy the
 backward-compatible server validator first. Keep existing consent/outbox/attempt
@@ -641,8 +647,8 @@ Attempt events carry cookie access, encoder preference, provider category and
 architecture. Never interpret a setting change followed by success as proof of
 causation or assume separate attempts concern the same source.
 
-Run the existing `quality_harness.telemetry_feature_probe` against preview D1:
-it now verifies missing-video counts, exact failure detail persistence,
+Run the existing `quality_harness.telemetry_feature_probe` against the preview receiver.
+It verifies missing-video counts, exact failure detail persistence,
 settings/cookie change, linked retry outcome, and denial/replay invariants. This
 is targeted source/transport proof, not a replacement for final signed-package
 release prerequisites. No full packaged journey is required just to develop this
@@ -658,13 +664,13 @@ release assets silently.
 Follow the mandatory bug-to-invariant workflow in [README.md](README.md#when-and-how-to-strengthen-the-harness) whenever a defect is found. Add the specific regression and assess generalized cross-owner coverage; telemetry serializer tests alone cannot establish lifecycle, durable-effect or native-provider correctness. Use the narrowest relevant gate during development and preserve the final publication evidence requirements.
 
 
-### Qt update and completeness controls — 2026-09-29
+### Qt update and completeness controls
 
 The Qt renderer gate runs the current diagnostic scenarios, including repeated core
 navigation, update offer/explicit Later, typed asynchronous check failure and
 current-generation native playback enum. `telemetry_feature_probe --qt` exercises
 the seven Qt coverage cases through the fixed authenticated preview service and
-scoped D1 readback; it explicitly labels source fixtures and controlled providers,
+scoped readback. It labels source fixtures and controlled providers,
 never packaged/native proof. The private key stays in the process environment.
 
 Final enabled-package proof must additionally observe actual popup shown vs Later

@@ -8,7 +8,7 @@ param(
   # Folder holding engineering-quality\ for this commit (see docs/release.md).
   [Parameter(Mandatory=$true)][string]$Source,
   [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9-]{4,64}$')][string]$JobId,
-  [string]$Python = 'E:\VODForgeQA\tools\journey-venv\Scripts\python.exe',
+  [string]$Python = '',
   [int]$TimeoutMinutes = 30,
   # Which runner to drive the app with: the release journey or the deletion one.
   [ValidateSet('release_journey.py', 'deletion_journey.py', 'telemetry_delivery_journey.py', 'update_journey.py')][string]$Journey = 'release_journey.py',
@@ -17,7 +17,9 @@ param(
   [string]$JourneyArgs = '',
   # List the app's controls (types and names) instead of running the journey.
   [switch]$Inspect,
-  [switch]$Worker
+  [switch]$Worker,
+  [ValidatePattern('^[a-zA-Z]:\\[^<>:"/|?*\[\]\x00-\x1F]+$')]
+  [string]$QaRoot = (Join-Path $env:LOCALAPPDATA 'VODForgeQA')
 )
 # Runs engineering-quality/runners/release_journey.py (or -Journey
 # deletion_journey.py) against a Windows build.
@@ -28,7 +30,9 @@ param(
 # connection can't leave the machine half-changed. This script registers the
 # task, waits for its receipt, prints it and removes the task.
 $ErrorActionPreference = 'Stop'
-$run = Join-Path 'E:\VODForgeQA\runs' $JobId
+$root = $QaRoot.TrimEnd('\')
+if (-not $Python) { $Python = Join-Path $root 'tools\journey-venv\Scripts\python.exe' }
+$run = Join-Path $root "runs\$JobId"
 $taskName = "VODForgeQA-journey-$JobId"
 $uninstallKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{2C217998-2315-41E3-99BA-3A0289331B54}_is1'
 $shortcuts = @(
@@ -48,7 +52,7 @@ if (-not $Worker) {
   }
   New-Item -ItemType Directory -Path $run | Out-Null
   $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -App `"$App`" -Source `"$Source`" -JobId $JobId -Python `"$Python`" -TimeoutMinutes $TimeoutMinutes -Journey $Journey"
+  $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -QaRoot `"$root`" -App `"$App`" -Source `"$Source`" -JobId $JobId -Python `"$Python`" -TimeoutMinutes $TimeoutMinutes -Journey $Journey"
   if ($JourneyArgs) { $arguments += " -JourneyArgs `"$($JourneyArgs.Replace('"', '\"'))`"" }
   if ($Installer) { $arguments += " -Installer `"$Installer`"" }
   if ($Inspect) { $arguments += ' -Inspect' }

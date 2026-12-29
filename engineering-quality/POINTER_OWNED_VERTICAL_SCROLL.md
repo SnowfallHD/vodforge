@@ -1,15 +1,35 @@
-# Pointer-owned nested vertical scrolling
+# Scrolling inside a field
 
-The release path uses the user-approved simple fallback. When a field has actual vertical overflow, it owns wheel/trackpad input under the pointer, including at top and bottom. Move the pointer outside the field to scroll the page. Non-overflowing fields route immediately to the nearest overflowing ancestor. Current geometry is evaluated on every event, so content growth/shrink and viewport changes do not retain obsolete gesture ownership.
+When the pointer is over a scrollable description, the field handles
+vertical input even at the top and bottom. Move the pointer outside the
+field to scroll the page. If the text fits, the nearest scrollable ancestor
+receives the movement.
 
-VerticalScrollChain no longer uses gestureActive, mayChain, a 180ms idle timer, or begin/end/momentum classification to transfer input. Vertical movement is clamped once at its owner; horizontal-only input remains unaccepted for existing handlers. Existing keyboard, selection/copy, focus and accessibility declarations are unchanged.
+[VerticalScrollChain.qml](../yt_downloader/qt_quick/VerticalScrollChain.qml)
+checks the current geometry on every event. It clamps movement at the edge
+and consumes the delta once. A pause, reversal or new gesture does not
+transfer control to the page. Horizontal rails can handle horizontal input
+separately.
 
-The open app was observed read-only as /Applications/VODForge.app, version0.2.4, revision410dddc48f30e9581aeecd8d65bbab552f489aca, PID8487. Its VerticalScrollChain.qml is byte-identical to the fdec43f6 baseline. This identifies the relevant code; no physical reproduction is claimed.
+## Check the behavior
 
-Same new vertical/selection tests against baseline:23failed/19passed. Patched combined vertical, selection/copy, real description geometry, scroll lifecycle and hidden focus suite:55passed in45.11s. Tests include mouse angle/pixel input, native phase labels, non-overflow at zero/equal/smaller heights, top/bottom, repeated large deltas, pause/momentum/new begin, reversal, pointer outside, content resize, keyboard movement and actual Library description long-to-short transition. Offscreen synthetic input is not native trackpad acceptance.
+With the development environment active, run the
+[scrolling tests](../tests/test_qt_vertical_scroll_chain.py).
 
-Qt's generic QML WheelEvent documentation does not list phase, but the pinned runtime probe observes numeric phase values on this WheelHandler event; a missing QML phase is not a demonstrated cause. One immediate synthetic ScrollUpdate did not emit the probe callback. The fallback depends on neither phase exposure nor an inferred timeout.
+```sh
+python -m pytest -q tests/test_qt_vertical_scroll_chain.py
+```
 
-Private double-scroll work is retained separately at a local branch (fdec43f6). That branch preserves the prior mechanism, not a corrected native-qualified experiment. A later private prototype must observe real begin/update/end/momentum and distinguish phase-less mouse input without claiming idle is a reliable gesture delimiter. It does not block this simple release path.
+On a desktop, repeat the following checks with a wheel and a trackpad.
 
-Native acceptance remains pending a coordinated GUI lease. Frozen candidate, installed app and public artifacts are untouched. This commit has no public publication approval.
+1. Open a long description in Library. Scroll to each edge, keep scrolling,
+   pause and reverse direction. Only the description should move.
+2. Move the pointer over the surrounding page. Verify that the page scrolls.
+3. Switch to a short description or resize the window until the text fits.
+   Scrolling over the field should move the page without a jump.
+4. Make the text overflow again. Check keyboard scrolling, focus, selection
+   and copy as well as fine trackpad movements.
+
+Record the platform, input device and tested build for a native check.
+Synthetic events exercise routing and geometry. Physical momentum and
+platform preferences need a device check.

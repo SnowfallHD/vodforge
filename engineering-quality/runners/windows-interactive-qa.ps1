@@ -2,10 +2,12 @@ param(
   [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{40}$')][string]$SourceCommit,
   [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{32}$')][string]$JobId,
   [ValidateSet('native','browser','app')][string]$Suite = 'native',
-  [switch]$Worker
+  [switch]$Worker,
+  [ValidatePattern('^[a-zA-Z]:\\[^<>:"/|?*\[\]\x00-\x1F]+$')]
+  [string]$QaRoot = (Join-Path $env:LOCALAPPDATA 'VODForgeQA')
 )
 $ErrorActionPreference = 'Stop'
-$root = 'E:\VODForgeQA'
+$root = $QaRoot.TrimEnd('\')
 $source = Join-Path $root "sources\$SourceCommit"
 $run = Join-Path $root "runs\$JobId"
 $taskName = "VODForgeQA-$JobId"
@@ -14,7 +16,7 @@ if (-not $Worker) {
   New-Item -ItemType Directory -Path $run | Out-Null
   if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { throw 'Task exists' }
   $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -SourceCommit $SourceCommit -JobId $JobId -Suite $Suite -Worker"
+  $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -QaRoot `"$root`" -SourceCommit $SourceCommit -JobId $JobId -Suite $Suite -Worker"
   $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 15)

@@ -459,6 +459,7 @@ def test_release_is_blocked_without_update_journeys() -> None:
     assert all(check["required"] for check in checks)
 
 
+@pytest.mark.usefixtures("sample_preview")
 def test_legacy_success_receipt_keeps_debt_visible_but_blocks_temporal_gaps() -> None:
     from test_telemetry_release import candidate as telemetry_candidate
     from test_telemetry_release import telemetry_fixture

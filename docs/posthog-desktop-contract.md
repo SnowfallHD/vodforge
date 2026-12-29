@@ -1,150 +1,144 @@
 # Desktop analytics contract, schema 2
 
-This is the desktop analytics contract. Shipped in 0.2.6; 0.2.5 and earlier send the older events described in [telemetry features](telemetry-features.md).
+With usage analytics enabled, VODForge can send events to its own service
+and a limited set of event properties to PostHog's US ingestion endpoint.
+The [privacy notice](https://getvodforge.com/privacy/) describes the official
+distribution. For a fork, review [service configuration](forking.md#give-your-build-its-own-identity)
+before distributing a build.
+
+## Consent and build policy
+
+**Share usage analytics** controls both destinations. An explicit choice
+updates both preferences together. If either preference in an older profile
+records a refusal, migration preserves the refusal for both. A failed save
+disables collection for the session and shows a warning.
+
+- Turning the switch off, declining the consent question or quitting while
+  the question is open stops analytics, including launch policy requests
+  and legacy counts. A later regional default cannot override a refusal.
+- Without an explicit choice, provider reporting requires a resolved, current
+  regional policy with both `mode=default-on` and `posthog_mode=default-on`.
+  Unknown or missing provider policy requires opt-in. Refreshing a policy
+  preserves explicit choices.
+- A privacy request started from Help can fetch the policy once. It cannot
+  grant permission. Updates, announcements and explicit support submissions
+  have separate purposes. See [privacy and usage analytics](../README.md#privacy-and-usage-analytics).
+- Production collection requires a build with the production policy. The
+  provider must also match the packaged public key, project and allowed host.
+  Source runs and marked test sessions cannot enable production delivery.
+  Isolated preview reporting requires a packaged build, separate profile and
+  explicit authorization. The preview does not mirror events to PostHog.
+
+See [consent](../yt_downloader/analytics_consent.py), [build policy](../yt_downloader/telemetry_policy.py)
+and [provider configuration and payloads](../yt_downloader/posthog_analytics.py).
 
 ## Identity and traffic classification
 
-The US ingestion endpoint receives `surface=desktop`, `schema_version='2'`, `environment=production` (ingestion environment), `app_version`, `os`, `architecture`, existing `release_channel=production|development|test`. Preserve this existing channel taxonomy rather than renaming production to stable. Default `measurement_scope=production`; `is_test` is true for nonproduction channels. An explicitly supplied valid UUID4 `VODFORGE_POSTHOG_QA_RUN` makes provider traffic `release_channel=test`, `measurement_scope=qa`, `is_test=true`, with `qa_run_id` and `validation_id` equal to that controlled label. The original channel becomes `build_release_channel`. Invalid nonempty QA labels disable the configured provider. This label never grants consent or enables telemetry.
+The provider receives an event projection. The app excludes media identifiers,
+URLs, titles, filenames, searches, notes, credentials and free-form errors.
+Desktop analytics do not include recordings, screenshots, audio, video or
+accessibility trees.
 
-Dashboard exclusion: `is_test=true OR measurement_scope=qa OR release_channel=test`, also excluding historical test events without new fields. Controlled QA is technical verification, never adoption. Installation distinct ID is `vf_install_` + SHA256(`vodforge:posthog:installation:` + installation UUID); raw installation IDs never enter PostHog. Website identity remains separate. No alias or guessed browser-to-install/person/cross-device join. Person profiles off, IP override0.0.0.0/GeoIP off. Transport still necessarily reaches the configured provider.
+| Field | Interpretation |
+| --- | --- |
+| `distinct_id` | `vf_install_` followed by the SHA-256 of `vodforge:posthog:installation:` and the installation UUID. The raw installation ID stays out of provider events. This is a pseudonymous installation, independent of website analytics. |
+| `surface`, `schema_version`, `environment` | `desktop`, `2`, `production`. The environment describes the ingestion destination. |
+| `app_version`, `os`, `architecture`, `release_channel` | Build context. Channels are `production`, `development` and `test`. A supplied build revision must be a 40-character hexadecimal commit ID. |
+| `$session_id`, `event_sequence`, `session_elapsed_ms` | Provider-only UUIDv7, bounded sequence and elapsed time in 100 ms steps capped at 24 hours. A new process or provider consent period starts a new session. Queued events retain their original context. |
+| `attempt_id`, `retry_of`, `operation_id`, `operation_step` | Opaque attempt and retry links plus ordered operation steps where available. See [event fields](telemetry-features.md#schema-v2). |
+| `is_test`, `measurement_scope` | Exclude test channels, `is_test=true` and `measurement_scope=qa` from adoption estimates. Older QA traffic may lack those labels. Check first-party test exclusions independently. |
 
-First-party event storage and provider analytics identify QA traffic independently. Exclude verified QA event IDs from first-party adoption counts when the receiver does not carry a QA marker.
+The client requests no person profiles or GeoIP processing and sets the IP
+property to `0.0.0.0`. Network requests still reveal connection metadata to the
+service. There is no alias to a browser, referral or user account.
 
-$screen and $exception companions have distinct deterministic UUID5s derived from the custom event UUID; retries reuse those IDs.
-
-Provider-only context: `$session_id` UUIDv7, `event_sequence` bounded integer, `session_elapsed_ms` in100ms steps capped24h. Session identity starts per process/provider-consent epoch and changes on revocation/reenrollment; old queued events retain their admitted context. These local outbox fields never enter the first-party event envelope. Existing hashed UUID5 `attempt_id`/`retry_of` and approved operation UUID/step link process events. All closed dimension enums are projected; raw/arbitrary dimensions are discarded. Build revision is only a40hex build-time SHA.
+A labeled test payload can carry a UUID4 in `qa_run_id` and `validation_id`,
+the original channel in `build_release_channel` and `release_channel=test`.
+These fields identify fixtures and historical traffic. A QA label never
+authorizes production traffic.
 
 ## Events and measurement
 
-Existing names retained: `vf_app_app_opened`, `vf_app_run_started/completed/failed/stopped/queued/dequeued/skipped`, `vf_app_local_conversion_started/completed/failed/stopped`, `vf_app_playback_started`, `vf_app_media_exported`, `vf_app_feature_used`. Meaningful feature actions use the existing closed vocabulary, including navigation, download processing, playback, file operations, retry, recovery and update stages. Processing/wait/media-size/duration are existing coarse bins; unknowns remain absent. Failures expose approved reason/stage/code only.
+Provider event names use the `vf_app_` prefix. The [event client](../yt_downloader/product_telemetry.py)
+defines the full list. The [feature contract](telemetry-features.md) specifies
+the allowed actions, dimensions and diagnostic categories.
 
-`vf_app_first_run_confirmed` is emitted only after a newly successful canonical first-launch acknowledgement with retained provider permission. No historical backfill. `app_opened` is per app launch with permission. Activation can be analyzed as first successful `media_exported` per consenting installation, or first-run→completed core operation→export funnel; this is an operational definition, not a completed download or OS-install claim. Same-install D1/D7/D30 retention uses later app_opened/export events. User preference/identity resets leave continuity unknown.
+| Observation | What can be inferred |
+| --- | --- |
+| `vf_app_first_run_confirmed` | A new first-launch acknowledgment succeeded while provider permission was still valid. Older launches are never backfilled. |
+| `vf_app_app_opened` | An observed launch with permission. Later launches or exports after 1, 7 or 30 days can describe retention for that installation. Identity resets break continuity. |
+| Run and local conversion events | Separate queued, started, stopped, failed and completed work. Check the outcome for partial results. A run can produce multiple exports. |
+| `vf_app_media_exported`, `vf_app_playback_started` | An export or playback start. The first observed export can measure activation among participating installations. Neither event counts installations or unique people. |
+| `vf_app_feature_used` | An allowed feature action, including navigation, recovery, processing and update stages. Missing dimensions remain unknown. |
 
-Additive `vf_app_feature_used`, `feature=application_lifecycle`: `session_started`, `session_ended`, `startup_ready`, `unclean_previous_exit`, `unhandled_exception`, `heartbeat` (after five minutes, then at most once per half hour while running), `foreground`, `background`, `screen_viewed`. The view is exactly forge/library/watch/activity, and each real view transition plus the initial current view emits a canonical event and a standard `$screen` companion with `$screen_name`. Both are the same observation; do not sum them. Duration uses `under_10s|under_1m|under_5m|under_30m|under_2h|2h_plus`. Startup_ready is initialization/event-loop readiness with policy wait, NOT first-painted-frame latency. Session end is best effort during normal closure. An owned marker from a confirmed dead process indicates unclean exit; it cannot distinguish crash, force quit, OS termination or power loss. Live/unreadable owners and changed consent epochs are never labeled crashes. Markers contain local PID/create time/consent epochs only, bounded32; no file/media identifiers.
+[Application lifecycle](../yt_downloader/application_lifecycle.py) records
+session start, readiness, foreground and background transitions, screen views,
+heartbeats and best-effort session end. Readiness includes initialization and
+policy wait. It cannot measure the first painted frame. Heartbeats begin after
+five minutes, then occur at most once per half hour. A pending marker for a
+confirmed dead process can indicate an unclean exit. It cannot distinguish a
+crash from a forced quit, operating system shutdown or power loss.
 
-Unhandled exceptions require `exception_kind=type_error|value_error|os_error|runtime_error|memory_error|other` and `exception_origin=main_thread|worker_thread|qt_callback`. Other lifecycle actions forbid these fields. Hook capture chains existing Python/thread hooks and restores only its own hooks; SystemExit/KeyboardInterrupt excluded. One report per kind/origin per process. `$exception` is a companion issue view of the SAME lifecycle exception, not a second failure: static type/value/fingerprint, empty stack frames, no message, traceback, locals, filename, command, source URL, credentials or media. OS/native crashes are not automatically captured; next-launch unclean markers are a limited alternative.
+Two provider events describe alternate views of the same observation.
+Count each underlying action once.
 
-## Native replay and delivery limitations
+- A `screen_viewed` event has a `$screen` companion for the initial view or a
+  transition between Forge, Library, Watch and Activity.
+- An `unhandled_exception` event can have a `$exception` companion. Report at
+  most one event per exception category and origin per process. Only fixed
+  type, origin and fingerprint information is used. Stack frames are empty.
+  Exception messages, tracebacks and local variables stay private. The hooks
+  exclude normal process exits and keyboard interrupts. Native crashes are
+  outside this mechanism.
 
-A disconnected client keeps one pending first-party heartbeat for the same installation, build version, release channel and permission epochs. Routine observations can use 240 of the 256 local event slots. Starts can use 248 and terminal results can use all 256. The same proportions apply to the 512 KiB admission limit. Reconnection attempts continue even when an event cannot be retained. This reduces loss during long runs. An extended outage can still leave gaps. A completion event can describe a partial result. Use its outcome label and count each start separately from file exports.
+The companions use deterministic UUID5 identifiers derived from the original
+event ID, so retries reuse their identities. See the provider's
+[session format](https://posthog.com/docs/data/sessions) and
+[manual exception format](https://posthog.com/docs/error-tracking/installation/manual).
 
-The desktop app uses Qt Quick. Its analytics describe events within a session.
-It does not send recordings, screenshots, audio, video or accessibility trees.
-For the event format see [sessions](https://posthog.com/docs/data/sessions) and
-[manual exception capture](https://posthog.com/docs/error-tracking/installation/manual).
+## Delivery and limits
 
-The existing durable first-party queue remains authoritative. Independent provider delivery reuses that outbox with stable top-level UUIDs and persisted exponential retry (30seconds up to1hour), capped by the existing30-day event lifetime and256-event capacity. Custom acknowledgements are retained and never resent merely because the provider failed; provider backlog does not block later custom delivery. Capacity may retire the oldest already-custom-acknowledged provider item with an explicit local diagnostic so a provider outage cannot prevent custom admission. Newly acknowledged first launches also retain a provider-only durable mirror; they never repost the canonical first-launch acknowledgement. Withdrawal/changed provider epochs discard pending old-provider events. Older already-settled mirrors are not backfilled. Canonical acknowledgement does not mean provider ingestion; actual labeled packaged-app readback is required. Network/blocked-policy/withdrawal/offline sessions can be absent. No full raw logging or replay SDK is enabled. Survey/feature-flag/experiment rollouts require a concrete product purpose and do not justify arbitrary remote settings.
+Both destinations use the same durable outbox. The client tracks their
+acknowledgments independently. A provider failure cannot repeat an acknowledged
+first-party launch or block a later first-party event. Provider retries reuse
+event IDs and back off from 30 seconds to one hour. Withdrawal discards pending
+provider work from the previous consent period.
 
-Deploy the first-party validator before enabling new lifecycle actions. A regional
-provider default requires a resolved policy with both `mode=default-on` and
-`posthog_mode=default-on`. Version 2 refreshes older policy caches while preserving
-explicit choices. Missing or unknown provider policy requires opt-in.
+The queue holds at most 256 events, 512 KiB and 30 days of pending data.
+Routine events can fill 240 slots, starts can use 248 and terminal outcomes
+can use all 256. The same proportions apply to bytes. Only one pending
+first-party heartbeat is needed for the same installation, version, channel
+and permission period. When space runs out, the client can retire an old
+provider retry already acknowledged by the first-party service.
 
-## Test traffic
+Outages and permission changes can leave gaps. Verify stored outcomes
+independently for each service. For local regression cases see the
+[provider tests](../tests/test_posthog_analytics.py) and
+[lifecycle tests](../tests/test_application_lifecycle.py).
 
-Some historical tests sent events to production. Provider labels alone do not
-exclude test traffic from first-party measurements. Verify exclusions separately.
-The desktop recognizes the quality, preview, QA profile and provider test markers
-even in packaged builds. These disable production delivery. First-party previews
-require the corresponding preview key, profile and mode. Missing prerequisites
-disable transport. Local status remains available without starting a new identity
-or contacting a service.
+## Compatibility with older installations
 
-## Unified app control — 2026-10-15
+Schema 2 first shipped in 0.2.6. Keep [compatibility with older clients](telemetry-features.md#compatibility-and-release-order)
+when changing the receiver.
 
-The current app UI uses one **Share usage analytics** On/Off control for
-first-party and provider analytics. There is no separate provider switch or
-installation-association status/control in Settings or onboarding. The privacy
-policy continues to disclose the processor; internal identifiers are unchanged.
-A new explicit On/Off atomically saves both preferences. At Qt startup, any
-historical explicit refusal conservatively migrates both preferences to denied;
-migration never grants consent. Missing choices continue through the existing
-regional-default checks, with no expansion of default-on coverage. Provider/build
-availability remains an internal capability restriction. Failed preference saves
-disable the session's collection and report Off, with the existing save warning.
+**First launch.** The desktop app no longer opens a browser to associate a
+launch with a site referral. The website retired that path on November 24,
+2026. Installation state retains completed legacy markers and a null token
+so clients through 0.2.9 sharing the same profile do not restart the old flow.
 
-## No first-launch browser page or installation link — 2026-11-24
+**Legacy counts.** Versions 0.2.6–0.2.9 could report coarse app starts, run
+completions or failures and local conversion completions or failures in
+the US, Switzerland and Australia. The official service disabled this path
+for all versions on November 24, 2026. The policy returns
+`native_baseline_mode=disabled`. The endpoint rejects requests without storing
+the counts. The client compatibility path requires analytics permission and
+a fresh positive policy response.
 
-- The app opens no web page on first launch and has no code that links an
-  installation to a browser or a referral. `install_attribution.py` is replaced
-  by `first_launch.py`, which only reports the first launch and each later
-  session to VODForge while analytics are on.
-- `AnalyticsConsentOwner` no longer has an attribution permission and ignores
-  `attribution_mode` in the policy answer. `settings.json` no longer gains
-  `attribution_permission_version` or `usage_scope_version`.
-- `installation.json` always records the old link as finished
-  (`attribution_claim_opened/confirmed: true`, token `null`), because 0.2.9 and
-  earlier read the same file and would otherwise start their own link when run
-  on the profile. New profiles carry no `browser_eligible` marker.
-- The website removed `/api/attribution/claim/*` and the `/claim` page the same
-  day, so released versions that still ask get no answer and open nothing.
-
-## A refusal sends nothing — 2026-11-24
-
-One analytics switch (`AnalyticsConsentOwner.allowed`) governs the launch policy
-check and all analytics, including the legacy count path.
-
-- Off in Settings, "No thanks" at the consent question, or quitting while the
-  question is open is a refusal (`AnalyticsConsentOwner.declined`).
-- After a refusal the app sends no counts, no events, no installation or link
-  request, and does not fetch `/api/analytics/policy` at launch. A later
-  region default cannot turn analytics on.
-- The counts are sent only while analytics are on, and still need their own
-  fresh policy answer. The `usage_scope_version` marker no longer permits them.
-- A privacy request started from Help fetches the policy once, because the user
-  asked; the answer cannot enable anything.
-- Region defaults for users who have not refused are unchanged.
-- Since 2026-11-24 the server also has the counts switched off for every
-  version and region: `/api/analytics/policy` answers
-  `native_baseline_mode=disabled` and `POST /api/telemetry/baseline` returns
-  403 without storing anything. The app-side path remains and stays unused
-  unless the server setting `NATIVE_BASELINE_ENABLED` is turned on again.
-  The server's own request totals and their PostHog export continue.
-
-## Historical coarse counts in versions 0.2.6 through 0.2.9
-
-The following describes the October 2026 protocol. The refusal rules above
-superseded it on November 24, 2026. The server disabled this endpoint for all versions.
-
-The product telemetry worker admitted five coarse first-party
-count metrics: app_started, run_completed, run_failed,
-local_conversion_completed, local_conversion_failed. This path was independent
-of optional detailed sharing, but required a fresh positive feature-specific
-policy response (native_baseline_mode=enabled, native_baseline_version=1,
-resolved=true), the existing build/QA transport boundary, and no historical
-broad refusal lacking the current usage_scope_version. New explicit On/Off
-saves that scope marker; migration never manufactures it. Identical regional
-eligibility gives default-Off and new manual-Off the same coarse fields. A
-historical broad denial remains the explicitly stricter compatibility case.
-
-Only US, Swiss and Australian policies allowed these counts.
-UK, EEA, other and unknown regions disabled them. The server independently enforces its region,
-signals, feature flag and registered-version checks. Existing rich default
-coverage remains unchanged; cached rich consent policy still works on outage,
-while no cached/default mode substitutes for fresh baseline eligibility.
-
-POST /api/telemetry/baseline contains exactly schema_version, platform,
-app_version, metric, count(1..100). No credentials, installation/browser/session
-IDs, individual event timestamp, source, media data, failure content, operation
-ID or extra dimensions. Individual client reports are not mirrored to PostHog.
-The server runs scheduled closed UTC-day aggregate exports to PostHog: vf_baseline_daily, fixed distinct_id vf_baseline_aggregate
-(a dataset label, never a user), UUIDv5 per day/dimension cell, count for SUM,
-and closed surface/metric/route/platform/app_version/status_class/duration_bucket.
-No country, source, individual IDs/IP/client timing/raw rows; profiles/GeoIP off,
-no aliases/replay. Preview never exports. This describes the October 2026 exporter. Client transport for these reports was first-party only. D1 keeps30UTCdays;
-actual provider event retention is unverified, not a30day deletion guarantee. Counts are bounded in
-memory, sent once, never persisted or automatically retried after an ambiguous
-result; loss/repeated process launches/producer callbacks prevent unique-user,
-unique-install, complete-run or exactly-once claims. app_started means a process
-observation, not activation. Positive policy expires after24hours in memory;
-new processes resolve again. No extra fresh UUID is generated for counts.
-
-Matching server contract aggregates by UTCday/platform/version/metric with
-30UTCday retention; separate security processing can use IP and daily keyed
-rate-limit hashes. Request headers/network metadata still reach the service;
-no assertion of anonymous transport, no processing of arbitrary bodies for
-measurement. Existing local UUID, installation facts and optional outbox remain
-owned by their existing functionality. Optional Off still revokes/blocks rich
-first-party/provider events and queues; desktop replay is absent in every mode.
-Backend deployment and exact packaged/native verification are separate gates;
-source/intercepted tests do not certify activation or production delivery.
+Historical requests used a schema version, platform, app version, metric and
+count from 1 to 100. They carried no installation ID. The client kept them in
+memory without durable retries. The original service retained daily aggregates
+for 30 UTC days and could send closed-day totals to PostHog as
+`vf_baseline_daily`. Sum the count field. The aggregate identity represents a
+dataset. These totals cannot establish unique people, installations or complete
+runs. The first-party retention period does not establish provider retention.
+Server request totals are separate from desktop counts.

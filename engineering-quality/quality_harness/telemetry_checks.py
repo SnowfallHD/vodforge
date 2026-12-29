@@ -22,6 +22,7 @@ from yt_downloader.distribution import SITE_HOST
 
 from .diagnostic_fixtures import diagnostic_context
 from .security import _bind_component
+from .telemetry_target import receiver_checkout
 from .transaction_observation import file_observation
 from .util import machine_snapshot, run_command
 
@@ -306,9 +307,7 @@ def assert_feature_vocabulary(site: Path) -> None:
 
 
 def backend_suite(repo_root: Path, case_dir: Path):
-    site = Path(
-        os.environ.get("VODFORGE_SITE_REPO", str(repo_root.parent / "vodforge-site"))
-    ).resolve()
+    site = receiver_checkout()
     case_dir.mkdir(parents=True, exist_ok=True)
     assert_feature_vocabulary(site)
     _, before = machine_snapshot(site)
@@ -405,9 +404,7 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
     from yt_downloader.cloud_funnel import load_or_create_installation_state
     from yt_downloader.failure_diagnostics import FailureDiagnostic
 
-    site = Path(
-        os.environ.get("VODFORGE_SITE_REPO", str(repo_root.parent / "vodforge-site"))
-    ).resolve()
+    site = receiver_checkout()
     case_dir.mkdir(parents=True, exist_ok=True)
     failures = []
     failure_refs = []
@@ -850,12 +847,8 @@ def integration_probe(repo_root: Path, case_dir: Path, runner, server):
                         assert (
                             stored_event["failure_reason"] == payload["failure_reason"]
                         )
-                    actual_time = datetime.fromisoformat(
-                        stored_event["occurred_at"].replace("Z", "+00:00")
-                    )
-                    emitted_time = datetime.fromisoformat(
-                        payload["occurred_at"].replace("Z", "+00:00")
-                    )
+                    actual_time = datetime.fromisoformat(stored_event["occurred_at"])
+                    emitted_time = datetime.fromisoformat(payload["occurred_at"])
                     assert abs((actual_time - emitted_time).total_seconds()) < 0.001
                 consent.choose(False)
                 denied_owner = transport.TelemetryCredentialOwner(case_dir / "client")

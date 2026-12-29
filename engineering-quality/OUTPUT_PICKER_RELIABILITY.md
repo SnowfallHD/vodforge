@@ -1,9 +1,28 @@
-# Output picker initialization and reopen reliability
+# Output folder picker
 
-Qt Quick uses the public FolderDialog on both desktop platforms. Initialize it with an existing absolute selected folder, then existing Downloads, then explicit Home. Retain the save destination when a folder disappears; do not silently replace it while opening a chooser. Reject relative selections and report provider access failures. Existing local folder validation remains required.
+Forge, Settings and recovery share the [folder dialog](../yt_downloader/qt_quick/Main.qml).
+Each opening creates a fresh Qt Quick dialog and sets its initial folder
+before showing it. Reusing a dialog can make it reopen at an earlier location.
+Repeated triggers while the picker is pending or visible should open only one
+window.
 
-A retained Qt 6.11.2 dialog helper applies its initial directory only on first show. Create a new public FolderDialog for each opening, before open; ignore another trigger while visible. Forge, Settings and recovery share this route. No custom OS picker, private API or validation bypass is introduced.
+Use the selected folder if it is an existing absolute directory. Otherwise
+start at Downloads if available, then the home directory. The starting
+location is a suggestion. Keep the saved destination until the user accepts
+a valid new one. Reject relative selections and report access failures.
 
-Sixteen source/offscreen cases cover fallback, relative-path rejection, provider errors, spaces/Unicode/literal percent/hash, immediate-close persistence, bundle-internal cwd, cancel, latest-folder reopen and visible-trigger identity. Exact e80 runtime fails seven cases; fixed focused regressions pass79 and maintained workflow checks36. Native paste/reopen/restart must be independently recorded; the user-reported native “disallowed” message is not reproduced by these tests. Windows native remains unverified.
+## Check the behavior
 
-Primary implementation: https://raw.githubusercontent.com/qt/qtdeclarative/v6.11.2/src/quickdialogs/quickdialogs/qquickfolderdialog.cpp
+Run the [picker tests](../tests/test_qt_output_picker.py) in the development
+environment.
+
+```sh
+python -m pytest -q tests/test_qt_output_picker.py
+```
+
+On Windows and macOS, choose a folder with spaces, Unicode and literal
+percent or hash characters. Reopen the picker from another screen and
+confirm it starts there. Check direct path entry, cancel and restart.
+Repeat with a missing destination, then a denied folder. Verify both the
+displayed location and the saved preference. A simulated selection cannot
+establish how the native picker handles access or path entry.

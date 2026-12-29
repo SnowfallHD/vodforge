@@ -47,6 +47,10 @@ AGENTS.md
 *.p8
 *.pfx
 *.pem
+*.der
+*.jks
+*.keystore
+*.kdbx
 *.keychain-db
 *.mobileprovision
 *.log

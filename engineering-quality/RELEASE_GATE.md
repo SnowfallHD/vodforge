@@ -34,7 +34,7 @@ at every other failure in that job too; a known failure can hide a new one.
 
 ## Required telemetry journey
 
-Every public release additionally requires [the preview-D1 telemetry gate](TELEMETRY_RELEASE_GATE.md)
+Every public release additionally requires [the preview telemetry gate](TELEMETRY_RELEASE_GATE.md)
 on macOS and Windows using the final signed artifacts. Telemetry-off-only E2E is
 not sufficient. Use `packaged-e2e --profile telemetry --telemetry preview` for the positive journey and
 retain separate denied-consent/disabled negative checks. Both platform readbacks
@@ -44,7 +44,10 @@ are mandatory inputs to the release receipt; missing evidence blocks publication
 
 ### Source checks for a release
 
-Run both source gates together on the clean candidate commit.
+Configure the [receiver integration tests](README.md#receiver-integration-tests)
+before running both source gates on the clean candidate commit. A standalone
+FAST run that skipped receiver comparisons cannot supply the complete suite
+for `--reuse-static`.
 
 ```sh
 ./engineering-quality/run fast --with-normal \
@@ -225,10 +228,11 @@ Schemas: [candidate-artifact.schema.json](schemas/candidate-artifact.schema.json
 
 Schema-v2 telemetry additions must satisfy the full feature/action, attempt/retry,
 export-dimension and updater-outcome requirements in
-[TELEMETRY_RELEASE_GATE.md](TELEMETRY_RELEASE_GATE.md). Deploy the compatible D1
-migration and backend before the desktop release. A passing serializer probe or
-telemetry-disabled app smoke cannot substitute for final-artifact preview-D1 UI
-journeys on both Mac and Windows.
+[TELEMETRY_RELEASE_GATE.md](TELEMETRY_RELEASE_GATE.md). Deploy compatible schema
+changes and receiver code before releasing the desktop app. On both Mac and
+Windows, verify the final signed app through its UI against the preview
+receiver. Serializer probes and telemetry-disabled smoke tests cover only
+part of the contract.
 
 
 ## Recovery and presentation regression gates

@@ -14,6 +14,26 @@ from yt_downloader.updates import WINDOWS_POWERSHELL_MODULE_PATH
 RUNNER = Path(__file__).parents[1] / "runners" / "windows-release-journey.ps1"
 
 
+def test_qa_workspaces_default_to_user_storage_and_follow_the_worker():
+    for name in (
+        "bootstrap",
+        "installer-qa",
+        "interactive-qa",
+        "release-journey",
+        "dev-tests",
+        "update-qa",
+    ):
+        runner = RUNNER.with_name(f"windows-{name}.ps1").read_text(encoding="utf-8")
+        parameters = runner.split("$ErrorActionPreference", 1)[0]
+        root = {"dev-tests": "RunRoot", "update-qa": "OutputDirectory"}.get(
+            name, "QaRoot"
+        )
+        assert f"${root} = (Join-Path $env:LOCALAPPDATA 'VODForgeQA" in parameters
+        if name in {"interactive-qa", "release-journey"}:
+            assert "$root = $QaRoot.TrimEnd(" in runner
+            assert '-QaRoot `"$root`"' in runner.split("if (-not $Worker)", 1)[1]
+
+
 def test_controller_returns_a_failed_worker_receipt():
     script = RUNNER.read_text(encoding="utf-8")
     controller, worker = script.split("$result = @{job_id", 1)

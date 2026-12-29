@@ -121,10 +121,10 @@ VODForge browser check. After completing it, return to the preserved form and
 submit again. The browser receives a short-lived one-use challenge, never the
 report or credential. Verification alone is not a delivery receipt.
 
-The site's support migration and feature flag must be deployed before
-submissions work; missing policy or schema fails closed. See the site
-repository's `docs/support-operations.md` for activation, moderation and
-retention.
+Before enabling submissions, configure the receiver's validation rules, storage,
+moderation and retention. The receiver must reject a submission if the policy
+or required schema is missing. A fork should direct support requests and
+verification to its own service. See [service configuration](forking.md#give-your-build-its-own-identity).
 
 ## Tests
 
@@ -139,6 +139,7 @@ retention.
   `tests/test_qt_popup_toggle_order.py`: the support popup and Help entry points
   in the Qt scene.
 
-The site's `test/support.spec.ts` covers Worker/D1 writes, ownership races,
-consent, quotas and replay. Packaged macOS/Windows and live endpoint checks are
-separate release evidence.
+Test the receiver with a duplicate request, concurrent claims on the same
+credential, a revoked credential and an exhausted quota. Verify both the
+response and the number of records written. Check consent and delivery on
+the signed macOS and Windows builds separately.

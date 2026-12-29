@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -43,3 +44,16 @@ def no_leaked_child_process_observer():
     set_active_child_process_observer(None)
     yield
     set_active_child_process_observer(None)
+
+
+@pytest.fixture
+def sample_preview(monkeypatch):
+    """Use a fictional database binding only in tests requesting this fixture."""
+    from quality_harness import telemetry_target
+    from test_telemetry_release import SAMPLE_DATABASE_ID
+
+    monkeypatch.setattr(
+        telemetry_target,
+        "PREVIEW_DATABASE_ID_SHA256",
+        hashlib.sha256(SAMPLE_DATABASE_ID.encode()).hexdigest(),
+    )

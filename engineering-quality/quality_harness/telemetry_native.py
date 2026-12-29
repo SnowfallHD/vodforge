@@ -10,7 +10,7 @@ from struct import unpack
 
 from .receipt_composition import read_bound
 from .source_identity import bound_source_files
-from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from .telemetry_target import PREVIEW_WORKER, is_preview_database
 from .util import sha256_file
 
 # The scroll and redraw revision keeps the same Library routes, player controls,
@@ -294,7 +294,7 @@ def new_preview_events(before, after, platform):
     for snapshot in (before, after):
         if (
             snapshot["worker"] != PREVIEW_WORKER
-            or snapshot["database_id"] != PREVIEW_DATABASE_ID
+            or not is_preview_database(snapshot["database_id"])
             or snapshot["rows_written"] != 0
             or snapshot["clients"] != 1
             or len(snapshot["installations"]) != 1
@@ -353,7 +353,7 @@ def verified_native_cases(data, candidate, proof, cases, *, snapshot=None):
         == source["manifest_sha256"]
         and proof["platform"] == platform
         and proof["install_id"] == snapshot["install_id"]
-        and snapshot["database_id"] == PREVIEW_DATABASE_ID
+        and is_preview_database(snapshot["database_id"])
         and snapshot["worker"] == PREVIEW_WORKER
         and snapshot["clients"] == 1
         and snapshot["rows_written"] == 0

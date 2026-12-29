@@ -533,11 +533,10 @@ def diagnostic_surface_contract(repo_root: Path, output_dir: Path, *, ui: str = 
     import sys
 
     from .telemetry_checks import receipt
+    from .telemetry_target import receiver_checkout
     from .util import run_command
 
-    site = Path(
-        os.environ.get("VODFORGE_SITE_REPO", str(repo_root.parent / "vodforge-site"))
-    ).resolve()
+    site = receiver_checkout()
     output_dir.mkdir(parents=True, exist_ok=True)
     if ui != "qt":
         raise ValueError(f"Unsupported presentation renderer: {ui}")

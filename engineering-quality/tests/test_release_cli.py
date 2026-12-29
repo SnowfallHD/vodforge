@@ -207,3 +207,60 @@ def test_packaged_parser_separates_direct_bundle_from_candidate() -> None:
     assert candidate.artifact is None
     assert direct.artifact == Path("dist/VODForge.app")
     assert direct.candidate is None
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fast", "--with-normal"],
+        ["normal"],
+        ["deep"],
+        ["normal", "--scenario", "unit_static.telemetry_backend_suite"],
+        ["normal", "--scenario", "unit_static.telemetry_local_contract"],
+        ["normal", "--scenario", "unit_static.telemetry_presentation_contract"],
+    ],
+)
+def test_receiver_required_before_starting_integrated_checks(args, monkeypatch, capsys):
+    monkeypatch.delenv("VODFORGE_SITE_REPO", raising=False)
+    monkeypatch.setattr(cli, "run_profile", lambda *a, **kw: pytest.fail("started"))
+    monkeypatch.setattr(cli, "run_fast_gate", lambda *a, **kw: pytest.fail("started"))
+    with pytest.raises(SystemExit) as error:
+        cli.main(args)
+    assert error.value.code == 2
+    assert "VODFORGE_SITE_REPO" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fast"],
+        ["normal", "--scenario", "unit_static.telemetry_isolation"],
+        ["deep", "--scenario", "correctness.local_mp4_real_pipeline"],
+    ],
+)
+def test_desktop_checks_do_not_require_a_receiver(args, monkeypatch):
+    monkeypatch.delenv("VODFORGE_SITE_REPO", raising=False)
+    monkeypatch.setattr(cli, "run_profile", lambda *a, **kw: 0)
+    monkeypatch.setattr(cli, "run_fast_gate", lambda *a, **kw: 0)
+    with pytest.raises(SystemExit) as result:
+        cli.main(args)
+    assert result.value.code == 0
+
+
+def test_receiver_requires_explicit_absolute_checkout_with_validator(
+    tmp_path, monkeypatch
+):
+    from quality_harness.telemetry_target import receiver_checkout
+
+    site = tmp_path / "receiver"
+    (site / "src/lib").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VODFORGE_SITE_REPO", str(site))
+    with pytest.raises(ValueError, match="VODFORGE_SITE_REPO"):
+        receiver_checkout()
+    (site / "src/lib/product-telemetry.ts").touch()
+    monkeypatch.setenv("VODFORGE_SITE_REPO", site.name)
+    with pytest.raises(ValueError, match="VODFORGE_SITE_REPO"):
+        receiver_checkout()
+    monkeypatch.setenv("VODFORGE_SITE_REPO", str(site))
+    assert receiver_checkout() == site.resolve()

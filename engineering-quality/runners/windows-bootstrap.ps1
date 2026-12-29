@@ -4,10 +4,12 @@ param(
   [switch]$PreviewTelemetry,
   # An older version number turns a build of the candidate's source into the
   # baseline for the update journeys.
-  [ValidatePattern('^(\d+\.\d+\.\d+)?$')][string]$Version = ''
+  [ValidatePattern('^(\d+\.\d+\.\d+)?$')][string]$Version = '',
+  [ValidatePattern('^[a-zA-Z]:\\[^<>:"/|?*\[\]\x00-\x1F]+$')]
+  [string]$QaRoot = (Join-Path $env:LOCALAPPDATA 'VODForgeQA')
 )
 $ErrorActionPreference = 'Stop'
-$root = 'E:\VODForgeQA'
+$root = $QaRoot.TrimEnd('\')
 $archive = Join-Path $root "artifacts\source-$SourceCommit.zip"
 $source = Join-Path $root "sources\$SourceCommit"
 if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ArchiveSha256) {

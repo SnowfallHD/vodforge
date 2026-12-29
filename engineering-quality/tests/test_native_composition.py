@@ -7,9 +7,13 @@ from quality_harness.native_composition import (
     compose_native_coverage,
     compose_page_inventory,
 )
+from quality_harness.telemetry_target import PREVIEW_WORKER
 from quality_harness.util import sha256_file
 from test_packaged_e2e_receipts import _driver_trace
 from test_receipt_composition import manifest
+from test_telemetry_release import SAMPLE_DATABASE_ID
+
+pytestmark = pytest.mark.usefixtures("sample_preview")
 
 
 def bound(path, value):
@@ -212,8 +216,8 @@ def page_fixture(tmp_path):
     _, _row, receipt, _, _ = fixture(tmp_path, ["player_features_observed"])
     launch = receipt["launches"][0]
     context = {
-        "database_id": "924640fb-3be3-47ca-992c-1c7745bd8469",
-        "worker": "vodforge-preview",
+        "database_id": SAMPLE_DATABASE_ID,
+        "worker": PREVIEW_WORKER,
         "rows_written": 0,
         "candidate_binding": receipt["candidate_binding"],
         "install_id": "10000000-0000-4000-8000-000000000000",

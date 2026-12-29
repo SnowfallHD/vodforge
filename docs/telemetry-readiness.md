@@ -40,6 +40,6 @@ Attempts started without permission, or revoked before settlement, cannot adopt 
 later grant. Automatic private sources, raw messages, paths and credentials remain
 excluded.
 
-The maintained D1 reports (`docs/telemetry-update-analysis.sql` in the separate
-website repository) are exercised against actual producer fixtures and exact stored rows. They
-classify missing later observations as unknown. Older releases contribute only the events their version supports.
+When comparing versions, test reports against known client events and the
+records the receiver actually stored. Treat missing follow-up observations
+as unknown. Count only events that the client version supports.

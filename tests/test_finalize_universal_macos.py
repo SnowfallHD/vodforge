@@ -39,7 +39,7 @@ def test_notarization_that_is_not_accepted_stops_and_keeps_the_result(tmp_path):
         notarize(
             tmp_path / "x.dmg",
             receipt,
-            profile="kryden",
+            profile="test-notary",
             run=lambda args: json.dumps({"status": "Invalid"}),
         )
     assert json.loads(receipt.read_text())["status"] == "Invalid"
@@ -64,7 +64,7 @@ def test_installer_is_signed_without_resigning_the_notarized_app_inside(
         return _accepted(args)
 
     sign_installer(
-        installer, tmp_path, identity="Developer ID", profile="kryden", run=run
+        installer, tmp_path, identity="Developer ID", profile="test-notary", run=run
     )
 
     sign = next(c for c in calls if c[:2] == ["/usr/bin/codesign", "--force"])
@@ -84,7 +84,7 @@ def test_dmg_is_signed_notarized_stapled_and_accepted_for_opening(tmp_path):
         tmp_path / "v.dmg",
         tmp_path,
         identity="Developer ID",
-        profile="kryden",
+        profile="test-notary",
         run=lambda args: calls.append(args) or _accepted(args),
     )
     flat = [" ".join(c) for c in calls]

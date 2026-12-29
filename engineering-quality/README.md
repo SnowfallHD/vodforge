@@ -9,9 +9,14 @@ processes and saved Library on the target platform.
 ## Setup
 
 Install the [public content hooks](../CONTRIBUTING.md#public-content-check)
-and review each commit, including any saved test observations. Preflight
-checks the entire candidate tree. On pull requests and pushes to main it
-also examines the intervening commits. FAST records the snapshot check.
+and review each commit, including any saved test observations. Use synthetic
+inputs and keep fixtures small. When a test must match another project’s exact
+file or test list, store the expected digest and count. Keep raw run reports
+out of the checkout.
+
+Preflight checks the entire candidate tree. On pull requests and pushes to
+main, hosted checks also examine the intervening commits. FAST records the
+snapshot check.
 
 From the repository root, install the development and harness requirements in
 a virtual environment. Install both FFmpeg and ffprobe on the test machine.
@@ -25,6 +30,32 @@ python3 -m venv .venv
 On Windows use the virtual environment's `Scripts\python.exe`. To invoke the
 same CLI in PowerShell, set `$env:PYTHONPATH = ".;engineering-quality"` and run
 `.venv\Scripts\python.exe -m quality_harness.cli` with the desired arguments.
+
+## Receiver integration tests
+
+For a [desktop-only setup](../docs/forking.md#try-a-change-locally), leave
+`VODFORGE_SITE_REPO` unset. The desktop tests, FAST and individual local media
+scenarios run without a receiver. Three comparisons with the server vocabulary
+are skipped when no checkout is selected. A standalone FAST run with those
+skips cannot supply the complete test evidence required for release reuse.
+
+Full NORMAL, DEEP and `fast --with-normal` require a separate, trusted receiver
+checkout. The same applies when selecting the backend suite, local contract
+or presentation contract individually. These checks run code from the selected
+checkout. Inspect its revision first, install its Node dependencies according
+to its own setup instructions and set an absolute path for this shell.
+
+```sh
+export VODFORGE_SITE_REPO=/path/to/receiver
+```
+
+In PowerShell use `$env:VODFORGE_SITE_REPO = 'C:\src\receiver'`.
+Run `python -m pytest -q engineering-quality/tests/test_vocabulary_parity.py`
+with the virtual environment active. All three comparisons should pass.
+A path with a missing validator fails the check. The supplied adapter expects a
+TypeScript validator, a local HTTP handler, schema migrations and an npm test
+suite. See [using a different backend](../docs/forking.md#using-a-different-backend)
+and the separate [signed preview checks](TELEMETRY_RELEASE_GATE.md).
 
 ## Commands
 

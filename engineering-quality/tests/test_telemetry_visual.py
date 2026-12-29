@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -14,6 +14,9 @@ from quality_harness.telemetry_visual import (
     _signed_control_recovery,
     _signed_timeline,
 )
+from test_telemetry_release import SAMPLE_DATABASE_ID
+
+pytestmark = pytest.mark.usefixtures("sample_preview")
 
 
 @pytest.mark.parametrize(
@@ -21,7 +24,7 @@ from quality_harness.telemetry_visual import (
     ["complete", "absent", "later", "other_id", "wrong_screen", "wrong_source"],
 )
 def test_resize_requires_one_matching_visible_scene_operation(change):
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
     end = start + timedelta(seconds=3)
     revision = "a" * 40
     rows = []
@@ -410,7 +413,7 @@ def test_clipboard_requires_the_correct_native_value_and_a_fresh_empty_payload(
 
     from quality_harness import telemetry_native
     from quality_harness.aggregate_observation import ref
-    from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+    from quality_harness.telemetry_target import PREVIEW_WORKER
 
     def at(second):
         return f"2026-01-01T00:00:{second:02d}+00:00"
@@ -456,7 +459,7 @@ def test_clipboard_requires_the_correct_native_value_and_a_fresh_empty_payload(
         "install_id": "test",
         "installations": [{"install_id": "test", "platform": "macos"}],
         "worker": PREVIEW_WORKER,
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": SAMPLE_DATABASE_ID,
         "clients": 1,
         "rows_written": 0,
     }
@@ -517,7 +520,7 @@ def test_signed_windows_browser_refusal_observes_both_consent_choices(
 ):
     from quality_harness import telemetry_native
     from quality_harness.aggregate_observation import ref
-    from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+    from quality_harness.telemetry_target import PREVIEW_WORKER
 
     def at(second):
         return f"2026-01-01T00:00:{second:02d}+00:00"
@@ -561,7 +564,7 @@ def test_signed_windows_browser_refusal_observes_both_consent_choices(
     }
     common = {
         "worker": PREVIEW_WORKER,
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": SAMPLE_DATABASE_ID,
         "clients": 1,
         "rows_written": 0,
         "install_id": "guest",

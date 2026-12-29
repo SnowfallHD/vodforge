@@ -8,13 +8,16 @@ import uuid
 
 import pytest
 from quality_harness.aggregate_observation import ref
-from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from quality_harness.telemetry_target import PREVIEW_WORKER
 from quality_harness.update_release import (
     MACHINES,
     SCENARIOS,
     release_checks,
     repair_completion_actions,
 )
+from test_telemetry_release import SAMPLE_DATABASE_ID
+
+pytestmark = pytest.mark.usefixtures("sample_preview")
 
 CANDIDATE = {"candidate_version": "0.2.9"}
 
@@ -84,7 +87,7 @@ def repair_inputs(tmp_path):
     ]
     old, version = result["baseline_version"], result["candidate_version"]
     snapshot = {
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": SAMPLE_DATABASE_ID,
         "worker": PREVIEW_WORKER,
         "rows_written": 0,
         "clients": 1,
@@ -485,7 +488,7 @@ def test_active_restart_belongs_to_the_signed_export(tmp_path, change):
         trial["helper_sha"] = "0" * 64
     event["dimensions"] = json.dumps(fields)
     common = {
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": SAMPLE_DATABASE_ID,
         "worker": PREVIEW_WORKER,
         "rows_written": 0,
         "clients": 1,

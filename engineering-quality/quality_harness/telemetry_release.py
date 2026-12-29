@@ -35,10 +35,10 @@ from .telemetry_folder import (
 )
 from .telemetry_library_routes import signed_library_actions
 from .telemetry_target import (
-    PREVIEW_DATABASE_ID,
     PREVIEW_DATABASE_NAME,
     PREVIEW_REPOSITORY,
     PREVIEW_WORKER,
+    is_preview_database,
 )
 from .telemetry_visual import signed_resize, signed_visual_actions
 
@@ -388,7 +388,7 @@ def _feedback_request_id_qualified(data, source):
         and binding["candidate_version"] == proof["preview_events"][0]["app_version"]
         and proof["archive_sha256"] == binding["archive_sha256"]
         and after["install_id"] == form["install_id"]
-        and after["database_id"] == PREVIEW_DATABASE_ID
+        and is_preview_database(after["database_id"])
         and after["worker"] == PREVIEW_WORKER
         and after["rows_written"] == 0
         and launches
@@ -681,7 +681,7 @@ def _history_startup_outcomes(snapshot, revision, platform):
         or installations[0].get("platform") != platform
         or not installations[0].get("current_app_version")
         or snapshot.get("worker") != PREVIEW_WORKER
-        or snapshot.get("database_id") != PREVIEW_DATABASE_ID
+        or not is_preview_database(snapshot.get("database_id"))
         or snapshot.get("rows_written") != 0
     ):
         return set()
@@ -742,7 +742,7 @@ def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
         config.get("name") != PREVIEW_WORKER
         or config.get("routes") != []
         or len(databases) != 1
-        or databases[0].get("database_id") != PREVIEW_DATABASE_ID
+        or not is_preview_database(databases[0].get("database_id"))
         or databases[0].get("database_name") != PREVIEW_DATABASE_NAME
     ):
         raise ValueError("Preview Worker/database isolation configuration mismatch")
@@ -776,7 +776,7 @@ def read_preview_snapshot(site: Path, install_id: str) -> dict[str, Any]:
     ):
         raise ValueError("Preview D1 readback failed or wrote rows")
     return {
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": databases[0]["database_id"],
         "worker": PREVIEW_WORKER,
         "read_at": datetime.now(UTC).isoformat(),
         "install_id": install_id,
@@ -839,7 +839,7 @@ def validate_journey(
         return ["Every launch/events/privacy checkpoint is required"]
     for name, snapshot in snapshots.items():
         if (
-            snapshot.get("database_id") != PREVIEW_DATABASE_ID
+            not is_preview_database(snapshot.get("database_id"))
             or snapshot.get("worker") != PREVIEW_WORKER
             or snapshot.get("rows_written") != 0
         ):
@@ -1204,7 +1204,7 @@ def validate_journey(
     else:
         for snapshot in (before, after):
             if (
-                snapshot.get("database_id") != PREVIEW_DATABASE_ID
+                not is_preview_database(snapshot.get("database_id"))
                 or snapshot.get("rows_written") != 0
             ):
                 errors.append("Update evidence must be read-only preview D1")

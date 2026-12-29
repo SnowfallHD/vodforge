@@ -15,20 +15,24 @@ receipts and internal review material out of public attachments.
 
 ## Preparing an independent fork
 
-Apply the [privacy and portability rules](README.md#privacy-and-portability)
-to the fork and its release downloads. Inspect the contents of packaged files
-and the text visible in screenshots before publishing.
+Start with [Forking VODForge](forking.md). Configure the application,
+update feed, services and signing identities in your own repository. Run the
+destination check there before preparing a draft. Keep signing credentials
+in your platform's secure storage. Review the [privacy and portability
+rules](README.md#privacy-and-portability) for the source and packaged files.
 
-An independent distribution needs its own application identity, update feed and signing credentials. The checked-in workflow and scripts target the official product. Adapt and commit the following in your fork before running its first draft.
+The supplied signing workflow uses these platform settings.
 
-- Give the fork its own name, icons, macOS bundle identifiers, Windows installer AppId and application data directories so it can coexist with an official installation. See the [trademark policy](../TRADEMARKS.md) and [Windows installer definition](../installer_windows.iss).
-- Edit [distribution.py](../yt_downloader/distribution.py) in the fork. Set the GitHub repository, production site hostname, isolated HTTPS preview origin, Apple team ID and Windows certificate publisher. These values are packaged with the app and used by its updater and recovery helper. Run `python -m scripts.release_repository` from the checkout. The release tools check the fetch and push destinations of `origin` against the packaged repository. Hosted builds also check the repository running the workflow.
 - For Windows signing, configure Azure Artifact Signing with a federated identity scoped to the fork’s GitHub `release` environment. Set the repository or environment variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_CERTIFICATE_PROFILE`. For local packaging with `-Sign`, export the last three settings and authenticate with your own Azure CLI account.
 - On the Mac, install your Developer ID Application certificate and private key in the signing keychain. Create a notarytool keychain profile, then set `MAC_SIGN_IDENTITY` to the full name of your certificate and `MAC_NOTARY_PROFILE` to the local profile name. The finalizer requires both.
-- Review the services your fork will operate. In `assets/posthog-public-config.json`, disable capture or supply your own provider project and its matching packaged project ID. The real-service QA harness separately pins its repository, readback database name and ID, and Worker in `engineering-quality/quality_harness/telemetry_target.py`. Configure these for your isolated test infrastructure before running hosted telemetry checks. Keep authentication, consent and signature validation in place.
-- For a first stable release, attach a lower-version signed Windows baseline installer to a prerelease in your own fork. Set the GitHub variables `BOOTSTRAP_WINDOWS_BASELINE_TAG` and `BOOTSTRAP_WINDOWS_BASELINE_SHA256` to its tag and installer digest. The workflow runs the upgrade tests with that installer. Clear both variables after the first stable release so subsequent runs test upgrades from the latest published installer.
 
-Search the fork for upstream repository URLs, product domains, app identifiers and certificate identities before signing. Build and launch the unsigned packages first using the [Windows](../README.md#build-the-windows-app) and [macOS](../README.md#build-the-macos-app) build instructions. Then follow the draft and signing steps below with the adapted scripts.
+Build and launch the unsigned packages first. For the first stable Windows
+release, attach a lower-version signed baseline installer to a prerelease in
+your own fork. Set the GitHub variables `BOOTSTRAP_WINDOWS_BASELINE_TAG`
+and `BOOTSTRAP_WINDOWS_BASELINE_SHA256` to its tag and installer digest.
+The workflow tests the upgrade from that installer. Clear both variables
+after the first stable release so subsequent runs test upgrades from the
+latest published installer.
 
 ## What a release publishes
 
@@ -100,9 +104,9 @@ waive it by rerunning until it passes.
    the Library mutation tests matches exactly one place in the source.
    Run the same check locally before pushing with
    `./engineering-quality/run release-preflight --source-only`.
-3. **Engineering-quality harness.** Run both source gates on the build Mac
-   before starting the draft. The combined command runs the shared tests once
-   and requires both FAST and NORMAL to pass.
+3. **Engineering checks.** Configure the [receiver integration tests](../engineering-quality/README.md#receiver-integration-tests)
+   on the build Mac before starting the draft. The combined command runs
+   the shared tests once and requires both FAST and NORMAL to pass.
 
    ```sh
    ./engineering-quality/run fast --with-normal \

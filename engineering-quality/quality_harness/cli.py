@@ -180,7 +180,7 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         action="append",
         required=True,
-        help="Preview-D1 journey receipt; repeat for Mac and Windows",
+        help="Preview journey receipt for each platform",
     )
     release_receipt.add_argument(
         "--update-result",
@@ -205,14 +205,15 @@ def _parser() -> argparse.ArgumentParser:
         "--no-fail", action="store_true", help="Write the receipt but always exit zero"
     )
     snapshot = subparsers.add_parser(
-        "telemetry-snapshot", help="Read scoped preview D1 alongside a packaged journey"
+        "telemetry-snapshot",
+        help="Read scoped preview records during a packaged journey",
     )
     snapshot.add_argument("--site", type=Path, required=True)
     snapshot.add_argument("--session", type=Path, required=True)
     snapshot.add_argument("--output", type=Path, required=True)
     telemetry = subparsers.add_parser(
         "telemetry-verify",
-        help="Reconcile all preview D1 checkpoints with a packaged journey",
+        help="Reconcile preview checkpoints with a packaged journey",
     )
     telemetry.add_argument("--candidate", type=Path, required=True)
     telemetry.add_argument("--e2e-result", type=Path, required=True)
@@ -330,6 +331,7 @@ def _tool_versions() -> dict[str, str | None]:
         "pytest",
         "psutil",
         "hypothesis",
+        "trustme",
         "jsonschema",
         "ruff",
         "mypy",
@@ -418,7 +420,15 @@ def run_doctor(args: argparse.Namespace, *, repo_root: Path, harness_root: Path)
     except RuntimeError as exc:
         problems.append(str(exc))
     versions = _tool_versions()
-    required = ["yt-dlp", "Pillow", "pytest", "psutil", "hypothesis", "jsonschema"]
+    required = [
+        "yt-dlp",
+        "Pillow",
+        "pytest",
+        "psutil",
+        "hypothesis",
+        "trustme",
+        "jsonschema",
+    ]
     if sys.platform == "darwin":
         required.append("pyobjc-framework-Quartz")
     missing = [name for name in required if versions.get(name) is None]
@@ -443,7 +453,9 @@ def run_doctor(args: argparse.Namespace, *, repo_root: Path, harness_root: Path)
         )
         return 2
     print(f"[doctor] schema={harness_root / 'schemas' / 'run-result.schema.json'}")
-    print("[doctor] normal/deep headless prerequisites are ready")
+    print("[doctor] desktop test prerequisites are ready")
+    if not os.environ.get("VODFORGE_SITE_REPO"):
+        print("[doctor] Full NORMAL and DEEP also require VODFORGE_SITE_REPO.")
     return 0
 
 
@@ -812,7 +824,18 @@ def run_profile(
 
 
 def main(argv: list[str] | None = None) -> None:
-    args = _parser().parse_args(argv)
+    from .telemetry_target import RECEIVER_SCENARIOS, receiver_checkout
+
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if (args.command == "fast" and args.with_normal) or (
+        args.command in {"normal", "deep"}
+        and (not args.scenario or RECEIVER_SCENARIOS.intersection(args.scenario))
+    ):
+        try:
+            receiver_checkout()
+        except ValueError as exc:
+            parser.error(str(exc))
     harness_root = Path(__file__).resolve().parents[1]
     repo_root = harness_root.parent
     if args.command == "release-preflight":

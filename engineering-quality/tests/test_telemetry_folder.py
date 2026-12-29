@@ -14,11 +14,14 @@ from quality_harness.telemetry_folder import (
     signed_folder_handoff,
     signed_storage_navigation,
 )
-from quality_harness.telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+from quality_harness.telemetry_target import PREVIEW_WORKER
 from quality_harness.telemetry_visual import (
     reviewed_timeline_source,
     reviewed_visual_source,
 )
+from test_telemetry_release import SAMPLE_DATABASE_ID
+
+pytestmark = pytest.mark.usefixtures("sample_preview")
 
 
 def control_files():
@@ -187,7 +190,7 @@ def test_folder_handoff_requires_the_tested_platform_and_both_native_outcomes(
     }
     after = {
         "install_id": "enrolled",
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": SAMPLE_DATABASE_ID,
         "worker": PREVIEW_WORKER,
         "clients": 1,
         "rows_written": 0,

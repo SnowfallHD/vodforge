@@ -5,7 +5,7 @@ param(
   [Parameter(Mandatory=$true)][string]$SourceRoot,
   [Parameter(Mandatory=$true)][string]$Python,
   [switch]$LegacyHandoff,
-  [string]$OutputDirectory = 'E:\VODForgeQA\update-journeys'
+  [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA 'VODForgeQA\update-journeys')
 )
 # Run in an interactive Windows QA account. Never use a user's normal install.
 $ErrorActionPreference = 'Stop'

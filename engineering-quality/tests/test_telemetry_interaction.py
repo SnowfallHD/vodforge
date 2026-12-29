@@ -1,4 +1,4 @@
-"""Altered actual telemetry constituents cannot substitute for local evidence."""
+"""Test local evidence validation with synthetic receiver inputs."""
 
 import hashlib
 import json
@@ -143,6 +143,34 @@ def test_backend_case_roster_matches_both_migrations_and_enrollment_tests(monkey
     assert checks._backend_roster(site) == migrated
     del files[migration]
     assert checks._backend_roster(site) is None
+
+
+@pytest.fixture
+def sample_receiver(monkeypatch):
+    """Only the tests trust this fictional receiver and its three sample cases."""
+    from quality_harness import telemetry_interaction as checks
+
+    monkeypatch.setattr(
+        checks,
+        "LEGACY_BACKEND",
+        {
+            "source_paths_sha256": "05e12bb9667d2e11bb4fe8ff0174d34bdb9044d5769a9b6961bcfa84f3a6e89f",
+            "case_count": 3,
+            "case_names_sha256": "4fe7309ea6ef63a9ee8ae1e5d9fad02df04f2feee542a3f1fd0ace950846772e",
+        },
+    )
+    monkeypatch.setattr(checks, "SITE_HOST", "getvodforge.com")
+
+
+def test_sample_receiver_cannot_supply_release_evidence(tmp_path):
+    from quality_harness import telemetry_interaction as checks
+
+    for fixture in FIXTURES:
+        site = fixture["raw"]["trace"][0].get("site")
+        if site:
+            assert checks._backend_roster(site) is None
+            scenario, _, _ = materialize(tmp_path / fixture["folder"], fixture)
+            assert interaction_coverage(scenario)["status"] != "passed"
 
 
 def materialize(tmp_path, f):
@@ -396,11 +424,9 @@ def mutate(s, a, name, root):
 
 
 @pytest.mark.parametrize("i", range(len(FIXTURES)))
-def test_actual_telemetry_shapes_qualify(tmp_path, i, monkeypatch):
-    # The retained observations were captured against the upstream distribution.
-    monkeypatch.setattr(
-        "quality_harness.telemetry_interaction.SITE_HOST", "getvodforge.com"
-    )
+def test_telemetry_shapes_qualify_with_the_sample_receiver(
+    tmp_path, i, sample_receiver
+):
     s, _, _ = materialize(tmp_path, FIXTURES[i])
     q = interaction_coverage(s)
     assert q["status"] == "passed", q
@@ -482,7 +508,9 @@ def test_product_suite_binds_both_access_actions_to_the_reviewed_site(monkeypatc
     assert contract._backend_roster(site) is None
 
 
-def test_current_local_contract_rejects_relabelled_historical_evidence(tmp_path):
+def test_current_local_contract_rejects_relabelled_historical_evidence(
+    tmp_path, sample_receiver
+):
     scenario, raw, root = materialize(tmp_path, LEGACY_LOCAL)
     raw["contract"] = "loopback-worker-d1-lifetime-v2"
     ref = save(root / "observation.json", raw)
@@ -497,7 +525,7 @@ def test_current_local_contract_rejects_relabelled_historical_evidence(tmp_path)
 @pytest.mark.parametrize(
     "i,name", [(i, n) for i, f in enumerate(FIXTURES) for n in controls(f["scenario"])]
 )
-def test_altered_telemetry_cannot_qualify(tmp_path, i, name):
+def test_altered_telemetry_cannot_qualify(tmp_path, i, name, sample_receiver):
     s, a, root = materialize(tmp_path, FIXTURES[i])
     mutate(s, a, name, root)
     ref = save(root / "mutation.json", a)

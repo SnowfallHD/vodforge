@@ -1,15 +1,37 @@
-# Bounded split-transfer recovery
+# Recovering from a refused media transfer
 
-A completed video can be followed by an HTTP403 when the selected audio URL is opened. Configured yt-dlp HTTP retries do not retry that status. A `/best` selector alternative also does not restart a transfer after a selected stream fails.
+If the server returns HTTP 403 for a selected media request, VODForge can
+request fresh metadata once and retry the same formats. The
+[transfer guards](../yt_downloader/transfer_refresh.py) decide which requests
+qualify. The [download service](../yt_downloader/download_service.py) preserves
+the session, access settings, cancellation checks and analysis timeout.
 
-The private successor permits one fresh metadata extraction, using the same source, runtime/client policy and in-memory session. It does not reopen cookie files/browser profiles, change credentials, proxies, geographic policy or identities. Existing bounded source-analysis retries, timeout and cancellation polling remain authoritative.
+## Which bytes can be reused
 
-Recovery requires a finished video progress event for the exact selected format and a regular file inside owned staging. The error chain must identify HTTP403 for the originally selected audio URL; unrelated requests, video failure, completed audio and unknown request identity do not qualify. Original metadata marked restricted or DRM does not qualify.
+- **Finished video, refused audio.** For a split MP4 transfer without selected
+  captions, match the error to the selected audio URL and the finished video
+  to a regular file in staging. Verify source ID, duration, selected formats,
+  codec and media properties. The audio link must change. Reuse the video only
+  when the staged file is unchanged and the signed media revision and byte
+  count agree. Otherwise restart both streams with the refreshed metadata.
+- **Other selected streams.** A refusal on the first stream, a manifest or
+  a matching fragment can also qualify. This includes MP3 and Original audio.
+  Restart from the beginning with the same selection. For a captioned transfer,
+  retain only selections that can still be verified.
 
-Fresh metadata must preserve source ID and duration and both selected format IDs, codec, dimensions/frame rate, bitrate, audio sample rate/channels/language and DRM state. The completed file must retain its recorded size, timestamp and inode. The refreshed audio URL must differ. The second transfer explicitly reselects the same pair without `/best`; the completed video is reused only when the two CDN URLs identify the same signed media revision and its byte count matches the staged file. If that identity changes or cannot be verified, both selected streams are downloaded from the refreshed metadata. Partial files start again from byte zero. There is only one transfer retry, and another403 ends with a clear error. Missing/changed formats, unchanged rejected URL, restricted metadata, timeout or cancellation stops recovery. No alternate-format substitution or quality downgrade is attempted.
+A restricted source, protected format, unrelated request, changed source or
+incompatible selection stops recovery. A second refusal ends the attempt.
+The app never changes credentials or lowers the selected quality during
+refresh. Normal output validation, [file commit](COMPLETED_MEDIA_LOCKS.md)
+and staging cleanup still apply.
 
-This narrow path applies to split MP4 transfers without selected subtitle acquisition. Audio-only, muxed, caption-bearing and ambiguous failures retain their existing behavior. Successful recovery follows the unchanged validation/atomic-commit pipeline. Incomplete failed runs retain the existing staging cleanup policy; this is not durable resumable-download support. The sharing-lock preservation of validated complete exports from fcced1e is unchanged.
+## Check the behavior
 
-Tests use synthetic metadata and loopback-only media. The real pinned yt-dlp probe completes video, receives403 for audio, obtains synthetic fresh metadata and produces one decodable merged output with one video request. Fixtures cover one-retry bounds, exact quality/access guards, failed extraction, cancellation before/after extraction, unchanged staged video, same-session ownership and the analysis timeout boundary. Logs from an actual user are separate evidence: client version/identity and the cause of403 are not established by telemetry cohorts.
+```sh
+python -m pytest -q tests/test_transfer_refresh.py
+```
 
-No provider reproduction, native Windows behavior, production telemetry, public source push, dependency update or release is implied by these tests. A fresh provider extraction might return the same forbidden URL or report an access restriction; this implementation deliberately stops in those cases.
+The [tests](../tests/test_transfer_refresh.py) use synthetic metadata and a
+loopback server. Check request counts, the contents of the final media,
+cancellation, stale or incomplete files and a second refusal. Keep these
+results separate from observations about a live provider's availability.

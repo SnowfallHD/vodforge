@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import posixpath
 import re
 import shlex
 import subprocess
@@ -15,21 +16,17 @@ from urllib.parse import unquote
 
 MEDIA_REVIEW = "engineering-quality/reviewed-media.txt"
 MEDIA = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".icns", ".mp4"}
-# Only the exact, publicly documented loopback TLS fixture. No directory exclusions.
-TLS = {
-    "tests/fixtures/intercepting-root/root.der": "a723b8afca7525b7d600a6f098cf06652efb63fc",
-    "tests/fixtures/intercepting-root/server.key": "0d787df9143ff687b06238af4022f7ff09de9b44",
-}
 PRIVATE_PATH = re.compile(
     r"(?:^|/)(?:\.env(?!\.example$)(?:rc|\..*)?|\.netrc|_netrc|\.npmrc|\.pypirc|"
     r"\.ssh|\.aws|\.gnupg|\.wrangler|\.venv|\.vscode|\.idea|\.DS_Store|Thumbs\.db|"
     r"__pycache__|node_modules|vendor|build|dist|logs?|\.vodforge|\.worktrees|"
     r"notes|agents\.md|design-qa\.md|batch-url-failures\.txt|(?:[\w.-]+[.-])?cookies?(?:\.txt|\.json)?|"
+    r"(?:private|internal|agent|session|operator)[_-](?:notes|handoff|journal|transcript|runbook|worklog|session)(?:[._-].*)?|"
     r"\.?(?:credentials|secrets?)(?:\.\w+)?|service[-_]account.*\.json|"
     r"(?:download-history|installation|settings|auth|storage[-_]?state|history)\.json|"
     r"id_(?:rsa|ecdsa|ed25519|dsa)|release-receipt\.(?:md|json)|\.runs|candidates)"
     r"(?:/|$)|^engineering-quality/reports/(?!README\.md$)|"
-    r"\.(?:key|p12|pfx|jks|p8|keychain(?:-db)?|keystore|mobileprovision|kdbx|log|sqlite3?|db|"
+    r"\.(?:key|pem|der|p12|pfx|jks|p8|keychain(?:-db)?|keystore|mobileprovision|kdbx|log|sqlite3?|db|"
     r"har|dmp|crash|pcap|trace|zip|7z|tar|tgz|gz|rar|dmg|pkg|exe|dll|dylib|whl|pyc)$",
     re.IGNORECASE,
 )
@@ -70,6 +67,19 @@ CHECKS = [
 ]
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SCRIPT = "scripts/check_public_content.py"
+GUIDE_SUFFIXES = {".md", ".mdx", ".rst", ".adoc"}
+INTERNAL_GUIDE = re.compile(
+    r"^#{1,6}\s+(?:maintainer|private|internal|agent|session|operator|owner)\s+"
+    r"(?:notes|journal|handoff|transcript|approval|instructions|runbook)\b|"
+    r"\b(?:the owner (?:asked|requested|approved)|next agent should|"
+    r"waiting for (?:owner|publication) approval|not for (?:public|external) distribution|"
+    r"private (?:branch|prototype|successor)|user[- ]approved (?:fallback|change)|"
+    r"(?:publication|release) approval (?:pending|granted)|pid[ :=]*[1-9][0-9]{2,8})\b|"
+    r"\b(?:production|preview|staging)[ _-](?:account|database|project)[ _-]id\s*[:=]\s*[\w-]{8,}",
+    re.IGNORECASE | re.MULTILINE,
+)
+MARKDOWN_LINK = re.compile(r"\]\((?:<([^>\n]+)>|([^\s)]+))(?:\s+\"[^\"]*\")?\)")
+CARD = re.compile(r"(?<![\w-])(?<!\d\.)\d(?:[ \t\u2010-\u2013-]?\d){12,18}(?![\w-])")
 
 
 class ReviewError(Exception):
@@ -106,7 +116,7 @@ def private_terms(root: Path) -> list[str]:
         for word in path.read_text(encoding="utf-8").splitlines()
         if word.strip() and not word.lstrip().startswith("#")
     ]
-    if not terms:
+    if not terms or "guide:" in terms:
         raise ReviewError("The configured private review list is empty.")
     return terms
 
@@ -122,13 +132,37 @@ def normalize(value: str) -> str:
     )
 
 
-def private_match(text: str, terms: list[str]) -> int | None:
+def private_match(text: str, terms: list[str], *, guide: bool = False) -> int | None:
     folded = text.casefold()
     for word in terms:
+        if word.startswith("guide:"):
+            if not guide:
+                continue
+            word = word.removeprefix("guide:").strip()
         if word in folded and (
             m := re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", folded)
         ):
             return folded.count("\n", 0, m.start()) + 1
+    return None
+
+
+def payment_card_line(text: str) -> int | None:
+    """Flag plausible full card numbers. Never include any digits in a diagnostic."""
+    for match in CARD.finditer(text):
+        context = text[max(0, match.start() - 48) : match.start()]
+        if re.search(
+            r"\b(?:card|pan)(?:[ _-]?(?:number|no))?['\":= #]*$", context, re.IGNORECASE
+        ):
+            return text.count("\n", 0, match.start()) + 1
+        digits = [int(c) for c in reversed(match[0]) if c.isdecimal()]
+        if len(set(digits)) == 1:
+            continue
+        # Luhn check, counting from the rightmost check digit.
+        total = sum(digits[::2]) + sum(
+            2 * d if d < 5 else 2 * d - 9 for d in digits[1::2]
+        )
+        if total % 10 == 0:
+            return text.count("\n", 0, match.start()) + 1
     return None
 
 
@@ -170,8 +204,37 @@ def findings(
                 continue
             yield label, text.count("\n", 0, match.start()) + 1
             break
-    if terms and (line := private_match(text, terms)):
+    if line := payment_card_line(text):
+        yield "possible payment card", line
+    guide = (
+        Path(source).suffix.lower() in GUIDE_SUFFIXES
+        or source.startswith("commit ")
+        or source == "tag message"
+    )
+    if guide and (note := INTERNAL_GUIDE.search(text)):
+        yield (
+            "internal material in a public guide",
+            text.count("\n", 0, note.start()) + 1,
+        )
+    if terms and (line := private_match(text, terms, guide=guide)):
         yield "private review term", line
+
+
+def broken_link(source: str, text: str, paths: set[str]) -> int | None:
+    """Resolve local inline Markdown links against Git, including case on Windows."""
+    for link in MARKDOWN_LINK.finditer(text):
+        target = link[1] or link[2]
+        if target.startswith(("https://", "http://", "mailto:", "#")):
+            continue
+        path = unquote(target.split("#", 1)[0].split("?", 1)[0]).rstrip("/")
+        destination = posixpath.normpath(
+            posixpath.join(posixpath.dirname(source), path)
+        )
+        if destination not in paths and not any(
+            p.startswith(destination + "/") for p in paths
+        ):
+            return text.count("\n", 0, link.start()) + 1
+    return None
 
 
 def tree(root: Path, revision: str) -> dict[str, tuple[str, str]]:
@@ -238,7 +301,9 @@ class Review:
         for reason, line in findings(value, [] if copyright else self.terms, label):
             self.issues.append(f"{label}:{line}: {reason}")
 
-    def snapshot(self, revision: str, previous: str | None = None) -> None:
+    def snapshot(
+        self, revision: str, previous: str | None = None, *, staged: bool = False
+    ) -> None:
         files = tree(self.root, revision)
         before = tree(self.root, previous) if previous else {}
         media = {
@@ -256,22 +321,34 @@ class Review:
                 f"{MEDIA_REVIEW}: review every changed media file and its metadata"
             )
         pending = []
+        paths = set(files)
         for i, (name, (mode, oid)) in enumerate(files.items(), 1):
-            if before.get(name) == (mode, oid) or (name, mode, oid) in self.seen:
+            # A rename or deletion can break a link in an unchanged guide.
+            if before.get(name) == (mode, oid) and not (
+                staged and Path(name).suffix.lower() in GUIDE_SUFFIXES
+            ):
+                continue
+            if (name, mode, oid) in self.seen:
                 continue
             self.seen.add((name, mode, oid))
             if not name.isprintable() or next(findings(name, self.terms), None):
                 self.issues.append(f"Git entry {i}: sensitive or unsafe filename")
             elif mode not in {"100644", "100755"}:
                 self.issues.append(f"{name}: links and submodules require review")
-            elif TLS.get(name) == oid:
-                continue
-            elif PRIVATE_PATH.search(name) or name in TLS:
+            elif PRIVATE_PATH.search(name):
                 self.issues.append(f"Git entry {i}: private or generated file")
             elif name not in media:
                 pending.append((name, oid))
         for name, data in blobs(self.root, pending):
             self.text(name, data, oid=files[name][1])
+            if (
+                (staged or not previous)
+                and name.lower().endswith((".md", ".mdx"))
+                and (line := broken_link(name, data.decode("utf-8", "replace"), paths))
+            ):
+                self.issues.append(
+                    f"{name}:{line}: link outside the tracked project or missing target"
+                )
 
     def identity(self, data: bytes) -> None:
         if self.terms and private_match(normalize(data.decode("utf-8")), self.terms):
@@ -327,7 +404,7 @@ class Review:
         )
         if head.returncode not in (0, 1):
             raise ReviewError("Cannot resolve the index base.")
-        self.snapshot(staged, head.stdout.decode("ascii").strip() or None)
+        self.snapshot(staged, head.stdout.decode("ascii").strip() or None, staged=True)
 
     def outgoing(self, remote: str, lines: list[str]) -> None:
         for line in lines:
@@ -416,7 +493,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
-        "--staged", action="store_true", help="Review changes in Git's active index."
+        "--staged",
+        action="store_true",
+        help="Review staged changes and all staged guides.",
     )
     group.add_argument("--message", type=Path, help="Check a proposed commit message.")
     group.add_argument(

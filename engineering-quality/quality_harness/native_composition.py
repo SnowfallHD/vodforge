@@ -62,11 +62,11 @@ def _identity(binding):
 
 
 def _snapshot(ref, binding, launches, platform):
-    from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+    from .telemetry_target import PREVIEW_WORKER, is_preview_database
 
     value = read_bound(ref)
     _require(
-        value.get("database_id") == PREVIEW_DATABASE_ID
+        is_preview_database(value.get("database_id"))
         and value.get("worker") == PREVIEW_WORKER
         and value.get("rows_written") == 0,
         "Invalid read-only preview checkpoint",

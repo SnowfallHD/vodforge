@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Source,
   # Comma-separated test paths relative to $Source, as CI names them.
   [Parameter(Mandatory=$true)][string]$Tests,
-  [string]$RunRoot = 'E:\VODForgeQA\runs\devtest'
+  [string]$RunRoot = (Join-Path $env:LOCALAPPDATA 'VODForgeQA\runs\devtest')
 )
 # Runs pytest on the Windows test PC the way CI does (offscreen, software Qt),
 # to reproduce a Windows-only failure. Temporary files go under $RunRoot. The

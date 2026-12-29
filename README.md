@@ -42,7 +42,7 @@ files, including the first, separate MP4. [Recording notes](assets/readme/README
 
 [Install](#install-a-packaged-release) · [Using VODForge](#using-vodforge) · [Contribute](CONTRIBUTING.md) ·
 [Privacy](#privacy-and-usage-analytics) · [Welcome & feedback](docs/welcome-feedback-reviews.md) · [Development](#development) ·
-[Architecture](docs/architecture.md) · [Fine-tuning](fine-tuning/README.md)
+[Architecture](docs/architecture.md) · [Forking VODForge](docs/forking.md) · [Fine-tuning](fine-tuning/README.md)
 
 ## The desktop app
 
@@ -230,6 +230,11 @@ If an update from 0.2.5 stalls on a Mac, follow the
 
 ## Run from source
 
+The desktop app runs from this checkout without a separate backend or a
+signing account. It can share local settings and Library data with an
+installed copy. To start with isolated tests or distribute a version of
+your own, see [Forking VODForge](docs/forking.md).
+
 Use Python 3.13 for the steps below. CI also tests Python 3.11. Both
 `main.py` and `qt_main.py` start the same Qt Quick interface. Install from
 [requirements.txt](requirements.txt) so pip selects the tested PySide6
@@ -416,6 +421,9 @@ eligible default-on regions may enable it unless the user has declined.
 An explicit choice in Settings persists. Existing installations migrate their
 local state and evaluate the policy if needed without becoming new installs.
 
+When enabled, the official app can send usage events to VODForge and a
+limited set of event properties to PostHog. See the [desktop analytics
+contract](docs/posthog-desktop-contract.md) for identity and delivery details.
 Permitted telemetry uses random installation identifiers, opaque attempt/retry
 identifiers, and bounded app/system facts. It covers export presets and encoders, bucketed
 media size/duration and processing time, queue/recovery outcomes, Library/player
@@ -551,7 +559,9 @@ distribution requires a Developer ID signature and notarization.
 
 ## Release workflow
 
-[Releasing VODForge](docs/release.md) explains how to prepare an independently branded fork, configure its publisher identities and update feed, and qualify the exact signed packages before publication.
+[Forking VODForge](docs/forking.md) maps the settings and services an independent
+build needs. [Releasing VODForge](docs/release.md) covers signing, testing and
+publishing the exact packages.
 
 In short, the **Build Release Draft** GitHub Actions workflow builds and signs the
 Windows files, builds the unsigned universal Mac app and creates a draft release;

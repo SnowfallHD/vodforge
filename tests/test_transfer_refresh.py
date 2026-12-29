@@ -68,16 +68,17 @@ def test_audio_refresh_only_keeps_video_bound_to_current_edition(
 ):
     info, fresh, path, _ = prepared(tmp_path)
     size = path.stat().st_size
+    modified_us = 1_700_000_000_123_456
     signed = (
         f"https://media.googlevideo.com/videoplayback?id=fixture&itag=22&clen={size}"
-        "&lmt=1700000000123456&sig=one&sparams=id,clen,lmt"
+        f"&lmt={modified_us}&sig=one&sparams=id,clen,lmt"
     )
     if revision != "absent":
         info["formats"][0]["url"] = signed
         fresh["formats"][0]["url"] = signed.replace("sig=one", "sig=two")
     if revision == "changed":
         fresh["formats"][0]["url"] = fresh["formats"][0]["url"].replace(
-            "123456", "123457"
+            f"lmt={modified_us}", f"lmt={modified_us + 1}"
         )
     if revision == "different_size":
         fresh["formats"][0]["filesize"] = size + 1

@@ -8,16 +8,21 @@ before cropping the tile, mark and wordmark. Only the exported brand directory
 is included in the desktop packages.
 
 The rich mark must retain its original texture, sculpted shading, geometry and
-muted lavender material. The rejected polygon reconstruction is not a master.
-The current statement is **Your media. Your way.**
+muted lavender material. Use the tagline **Your media. Your way.**
 
 Canonical source SHA-256:
 4ea899554339f84c07366c2aa511b03fc96a077aab199a66c4779f50cd595c7f.
 
-Run from the desktop checkout, using Pillow:
-    python scripts/export_brand.py --font /path/to/Arial.ttf --site /path/to/vodforge-site-checkout
+To regenerate the desktop assets, install Pillow and run this command from
+the project root with a local font file you have permission to use.
 
-The optional site argument copies assets only; it does not deploy. Font is used
+```sh
+python scripts/export_brand.py --font /path/to/Arial.ttf
+```
+
+To copy web assets too, append `--site /path/to/website`. This writes to
+`public/` and `src/assets/product/` under that directory and replaces matching
+files. Both parent directories must exist. It does not deploy. The font is used
 only for the tagline in the social card, and its digest is recorded. The rich
 wordmark and mark are original source pixels, not newly typeset or vectorized.
 The exporter checks the source hash, crops exact regions, removes background

@@ -148,7 +148,7 @@ def repair_completion_actions(
 ) -> set[tuple[str, str]]:
     """Match the candidate outcomes and any observed handoff for this exact Repair."""
     from .receipt_composition import read_bound
-    from .telemetry_target import PREVIEW_DATABASE_ID, PREVIEW_WORKER
+    from .telemetry_target import PREVIEW_WORKER, is_preview_database
 
     result = read_bound(evidence["journey"])
     helper = read_bound(evidence["helper"])
@@ -218,7 +218,7 @@ def repair_completion_actions(
         if row["event_name"] == "client_update"
     ]
     if (
-        snapshot["database_id"] != PREVIEW_DATABASE_ID
+        not is_preview_database(snapshot["database_id"])
         or snapshot["worker"] != PREVIEW_WORKER
         or snapshot["rows_written"] != 0
         or snapshot["clients"] != 1

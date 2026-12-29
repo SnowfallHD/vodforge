@@ -96,11 +96,23 @@ run as its real user, so restore the profile first if that ever happens.
 
 ## Windows test desktop probes
 
-The `windows-*.ps1` / `windows-*-probe.py` runners use `E:\VODForgeQA` by default or as a fixed scratch path, depending on the runner. Check the selected script before running it on your QA machine. They use explicit source/run identities. Bootstrap accepts an exact Git archive plus
-SHA-256, builds a telemetry-disabled development executable, and records its
-hash. The installer runner requires authorization to replace the machine's
-existing VODForge registration; it must not be used on an ordinary user's PC.
-Its Inno compiler download must pass Authenticode publisher verification.
+Use a dedicated Windows test account. The runners default to
+`%LOCALAPPDATA%\VODForgeQA`. Choose a short, absolute local directory if
+the test paths may reach the platform's length limit.
+
+| Runner | Workspace setting |
+| --- | --- |
+| `windows-bootstrap.ps1`, `windows-installer-qa.ps1`, `windows-interactive-qa.ps1` | Pass the same `-QaRoot` for source archives, tools, installations and results. |
+| `windows-release-journey.ps1` | `-QaRoot` sets the parent for runs and tools. Use `-Python` to select an interpreter outside `tools\journey-venv`. |
+| `windows-dev-tests.ps1` | `-RunRoot` overrides the `runs\devtest` directory. |
+| `windows-update-qa.ps1` | `-OutputDirectory` overrides the `update-journeys` directory. |
+
+The two interactive controllers pass the chosen workspace to the worker.
+Bootstrap checks the Git archive's SHA-256, builds a development executable
+with analytics disabled by default and records the executable hash.
+The installer runner replaces the test account's registration. Use it only
+on an authorized test machine. It verifies the Inno Setup publisher before
+installing the compiler.
 
 `windows-interactive-qa.ps1 -SourceCommit <40hex> -JobId <32hex> -Suite <suite>`
 creates a disposable task in the logged-in interactive session (never session

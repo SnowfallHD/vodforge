@@ -12,10 +12,17 @@ from quality_harness.qt_diagnostic_probes import (
 )
 
 
+def configure_receiver(tmp_path, monkeypatch):
+    site = tmp_path / "test-receiver"
+    (site / "src/lib").mkdir(parents=True)
+    (site / "src/lib/product-telemetry.ts").touch()
+    monkeypatch.setenv("VODFORGE_SITE_REPO", str(site))
+
+
 def test_qt_gate_selects_actual_qml_producers(tmp_path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()
-    monkeypatch.setenv("VODFORGE_SITE_REPO", str(tmp_path / "site"))
+    configure_receiver(tmp_path, monkeypatch)
     commands = []
 
     def run(command, **_kwargs):
@@ -40,12 +47,15 @@ def test_qt_gate_selects_actual_qml_producers(tmp_path, monkeypatch):
         commands[0][i + 1] for i, value in enumerate(commands[0]) if value == "--case"
     ] == [*QT_PRESENTATION_CASES, *QT_COVERAGE_CASES]
     assert "cold_ready" not in commands[0]
+    assert commands[0][commands[0].index("--site") + 1] == str(
+        (tmp_path / "test-receiver").resolve()
+    )
 
 
 def test_qt_gate_rejects_missing_producer_cases(tmp_path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()
-    monkeypatch.setenv("VODFORGE_SITE_REPO", str(tmp_path / "site"))
+    configure_receiver(tmp_path, monkeypatch)
 
     def run(_command, **_kwargs):
         (tmp_path / "result" / "receipt.json").write_text(

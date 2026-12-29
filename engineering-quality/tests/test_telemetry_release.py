@@ -4,7 +4,6 @@ import pytest
 from quality_harness.diagnostic_fixtures import diagnostic_context
 from quality_harness.telemetry_release import (
     CHECKPOINTS,
-    PREVIEW_DATABASE_ID,
     PREVIEW_WORKER,
     WIDGET_VOLUME_ACTIONS,
     release_checks,
@@ -12,6 +11,9 @@ from quality_harness.telemetry_release import (
 from quality_harness.telemetry_release import (
     validate_journey as validate_unbound_journey,
 )
+
+pytestmark = pytest.mark.usefixtures("sample_preview")
+SAMPLE_DATABASE_ID = "00000000-0000-4000-8000-000000000123"
 
 
 def validate_journey(data):
@@ -40,7 +42,7 @@ def telemetry_fixture(candidate, platform="macos", *, widget_volume=False):
     }
     first = {
         "install_id": "qa",
-        "database_id": PREVIEW_DATABASE_ID,
+        "database_id": SAMPLE_DATABASE_ID,
         "worker": PREVIEW_WORKER,
         "rows_written": 0,
         "installations": [installation],
@@ -492,7 +494,7 @@ def test_real_metric_mismatches_cannot_be_overridden_by_passed(mutation):
         snapshots["denied"]["installations"][0]["last_seen_at"] = "2026-09-10 12:30:00"
     elif mutation == "production":
         snapshots["first_launch"]["database_id"] = (
-            "a254402e-4130-4a53-ba33-bcada9ab602b"
+            "00000000-0000-4000-8000-000000000001"
         )
     else:
         data["update"]["after"]["events"] *= 2
@@ -508,33 +510,66 @@ def test_both_platforms_and_exact_candidate_are_required():
     assert any(check["status"] == "failed" for check in release_checks(receipts, c))
 
 
-def test_snapshot_refuses_production_binding_before_running_wranger(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    "field",
+    ["worker", "routes", "database_name", "database_id", "missing_id", "duplicate"],
+)
+def test_snapshot_refuses_non_preview_binding_before_readback(
+    tmp_path, monkeypatch, field
 ):
     import json
 
     from quality_harness.telemetry_release import read_preview_snapshot
+    from quality_harness.telemetry_target import PREVIEW_DATABASE_NAME
 
-    (tmp_path / "wrangler.preview.jsonc").write_text(
-        json.dumps(
-            {
-                "name": "vodforge-site",
-                "routes": [],
-                "d1_databases": [
-                    {
-                        "database_id": "a254402e-4130-4a53-ba33-bcada9ab602b",
-                        "database_name": "vodforge",
-                    }
-                ],
-            }
-        )
-    )
+    db = {"database_id": SAMPLE_DATABASE_ID, "database_name": PREVIEW_DATABASE_NAME}
+    config = {"name": PREVIEW_WORKER, "routes": [], "d1_databases": [db]}
+    if field == "worker":
+        config["name"] = "example-production"
+    elif field == "routes":
+        config["routes"] = ["example.test/*"]
+    elif field == "duplicate":
+        config["d1_databases"].append(db)
+    elif field == "missing_id":
+        del db["database_id"]
+    else:
+        db[field] = "00000000-0000-4000-8000-000000000001"
+    (tmp_path / "wrangler.preview.jsonc").write_text(json.dumps(config))
     monkeypatch.setattr(
         "quality_harness.telemetry_release.subprocess.run",
-        lambda *a, **kw: pytest.fail("must not contact production"),
+        lambda *a, **kw: pytest.fail("must not contact an unexpected target"),
     )
     with pytest.raises(ValueError, match="isolation"):
         read_preview_snapshot(tmp_path, "ca40ed92-c8bb-41d9-a453-b9089a069a56")
+
+
+def test_snapshot_records_the_verified_binding(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from quality_harness.telemetry_release import read_preview_snapshot
+    from quality_harness.telemetry_target import PREVIEW_DATABASE_NAME
+
+    config = {
+        "name": PREVIEW_WORKER,
+        "routes": [],
+        "d1_databases": [
+            {"database_id": SAMPLE_DATABASE_ID, "database_name": PREVIEW_DATABASE_NAME}
+        ],
+    }
+    (tmp_path / "wrangler.preview.jsonc").write_text(json.dumps(config))
+    output = json.dumps(
+        [
+            {"success": True, "meta": {"rows_written": 0}, "results": rows}
+            for rows in ([], [{"count": 0}], [])
+        ]
+    )
+    monkeypatch.setattr(
+        "quality_harness.telemetry_release.subprocess.run",
+        lambda *a, **kw: SimpleNamespace(stdout=output),
+    )
+    result = read_preview_snapshot(tmp_path, "ca40ed92-c8bb-41d9-a453-b9089a069a56")
+    assert result["database_id"] == SAMPLE_DATABASE_ID
 
 
 @pytest.mark.parametrize(

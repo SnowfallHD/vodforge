@@ -1,37 +1,40 @@
-"""Every event the app can send is accepted by the server.
+"""Compare desktop vocabularies with an explicitly selected receiver.
 
-The server rejects an event whose action or field value it doesn't know, and the
-app then discards it as permanently rejected. 0.2.6 sends recovery_schema "2",
-which the server didn't accept, so every 0.2.6 recovery event was thrown away.
-This compares the app's closed vocabulary with the server's copy in the website
-repository (checked out next to this one, as for the release gate).
+An unknown action or field can cause permanent rejection of the entire event.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
-from pathlib import Path
 
 import pytest
+from quality_harness.telemetry_target import receiver_checkout
 
+from yt_downloader import failure_diagnostics as fd
 from yt_downloader import telemetry_features
 
-SERVER = (
-    Path(__file__).resolve().parents[3] / "vodforge-site/src/lib/product-telemetry.ts"
+pytestmark = pytest.mark.skipif(
+    "VODFORGE_SITE_REPO" not in os.environ, reason="No receiver checkout selected"
 )
 
 
+def validator_source() -> str:
+    return (receiver_checkout() / "src/lib/product-telemetry.ts").read_text(
+        encoding="utf-8"
+    )
+
+
 def server_table(name: str) -> dict[str, list[str]]:
-    source = SERVER.read_text(encoding="utf-8")
+    source = validator_source()
     match = re.search(
         r"export const " + name + r"[^=]*=\s*(\{.*?\});\n", source, re.DOTALL
     )
-    assert match, f"{name} not found in {SERVER}"
+    assert match, f"{name} missing from receiver"
     return json.loads(match.group(1))
 
 
-@pytest.mark.skipif(not SERVER.is_file(), reason="website repository not checked out")
 def test_server_accepts_every_action_the_app_can_send():
     server = server_table("FEATURE_ACTIONS")
     missing = {
@@ -42,7 +45,6 @@ def test_server_accepts_every_action_the_app_can_send():
     assert not missing, missing
 
 
-@pytest.mark.skipif(not SERVER.is_file(), reason="website repository not checked out")
 def test_server_accepts_every_dimension_value_the_app_can_send():
     server = server_table("DIMENSION_CHOICES")
     missing = {
@@ -51,3 +53,42 @@ def test_server_accepts_every_dimension_value_the_app_can_send():
         if set(values) - set(server.get(name, []))
     }
     assert not missing, missing
+
+
+def _server_vocabulary():
+    text = validator_source()
+    body = text[
+        text.index("function failureDetail") : text.index("function optionalChoice")
+    ]
+    choices = {
+        name: set(re.findall(r"[\"']([^\"']+)[\"']", values))
+        for name, values in re.findall(r"(\w+): new Set\(\[(.*?)\]\)", body)
+    }
+    reasons = re.search(r"const FAILURE_REASONS = new Set\(\[(.*?)\]\)", text).group(1)
+    choices["reason"] = set(re.findall(r"\"([a-z_]+)\"", reasons))
+    ranges = set(
+        re.findall(
+            r"(\w+):\[", re.search(r"const ranges[^=]*=\s*\{(.*?)\};", body).group(1)
+        )
+    )
+    return choices, set(choices) | ranges | {"error_chain", "source_trace"}
+
+
+def test_every_value_the_app_can_send_is_accepted_by_the_website():
+    choices, keys = _server_vocabulary()
+    fields = set(fd.FailureDiagnostic.__dataclass_fields__)
+    assert fields - keys == set()
+    for name, values in {
+        "failure_code": fd.FAILURE_CODES,
+        "error_type": fd.ERROR_TYPES,
+        "source_module": fd.FIRST_PARTY_MODULES,
+        "stage": fd.FAILURE_STAGES,
+        "reason": fd.FAILURE_REASONS,
+        "cookie_failure": fd.COOKIE_FAILURES,
+        "extractor_warning": fd.EXTRACTOR_WARNING_CODES,
+        "format_list_state": fd.FORMAT_LIST_STATES,
+        "live_status": fd.LIVE_STATUSES,
+        "availability": fd.AVAILABILITIES,
+    }.items():
+        assert set(values) - choices.get(name, set()) == set(), name
+    json.dumps(sorted(keys))

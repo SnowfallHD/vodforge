@@ -14,6 +14,7 @@ from yt_downloader.download_service import _download_preflight_result_step
 _MIB = 1024 * 1024
 _DATA = bytes(range(251)) * 17011
 _URL = "https://media.googlevideo.com/videoplayback?itag=247"
+_MODIFIED_US = 1_700_000_000_123_456
 
 
 @pytest.mark.parametrize(
@@ -65,7 +66,7 @@ def test_selected_track_bytes_and_fallback(tmp_path, monkeypatch, condition):
     dated = condition in {"signed_date", "changed_signed_date"}
     date_headers = {"Date": "Wed, 15 Nov 2023 22:13:20 GMT", "Last-Modified": modified}
     if dated:
-        url += f"&id=fixture&clen={len(blob)}&lmt=1700000000123456&sig=fixture&sparams=id,clen,lmt"
+        url += f"&id=fixture&clen={len(blob)}&lmt={_MODIFIED_US}&sig=fixture&sparams=id,clen,lmt"
     ordinary = []
     segmented = []
     finished = []
@@ -354,7 +355,7 @@ def test_date_only_validates_the_signed_cdn_revision(case):
     info = {
         "filesize": 15,
         "url": _URL
-        + "&id=example&clen=15&lmt=1700000000123456&sig=fixture&sparams=id,clen,lmt",
+        + f"&id=example&clen=15&lmt={_MODIFIED_US}&sig=fixture&sparams=id,clen,lmt",
     }
     headers = {
         "Last-Modified": "Tue, 14 Nov 2023 22:13:20 GMT",
@@ -366,7 +367,7 @@ def test_date_only_validates_the_signed_cdn_revision(case):
     elif case == "missing_signature":
         info["url"] = info["url"].replace("sig=fixture", "sig=")
     elif case == "duplicate":
-        info["url"] += "&lmt=1700000000123456"
+        info["url"] += f"&lmt={_MODIFIED_US}"
     elif case == "different_size":
         info["filesize"] = 16
     elif case == "recent_date":

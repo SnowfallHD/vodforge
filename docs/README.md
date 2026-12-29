@@ -20,16 +20,21 @@ needs to change, record what was checked in the review.
 Follow the [public content check](../CONTRIBUTING.md#public-content-check)
 before every commit, push and release. Install the hooks in each checkout.
 
-Keep personal information and machine-specific details out of the repository.
-This rule applies to forks and upstream changes alike. It covers source, tests, fixtures, examples, documentation, generated
-files, diagnostics, screenshots, recordings and archives.
+Write for someone with only this checkout. Each file should help a reader
+use, understand, change, test or distribute the project. Explain the behavior,
+the reason for a constraint and how to verify it. Keep personal work logs,
+internal handoffs, deployment records and account details out of the project.
 
+- Distinguish desktop prerequisites from integration and release requirements.
+  Give a local example where possible. Describe the request, response and
+  failure behavior of an external service. Link to the adapter a fork can
+  replace. Name actual dependencies and data recipients where they matter.
 - Resolve paths from the project root, configuration or the platform's home
   directory. Run tests in isolated temporary directories with fictional data.
   Never depend on a particular account, device, checkout location or live profile.
-- Keep real names, personal contact details, usernames, home paths, hostnames,
-  private links, identifiers, credentials and raw logs out of committed content.
-  Use neutral placeholders and relative paths in shared examples and fixtures.
+- Protect personal details, private links, identifiers, credentials and payment
+  data. Use neutral placeholders and relative paths in examples and fixtures.
+  Retain required license notices and attribution.
 - Before committing or publishing, inspect the staged changes, generated output,
   file metadata and archive contents. Review visible text in images and recordings.
   If private information appears, remove it at the source, regenerate the affected
@@ -39,6 +44,7 @@ files, diagnostics, screenshots, recordings and archives.
 
 | Topic | Document |
 | --- | --- |
+| Test the desktop app or build your own distribution | [Forking VODForge](forking.md) |
 | How the app is built and who owns what | [Architecture](architecture.md) |
 | Screens and navigation | [Current design](current-design.md) |
 | Rules for every new UI feature | [UI components](ui-components.md) |
@@ -50,5 +56,5 @@ files, diagnostics, screenshots, recordings and archives.
 | Welcome, feedback and ratings | [Welcome, feedback and reviews](welcome-feedback-reviews.md) |
 | Original design mockups | [Mockups](../assets/mockups/) and [usage guidance](ui-components.md#original-scene-mockups) |
 
-Testing and release evidence live in the
-[engineering-quality harness](../engineering-quality/README.md).
+The [engineering checks](../engineering-quality/README.md) describe how to
+run tests and evaluate release evidence. Keep raw reports out of Git.

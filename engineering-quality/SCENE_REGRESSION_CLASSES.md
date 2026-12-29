@@ -80,9 +80,9 @@ For source-bound local playback-control ingestion:
 
     python -m quality_harness.player_control_probe --site <backend> --output <new-dir>
 
-The loopback Worker/D1 probe binds client, harness, server and migration hashes;
-checks actual stored outcomes, denied consent and duplicate delivery; and does
-not replace native or final-artifact telemetry acceptance.
+The loopback probe records client, harness, server and migration hashes.
+It checks stored outcomes, denied consent and duplicate delivery. Native and
+signed-package checks still apply.
 
 Preserve failures and before-fix reproductions. Successors require their own
 source identity and applicable checks. Historical receipts remain historical;
